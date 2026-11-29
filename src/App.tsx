@@ -3298,10 +3298,10 @@ function AuthenticatedBkApp() {
         }`}>
           <div className="flex items-center gap-2">
             <span className={`w-2 h-2 rounded-full shrink-0 ${firebaseConnectionError ? 'bg-red-600' : 'bg-emerald-600 animate-pulse'}`} />
-            <span>Cloud: ai-studio-sistemadministra-39ee735c - students: {students.length} data</span>
+            <span>Cloud: {firebaseConfig.projectId} - students: {students.length} data</span>
           </div>
           <span className="text-[10px] opacity-80 font-mono">
-            {firebaseConnectionError ? `Error: ${firebaseConnectionError}` : 'Online - Tersambung ke Cloud'} • projectId: {firebaseConfig.projectId}
+            {firebaseConnectionError ? `Error: ${firebaseConnectionError}` : 'TERHUBUNG'} • projectId: {firebaseConfig.projectId}
           </span>
         </div>
         {firebaseConnectionError && (
@@ -3571,10 +3571,10 @@ function AuthenticatedBkApp() {
           }`}>
             <div className="flex items-center gap-2">
               <span className={`w-2 h-2 rounded-full shrink-0 ${firebaseConnectionError ? 'bg-red-600' : 'bg-emerald-600 animate-pulse'}`} />
-              <span>Cloud: ai-studio-sistemadministra-39ee735c - students: {students.length} data</span>
+              <span>Cloud: {firebaseConfig.projectId} - students: {students.length} data</span>
             </div>
             <span className="text-[11px] opacity-80 font-mono">
-              {firebaseConnectionError ? `Error: ${firebaseConnectionError}` : 'Online - Tersambung ke Cloud'} • projectId: {firebaseConfig.projectId} • violations: {violations.length} • services: {services.length}
+              {firebaseConnectionError ? `Error: ${firebaseConnectionError}` : 'TERHUBUNG'} • projectId: {firebaseConfig.projectId} • violations: {violations.length} • services: {services.length}
             </span>
           </div>
           {firebaseConnectionError && (

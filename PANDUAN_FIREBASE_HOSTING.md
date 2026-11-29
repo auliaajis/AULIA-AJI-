@@ -1,6 +1,6 @@
 # Panduan Deploy Gratis ke Firebase Hosting (Tanpa Billing / Tanpa Kartu)
 
-Proyek ini sudah dikonfigurasi untuk **Firebase Hosting** (`firebase.json` + `.firebaserc`) pada project Firebase **`gen-lang-client-0064829073`** dengan paket gratis **Spark Plan**.
+Proyek ini sudah dikonfigurasi untuk **Firebase Hosting** (`firebase.json` + `.firebaserc`) pada project Firebase **`bk-gridasus-asli`** dengan paket gratis **Spark Plan**.
 
 > **PENTING:** Selalu gunakan flag `--only hosting`!  
 > Jangan jalankan `firebase deploy` tanpa `--only hosting`, karena folder `functions/` akan meminta upgrade ke Blaze Plan (Billing). Dengan `--only hosting`, aplikasi **100% gratis tanpa kartu kredit**.
@@ -21,7 +21,7 @@ Jalankan perintah berikut secara berurutan:
 npm install
 npx firebase-tools login
 ```
-Browser akan terbuka—masuk menggunakan akun Google yang menjadi pemilik/editor project Firebase `gen-lang-client-0064829073`.
+Browser akan terbuka—masuk menggunakan akun Google yang menjadi pemilik/editor project Firebase `bk-gridasus-asli`.
 
 ### 3. Build & Publish ke Firebase Hosting (Gratis)
 Jalankan 1 perintah ini:
@@ -32,14 +32,14 @@ npm run deploy:hosting
 *(Perintah ini otomatis menjalankan `vite build` lalu `npx firebase-tools deploy --only hosting`)*
 
 Jika berhasil, akan muncul alamat website resmi aplikasi Anda:
-- `https://gen-lang-client-0064829073.web.app`
-- `https://gen-lang-client-0064829073.firebaseapp.com`
+- `https://bk-gridasus-asli.web.app`
+- `https://bk-gridasus-asli.firebaseapp.com`
 
 ---
 
 ## Catatan Penting Setelah Online
 1. **Jika Login Google / Google Drive Sync dipakai:**  
-   Buka **Firebase Console** → **Authentication** → **Settings** → **Authorized domains**, pastikan `gen-lang-client-0064829073.web.app` dan `gen-lang-client-0064829073.firebaseapp.com` sudah terdaftar.
+   Buka **Firebase Console** → **Authentication** → **Settings** → **Authorized domains**, pastikan `bk-gridasus-asli.web.app` dan `bk-gridasus-asli.firebaseapp.com` sudah terdaftar.
 2. **Fitur yang berjalan di Firebase Hosting:**  
    - **Berfungsi penuh:** Beranda, Data Siswa, Absensi, Pelanggaran, Layanan BK, Home Visit, Surat Panggilan, Cetak PDF, Audit Identitas Sekolah, Sampah/Soft Delete, dan sinkronisasi **Firestore Realtime**.
    - **Asisten AI Si Becik & Generator RPL:** Tetap berjalan menggunakan mode fallback lokal apabila server Express `/api/gemini/*` tidak dihosting.

@@ -606,7 +606,7 @@ export default function Header({
               ? `Error: ${shortErr}`
               : isSyncingState
               ? 'Menyinkronkan...'
-              : 'Online - Tersambung ke Cloud';
+              : 'TERHUBUNG';
 
             return (
           <div ref={cloudPopoverRef} className="relative">
@@ -1372,7 +1372,7 @@ export default function Header({
                             ? cloudInfo.lastError || 'Gagal Konek Firebase'
                             : cloudInfo.status === 'syncing'
                             ? 'Menyinkronkan...'
-                            : 'Online - Tersambung ke Cloud'}
+                            : 'TERHUBUNG'}
                         </p>
                       </div>
                     </div>
