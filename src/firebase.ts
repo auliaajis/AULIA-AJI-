@@ -1,8 +1,10 @@
 import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
 import {
   getFirestore,
-  getDocFromServer,
-  doc,
+  getDocsFromServer,
+  collection,
+  query,
+  limit,
   Firestore,
   setLogLevel,
 } from 'firebase/firestore';
@@ -47,7 +49,7 @@ try {
 
 export async function testConnection(): Promise<{ ok: boolean; error?: string }> {
   try {
-    await getDocFromServer(doc(db, 'students', '__ping__'));
+    await getDocsFromServer(query(collection(db, 'students'), limit(1)));
     return { ok: true };
   } catch (error: any) {
     const code = error?.code ? String(error.code) : '';

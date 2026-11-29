@@ -142,12 +142,21 @@ export interface BackupPreviewResult {
   payload?: FullBackupPayload;
 }
 
+export interface RestoreProgressInfo {
+  processed: number;
+  total: number;
+  currentLabel: string;
+  failedCount: number;
+}
+
 export interface RestoreExecutionResult {
   success: boolean;
   mode: 'merge' | 'replace';
   restoredCounts: BackupCounts;
   cloudSynced: boolean;
   cloudError?: string;
+  failedCount: number;
+  errors: string[];
   summaryText: string;
 }
 
@@ -175,16 +184,87 @@ export function buildTimestampSlug(date: Date = new Date()): string {
   return `${y}${m}${d}-${hh}${mm}`;
 }
 
-function normalizeArrayItems(raw: any, localKey: string, deletedSet: Set<string>, schoolId: string): any[] {
-  if (!Array.isArray(raw)) return [];
-  const filtered = raw.filter((item) => {
-    if (!item || typeof item !== 'object') return false;
-    if (item.isDeleted === true) return false;
-    const idStr = item.id !== undefined && item.id !== null ? String(item.id).trim() : '';
-    if (idStr && deletedSet.has(idStr)) return false;
-    if (isDummyRecord(item, localKey)) return false;
-    return true;
+export function readJsonFileAsync(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    try {
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const result = event.target?.result;
+        if (typeof result !== 'string') {
+          reject(new Error('File JSON tidak valid'));
+          return;
+        }
+        resolve(result);
+      };
+      reader.onerror = () => {
+        reject(new Error(reader.error?.message || 'Gagal membaca file dengan FileReader'));
+      };
+      reader.readAsText(file, 'utf-8');
+    } catch (err: any) {
+      reject(new Error(err?.message || 'Gagal membaca file JSON'));
+    }
   });
+}
+
+function stripUndefinedDeep(value: any): any {
+  if (value === undefined) return undefined;
+  if (value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) {
+    return value.map((v) => stripUndefinedDeep(v)).filter((v) => v !== undefined);
+  }
+  if (value instanceof Date) return value.toISOString();
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (v !== undefined) {
+      const cleaned = stripUndefinedDeep(v);
+      if (cleaned !== undefined) {
+        out[k] = cleaned;
+      }
+    }
+  }
+  return out;
+}
+
+function parseMaybeJsonArray(raw: any): any[] {
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) return parsed;
+      } catch {
+        return [];
+      }
+    }
+  }
+  return [];
+}
+
+function normalizeArrayItems(raw: any, localKey: string, deletedSet: Set<string>, schoolId: string): any[] {
+  const arr = parseMaybeJsonArray(raw);
+  if (arr.length === 0) return [];
+  const seedStamp = Date.now();
+  const filtered = arr
+    .filter((item) => {
+      if (!item || typeof item !== 'object') return false;
+      if (item.isDeleted === true) return false;
+      const idStr = item.id !== undefined && item.id !== null ? String(item.id).trim() : '';
+      if (idStr && deletedSet.has(idStr)) return false;
+      if (isDummyRecord(item, localKey)) return false;
+      return true;
+    })
+    .map((item, idx) => {
+      const rawId = item.id ?? item._id ?? item.docId;
+      const safeId = rawId !== undefined && rawId !== null && String(rawId).trim() !== ''
+        ? String(rawId).trim()
+        : `rst_${localKey.replace(/^bk_/, '')}_${seedStamp}_${idx}`;
+      return {
+        ...item,
+        id: safeId,
+        isDeleted: false,
+      };
+    });
   return deduplicateCollectionItems(localKey, filtered, schoolId);
 }
 
@@ -776,85 +856,211 @@ export function exportAllSummaryPDF(
   return { fileName, counts: payload.counts };
 }
 
-export function parseBackupFilePreview(rawJsonText: string): BackupPreviewResult {
-  try {
-    const parsed = JSON.parse(rawJsonText);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return {
-        valid: false,
-        error: 'Format file JSON tidak valid. Pastikan file merupakan hasil ekspor Backup & Restore BK GRIDASUS.',
-        appName: '-',
-        appVersion: '-',
-        backupDate: '',
-        backupDateLabel: '-',
-        schoolId: '',
-        schoolName: '-',
-        exportedBy: '-',
-        counts: computeCounts({
-          students: [], violations: [], services: [], homeVisits: [], parentSummons: [],
-          dailyJournals: [], attendanceHistory: [], achievements: [], suratPerjanjianList: [],
-          kontrakPerilakuList: [], jurnalPembinaanDisiplinList: [], komitmenRtlList: [],
-          teachingSchedule: [], classTeachingProgress: [], stickyNotes: [],
-          programEvaluations: [], serviceEvaluations: [], activityLogs: [], counselors: [],
-        }),
-        hasSettings: false,
-      };
+function classifyPlainArrayBackup(items: any[]): Record<string, any[]> {
+  const buckets: Record<string, any[]> = {
+    students: [],
+    violations: [],
+    services: [],
+    homeVisits: [],
+    parentSummons: [],
+    dailyJournals: [],
+    attendanceHistory: [],
+    achievements: [],
+    suratPerjanjianList: [],
+    kontrakPerilakuList: [],
+    jurnalPembinaanDisiplinList: [],
+    komitmenRtlList: [],
+    teachingSchedule: [],
+    classTeachingProgress: [],
+    stickyNotes: [],
+    programEvaluations: [],
+    serviceEvaluations: [],
+    activityLogs: [],
+    counselors: [],
+  };
+
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    const typeHint = String(item._type || item.collection || item.recordType || '').toLowerCase();
+    if (typeHint === 'student' || typeHint === 'students' || typeHint === 'siswa') {
+      buckets.students.push(item);
+      continue;
+    }
+    if (typeHint === 'violation' || typeHint === 'violations' || typeHint === 'pelanggaran' || typeHint === 'case' || typeHint === 'cases') {
+      buckets.violations.push(item);
+      continue;
+    }
+    if (typeHint === 'service' || typeHint === 'services' || typeHint === 'layanan' || typeHint === 'counseling') {
+      buckets.services.push(item);
+      continue;
     }
 
-    // Support both structured `collections` and legacy flat root keys
-    const src = (parsed.collections && typeof parsed.collections === 'object')
-      ? parsed.collections
-      : (parsed.data && typeof parsed.data === 'object')
-        ? parsed.data
-        : parsed;
+    if (
+      item.violationType !== undefined ||
+      item.jenisPelanggaran !== undefined ||
+      item.violation !== undefined ||
+      item.pelanggaran !== undefined ||
+      item.specificBehavior !== undefined ||
+      item.perilaku !== undefined ||
+      item.restitutionAction !== undefined ||
+      item.reportedVia !== undefined ||
+      item.reportedBy !== undefined ||
+      item.points !== undefined ||
+      item.poin !== undefined
+    ) {
+      buckets.violations.push(item);
+    } else if (
+      item.serviceType !== undefined ||
+      item.jenisLayanan !== undefined ||
+      item.bkComponent !== undefined ||
+      item.komponenBk !== undefined ||
+      item.topic !== undefined ||
+      item.topik !== undefined ||
+      item.problem !== undefined ||
+      item.masalah !== undefined ||
+      item.hasilLayanan !== undefined ||
+      item.counselorName !== undefined
+    ) {
+      buckets.services.push(item);
+    } else if (item.visitDate !== undefined || item.tanggalKunjungan !== undefined || item.tujuanKunjungan !== undefined) {
+      buckets.homeVisits.push(item);
+    } else if (item.records !== undefined && Array.isArray(item.records)) {
+      buckets.attendanceHistory.push(item);
+    } else if (item.uraianKegiatan !== undefined || item.journalDate !== undefined || item.kegiatan !== undefined) {
+      buckets.dailyJournals.push(item);
+    } else if (item.achievement !== undefined || item.prestasi !== undefined || item.penghargaan !== undefined) {
+      buckets.achievements.push(item);
+    } else if (
+      item.nis !== undefined ||
+      item.nisn !== undefined ||
+      item.violationPoints !== undefined ||
+      item.bkServicesCount !== undefined ||
+      item.parentPhone !== undefined ||
+      item.gender !== undefined ||
+      item.jenisKelamin !== undefined ||
+      ((item.name !== undefined || item.nama !== undefined) && (item.class !== undefined || item.kelas !== undefined))
+    ) {
+      buckets.students.push(item);
+    } else if (item.studentName !== undefined || item.namaSiswa !== undefined || item.description !== undefined || item.deskripsi !== undefined || item.catatan !== undefined) {
+      buckets.violations.push(item);
+    } else if (item.name !== undefined || item.nama !== undefined) {
+      buckets.students.push(item);
+    } else {
+      buckets.violations.push(item);
+    }
+  }
 
-    const toArr = (v: any) => (Array.isArray(v) ? v : []);
-    const schoolId = sanitizeSchoolId(String(parsed.schoolId || parsed.settings?.schoolConfig?.schoolId || getActiveSchoolId()));
+  return buckets;
+}
+
+export function parseBackupFilePreview(rawJsonText: string): BackupPreviewResult {
+  const emptyCounts = computeCounts({
+    students: [], violations: [], services: [], homeVisits: [], parentSummons: [],
+    dailyJournals: [], attendanceHistory: [], achievements: [], suratPerjanjianList: [],
+    kontrakPerilakuList: [], jurnalPembinaanDisiplinList: [], komitmenRtlList: [],
+    teachingSchedule: [], classTeachingProgress: [], stickyNotes: [],
+    programEvaluations: [], serviceEvaluations: [], activityLogs: [], counselors: [],
+  });
+
+  const makeInvalid = (error: string): BackupPreviewResult => ({
+    valid: false,
+    error,
+    appName: '-',
+    appVersion: '-',
+    backupDate: '',
+    backupDateLabel: '-',
+    schoolId: '',
+    schoolName: '-',
+    exportedBy: '-',
+    counts: emptyCounts,
+    hasSettings: false,
+  });
+
+  try {
+    const cleanedText = String(rawJsonText || '').replace(/^\uFEFF/, '').trim();
+    if (!cleanedText) {
+      return makeInvalid('File JSON tidak valid (isi file kosong).');
+    }
+
+    let parsed: any;
+    try {
+      parsed = JSON.parse(cleanedText);
+    } catch {
+      return makeInvalid('File JSON tidak valid. Pastikan file memiliki format JSON yang benar.');
+    }
+
+    if (!parsed || typeof parsed !== 'object') {
+      return makeInvalid('File JSON tidak valid. Struktur harus berupa objek backup atau array data.');
+    }
+
+    // Support both array-only format `[...]` and structured/flat backup objects `{ students, violations, services, ... }`
+    let src: any;
+    if (Array.isArray(parsed)) {
+      src = classifyPlainArrayBackup(parsed);
+    } else if (Array.isArray(parsed.data)) {
+      src = classifyPlainArrayBackup(parsed.data);
+    } else if (Array.isArray(parsed.records)) {
+      src = classifyPlainArrayBackup(parsed.records);
+    } else if (Array.isArray(parsed.items)) {
+      src = classifyPlainArrayBackup(parsed.items);
+    } else if (Array.isArray(parsed.catatan)) {
+      src = classifyPlainArrayBackup(parsed.catatan);
+    } else if (parsed.collections && typeof parsed.collections === 'object' && !Array.isArray(parsed.collections)) {
+      src = parsed.collections;
+    } else if (parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data)) {
+      src = parsed.data;
+    } else {
+      src = parsed;
+    }
+
+    const activeSchoolId = getActiveSchoolId();
+    const schoolId = sanitizeSchoolId(
+      String((!Array.isArray(parsed) && (parsed.schoolId || parsed.settings?.schoolConfig?.schoolId)) || activeSchoolId)
+    );
     const deletedSet = new Set<string>();
 
+    // Collect keys including Indonesian aliases and legacy `bk_*` keys (even stringified JSON arrays)
+    const findKeyPrefix = (prefix: string) => {
+      if (!src || typeof src !== 'object') return undefined;
+      for (const [k, v] of Object.entries(src)) {
+        if (k === prefix || k.startsWith(`${prefix}_`)) {
+          if (v !== null && v !== undefined && v !== '') return v;
+        }
+      }
+      return undefined;
+    };
+
     const collections: BackupCollections = {
-      students: normalizeArrayItems(toArr(src.students || src.bk_students), 'bk_students', deletedSet, schoolId),
-      violations: normalizeArrayItems(toArr(src.violations || src.bk_violations || src.cases), 'bk_violations', deletedSet, schoolId),
-      services: normalizeArrayItems(toArr(src.services || src.bk_services || src.counseling), 'bk_services', deletedSet, schoolId),
-      homeVisits: normalizeArrayItems(toArr(src.homeVisits || src.bk_home_visits), 'bk_home_visits', deletedSet, schoolId),
-      parentSummons: normalizeArrayItems(toArr(src.parentSummons || src.bk_parent_summons), 'bk_parent_summons', deletedSet, schoolId),
-      dailyJournals: normalizeArrayItems(toArr(src.dailyJournals || src.bk_daily_journals), 'bk_daily_journals', deletedSet, schoolId),
-      attendanceHistory: normalizeArrayItems(toArr(src.attendanceHistory || src.bk_attendance_history), 'bk_attendance_history', deletedSet, schoolId),
-      achievements: normalizeArrayItems(toArr(src.achievements || src.bk_achievements), 'bk_achievements', deletedSet, schoolId),
-      suratPerjanjianList: normalizeArrayItems(toArr(src.suratPerjanjianList || src.bk_surat_perjanjian_list), 'bk_surat_perjanjian_list', deletedSet, schoolId),
-      kontrakPerilakuList: normalizeArrayItems(toArr(src.kontrakPerilakuList || src.bk_kontrak_perilaku_list), 'bk_kontrak_perilaku_list', deletedSet, schoolId),
-      jurnalPembinaanDisiplinList: normalizeArrayItems(toArr(src.jurnalPembinaanDisiplinList || src.bk_jurnal_pembinaan_disiplin_list), 'bk_jurnal_pembinaan_disiplin_list', deletedSet, schoolId),
-      komitmenRtlList: normalizeArrayItems(toArr(src.komitmenRtlList || src.bk_komitmen_rtl_list), 'bk_komitmen_rtl_list', deletedSet, schoolId),
-      teachingSchedule: toArr(src.teachingSchedule || src.bk_teaching_schedule),
-      classTeachingProgress: toArr(src.classTeachingProgress || src.bk_class_teaching_progress),
-      stickyNotes: normalizeArrayItems(toArr(src.stickyNotes || src.bk_sticky_notes), 'bk_sticky_notes', deletedSet, schoolId),
-      programEvaluations: normalizeArrayItems(toArr(src.programEvaluations || src.bk_program_evaluations), 'bk_program_evaluations', deletedSet, schoolId),
-      serviceEvaluations: normalizeArrayItems(toArr(src.serviceEvaluations || src.bk_service_evaluations), 'bk_service_evaluations', deletedSet, schoolId),
-      activityLogs: normalizeArrayItems(toArr(src.activityLogs || src.bk_logs), 'bk_logs', deletedSet, schoolId),
-      counselors: normalizeArrayItems(toArr(src.counselors || src.bk_counselors), 'bk_counselors', deletedSet, schoolId),
+      students: normalizeArrayItems(src.students ?? src.siswa ?? findKeyPrefix('bk_students'), 'bk_students', deletedSet, schoolId),
+      violations: normalizeArrayItems(src.violations ?? src.pelanggaran ?? src.cases ?? src.kasus ?? src.catatan ?? findKeyPrefix('bk_violations') ?? findKeyPrefix('bk_cases'), 'bk_violations', deletedSet, schoolId),
+      services: normalizeArrayItems(src.services ?? src.layanan ?? src.bimbingan ?? src.counseling ?? findKeyPrefix('bk_services') ?? findKeyPrefix('bk_counseling'), 'bk_services', deletedSet, schoolId),
+      homeVisits: normalizeArrayItems(src.homeVisits ?? src.kunjunganRumah ?? findKeyPrefix('bk_home_visits'), 'bk_home_visits', deletedSet, schoolId),
+      parentSummons: normalizeArrayItems(src.parentSummons ?? src.panggilanOrtu ?? findKeyPrefix('bk_parent_summons'), 'bk_parent_summons', deletedSet, schoolId),
+      dailyJournals: normalizeArrayItems(src.dailyJournals ?? src.jurnal ?? findKeyPrefix('bk_daily_journals'), 'bk_daily_journals', deletedSet, schoolId),
+      attendanceHistory: normalizeArrayItems(src.attendanceHistory ?? src.attendance ?? src.absensi ?? findKeyPrefix('bk_attendance_history'), 'bk_attendance_history', deletedSet, schoolId),
+      achievements: normalizeArrayItems(src.achievements ?? src.prestasi ?? findKeyPrefix('bk_achievements') ?? findKeyPrefix('bk_student_achievements'), 'bk_achievements', deletedSet, schoolId),
+      suratPerjanjianList: normalizeArrayItems(src.suratPerjanjianList ?? findKeyPrefix('bk_surat_perjanjian_list'), 'bk_surat_perjanjian_list', deletedSet, schoolId),
+      kontrakPerilakuList: normalizeArrayItems(src.kontrakPerilakuList ?? findKeyPrefix('bk_kontrak_perilaku_list'), 'bk_kontrak_perilaku_list', deletedSet, schoolId),
+      jurnalPembinaanDisiplinList: normalizeArrayItems(src.jurnalPembinaanDisiplinList ?? findKeyPrefix('bk_jurnal_pembinaan_disiplin_list'), 'bk_jurnal_pembinaan_disiplin_list', deletedSet, schoolId),
+      komitmenRtlList: normalizeArrayItems(src.komitmenRtlList ?? findKeyPrefix('bk_komitmen_rtl_list'), 'bk_komitmen_rtl_list', deletedSet, schoolId),
+      teachingSchedule: parseMaybeJsonArray(src.teachingSchedule ?? findKeyPrefix('bk_teaching_schedule')),
+      classTeachingProgress: parseMaybeJsonArray(src.classTeachingProgress ?? findKeyPrefix('bk_class_teaching_progress')),
+      stickyNotes: normalizeArrayItems(src.stickyNotes ?? findKeyPrefix('bk_sticky_notes'), 'bk_sticky_notes', deletedSet, schoolId),
+      programEvaluations: normalizeArrayItems(src.programEvaluations ?? findKeyPrefix('bk_program_evaluations'), 'bk_program_evaluations', deletedSet, schoolId),
+      serviceEvaluations: normalizeArrayItems(src.serviceEvaluations ?? findKeyPrefix('bk_service_evaluations'), 'bk_service_evaluations', deletedSet, schoolId),
+      activityLogs: normalizeArrayItems(src.activityLogs ?? src.logs ?? findKeyPrefix('bk_logs'), 'bk_logs', deletedSet, schoolId),
+      counselors: normalizeArrayItems(src.counselors ?? findKeyPrefix('bk_counselors'), 'bk_counselors', deletedSet, schoolId),
     };
 
     const counts = computeCounts(collections);
-    const hasSettings = Boolean(parsed.settings && typeof parsed.settings === 'object');
+    const hasSettings = Boolean(!Array.isArray(parsed) && parsed.settings && typeof parsed.settings === 'object');
 
-    if (counts.totalRecords === 0 && !hasSettings && !parsed.format) {
-      return {
-        valid: false,
-        error: 'File JSON tidak mengandung koleksi data BK yang dikenali atau isinya kosong.',
-        appName: '-',
-        appVersion: '-',
-        backupDate: '',
-        backupDateLabel: '-',
-        schoolId: '',
-        schoolName: '-',
-        exportedBy: '-',
-        counts,
-        hasSettings: false,
-      };
+    if (counts.totalRecords === 0 && !hasSettings) {
+      return makeInvalid('File JSON tidak valid atau tidak berisi data siswa, pelanggaran, maupun layanan BK.');
     }
 
-    const rawDate = parsed.backupDate || parsed.exportedAt || '';
-    let dateLabel = parsed.backupDateLabel || '';
+    const rawDate = !Array.isArray(parsed) ? (parsed.backupDate || parsed.exportedAt || '') : '';
+    let dateLabel = !Array.isArray(parsed) ? (parsed.backupDateLabel || '') : '';
     if (!dateLabel && rawDate) {
       const d = new Date(rawDate);
       if (!isNaN(d.getTime())) {
@@ -869,26 +1075,27 @@ export function parseBackupFilePreview(rawJsonText: string): BackupPreviewResult
     }
 
     const currentSchoolCfg = getSchoolConfig(schoolId);
+    const settingsSource = !Array.isArray(parsed) ? parsed.settings : undefined;
     const settingsObj: BackupSettingsPayload = {
-      schoolConfig: parsed.settings?.schoolConfig || currentSchoolCfg,
-      walikelasConfig: parsed.settings?.walikelasConfig ?? [],
-      violationRules: parsed.settings?.violationRules ?? [],
-      parentSummonTemplates: parsed.settings?.parentSummonTemplates ?? [],
-      akpdClassSessions: parsed.settings?.akpdClassSessions ?? [],
-      autoJournalSettings: parsed.settings?.autoJournalSettings ?? null,
+      schoolConfig: settingsSource?.schoolConfig || currentSchoolCfg,
+      walikelasConfig: settingsSource?.walikelasConfig ?? [],
+      violationRules: settingsSource?.violationRules ?? [],
+      parentSummonTemplates: settingsSource?.parentSummonTemplates ?? [],
+      akpdClassSessions: settingsSource?.akpdClassSessions ?? [],
+      autoJournalSettings: settingsSource?.autoJournalSettings ?? null,
       siBecikFabEnabled:
-        typeof parsed.settings?.siBecikFabEnabled === 'boolean' ? parsed.settings.siBecikFabEnabled : null,
+        typeof settingsSource?.siBecikFabEnabled === 'boolean' ? settingsSource.siBecikFabEnabled : null,
     };
 
     const payload: FullBackupPayload = {
-      app: String(parsed.app || 'BK GRIDASUS'),
-      appVersion: String(parsed.appVersion || parsed.version || '1.0.0'),
+      app: String((!Array.isArray(parsed) && parsed.app) || 'BK GRIDASUS'),
+      appVersion: String((!Array.isArray(parsed) && (parsed.appVersion || parsed.version)) || '1.0.0'),
       format: 'bk-gridasus-full-backup-v1',
       backupDate: String(rawDate || new Date().toISOString()),
-      backupDateLabel: dateLabel || 'Tanggal tidak tercantum',
+      backupDateLabel: dateLabel || (Array.isArray(parsed) ? 'Format Array JSON' : 'Tanggal tidak tercantum'),
       schoolId,
-      schoolName: String(parsed.schoolName || settingsObj.schoolConfig?.schoolName || 'SMP N 2 Susukan'),
-      exportedBy: String(parsed.exportedBy || 'Guru BK'),
+      schoolName: String((!Array.isArray(parsed) && parsed.schoolName) || settingsObj.schoolConfig?.schoolName || 'SMP N 2 Susukan'),
+      exportedBy: String((!Array.isArray(parsed) && parsed.exportedBy) || 'Guru BK'),
       counts,
       collections,
       settings: settingsObj,
@@ -908,32 +1115,39 @@ export function parseBackupFilePreview(rawJsonText: string): BackupPreviewResult
       payload,
     };
   } catch (err: any) {
-    return {
-      valid: false,
-      error: `Gagal membaca file JSON: ${err?.message || 'Struktur file rusak'}`,
-      appName: '-',
-      appVersion: '-',
-      backupDate: '',
-      backupDateLabel: '-',
-      schoolId: '',
-      schoolName: '-',
-      exportedBy: '-',
-      counts: computeCounts({
-        students: [], violations: [], services: [], homeVisits: [], parentSummons: [],
-        dailyJournals: [], attendanceHistory: [], achievements: [], suratPerjanjianList: [],
-        kontrakPerilakuList: [], jurnalPembinaanDisiplinList: [], komitmenRtlList: [],
-        teachingSchedule: [], classTeachingProgress: [], stickyNotes: [],
-        programEvaluations: [], serviceEvaluations: [], activityLogs: [], counselors: [],
-      }),
-      hasSettings: false,
-    };
+    return makeInvalid(`File JSON tidak valid: ${err?.message || 'Struktur file rusak'}`);
   }
 }
+
+const COLLECTION_LABEL_MAP: Record<string, string> = {
+  bk_students: 'Data Siswa',
+  bk_violations: 'Data Pelanggaran',
+  bk_services: 'Layanan BK',
+  bk_home_visits: 'Home Visit',
+  bk_parent_summons: 'Surat Panggilan Ortu',
+  bk_daily_journals: 'Jurnal Harian',
+  bk_attendance_history: 'Riwayat Absensi',
+  bk_achievements: 'Apresiasi & Prestasi',
+  bk_surat_perjanjian_list: 'Surat Perjanjian',
+  bk_kontrak_perilaku_list: 'Kontrak Perilaku',
+  bk_jurnal_pembinaan_disiplin_list: 'Jurnal Pembinaan',
+  bk_komitmen_rtl_list: 'Komitmen RTL',
+  bk_teaching_schedule: 'Jadwal Mengajar',
+  bk_class_teaching_progress: 'Progres Kelas',
+  bk_sticky_notes: 'Catatan Tempel',
+  bk_program_evaluations: 'Evaluasi Program',
+  bk_service_evaluations: 'Evaluasi Layanan',
+  bk_logs: 'Log Aktivitas',
+  bk_counselors: 'Data Guru BK',
+};
 
 export async function restoreBackupData(
   payload: FullBackupPayload,
   mode: 'merge' | 'replace',
-  activeCounselor?: Counselor | null
+  activeCounselor?: Counselor | null,
+  options?: {
+    onProgress?: (progress: RestoreProgressInfo) => void;
+  }
 ): Promise<RestoreExecutionResult> {
   const schoolId = sanitizeSchoolId(activeCounselor?.schoolId || getActiveSchoolId());
   const schoolConfig = getSchoolConfig(schoolId);
@@ -941,9 +1155,9 @@ export async function restoreBackupData(
   const c = payload.collections;
 
   const stampItems = (arr: any[]) =>
-    arr.map((it) => {
+    arr.map((it, idx) => {
       if (!it || typeof it !== 'object') return it;
-      const itemId = String(it.id || `rst_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
+      const itemId = String(it.id || `rst_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 7)}`);
       unregisterDeletedId(itemId);
       const cleaned = { ...it };
       delete cleaned.isLegacyUnmigrated;
@@ -979,15 +1193,17 @@ export async function restoreBackupData(
   ];
 
   const finalCollectionsMap: Record<string, any[]> = {};
+  const itemsToPushMap: Record<string, any[]> = {};
 
   if (mode === 'replace') {
     for (const pair of collectionKeyPairs) {
       const stamped = sortCollectionData(pair.localKey, stampItems(pair.backupList), schoolId);
       finalCollectionsMap[pair.localKey] = stamped;
+      itemsToPushMap[pair.localKey] = stamped;
       setCloudCollectionData(pair.localKey, stamped, schoolId);
     }
   } else {
-    // Merge mode: preserve existing active Firestore records, add missing IDs from backup
+    // Merge mode: preserve existing active Firestore records, add/merge records from backup
     for (const pair of collectionKeyPairs) {
       const existing = getCloudCollectionData<any>(pair.localKey, schoolId);
       const map = new Map<string, any>();
@@ -998,15 +1214,23 @@ export async function restoreBackupData(
           }
         });
       }
-      stampItems(pair.backupList).forEach((item) => {
+      const incomingStamped = stampItems(pair.backupList);
+      const changedItems: any[] = [];
+      incomingStamped.forEach((item) => {
         if (!item || !item.id) return;
         const rid = String(item.id);
         if (!map.has(rid)) {
           map.set(rid, item);
+        } else {
+          map.set(rid, { ...map.get(rid), ...item });
         }
+        changedItems.push(map.get(rid));
       });
       const merged = sortCollectionData(pair.localKey, Array.from(map.values()), schoolId);
       finalCollectionsMap[pair.localKey] = merged;
+      if (changedItems.length > 0) {
+        itemsToPushMap[pair.localKey] = changedItems;
+      }
       setCloudCollectionData(pair.localKey, merged, schoolId);
     }
   }
@@ -1019,15 +1243,16 @@ export async function restoreBackupData(
     if (!Array.isArray(items)) return;
     const cleanedItems = items
       .filter((raw) => raw && typeof raw === 'object')
-      .map((raw) => {
+      .map((raw, idx) => {
         const copy = { ...raw };
         delete copy._storageKeyTag;
-        const id = String(copy.id || copy.className || `${copy.day || ''}_${copy.className || ''}_${copy.period || ''}`);
+        const id = String(copy.id || copy.className || `${copy.day || ''}_${copy.className || ''}_${copy.period || idx}`);
         return { ...copy, id, schoolId, schoolName };
       });
 
     if (mode === 'replace') {
       finalCollectionsMap[defaultKey] = cleanedItems;
+      itemsToPushMap[defaultKey] = cleanedItems;
       setCloudCollectionData(defaultKey, cleanedItems, schoolId);
       return;
     }
@@ -1040,14 +1265,19 @@ export async function restoreBackupData(
         if (key) map.set(key, it);
       });
     }
+    const changedItems: any[] = [];
     cleanedItems.forEach((it) => {
       const key = String(it.id || it.className || '');
-      if (key && !map.has(key)) {
-        map.set(key, it);
+      if (key) {
+        map.set(key, map.has(key) ? { ...map.get(key), ...it } : it);
+        changedItems.push(map.get(key));
       }
     });
     const merged = Array.from(map.values());
     finalCollectionsMap[defaultKey] = merged;
+    if (changedItems.length > 0) {
+      itemsToPushMap[defaultKey] = changedItems;
+    }
     setCloudCollectionData(defaultKey, merged, schoolId);
   };
 
@@ -1067,11 +1297,13 @@ export async function restoreBackupData(
       if (mode === 'replace') {
         setCloudCollectionData(key, arrVal, schoolId);
         finalCollectionsMap[key] = arrVal;
+        itemsToPushMap[key] = arrVal;
       } else {
         const curr = getCloudCollectionData<any>(key, schoolId);
         if (!Array.isArray(curr) || curr.length === 0) {
           setCloudCollectionData(key, arrVal, schoolId);
           finalCollectionsMap[key] = arrVal;
+          itemsToPushMap[key] = arrVal;
         }
       }
     };
@@ -1086,37 +1318,158 @@ export async function restoreBackupData(
     }
   }
 
-  // Push restored data to Firebase Firestore
+  // Push restored data to Firebase Firestore sequentially in batches of <=400 operations with small delay & per-item try/catch
   let cloudSynced = false;
   let cloudError: string | undefined;
+  let failedCount = 0;
+  const errors: string[] = [];
+
+  const pushEntries = Object.entries(itemsToPushMap).filter(
+    ([, list]) => Array.isArray(list) && (list.length > 0 || mode === 'replace')
+  );
+  const totalItems = pushEntries.reduce((sum, [, list]) => sum + (Array.isArray(list) ? list.length : 0), 0);
+  let processedItems = 0;
+
+  options?.onProgress?.({
+    processed: 0,
+    total: totalItems,
+    currentLabel: 'Menghubungkan ke Firestore...',
+    failedCount: 0,
+  });
+
   try {
     await ensureFirebaseAuth();
     if (s?.schoolConfig) {
-      await registerSchoolToCloud({ ...s.schoolConfig, schoolId }, schoolId);
+      try {
+        await registerSchoolToCloud({ ...s.schoolConfig, schoolId }, schoolId);
+      } catch (cfgErr: any) {
+        errors.push(`Pengaturan sekolah: ${cfgErr?.message || String(cfgErr)}`);
+      }
     }
 
-    const pushResults = await Promise.all(
-      Object.entries(finalCollectionsMap).map(async ([localKey, list]) => {
-        const isWipe = mode === 'replace' && Array.isArray(list) && list.length === 0;
-        return pushCollectionToFirestore(localKey, list, schoolId, isWipe, {
-          stampMissingSchoolId: true,
-          bypassCache: true,
-        });
-      })
-    );
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
 
-    const anyFailed = pushResults.find((r) => !r.success);
-    if (anyFailed) {
-      cloudError = anyFailed.error || 'Sebagian koleksi gagal disinkronkan ke Cloud.';
-    } else {
+    for (const [localKey, list] of pushEntries) {
+      const label = COLLECTION_LABEL_MAP[localKey] || localKey;
+      const colName = SYNC_MAP[localKey] || localKey;
+
+      try {
+        if (mode === 'replace' && list.length === 0) {
+          options?.onProgress?.({
+            processed: processedItems,
+            total: totalItems,
+            currentLabel: `Membersihkan ${label}...`,
+            failedCount,
+          });
+          const wipeRes = await pushCollectionToFirestore(localKey, [], schoolId, true, {
+            stampMissingSchoolId: true,
+            bypassCache: true,
+          });
+          if (!wipeRes.success && wipeRes.error) {
+            errors.push(`${label}: ${wipeRes.error}`);
+          }
+          continue;
+        }
+
+        const canonicalRoots = getCanonicalRootCollections(colName);
+        const opsPerItem = 1 + canonicalRoots.length;
+        const maxItemsPerBatch = Math.max(1, Math.min(400, Math.floor(400 / opsPerItem)));
+
+        for (let i = 0; i < list.length; i += maxItemsPerBatch) {
+          const chunk = list.slice(i, i + maxItemsPerBatch);
+          options?.onProgress?.({
+            processed: processedItems,
+            total: totalItems,
+            currentLabel: `Mengunggah ${label}...`,
+            failedCount,
+          });
+
+          const preparedChunk: Array<{ itemId: string; payload: Record<string, any> }> = [];
+          for (const rawItem of chunk) {
+            if (!rawItem || !rawItem.id) continue;
+            const itemId = String(rawItem.id).trim();
+            if (!itemId) continue;
+            const payloadObj = stripUndefinedDeep({
+              ...rawItem,
+              id: itemId,
+              isDeleted: false,
+              schoolId,
+              sekolahId: rawItem.sekolahId || schoolId,
+              schoolName: rawItem.schoolName || schoolName,
+              namaSekolah: rawItem.namaSekolah || schoolName,
+              createdAt: rawItem.createdAt || nowIso,
+              updatedAt: nowIso,
+              _updatedAt: nowMs,
+              _version: Number(rawItem._version || 0) > 0 ? Number(rawItem._version) : 1,
+            });
+            preparedChunk.push({ itemId, payload: payloadObj });
+          }
+
+          if (preparedChunk.length > 0) {
+            try {
+              const batch = writeBatch(db);
+              for (const entry of preparedChunk) {
+                batch.set(getSchoolDocRef(colName, entry.itemId, schoolId), entry.payload, { merge: true });
+                for (const rootCol of canonicalRoots) {
+                  batch.set(doc(db, rootCol, entry.itemId), entry.payload, { merge: true });
+                }
+              }
+              await batch.commit();
+            } catch (batchErr: any) {
+              // Batch failed: fall back to per-document try/catch so valid items still persist
+              for (const entry of preparedChunk) {
+                try {
+                  await setDoc(getSchoolDocRef(colName, entry.itemId, schoolId), entry.payload, { merge: true });
+                  for (const rootCol of canonicalRoots) {
+                    await setDoc(doc(db, rootCol, entry.itemId), entry.payload, { merge: true });
+                  }
+                } catch (itemErr: any) {
+                  failedCount++;
+                  const errMsg = itemErr?.code ? `${itemErr.code}: ${itemErr.message}` : (itemErr?.message || String(itemErr));
+                  if (errors.length < 15) {
+                    errors.push(`${label} (${entry.itemId}): ${errMsg}`);
+                  }
+                }
+              }
+              if (failedCount === 0 && batchErr) {
+                // Batch rejected for unknown reason even though items fell back
+                console.warn(`Batch fallback executed for ${label}:`, batchErr);
+              }
+            }
+          }
+
+          processedItems += chunk.length;
+          options?.onProgress?.({
+            processed: processedItems,
+            total: totalItems,
+            currentLabel: `Mengunggah ${label}...`,
+            failedCount,
+          });
+
+          // Small delay between 400-op batches to keep browser UI responsive
+          await new Promise((resolve) => setTimeout(resolve, 45));
+        }
+      } catch (colErr: any) {
+        failedCount += list.length;
+        processedItems += list.length;
+        const msg = colErr?.code ? `${colErr.code}: ${colErr.message}` : (colErr?.message || String(colErr));
+        errors.push(`${label}: ${msg}`);
+      }
+    }
+
+    if (errors.length === 0 && failedCount === 0) {
       cloudSynced = true;
       markCloudSyncCompleted(schoolId);
+    } else {
+      cloudError = errors[0] || `${failedCount} data gagal diunggah ke Firestore`;
     }
   } catch (err: any) {
-    cloudError = err?.message || String(err);
+    cloudError = err?.code ? `${err.code}: ${err.message}` : (err?.message || String(err));
+    errors.push(cloudError);
   }
 
-  // Dispatch realtime update events to all React views
+  // Dispatch realtime update events to all React views & pull latest Firestore snapshot
   if (typeof window !== 'undefined') {
     Object.entries(finalCollectionsMap).forEach(([key, data]) => {
       window.dispatchEvent(new CustomEvent('bk_realtime_sync', { detail: { type: 'sync', key, data, schoolId } }));
@@ -1125,6 +1478,12 @@ export async function restoreBackupData(
     window.dispatchEvent(new Event('bk_violation_rules_changed'));
     window.dispatchEvent(new Event('bk_school_config_updated'));
     window.dispatchEvent(new Event('storage'));
+  }
+
+  try {
+    await forceFullCloudSync();
+  } catch {
+    // Non-blocking refresh
   }
 
   const restoredCounts = computeCounts({
@@ -1149,14 +1508,16 @@ export async function restoreBackupData(
     counselors: finalCollectionsMap['bk_counselors'] || [],
   });
 
-  const actionWord = mode === 'replace' ? 'Berhasil memulihkan (Ganti Total)' : 'Berhasil menggabungkan';
+  const summaryText = `Restore berhasil: ${c.students.length} siswa, ${c.violations.length} pelanggaran, ${c.services.length} layanan`;
   return {
-    success: true,
+    success: failedCount < totalItems || totalItems === 0,
     mode,
     restoredCounts,
     cloudSynced,
     cloudError,
-    summaryText: buildBackupSummaryText(restoredCounts, actionWord),
+    failedCount,
+    errors,
+    summaryText,
   };
 }
 

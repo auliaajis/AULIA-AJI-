@@ -52,6 +52,7 @@ import {
   exportArchiveViolationsAndServicesExcel,
   exportArchiveViolationsAndServicesCSV,
   parseBackupFilePreview,
+  readJsonFileAsync,
   restoreBackupData,
   syncAllLocalDataToFirestore,
   hasCompletedLegacyFirestoreMigration,
@@ -61,6 +62,7 @@ import {
   BackupDownloadResult,
   BackupPreviewResult,
   RestoreExecutionResult,
+  RestoreProgressInfo,
   LegacyMigrationResult,
 } from '../utils/backupRestore';
 import { fixMissingSchoolId, mergeAuthenticStudentsPool, restoreOriginalUserData } from '../utils/multiSchoolMigration';
@@ -114,9 +116,12 @@ export default function BackupRestoreView({
 
   const [selectedFileName, setSelectedFileName] = useState<string>('');
   const [selectedFileSize, setSelectedFileSize] = useState<string>('');
+  const [isReadingFile, setIsReadingFile] = useState(false);
   const [restorePreview, setRestorePreview] = useState<BackupPreviewResult | null>(null);
   const [restoreMode, setRestoreMode] = useState<'merge' | 'replace'>('merge');
   const [isRestoring, setIsRestoring] = useState(false);
+  const [restoreProgress, setRestoreProgress] = useState<RestoreProgressInfo | null>(null);
+  const [restoreErrorMsg, setRestoreErrorMsg] = useState<string | null>(null);
   const [restoreResult, setRestoreResult] = useState<RestoreExecutionResult | null>(null);
   const [showReplaceConfirmModal, setShowReplaceConfirmModal] = useState(false);
   const [confirmYaInput, setConfirmYaInput] = useState('');
@@ -484,23 +489,32 @@ export default function BackupRestoreView({
     const file = e.target.files?.[0];
     if (!file) return;
 
+    setIsReadingFile(true);
+    setRestoreErrorMsg(null);
+    setRestorePreview(null);
     setRestoreResult(null);
+    setRestoreProgress(null);
     setSelectedFileName(file.name);
     setSelectedFileSize(formatFileSize(file.size));
 
     try {
-      const text = await file.text();
+      const text = await readJsonFileAsync(file);
       const preview = parseBackupFilePreview(text);
       setRestorePreview(preview);
       setRestoreMode('merge');
       if (!preview.valid) {
-        showToast(preview.error || 'File backup tidak valid.', 'error');
+        const msg = preview.error || 'File JSON tidak valid';
+        setRestoreErrorMsg(msg);
+        showToast(msg, 'error');
       } else {
         showToast('File backup siap dipulihkan. Periksa preview isi file di bawah.', 'info');
       }
     } catch (err: any) {
-      showToast(`Gagal membaca file: ${err?.message || String(err)}`, 'error');
+      const msg = err?.message || 'File JSON tidak valid';
+      setRestoreErrorMsg(msg);
+      showToast(msg, 'error');
     } finally {
+      setIsReadingFile(false);
       e.target.value = '';
     }
   };
@@ -508,23 +522,36 @@ export default function BackupRestoreView({
   const executeRestore = async (modeToRun: 'merge' | 'replace') => {
     if (!restorePreview?.valid || !restorePreview.payload) return;
     setIsRestoring(true);
+    setRestoreErrorMsg(null);
+    setRestoreResult(null);
     setShowReplaceConfirmModal(false);
     setConfirmYaInput('');
+    setRestoreProgress({
+      processed: 0,
+      total: restorePreview.counts.totalRecords,
+      currentLabel: 'Memulai pemulihan data...',
+      failedCount: 0,
+    });
 
     try {
-      const res = await restoreBackupData(restorePreview.payload, modeToRun, activeCounselor);
+      const res = await restoreBackupData(restorePreview.payload, modeToRun, activeCounselor, {
+        onProgress: (progress) => setRestoreProgress(progress),
+      });
       setRestoreResult(res);
       setRefreshTick((t) => t + 1);
       setCloudInfo(getLastCloudSyncInfo(schoolId));
       if (onDataRestored) {
         onDataRestored();
       }
-      showToast('Restore data berhasil! Memuat ulang aplikasi agar seluruh menu terbarui...', 'success');
-      setTimeout(() => {
-        window.location.reload();
-      }, 1700);
+      if (res.failedCount > 0 || !res.cloudSynced) {
+        showToast(res.summaryText, 'warning');
+      } else {
+        showToast(res.summaryText, 'success');
+      }
     } catch (err: any) {
-      showToast(`Gagal memulihkan data: ${err?.message || String(err)}`, 'error');
+      const errMsg = `Gagal memulihkan data: ${err?.message || String(err)}`;
+      setRestoreErrorMsg(errMsg);
+      showToast(errMsg, 'error');
     } finally {
       setIsRestoring(false);
     }
@@ -1367,13 +1394,75 @@ export default function BackupRestoreView({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                disabled={isRestoring}
-                className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#0b1c30] hover:bg-[#18314f] text-white text-xs sm:text-sm font-extrabold shadow-xs transition-all cursor-pointer shrink-0"
+                disabled={isRestoring || isReadingFile}
+                className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#0b1c30] hover:bg-[#18314f] disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold shadow-xs transition-all cursor-pointer shrink-0"
               >
-                <FileJson className="w-4 h-4" />
-                <span>Restore dari File JSON</span>
+                {isReadingFile || isRestoring ? (
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                ) : (
+                  <FileJson className="w-4 h-4" />
+                )}
+                <span>
+                  {isReadingFile
+                    ? 'Membaca File JSON...'
+                    : isRestoring
+                    ? 'Memulihkan data...'
+                    : 'Restore dari File JSON'}
+                </span>
               </button>
             </div>
+
+            {(isReadingFile || isRestoring) && (
+              <div className="p-4 rounded-xl bg-teal-50 border border-teal-200 text-[#0b1c30] space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold text-[#00685f]">
+                    <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
+                    <span>
+                      {isReadingFile
+                        ? 'Membaca & memvalidasi file JSON...'
+                        : 'Memulihkan data...'}
+                    </span>
+                  </div>
+                  {isRestoring && restoreProgress && (
+                    <span className="text-xs font-extrabold tabular-nums text-[#00685f]">
+                      {restoreProgress.processed} / {restoreProgress.total} data
+                    </span>
+                  )}
+                </div>
+                {isRestoring && restoreProgress && (
+                  <>
+                    <div className="w-full h-2 bg-teal-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-[#00685f] transition-all duration-200"
+                        style={{
+                          width: `${
+                            restoreProgress.total > 0
+                              ? Math.min(100, Math.round((restoreProgress.processed / restoreProgress.total) * 100))
+                              : 100
+                          }%`,
+                        }}
+                      />
+                    </div>
+                    <p className="text-[11px] font-semibold text-[#3d4947]">
+                      Sedang memproses: {restoreProgress.currentLabel}
+                      {restoreProgress.failedCount > 0
+                        ? ` (${restoreProgress.failedCount} gagal dilewati)`
+                        : ''}
+                    </p>
+                  </>
+                )}
+              </div>
+            )}
+
+            {restoreErrorMsg && !isReadingFile && !isRestoring && (
+              <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-900 flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                <div className="text-xs space-y-0.5">
+                  <p className="font-extrabold">Gagal Memproses Restore JSON</p>
+                  <p>{restoreErrorMsg}</p>
+                </div>
+              </div>
+            )}
 
             {restorePreview && (
               <div
@@ -1550,17 +1639,41 @@ export default function BackupRestoreView({
             )}
 
             {restoreResult && (
-              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 space-y-1.5">
+              <div
+                className={`p-4 rounded-xl border space-y-1.5 ${
+                  restoreResult.failedCount > 0 || !restoreResult.cloudSynced
+                    ? 'bg-amber-50 border-amber-200 text-amber-900'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                }`}
+              >
                 <div className="flex items-center gap-2 font-extrabold text-sm">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>Restore Data Berhasil</span>
+                  {restoreResult.failedCount > 0 || !restoreResult.cloudSynced ? (
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  )}
+                  <span>
+                    {restoreResult.failedCount > 0
+                      ? 'Restore Selesai dengan Sebagian Peringatan'
+                      : 'Restore Data Berhasil'}
+                  </span>
                 </div>
                 <p className="text-xs sm:text-sm font-semibold">{restoreResult.summaryText}</p>
-                <p className="text-xs text-emerald-800">
+                <p className="text-xs">
                   {restoreResult.cloudSynced
-                    ? 'Data telah tersimpan di cache lokal & disinkronkan ke Firebase Firestore. Memuat ulang halaman...'
-                    : `Data telah dipulihkan di aplikasi. Catatan Cloud: ${restoreResult.cloudError || 'Menunggu koneksi'}. Memuat ulang halaman...`}
+                    ? 'Data telah tersimpan di cache lokal & disinkronkan ke Firebase Firestore. Tampilan data otomatis diperbarui.'
+                    : `Data dipulihkan di cache lokal. Catatan Cloud: ${restoreResult.cloudError || 'Sebagian gagal dikirim ke Firestore'}.`}
                 </p>
+                {restoreResult.errors.length > 0 && (
+                  <div className="pt-1.5 mt-1.5 border-t border-amber-200/80 text-[11px] space-y-0.5">
+                    <p className="font-bold">Detail error ({restoreResult.failedCount} item):</p>
+                    {restoreResult.errors.slice(0, 5).map((e, idx) => (
+                      <p key={idx} className="font-mono break-all">
+                        • {e}
+                      </p>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>

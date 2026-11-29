@@ -22,7 +22,12 @@ import { restoreOriginalUserData } from '../utils/multiSchoolMigration';
 import { isAdministrator } from '../utils/accessControl';
 import {
   exportArchiveViolationsAndServicesExcel,
-  exportArchiveViolationsAndServicesCSV
+  exportArchiveViolationsAndServicesCSV,
+  readJsonFileAsync,
+  parseBackupFilePreview,
+  restoreBackupData,
+  BackupPreviewResult,
+  RestoreProgressInfo,
 } from '../utils/backupRestore';
 import { 
   updateAccountRequestInCloud, 
@@ -464,7 +469,16 @@ export default function PengaturanView({
   });
 
   const [importingData, setImportingData] = useState<any | null>(null);
+  const [importPreview, setImportPreview] = useState<BackupPreviewResult | null>(null);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [isReadingImportFile, setIsReadingImportFile] = useState(false);
+  const [isRestoringImport, setIsRestoringImport] = useState(false);
+  const [importProgress, setImportProgress] = useState<RestoreProgressInfo | null>(null);
+  const [importStatusBanner, setImportStatusBanner] = useState<{
+    type: 'loading' | 'success' | 'warning' | 'error';
+    text: string;
+    details?: string[];
+  } | null>(null);
 
   // Security Access Control settings states
   const [requireLogin, setRequireLogin] = useState<boolean>(() => {
@@ -850,117 +864,97 @@ export default function PengaturanView({
     }
   };
 
-  const handleImportDatabase = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImportDatabase = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      try {
-        const parsed = JSON.parse(event.target?.result as string);
-        if (typeof parsed !== 'object' || parsed === null) {
-          throw new Error('Format berkas backup tidak valid.');
-        }
-        setImportingData(parsed);
-        setShowImportModal(true);
-      } catch (err) {
-        alert('Gagal memproses berkas backup. Pastikan berkas berformat JSON cadangan yang benar. Error: ' + err);
+    setIsReadingImportFile(true);
+    setImportProgress(null);
+    setImportPreview(null);
+    setImportingData(null);
+    setImportStatusBanner({
+      type: 'loading',
+      text: `Memulihkan data... Membaca & memvalidasi file "${file.name}"`,
+    });
+
+    try {
+      const rawText = await readJsonFileAsync(file);
+      const preview = parseBackupFilePreview(rawText);
+      if (!preview.valid || !preview.payload) {
+        const msg = preview.error || 'File JSON tidak valid';
+        setImportStatusBanner({ type: 'error', text: msg });
+        showToast(msg, 'error');
+        return;
       }
-    };
-    reader.readAsText(file);
-    // Reset file input value
-    e.target.value = '';
+
+      setImportPreview(preview);
+      setImportingData(preview.payload);
+      setImportStatusBanner(null);
+      setShowImportModal(true);
+    } catch (err: any) {
+      const msg = err?.message || 'File JSON tidak valid';
+      setImportStatusBanner({ type: 'error', text: msg });
+      showToast(msg, 'error');
+    } finally {
+      setIsReadingImportFile(false);
+      e.target.value = '';
+    }
+  };
+
+  const executeImportRestore = async (mode: 'merge' | 'replace') => {
+    if (!importPreview?.valid || !importPreview.payload) return;
+
+    setIsRestoringImport(true);
+    setImportProgress({
+      processed: 0,
+      total: importPreview.counts.totalRecords,
+      currentLabel: 'Memulai pemulihan data ke Firestore...',
+      failedCount: 0,
+    });
+    setImportStatusBanner({
+      type: 'loading',
+      text: 'Memulihkan data...',
+    });
+
+    try {
+      const res = await restoreBackupData(importPreview.payload, mode, activeCounselor, {
+        onProgress: (progress) => setImportProgress(progress),
+      });
+
+      setShowImportModal(false);
+      setImportingData(null);
+      setImportPreview(null);
+
+      const bannerType =
+        res.failedCount > 0 || !res.cloudSynced ? 'warning' : 'success';
+
+      setImportStatusBanner({
+        type: bannerType,
+        text: res.summaryText,
+        details: [
+          res.cloudSynced
+            ? 'Data telah disimpan ke Cloud Firestore dan tampilan aplikasi otomatis diperbarui.'
+            : `Sebagian/semua data dipulihkan lokal. Catatan Cloud: ${res.cloudError || 'Gagal sinkron ke Firestore'}.`,
+          ...res.errors.slice(0, 5),
+        ],
+      });
+
+      showToast(res.summaryText, bannerType === 'warning' ? 'warning' : 'success');
+    } catch (err: any) {
+      const msg = `Gagal memulihkan data: ${err?.message || String(err)}`;
+      setImportStatusBanner({ type: 'error', text: msg });
+      showToast(msg, 'error');
+    } finally {
+      setIsRestoringImport(false);
+    }
   };
 
   const handleApplyMergeImport = () => {
-    if (!importingData) return;
-
-    try {
-      const arrayKeys = [
-        'bk_students',
-        'bk_violations',
-        'bk_services',
-        'bk_logs',
-        'bk_attendance_history',
-        'bk_parent_summons',
-        'bk_daily_journals',
-        'bk_home_visits'
-      ];
-
-      Object.entries(importingData).forEach(([key, value]) => {
-        if (value === null || typeof value !== 'string') return;
-
-        // Determine if this key should be handled as isolated
-        const baseKey = arrayKeys.find(ak => key === ak || key.startsWith(`${ak}_`));
-
-        if (baseKey) {
-          // It is a JSON array that we can merge safely
-          try {
-            const currentLocalRaw = localStorage.getItem(key) || '[]';
-            const currentLocalArr = JSON.parse(currentLocalRaw);
-            const importedArr = JSON.parse(value);
-
-            if (Array.isArray(currentLocalArr) && Array.isArray(importedArr)) {
-              // Merge based on 'id' key
-              const mergedMap = new Map();
-              currentLocalArr.forEach(item => {
-                if (item && item.id) mergedMap.set(item.id, item);
-              });
-
-              importedArr.forEach(item => {
-                if (item && item.id) {
-                  // If it already exists, merge fields to prevent data loss, otherwise append
-                  const existing = mergedMap.get(item.id);
-                  if (existing) {
-                    mergedMap.set(item.id, { ...existing, ...item });
-                  } else {
-                    mergedMap.set(item.id, item);
-                  }
-                }
-              });
-
-              const mergedResult = Array.from(mergedMap.values());
-              localStorage.setItem(key, JSON.stringify(mergedResult));
-            } else {
-              // Fallback to direct overwrite if not standard array
-              localStorage.setItem(key, value);
-            }
-          } catch (e) {
-            // Fallback to direct overwrite on parse failure
-            localStorage.setItem(key, value);
-          }
-        } else {
-          // Configuration or scalar keys: we overwrite to keep synchronized
-          localStorage.setItem(key, value);
-        }
-      });
-
-      alert('🎉 SUKSES GABUNGKAN DATA Cadangan!\n\nSemua data dari berkas cadangan telah sukses digabungkan dengan database lokal Anda saat ini secara aman tanpa menghapus catatan awal.');
-      setShowImportModal(false);
-      setImportingData(null);
-      window.location.reload();
-    } catch (err) {
-      alert('Gagal menggabungkan database: ' + err);
-    }
+    void executeImportRestore('merge');
   };
 
   const handleApplyOverwriteImport = () => {
-    if (!importingData) return;
-
-    try {
-      Object.entries(importingData).forEach(([key, value]) => {
-        if (value !== null && typeof value === 'string') {
-          localStorage.setItem(key, value);
-        }
-      });
-
-      alert('🎉 SUKSES TULIS ULANG DATABASE!\n\nSeluruh database saat ini telah ditimpa penuh dengan isi berkas cadangan.');
-      setShowImportModal(false);
-      setImportingData(null);
-      window.location.reload();
-    } catch (err) {
-      alert('Gagal memulihkan database: ' + err);
-    }
+    void executeImportRestore('replace');
   };
 
   const handleRestoreAuliaData = () => {
@@ -3205,17 +3199,81 @@ export default function PengaturanView({
                 <span>Ekspor Arsip ke CSV</span>
               </button>
               
-              <label className="inline-flex items-center gap-1.5 px-4.5 py-2.5 border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-xl text-xs font-bold transition-all cursor-pointer shadow-xs active:scale-97">
-                <Upload className="w-4 h-4 text-gray-500" />
-                <span>Pulihkan dari File (Import JSON)</span>
+              <label
+                className={`inline-flex items-center gap-1.5 px-4.5 py-2.5 border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-xl text-xs font-bold transition-all shadow-xs active:scale-97 ${
+                  isReadingImportFile || isRestoringImport
+                    ? 'opacity-60 pointer-events-none'
+                    : 'cursor-pointer'
+                }`}
+              >
+                {isReadingImportFile || isRestoringImport ? (
+                  <RefreshCw className="w-4 h-4 text-[#00685f] animate-spin" />
+                ) : (
+                  <Upload className="w-4 h-4 text-gray-500" />
+                )}
+                <span>
+                  {isReadingImportFile
+                    ? 'Membaca JSON...'
+                    : isRestoringImport
+                    ? 'Memulihkan data...'
+                    : 'Pulihkan dari File (Import JSON)'}
+                </span>
                 <input
                   type="file"
-                  accept=".json"
+                  accept=".json,application/json"
+                  disabled={isReadingImportFile || isRestoringImport}
                   onChange={handleImportDatabase}
                   className="hidden"
                 />
               </label>
             </div>
+
+            {importStatusBanner && (
+              <div
+                className={`p-3.5 rounded-xl border text-xs space-y-1 ${
+                  importStatusBanner.type === 'loading'
+                    ? 'bg-teal-50 border-teal-200 text-[#00685f]'
+                    : importStatusBanner.type === 'success'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : importStatusBanner.type === 'warning'
+                    ? 'bg-amber-50 border-amber-200 text-amber-900'
+                    : 'bg-red-50 border-red-200 text-red-900'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 font-extrabold">
+                  <div className="flex items-center gap-2">
+                    {importStatusBanner.type === 'loading' ? (
+                      <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
+                    ) : importStatusBanner.type === 'success' ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 shrink-0" />
+                    )}
+                    <span>{importStatusBanner.text}</span>
+                  </div>
+                  {importStatusBanner.type === 'loading' && importProgress && (
+                    <span className="tabular-nums">
+                      {importProgress.processed} / {importProgress.total}
+                    </span>
+                  )}
+                </div>
+                {importStatusBanner.type === 'loading' && importProgress && (
+                  <p className="text-[11px] font-semibold">
+                    Sedang memproses: {importProgress.currentLabel}
+                  </p>
+                )}
+                {importStatusBanner.details && importStatusBanner.details.length > 0 && (
+                  <div className="space-y-0.5 pt-0.5">
+                    {importStatusBanner.details.map((d, idx) => (
+                      <p key={idx} className="text-[11px]">
+                        {d}
+                      </p>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             <p className="text-[11px] text-[#3d4947]/75">
               Tombol <strong>Ekspor Arsip ke Excel / CSV</strong> mengekspor seluruh catatan <strong>violations</strong> (riwayat lama &amp; rujukan piket) beserta <strong>services</strong> (layanan BK) untuk arsip sekolah.
             </p>
@@ -4479,7 +4537,7 @@ export default function PengaturanView({
       {/* Import Choice Modal */}
       {showImportModal && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl p-6 max-w-lg w-full shadow-2xl border border-gray-100 space-y-6 animate-in zoom-in-95 duration-200">
+          <div className="bg-white rounded-3xl p-6 max-w-lg w-full shadow-2xl border border-gray-100 space-y-5 animate-in zoom-in-95 duration-200">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 bg-[#6b38d4]/10 rounded-full flex items-center justify-center shrink-0 text-[#6b38d4]">
                 <Database className="w-5 h-5" />
@@ -4489,17 +4547,50 @@ export default function PengaturanView({
                   Opsi Pemulihan Database Cerdas
                 </h4>
                 <p className="text-[11px] text-gray-500 font-medium">
-                  Kami mendeteksi file cadangan database Anda. Silakan pilih metode pemulihan yang paling aman untuk kolaborasi multi-user:
+                  {importPreview
+                    ? `Terdeteksi ${importPreview.counts.students} siswa, ${importPreview.counts.violations} pelanggaran, ${importPreview.counts.services} layanan (${importPreview.counts.totalRecords} total data).`
+                    : 'Kami mendeteksi file cadangan database Anda. Silakan pilih metode pemulihan:'}
                 </p>
               </div>
             </div>
+
+            {isRestoringImport && importProgress && (
+              <div className="p-3.5 rounded-xl bg-teal-50 border border-teal-200 space-y-2">
+                <div className="flex items-center justify-between text-xs font-extrabold text-[#00685f]">
+                  <span className="flex items-center gap-2">
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    Memulihkan data...
+                  </span>
+                  <span className="tabular-nums">
+                    {importProgress.processed} / {importProgress.total}
+                  </span>
+                </div>
+                <div className="w-full h-2 bg-teal-100 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-[#00685f] transition-all duration-200"
+                    style={{
+                      width: `${
+                        importProgress.total > 0
+                          ? Math.min(100, Math.round((importProgress.processed / importProgress.total) * 100))
+                          : 100
+                      }%`,
+                    }}
+                  />
+                </div>
+                <p className="text-[11px] font-semibold text-[#3d4947]">
+                  {importProgress.currentLabel}
+                  {importProgress.failedCount > 0 ? ` (${importProgress.failedCount} gagal)` : ''}
+                </p>
+              </div>
+            )}
 
             <div className="space-y-3">
               {/* Option 1: Safe Merge (Recommended) */}
               <button
                 type="button"
+                disabled={isRestoringImport}
                 onClick={handleApplyMergeImport}
-                className="w-full text-left p-4 bg-gradient-to-r from-emerald-50/50 to-teal-50/30 hover:from-emerald-50 hover:to-teal-50 rounded-2xl border border-emerald-200 hover:border-emerald-300 transition-all flex gap-3.5 cursor-pointer items-start active:scale-99"
+                className="w-full text-left p-4 bg-gradient-to-r from-emerald-50/50 to-teal-50/30 hover:from-emerald-50 hover:to-teal-50 disabled:opacity-60 rounded-2xl border border-emerald-200 hover:border-emerald-300 transition-all flex gap-3.5 cursor-pointer items-start active:scale-99"
               >
                 <CheckCircle2 className="w-5 h-5 mt-0.5 text-emerald-600 shrink-0" />
                 <div className="space-y-0.5">
@@ -4508,7 +4599,7 @@ export default function PengaturanView({
                     <span className="bg-emerald-600 text-white text-[8px] font-black px-2 py-0.2 rounded-full uppercase tracking-wider">Sangat Aman</span>
                   </div>
                   <p className="text-[11px] text-gray-600 leading-relaxed font-semibold">
-                    Data siswa, pelanggaran, bimbingan, dan rekam jurnal baru dari file akan digabungkan secara cerdas berdasarkan ID unik. <strong className="text-emerald-700 font-bold">Tidak ada data Anda saat ini yang akan terhapus atau hilang!</strong>
+                    Data siswa, pelanggaran, bimbingan, dan rekam jurnal baru dari file akan digabungkan ke Firestore berdasarkan ID unik. <strong className="text-emerald-700 font-bold">Tidak ada data Anda saat ini yang akan terhapus atau hilang!</strong>
                   </p>
                 </div>
               </button>
@@ -4516,8 +4607,9 @@ export default function PengaturanView({
               {/* Option 2: Full Overwrite */}
               <button
                 type="button"
+                disabled={isRestoringImport}
                 onClick={handleApplyOverwriteImport}
-                className="w-full text-left p-4 bg-red-50/10 hover:bg-red-50/40 rounded-2xl border border-red-200 hover:border-red-300 transition-all flex gap-3.5 cursor-pointer items-start active:scale-99"
+                className="w-full text-left p-4 bg-red-50/10 hover:bg-red-50/40 disabled:opacity-60 rounded-2xl border border-red-200 hover:border-red-300 transition-all flex gap-3.5 cursor-pointer items-start active:scale-99"
               >
                 <AlertTriangle className="w-5 h-5 mt-0.5 text-[#ba1a1a] shrink-0" />
                 <div className="space-y-0.5">
@@ -4526,7 +4618,7 @@ export default function PengaturanView({
                     <span className="bg-red-100 text-red-700 text-[8px] font-extrabold px-2 py-0.2 rounded-full uppercase tracking-wider">Hapus Data Awal</span>
                   </div>
                   <p className="text-[11px] text-gray-500 leading-relaxed">
-                    Menghapus seluruh database lokal Anda saat ini pada perangkat ini dan menggantinya 100% dengan isi dari berkas cadangan ini. Gunakan hanya jika Anda ingin mereset total isi data.
+                    Mengganti seluruh data saat ini dengan isi dari berkas cadangan ini dan menyinkronkannya ke Firestore. Gunakan hanya jika Anda ingin mereset total isi data.
                   </p>
                 </div>
               </button>
@@ -4535,11 +4627,13 @@ export default function PengaturanView({
             <div className="flex justify-end gap-2 border-t border-gray-100 pt-4">
               <button
                 type="button"
+                disabled={isRestoringImport}
                 onClick={() => {
                   setShowImportModal(false);
                   setImportingData(null);
+                  setImportPreview(null);
                 }}
-                className="px-4 py-2 text-xs font-bold text-gray-500 hover:bg-gray-100 rounded-xl transition-all cursor-pointer"
+                className="px-4 py-2 text-xs font-bold text-gray-500 hover:bg-gray-100 disabled:opacity-50 rounded-xl transition-all cursor-pointer"
               >
                 Batal Pemulihan
               </button>
