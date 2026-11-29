@@ -371,26 +371,7 @@ export async function deduplicateAndPurgeAllData(targetSchoolId?: string): Promi
   saveSchoolData('bk_services', finalCleanServices, schoolId);
   saveSchoolData('bk_counseling', finalCleanServices, schoolId);
 
-  // 4. Pastikan Akun Bapak Aulia Aji Sasongko diatur khusus KELAS 8 (8A-8G)
-  if (isCanonical) {
-    const localCounselors = loadSchoolData<Counselor[]>('bk_counselors', [], schoolId);
-    if (Array.isArray(localCounselors)) {
-      const updatedCounselors = localCounselors.map(c => {
-        const isAulia = c.id === 'c1' || c.username === 'aulia' || (c.name && c.name.toLowerCase().includes('aulia')) || (c.email && c.email.includes('auliasasongko'));
-        if (isAulia) {
-          return {
-            ...c,
-            role: 'Koordinator BK & Guru Pembimbing Kelas 8',
-            allowedClasses: ['8A', '8B', '8C', '8D', '8E', '8F', '8G'],
-            schoolId,
-            schoolName: 'SMP N 2 Susukan'
-          };
-        }
-        return c;
-      });
-      saveSchoolData('bk_counselors', updatedCounselors, schoolId);
-    }
-  }
+  // 4. Counselors stay untouched during data cleanup (no hardcoded credential overrides)
 
   // 5. Broadcast perubahan ke seluruh tab dan komponen aktif
   broadcastRealtimeChange({

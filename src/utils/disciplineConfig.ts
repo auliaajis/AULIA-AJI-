@@ -19,7 +19,7 @@ export const DEFAULT_DISCIPLINE_CONFIG: DisciplineConfig = {
   minAlpaCount: 1,
   minViolationPoints: 1,
   letterNumberPrefix: 'SP/SMPN2SSK',
-  defaultCounselorName: 'Aulia Aji Sasongko, S.Pd.',
+  defaultCounselorName: 'Guru Pembimbing BK',
   defaultWitnessTitle: 'Wali Kelas / Pembina Kedisiplinan',
   autoScrollOnSelect: true,
   showAiBanner: true,

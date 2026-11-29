@@ -7,6 +7,7 @@
       "properties": {
         "id": { "type": "string" },
         "schoolId": { "type": "string" },
+        "schoolCode": { "type": "string" },
         "schoolName": { "type": "string" },
         "schoolAddress": { "type": "string" },
         "npsn": { "type": "string" },
@@ -17,23 +18,32 @@
         "createdAt": { "type": "string" },
         "updatedAt": { "type": "string" }
       },
-      "required": ["schoolId", "schoolName"]
+      "required": ["schoolId", "schoolCode", "schoolName"]
     },
     "users": {
       "title": "Pengguna / Guru BK",
-      "description": "Akun dan profil guru BK sekolah",
+      "description": "Akun dan profil guru BK sekolah dengan persetujuan Admin",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
+        "uid": { "type": "string" },
         "name": { "type": "string" },
         "role": { "type": "string" },
+        "jabatan": { "type": "string" },
         "nip": { "type": "string" },
         "email": { "type": "string" },
+        "phone": { "type": "string" },
         "username": { "type": "string" },
+        "allowedClasses": { "type": "array" },
+        "status": { "type": "string" },
+        "isApproved": { "type": "boolean" },
+        "isBlocked": { "type": "boolean" },
         "schoolId": { "type": "string" },
-        "schoolName": { "type": "string" }
+        "schoolName": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "approvedAt": { "type": "string" }
       },
-      "required": ["schoolId", "schoolName"]
+      "required": ["uid", "email", "role", "status", "isApproved", "schoolId", "schoolName"]
     },
     "students": {
       "title": "Data Siswa",
@@ -110,6 +120,8 @@
         "proofPhotoUrl": { "type": "string", "maxLength": 500000 },
         "proofPhotoName": { "type": "string", "maxLength": 150 },
         "schoolId": { "type": "string" },
+        "schoolCode": { "type": "string" },
+        "canonicalSchoolId": { "type": "string" },
         "schoolName": { "type": "string" },
         "migratedAt": { "type": "string" },
         "isDeleted": { "type": "boolean" },

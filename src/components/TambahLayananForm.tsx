@@ -71,8 +71,8 @@ import {
 import { showToast } from '../utils/toast';
 import { generateServicePDF, downloadHomeVisitPDF } from '../utils/pdfGenerator';
 import { formatCardDateTime, formatCardDate, formatCardTime, formatTanggalIndonesia } from '../utils/dateFormatter';
-import { getCloudCollectionData, setCloudCollectionData, saveToFirestore, broadcastRealtimeChange } from '../utils/firestoreSync';
-import { getActiveSchoolId } from '../utils/schoolConfig';
+import { getCloudCollectionData, setCloudCollectionData, saveToFirestore, broadcastRealtimeChange, auth } from '../utils/firestoreSync';
+import { getActiveSchoolId, getSchoolConfig } from '../utils/schoolConfig';
 import {
   StandardBlokAIdentitas,
   StandardBlokBKonteks,
@@ -598,30 +598,44 @@ export default function TambahLayananForm({
   });
   const [status, setStatus] = useState<'Selesai' | 'Terjadwal'>('Selesai');
 
-  // Counselor resolution from cloud collection cache or default
+  // Counselor resolution from Firebase Auth user or school config
   const activeCounselorInfo = useMemo(() => {
     try {
+      const cfg = getSchoolConfig(getActiveSchoolId());
       const list = getCloudCollectionData<any>('bk_counselors', getActiveSchoolId());
-      const activeId = localStorage.getItem('bk_active_counselor_id');
-      if (Array.isArray(list) && list.length > 0) {
-        const found = list.find((c: any) => c.id === activeId);
+      const currentEmail = auth.currentUser?.email?.toLowerCase();
+      const currentUid = auth.currentUser?.uid;
+      if (Array.isArray(list) && list.length > 0 && (currentUid || currentEmail)) {
+        const found = list.find(
+          (c: any) =>
+            (currentUid && (c.uid === currentUid || c.id === currentUid)) ||
+            (currentEmail && c.email && String(c.email).toLowerCase() === currentEmail)
+        );
         if (found) {
           return {
-            name: found.name || 'Aulia Aji Sasongko, S.Pd.',
-            nip: found.nip || '19931231 202221 1 002',
+            name: found.name || auth.currentUser?.displayName || 'Guru Pembimbing BK',
+            nip: found.nip || '-',
           };
         }
+      }
+      if (auth.currentUser?.displayName) {
         return {
-          name: list[0].name || 'Aulia Aji Sasongko, S.Pd.',
-          nip: list[0].nip || '19931231 202221 1 002',
+          name: auth.currentUser.displayName,
+          nip: '-',
+        };
+      }
+      if (cfg?.koordinatorBkName && cfg.koordinatorBkName !== 'Koordinator BK') {
+        return {
+          name: cfg.koordinatorBkName,
+          nip: cfg.koordinatorBkNip || '-',
         };
       }
     } catch (e) {
       // ignore
     }
     return {
-      name: 'Aulia Aji Sasongko, S.Pd.',
-      nip: '19931231 202221 1 002',
+      name: 'Guru Pembimbing BK',
+      nip: '-',
     };
   }, []);
 

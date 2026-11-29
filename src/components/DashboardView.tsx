@@ -19,7 +19,10 @@ import {
   getViolationSortMs,
   isRujukanBaruPiket,
 } from '../utils/rujukanHelper';
-import { ChevronRight, UserCheck, Users, X } from 'lucide-react';
+import { Check, ChevronRight, Copy, UserCheck, Users, X } from 'lucide-react';
+import { isAdministrator } from '../utils/accessControl';
+import { deriveSchoolCode, getSchoolConfig } from '../utils/schoolConfig';
+import { showToast } from '../utils/toast';
 
 interface DashboardViewProps {
   students: Student[];
@@ -82,6 +85,57 @@ export default function DashboardView({
 }: DashboardViewProps) {
   const [now, setNow] = useState<Date>(() => new Date());
   const [showTipBanner, setShowTipBanner] = useState<boolean>(true);
+  const [tatibCopied, setTatibCopied] = useState<boolean>(false);
+  const [schoolConfigVersion, setSchoolConfigVersion] = useState<number>(0);
+
+  useEffect(() => {
+    const onCfgUpdated = () => setSchoolConfigVersion((v) => v + 1);
+    window.addEventListener('bk_school_config_updated', onCfgUpdated);
+    return () => window.removeEventListener('bk_school_config_updated', onCfgUpdated);
+  }, []);
+
+  const isAdmin = useMemo(() => isAdministrator(activeCounselor), [activeCounselor]);
+  const schoolCode = useMemo(() => {
+    const cfg = getSchoolConfig(activeCounselor?.schoolId);
+    return deriveSchoolCode(
+      {
+        ...cfg,
+        schoolId: activeCounselor?.schoolId || cfg.schoolId,
+        schoolName: activeCounselor?.schoolName || cfg.schoolName,
+        npsn: activeCounselor?.schoolNpsn || cfg.npsn,
+      },
+      activeCounselor?.schoolId
+    );
+  }, [activeCounselor, schoolConfigVersion]);
+
+  const handleCopyTatibLink = async () => {
+    const baseUrl =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'https://bk-gridasus.vercel.app';
+    const tatibUrl = `${baseUrl}/tatib/${schoolCode}`;
+
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(tatibUrl);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = tatibUrl;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setTatibCopied(true);
+      showToast(`Link disalin: ${tatibUrl}`, 'success');
+      window.setTimeout(() => setTatibCopied(false), 2500);
+    } catch {
+      showToast(`Salin link ini: ${tatibUrl}`, 'info');
+    }
+  };
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -380,6 +434,24 @@ export default function DashboardView({
           <UserCheck className="w-3.5 h-3.5 text-[#00685f]" />
           <span>Kelola Guru Piket</span>
         </button>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={handleCopyTatibLink}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#00685f] hover:bg-[#005049] text-white border border-[#00685f] text-xs font-extrabold transition-colors cursor-pointer shadow-2xs"
+          >
+            {tatibCopied ? (
+              <Check className="w-3.5 h-3.5 shrink-0" />
+            ) : (
+              <Copy className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span className="whitespace-nowrap">
+              {tatibCopied
+                ? 'Link Tata Tertib Tersalin!'
+                : 'Salin Link Laporan Tata Tertib Sekolah Ini'}
+            </span>
+          </button>
+        )}
       </section>
 
       {/* 3. PERLU DIBINA HARI INI (COMPACT MAX 5 ITEM HARI INI DARI LINK PIKET) */}

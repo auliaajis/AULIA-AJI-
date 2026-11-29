@@ -12,7 +12,7 @@ export const defaultWaliKelasList: WaliKelasConfig[] = [
   { class: 'Kelas 7D', name: 'Ibu Dewi Setyowati, S.Pd.', email: 'wali.kelas.7d@smpn2susukan.sch.id', phone: '081234567804' },
   { class: 'Kelas 7E', name: 'Bapak Eko Prasetyo, S.Pd.', email: 'wali.kelas.7e@smpn2susukan.sch.id', phone: '081234567805' },
   { class: 'Kelas 7F', name: 'Ibu Farida Asri, S.Pd.', email: 'wali.kelas.7f@smpn2susukan.sch.id', phone: '081234567806' },
-  { class: 'Kelas 8A', name: 'Ibu Aulia Aji Sasongko, S.Pd.', email: 'wali.kelas.8a@smpn2susukan.sch.id', phone: '081234567807' },
+  { class: 'Kelas 8A', name: 'Wali Kelas 8A', email: 'wali.kelas.8a@sekolah.sch.id', phone: '-' },
   { class: 'Kelas 8B', name: 'Bapak Heri Wibowo, S.Pd.', email: 'wali.kelas.8b@smpn2susukan.sch.id', phone: '081234567808' },
   { class: 'Kelas 8C', name: 'Ibu Indah Permata, S.Pd.', email: 'wali.kelas.8c@smpn2susukan.sch.id', phone: '081234567809' },
   { class: 'Kelas 8D', name: 'Ibu Joko Susilo, S.Pd.', email: 'wali.kelas.8d@smpn2susukan.sch.id', phone: '081234567810' },

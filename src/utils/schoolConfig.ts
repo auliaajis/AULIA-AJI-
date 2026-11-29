@@ -2,6 +2,7 @@ import { safeSetItem, safeGetItem, safeRemoveItem, sanitizeLogsArray, sanitizeVi
 
 export interface SchoolConfig {
   schoolId?: string;
+  schoolCode?: string;
   schoolName: string;
   namaSekolah?: string;
   kecamatan?: string;
@@ -34,14 +35,15 @@ export interface SchoolConfig {
 
 export const DEFAULT_SCHOOL_CONFIG: SchoolConfig = {
   schoolId: 'sch_20320123',
+  schoolCode: 'SMPN2SUSUKAN',
   schoolName: 'SMP N 2 Susukan',
   namaSekolah: 'SMP Negeri 2 Susukan',
   kecamatan: 'Susukan',
   schoolAddress: 'Jl. Kyai Hasan Anwar No. 16, Susukan, Kec. Susukan, Kab. Semarang, Jawa Tengah 50777',
   principalName: 'Agus Setiawan, S.Pd. Fis',
   principalNip: '19680831 199103 1 007',
-  koordinatorBkName: 'Aulia Aji Sasongko, S.Pd.',
-  koordinatorBkNip: 'NIP. 19931231 202221 1 002',
+  koordinatorBkName: 'Koordinator BK',
+  koordinatorBkNip: '-',
   governmentName: 'PEMERINTAH KABUPATEN SEMARANG',
   departmentName: 'DINAS PENDIDIKAN, KEBUDAYAAN, KEPEMUDAAN DAN OLAHRAGA',
   npsn: '20320123',
@@ -155,6 +157,39 @@ export function setActiveSchoolId(schoolId: string): void {
   localStorage.setItem('bk_active_school_id', cleanId);
 }
 
+export function normalizeSchoolCode(input: string): string {
+  return String(input || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 32);
+}
+
+export function deriveSchoolCode(cfg?: Partial<SchoolConfig> | null, fallbackSchoolId?: string): string {
+  const explicit = normalizeSchoolCode(cfg?.schoolCode || '');
+  if (explicit) return explicit;
+
+  const sId = String(cfg?.schoolId || fallbackSchoolId || '').trim();
+  const npsn = String(cfg?.npsn || '').replace(/[^0-9]/g, '');
+  const rawName = String(cfg?.schoolName || cfg?.namaSekolah || '').toLowerCase();
+
+  if (
+    sId === 'sch_20320123' ||
+    npsn === '20320123' ||
+    rawName.includes('smp n 2 susukan') ||
+    rawName.includes('smpn 2 susukan') ||
+    rawName.includes('smp negeri 2 susukan')
+  ) {
+    return 'SMPN2SUSUKAN';
+  }
+
+  const fromName = normalizeSchoolCode(cfg?.schoolName || cfg?.namaSekolah || '');
+  if (fromName) return fromName;
+
+  const fromId = normalizeSchoolCode(sId.replace(/^sch_/i, '') || npsn);
+  return fromId || 'SMPN2SUSUKAN';
+}
+
 export function extractRecordSchoolId(item: any): string {
   if (!item || typeof item !== 'object') return '';
   const raw = item.schoolId ?? item.sekolahId ?? '';
@@ -169,18 +204,30 @@ export function isLegacyUnassignedRecord(item: any): boolean {
 export function matchesSchoolOrLegacy(item: any, targetSchoolId?: string): boolean {
   if (!item || typeof item !== 'object') return false;
   const raw = extractRecordSchoolId(item);
-  // 2 syarat: tampilkan jika schoolId kosong/null/tidak ada (data lama) ATAU sama dengan schoolId user
+  // 2 syarat: tampilkan jika schoolId kosong/null/tidak ada (data lama) ATAU sama dengan schoolId / schoolCode user
   if (!raw) return true;
   const currentId = sanitizeSchoolId(targetSchoolId || getActiveSchoolId());
-  return sanitizeSchoolId(raw) === currentId;
+  if (sanitizeSchoolId(raw) === currentId) return true;
+
+  const canonicalRaw = item.canonicalSchoolId ? sanitizeSchoolId(String(item.canonicalSchoolId)) : '';
+  if (canonicalRaw && canonicalRaw === currentId) return true;
+
+  const activeCfg = getSchoolConfig(currentId);
+  const targetCode = deriveSchoolCode(activeCfg, currentId);
+  const itemCode = normalizeSchoolCode(item.schoolCode || '');
+  const rawCode = normalizeSchoolCode(raw);
+  if (targetCode && (rawCode === targetCode || (itemCode && itemCode === targetCode))) {
+    return true;
+  }
+
+  return false;
 }
 
 export function belongsToOtherSchool(item: any, targetSchoolId?: string): boolean {
   if (!item || typeof item !== 'object') return false;
   const raw = extractRecordSchoolId(item);
   if (!raw) return false;
-  const currentId = sanitizeSchoolId(targetSchoolId || getActiveSchoolId());
-  return sanitizeSchoolId(raw) !== currentId;
+  return !matchesSchoolOrLegacy(item, targetSchoolId);
 }
 
 export function hasConfiguredSchool(counselor?: { schoolId?: string; schoolName?: string; namaSekolah?: string; sekolahId?: string } | null): boolean {
@@ -453,7 +500,12 @@ export function getSchoolConfig(forSchoolId?: string): SchoolConfig {
   if (specific) {
     try {
       const parsed = JSON.parse(specific);
-      return { ...DEFAULT_SCHOOL_CONFIG, ...parsed, schoolId: targetId };
+      return {
+        ...DEFAULT_SCHOOL_CONFIG,
+        ...parsed,
+        schoolId: targetId,
+        schoolCode: deriveSchoolCode(parsed, targetId),
+      };
     } catch (e) {}
   }
 
@@ -467,7 +519,8 @@ export function getSchoolConfig(forSchoolId?: string): SchoolConfig {
         return {
           ...DEFAULT_SCHOOL_CONFIG,
           ...parsed,
-          schoolId: parsedId
+          schoolId: parsedId,
+          schoolCode: deriveSchoolCode(parsed, parsedId),
         };
       }
     } catch (e) {}
@@ -476,10 +529,19 @@ export function getSchoolConfig(forSchoolId?: string): SchoolConfig {
   // Find in registered schools
   const found = getRegisteredSchools().find(s => s.schoolId === targetId);
   if (found) {
-    return { ...DEFAULT_SCHOOL_CONFIG, ...found, schoolId: targetId };
+    return {
+      ...DEFAULT_SCHOOL_CONFIG,
+      ...found,
+      schoolId: targetId,
+      schoolCode: deriveSchoolCode(found, targetId),
+    };
   }
 
-  return { ...DEFAULT_SCHOOL_CONFIG, schoolId: targetId };
+  return {
+    ...DEFAULT_SCHOOL_CONFIG,
+    schoolId: targetId,
+    schoolCode: deriveSchoolCode({ schoolId: targetId }, targetId),
+  };
 }
 
 /**
@@ -516,9 +578,11 @@ export function saveSchoolConfig(config: SchoolConfig): void {
   if (typeof localStorage === 'undefined') return;
 
   const schoolId = config.schoolId ? sanitizeSchoolId(config.schoolId) : generateSchoolIdFromConfig(config);
+  const schoolCode = deriveSchoolCode(config, schoolId);
   const updatedConfig: SchoolConfig = {
     ...config,
     schoolId,
+    schoolCode,
     namaSekolah: config.namaSekolah || (schoolId === 'sch_20320123' && config.schoolName === 'SMP N 2 Susukan' ? 'SMP Negeri 2 Susukan' : config.schoolName),
     updatedAt: new Date().toISOString()
   };
@@ -555,7 +619,11 @@ export function switchSchoolWorkspace(targetSchool: Partial<SchoolConfig> & { sc
     ...DEFAULT_SCHOOL_CONFIG,
     ...existingConfig,
     ...targetSchool,
-    schoolId: targetId
+    schoolId: targetId,
+    schoolCode: deriveSchoolCode(
+      { ...existingConfig, ...targetSchool, schoolId: targetId },
+      targetId
+    ),
   };
 
   setActiveSchoolId(targetId);
@@ -590,17 +658,11 @@ export function markManualSchoolIdentitySaved(): void {
 }
 
 /**
- * Perbaikan cache identitas lokal terversi:
- * Memulihkan identitas Aulia Aji Sasongko / SMP N 2 Susukan apabila sebelumnya
- * sempat tertimpa oleh sekolah lain (mis. SMA NEGERI 1 KROYA) dari listener global,
- * kecuali jika user sendiri secara eksplisit menyimpan perubahan di Pengaturan atau
- * login dengan akun non-Aulia milik sekolah lain.
+ * Perbaikan cache identitas sekolah lokal terversi apabila tertimpa sekolah lain.
  */
 export function enforceCanonicalSchoolCacheRepair(): void {
   if (typeof localStorage === 'undefined') return;
 
-  const activeCounselorId = (localStorage.getItem('bk_active_counselor_id') || '').trim();
-  const isDefaultOrAulia = !activeCounselorId || activeCounselorId === 'c1' || activeCounselorId === 'admin';
   const hasManualOverride = localStorage.getItem('bk_manual_school_override') === 'true';
   const currentActiveId = localStorage.getItem('bk_active_school_id') || '';
   const rawCfg = localStorage.getItem('bk_school_config');
@@ -615,12 +677,12 @@ export function enforceCanonicalSchoolCacheRepair(): void {
   const detectedName = String(parsedCfg?.schoolName || '').toLowerCase();
   const looksHijackedBySma =
     detectedName.includes('kroya') ||
-    (isDefaultOrAulia && !hasManualOverride && currentActiveId && sanitizeSchoolId(currentActiveId) !== 'sch_20320123') ||
-    (isDefaultOrAulia && !hasManualOverride && detectedName && !detectedName.includes('susukan'));
+    (!hasManualOverride && currentActiveId && sanitizeSchoolId(currentActiveId) !== 'sch_20320123') ||
+    (!hasManualOverride && detectedName && !detectedName.includes('susukan'));
 
   const alreadyVersioned = localStorage.getItem('bk_identity_cache_version') === IDENTITY_CACHE_VERSION;
 
-  if (looksHijackedBySma || (!alreadyVersioned && isDefaultOrAulia && !hasManualOverride)) {
+  if (looksHijackedBySma || (!alreadyVersioned && !hasManualOverride)) {
     const existingCanonicalRaw = localStorage.getItem('bk_school_config_sch_20320123');
     let existingCanonical: Partial<SchoolConfig> = {};
     if (existingCanonicalRaw) {
@@ -643,8 +705,8 @@ export function enforceCanonicalSchoolCacheRepair(): void {
       kecamatan: existingCanonical.kecamatan || 'Susukan',
       npsn: existingCanonical.npsn || '20320123',
       jenjang: existingCanonical.jenjang && String(existingCanonical.jenjang).toUpperCase() !== 'SMA' ? existingCanonical.jenjang : 'SMP',
-      koordinatorBkName: existingCanonical.koordinatorBkName || 'Aulia Aji Sasongko, S.Pd.',
-      koordinatorBkNip: existingCanonical.koordinatorBkNip || 'NIP. 19931231 202221 1 002',
+      koordinatorBkName: existingCanonical.koordinatorBkName || 'Koordinator BK',
+      koordinatorBkNip: existingCanonical.koordinatorBkNip || '-',
     };
 
     safeSetItem('bk_active_school_id', 'sch_20320123');

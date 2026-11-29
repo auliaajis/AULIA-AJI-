@@ -68,7 +68,6 @@ export default class ErrorBoundary extends Component<Props, State> {
       localStorage.removeItem('bk_identity_cache_version');
       localStorage.removeItem('bk_active_school_id');
       localStorage.removeItem('bk_school_config');
-      localStorage.removeItem('bk_is_logged_in');
     } catch {}
     window.location.reload();
   };

@@ -1,59 +1,124 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { 
-  Eye, 
-  EyeOff, 
-  Lock, 
-  User, 
-  CheckCircle2, 
-  ShieldAlert, 
-  ArrowRight, 
-  UserPlus, 
-  Building2, 
-  Search, 
-  Plus, 
-  RefreshCw, 
-  X, 
-  ShieldCheck,
-  Sparkles
+import {
+  Eye,
+  EyeOff,
+  Lock,
+  Mail,
+  CheckCircle2,
+  ShieldAlert,
+  ArrowRight,
+  UserPlus,
+  Building2,
+  Search,
+  Plus,
+  RefreshCw,
+  X,
+  ShieldCheck
 } from 'lucide-react';
+import {
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signOut,
+  updateProfile,
+  sendPasswordResetEmail,
+  signInWithPopup,
+  GoogleAuthProvider
+} from 'firebase/auth';
+import { auth } from '../firebase';
 import { Counselor } from '../types';
 import SchoolLogo from './SchoolLogo';
 import KabupatenLogo from './KabupatenLogo';
-import { 
-  fetchCloudRegisteredSchools,
-  fetchCloudCounselors,
-  searchCloudCounselor,
-  saveAccountRequestToCloud,
-  listenToAccountRequests,
+import {
   fetchSchoolsCollection,
   listenToSchoolsCollection,
   registerSchoolToFirestore,
-  createUserRegistrationInFirestore
+  createUserRegistrationInFirestore,
+  getUserDocFromFirestore,
+  setAuthRegistrationInProgress,
+  UserAccountDoc
 } from '../utils/firestoreSync';
-import { 
-  getSchoolConfig, 
-  getRegisteredSchools, 
-  saveRegisteredSchools,
-  switchSchoolWorkspace, 
-  getActiveSchoolId, 
-  setActiveSchoolId,
-  loadSchoolData,
-  saveSchoolData,
-  sanitizeSchoolId, 
-  SchoolConfig 
+import {
+  getSchoolConfig,
+  getRegisteredSchools,
+  switchSchoolWorkspace,
+  sanitizeSchoolId,
+  SchoolConfig
 } from '../utils/schoolConfig';
 import { showToast } from '../utils/toast';
 
 interface LoginViewProps {
-  allCounselors: (Counselor & { username?: string; password?: string })[];
+  allCounselors?: Counselor[];
+  externalAuthMessage?: string | null;
+  onClearExternalAuthMessage?: () => void;
   onLoginSuccess: (counselor: Counselor) => void;
   onCreateNewCounselor?: (newCounselor: Counselor, makeActive?: boolean) => void;
 }
 
-export default function LoginView({ 
-  allCounselors: initialCounselors, 
-  onLoginSuccess,
-  onCreateNewCounselor 
+function mapFirebaseAuthError(err: any): string {
+  const code = String(err?.code || '').toLowerCase();
+  if (
+    code === 'auth/invalid-credential' ||
+    code === 'auth/wrong-password' ||
+    code === 'auth/user-not-found'
+  ) {
+    return 'Email atau kata sandi salah. Periksa kembali akun Anda.';
+  }
+  if (code === 'auth/invalid-email') {
+    return 'Format alamat email tidak valid.';
+  }
+  if (code === 'auth/email-already-in-use') {
+    return 'Email ini sudah terdaftar. Silakan login atau tunggu persetujuan Admin.';
+  }
+  if (code === 'auth/weak-password') {
+    return 'Kata sandi terlalu lemah. Gunakan minimal 6 karakter.';
+  }
+  if (code === 'auth/too-many-requests') {
+    return 'Terlalu banyak percobaan login. Silakan tunggu beberapa saat lalu coba lagi.';
+  }
+  if (code === 'auth/user-disabled') {
+    return 'Akun ini dinonaktifkan oleh Administrator.';
+  }
+  if (code === 'auth/popup-closed-by-user') {
+    return 'Login Google dibatalkan.';
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'Koneksi internet bermasalah. Periksa jaringan Anda lalu coba lagi.';
+  }
+  return err?.message || 'Terjadi kesalahan saat autentikasi.';
+}
+
+function buildCounselorFromUserDoc(uid: string, userDoc: UserAccountDoc, fallbackEmail?: string | null, fallbackName?: string | null): Counselor {
+  const cleanNpsn = userDoc.schoolNpsn ? String(userDoc.schoolNpsn).replace(/[^0-9a-zA-Z]/g, '') : '';
+  const resolvedSchoolId =
+    (userDoc.schoolId ? sanitizeSchoolId(userDoc.schoolId) : '') ||
+    (cleanNpsn ? sanitizeSchoolId(cleanNpsn) : 'sch_20320123');
+
+  return {
+    id: uid,
+    uid,
+    name: userDoc.name || userDoc.displayName || fallbackName || 'Guru Pembimbing BK',
+    role: userDoc.role || 'guru',
+    jabatan: userDoc.jabatan || (userDoc.role === 'admin' ? 'Koordinator BK & Administrator Sekolah' : 'Guru Pembimbing BK'),
+    nip: userDoc.nip || '-',
+    avatar: userDoc.avatar || '',
+    allowedClasses: Array.isArray(userDoc.allowedClasses) ? userDoc.allowedClasses : [],
+    email: userDoc.email || fallbackEmail || '',
+    phone: userDoc.phone || '',
+    username: userDoc.username || (userDoc.email ? userDoc.email.split('@')[0] : ''),
+    isApproved: userDoc.isApproved === true,
+    status: userDoc.status || 'active',
+    approvalStatus: userDoc.approvalStatus || 'approved',
+    isBlocked: userDoc.isBlocked === true,
+    schoolId: resolvedSchoolId,
+    schoolNpsn: cleanNpsn || '',
+    schoolName: userDoc.schoolName || getSchoolConfig(resolvedSchoolId).schoolName || ''
+  };
+}
+
+export default function LoginView({
+  externalAuthMessage,
+  onClearExternalAuthMessage,
+  onLoginSuccess
 }: LoginViewProps) {
   const [currentSchool, setCurrentSchool] = useState<SchoolConfig>(() => getSchoolConfig());
   const [registeredSchools, setRegisteredSchools] = useState<SchoolConfig[]>(() => getRegisteredSchools());
@@ -68,35 +133,33 @@ export default function LoginView({
   const [newPrincipalName, setNewPrincipalName] = useState('');
   const [newPrincipalNip, setNewPrincipalNip] = useState('');
 
-  // State login
-  const [username, setUsername] = useState('');
+  // State login: selalu kosong saat pertama dibuka (zero autofill)
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
-  const [autoSwitchedNotice, setAutoSwitchedNotice] = useState<string | null>(null);
 
   // Modal lupa sandi & registrasi guru baru
   const [showForgotModal, setShowForgotModal] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [isSendingReset, setIsSendingReset] = useState(false);
   const [showRegisterModal, setShowRegisterModal] = useState(false);
   const [showRegPassword, setShowRegPassword] = useState(false);
 
-  // Form registrasi akun guru baru
+  // Form registrasi akun guru baru (kosong saat dibuka)
   const [regSchoolId, setRegSchoolId] = useState<string>(() => currentSchool.schoolId || 'sch_20320123');
   const [regSchoolNpsn, setRegSchoolNpsn] = useState<string>(() => currentSchool.npsn || '20320123');
   const [regSchoolName, setRegSchoolName] = useState<string>(() => currentSchool.schoolName || 'SMP N 2 Susukan');
   const [regSchoolAddress, setRegSchoolAddress] = useState<string>(() => currentSchool.schoolAddress || '');
   const [regName, setRegName] = useState('');
   const [regNip, setRegNip] = useState('');
-  const [regRole, setRegRole] = useState('Guru Pembimbing BK');
+  const [regJabatan, setRegJabatan] = useState('Guru Pembimbing BK');
   const [regEmail, setRegEmail] = useState('');
-  const [regUsername, setRegUsername] = useState('');
   const [regPassword, setRegPassword] = useState('');
-  const [regClasses, setRegClasses] = useState('8A, 8B, 8C, 8D, 8E, 8F, 8G');
-  const [regAvatar] = useState('https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=120');
+  const [regClasses, setRegClasses] = useState('');
   const [isSubmittingReg, setIsSubmittingReg] = useState(false);
-  const [liveSubmissionStatus, setLiveSubmissionStatus] = useState<Counselor | null>(null);
 
   // Sub-modal Daftarkan Sekolah Baru dari form registrasi akun
   const [showNewSchoolSubModal, setShowNewSchoolSubModal] = useState(false);
@@ -104,6 +167,12 @@ export default function LoginView({
   const [subNewSchoolNpsn, setSubNewSchoolNpsn] = useState('');
   const [subNewSchoolAddress, setSubNewSchoolAddress] = useState('');
   const [isRegisteringSubSchool, setIsRegisteringSubSchool] = useState(false);
+
+  useEffect(() => {
+    if (externalAuthMessage) {
+      setError(externalAuthMessage);
+    }
+  }, [externalAuthMessage]);
 
   useEffect(() => {
     const handleSchoolUpdated = () => {
@@ -114,7 +183,6 @@ export default function LoginView({
     window.addEventListener('bk_school_config_updated', handleSchoolUpdated);
     window.addEventListener('bk_school_changed', handleSchoolUpdated);
 
-    // Ambil daftar sekolah terdaftar dari Cloud Firestore collection `schools`
     fetchSchoolsCollection().then((schools) => {
       if (schools && schools.length > 0) {
         setRegisteredSchools(schools);
@@ -127,47 +195,24 @@ export default function LoginView({
       }
     });
 
-    // Listener real-time untuk status permohonan akun
-    const unsubAccountRequests = listenToAccountRequests((requests) => {
-      const currentTrackedId = sessionStorage.getItem('bk_tracked_reg_id');
-      if (currentTrackedId) {
-        const found = requests.find(r => r.id === currentTrackedId);
-        if (found) {
-          setLiveSubmissionStatus(found as Counselor);
-          if (found.approvalStatus === 'approved') {
-            setSuccessNotice(`Akun "${found.name}" telah disetujim Administrator BK. Silakan login sekarang (jika sebelumnya sudah login, silakan logout lalu login ulang agar token baru aktif).`);
-            sessionStorage.removeItem('bk_tracked_reg_id');
-          } else if (found.approvalStatus === 'rejected') {
-            setError(`Permintaan pendaftaran akun untuk "${found.name}" telah ditolak oleh Administrator BK.`);
-          }
-        }
-      }
-    });
-
     return () => {
       window.removeEventListener('bk_school_config_updated', handleSchoolUpdated);
       window.removeEventListener('bk_school_changed', handleSchoolUpdated);
       unsubSchools();
-      if (typeof unsubAccountRequests === 'function') {
-        unsubAccountRequests();
-      }
     };
   }, []);
 
-  // Beralih sekolah/database
-  const handleSelectSchool = async (school: SchoolConfig) => {
+  const handleSelectSchool = (school: SchoolConfig) => {
     const switched = switchSchoolWorkspace(school);
     setCurrentSchool(switched);
     setShowSchoolModal(false);
     setError(null);
-    setUsername('');
+    setEmail('');
     setPassword('');
-    setAutoSwitchedNotice(null);
-    setSuccessNotice(`Beralih ke database ${switched.schoolName} (NPSN: ${switched.npsn || '-'}).`);
+    setSuccessNotice(`Sekolah aktif diatur ke ${switched.schoolName} (NPSN: ${switched.npsn || '-'}).`);
   };
 
-  // Simpan sekolah baru
-  const handleSaveNewSchool = (e: React.FormEvent) => {
+  const handleSaveNewSchool = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newSchoolName.trim() || !newSchoolNpsn.trim()) {
       showToast('Nama Sekolah dan NPSN wajib diisi.', 'error');
@@ -177,13 +222,14 @@ export default function LoginView({
     const newSchool: SchoolConfig = {
       schoolName: newSchoolName.trim(),
       npsn: cleanNpsn,
-      schoolAddress: newSchoolAddress.trim() || 'Alamat Belum Diatur',
+      schoolAddress: newSchoolAddress.trim() || 'Alamat Sekolah',
       principalName: newPrincipalName.trim() || 'Kepala Sekolah',
       principalNip: newPrincipalNip.trim() || '-',
       governmentName: 'PEMERINTAH KABUPATEN / KOTA',
       departmentName: 'DINAS PENDIDIKAN'
     };
-    const switched = switchSchoolWorkspace(newSchool);
+    const created = await registerSchoolToFirestore(newSchool);
+    const switched = switchSchoolWorkspace(created);
     setCurrentSchool(switched);
     setRegisteredSchools(getRegisteredSchools());
     setIsRegisteringSchool(false);
@@ -194,314 +240,110 @@ export default function LoginView({
     setNewSchoolAddress('');
     setNewPrincipalName('');
     setNewPrincipalNip('');
-    setSuccessNotice(`Pangkalan data baru "${switched.schoolName}" berhasil dibuat dan siap digunakan.`);
+    setSuccessNotice(`Sekolah "${switched.schoolName}" berhasil didaftarkan.`);
   };
 
-  // Update NPSN pada form registrasi
-  const handleNpsnChange = (val: string) => {
-    const cleanDigits = val.replace(/[^0-9a-zA-Z]/g, '');
-    setRegSchoolNpsn(cleanDigits);
-    if (cleanDigits.length >= 4) {
-      const found = registeredSchools.find(
-        s => (s.npsn && s.npsn.replace(/[^0-9a-zA-Z]/g, '') === cleanDigits) ||
-             s.schoolId === `sch_${cleanDigits}`
-      );
-      if (found) {
-        setRegSchoolName(found.schoolName);
-        if (found.schoolAddress) setRegSchoolAddress(found.schoolAddress);
-      }
-    }
-  };
+  const verifyUserDocAndProceed = async (uid: string, userEmail?: string | null, displayName?: string | null) => {
+    const userDoc = await getUserDocFromFirestore(uid);
 
-  // Auto-generate username jika nama diisi
-  const handleNameChange = (val: string) => {
-    setRegName(val);
-    if (!regUsername || regUsername.trim() === '') {
-      const clean = val.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10);
-      if (clean) setRegUsername(clean);
-    }
-    if (!regEmail || regEmail.trim() === '') {
-      const clean = val.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10);
-      if (clean) setRegEmail(`${clean}@guru.smp.belajar.id`);
-    }
-  };
-
-  // Helper pencarian sekolah asal akun
-  const findSchoolForAccount = (rawInput: string): SchoolConfig | null => {
-    if (!rawInput || rawInput.trim().length < 2) return null;
-    const q = rawInput.trim().toLowerCase();
-    const qDigits = q.replace(/[^0-9]/g, '');
-
-    const checkMatch = (c: any): boolean => {
-      if (!c) return false;
-      const uMatch = c.username?.trim().toLowerCase() === q;
-      const eMatch = c.email?.trim().toLowerCase() === q;
-      const nameMatch = c.name?.trim().toLowerCase() === q;
-      const cNipDigits = (c.nip || '').replace(/[^0-9]/g, '');
-      const nipMatch = qDigits.length >= 4 && cNipDigits.includes(qDigits);
-      return Boolean(uMatch || eMatch || nameMatch || nipMatch);
-    };
-
-    // Cari di pangkalan data sekolah terdaftar
-    for (const school of registeredSchools) {
-      const sId = school.schoolId ? sanitizeSchoolId(school.schoolId) : (school.npsn ? sanitizeSchoolId(school.npsn) : '');
-      if (sId) {
-        const counselorsInSchool = loadSchoolData<any[]>('bk_counselors', [], sId);
-        if (Array.isArray(counselorsInSchool)) {
-          for (const c of counselorsInSchool) {
-            if (checkMatch(c)) return school;
-          }
-        }
-      }
-    }
-
-    // Default sekolah canonical
-    for (const c of (initialCounselors || [])) {
-      if (checkMatch(c)) {
-        const canonical = registeredSchools.find(s => s.schoolId === 'sch_20320123' || s.npsn === '20320123');
-        return canonical || getSchoolConfig('sch_20320123');
-      }
-    }
-    return null;
-  };
-
-  const handleUsernameChange = (val: string) => {
-    setUsername(val);
-    setError(null);
-    if (!val.trim()) {
-      setAutoSwitchedNotice(null);
+    if (!userDoc) {
+      await signOut(auth);
+      setError('Akun kamu masih menunggu persetujuan Admin. Hubungi Koordinator BK.');
       return;
     }
-    const targetSchool = findSchoolForAccount(val);
-    if (targetSchool) {
-      const curId = currentSchool.schoolId ? sanitizeSchoolId(currentSchool.schoolId) : getActiveSchoolId();
-      const targetId = targetSchool.schoolId ? sanitizeSchoolId(targetSchool.schoolId) : sanitizeSchoolId(targetSchool.npsn || '');
-      if (targetId && targetId !== curId) {
-        const switched = switchSchoolWorkspace(targetSchool);
-        setCurrentSchool(switched);
-        setAutoSwitchedNotice(`Otomatis mengarah ke NPSN ${switched.npsn || '-'} (${switched.schoolName}).`);
-      }
-    }
-  };
 
-  // Helper pencocokan akun lokal
-  const findMatchingCounselor = (inputUser: string, inputPass: string, targetSchoolId?: string) => {
-    const rawUser = inputUser.trim().toLowerCase();
-    const rawDigits = rawUser.replace(/[^0-9]/g, '');
-    const cleanPass = inputPass.trim();
-    const effectiveSchoolId = targetSchoolId ? sanitizeSchoolId(targetSchoolId) : (currentSchool.schoolId ? sanitizeSchoolId(currentSchool.schoolId) : getActiveSchoolId());
-
-    const candidates = new Map<string, any>();
-    const fromStorage = loadSchoolData<any[]>('bk_counselors', [], effectiveSchoolId);
-    if (Array.isArray(fromStorage)) {
-      fromStorage.forEach(c => { if (c?.id) candidates.set(c.id, c); });
+    if (userDoc.status === 'rejected' || userDoc.approvalStatus === 'rejected') {
+      await signOut(auth);
+      setError('Pendaftaran akun Anda ditolak oleh Admin. Hubungi Koordinator BK.');
+      return;
     }
 
-    if (effectiveSchoolId === 'sch_20320123') {
-      (initialCounselors || []).forEach(c => {
-        if (c?.id && !candidates.has(c.id)) {
-          candidates.set(c.id, c);
-        }
-      });
+    if (userDoc.isBlocked === true) {
+      await signOut(auth);
+      setError('Akun Anda dinonaktifkan oleh Admin. Hubungi Koordinator BK.');
+      return;
     }
 
-    const candidateList = Array.from(candidates.values());
-    return candidateList.find((c) => {
-      const uMatch = c.username?.trim().toLowerCase() === rawUser;
-      const eMatch = c.email?.trim().toLowerCase() === rawUser;
-      const nameMatch = c.name?.trim().toLowerCase() === rawUser;
-      const cNipDigits = (c.nip || '').replace(/[^0-9]/g, '');
-      const nipMatch = rawDigits.length >= 4 && cNipDigits.includes(rawDigits);
-      if (!(uMatch || eMatch || nameMatch || nipMatch)) return false;
+    if (userDoc.isApproved !== true || userDoc.status === 'pending' || userDoc.approvalStatus === 'pending') {
+      await signOut(auth);
+      setError('Akun kamu masih menunggu persetujuan Admin. Hubungi Koordinator BK.');
+      return;
+    }
 
-      const storedPass = (c.password || '').trim();
-      if (!storedPass) {
-        return cleanPass === '123456' || cleanPass === 'password' || cleanPass === (c.username || '').toLowerCase() || cleanPass === 'admin';
-      }
-      return storedPass === cleanPass || storedPass.toLowerCase() === cleanPass.toLowerCase();
+    const counselor = buildCounselorFromUserDoc(uid, userDoc, userEmail, displayName);
+    const targetCfg = getSchoolConfig(counselor.schoolId);
+    switchSchoolWorkspace({
+      ...targetCfg,
+      schoolId: counselor.schoolId,
+      schoolName: counselor.schoolName || targetCfg.schoolName,
+      npsn: counselor.schoolNpsn || targetCfg.npsn
     });
+    onLoginSuccess(counselor);
   };
 
-  const auliaCounselor = useMemo(() => {
-    const found = (initialCounselors || []).find(
-      (c) => c.id === 'c1' || c.username === 'aulia' || (c.name && c.name.toLowerCase().includes('aulia'))
-    );
-    if (found) {
-      return {
-        ...found,
-        id: 'c1',
-        name: 'Aulia Aji Sasongko, S.Pd.',
-        role: 'Koordinator BK & Administrator Sekolah',
-        nip: found.nip && found.nip !== '-' ? found.nip : 'NIP. 19931231 202221 1 002',
-        username: 'aulia',
-        email: 'auliasasongko12@guru.smp.belajar.id',
-        phone: '089681287339',
-        schoolId: 'sch_20320123',
-        schoolNpsn: '20320123',
-        schoolName: 'SMP N 2 Susukan',
-        allowedClasses: ['7A', '7B', '7C', '7D', '7E', '7F', '8A', '8B', '8C', '8D', '8E', '8F', '8G', '9A', '9B', '9C', '9D', '9E', '9F', '9G']
-      };
-    }
-    return {
-      id: 'c1',
-      name: 'Aulia Aji Sasongko, S.Pd.',
-      role: 'Koordinator BK & Administrator Sekolah',
-      nip: 'NIP. 19931231 202221 1 002',
-      avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=120',
-      allowedClasses: ['8A', '8B', '8C', '8D', '8E', '8F', '8G'],
-      username: 'aulia',
-      email: 'auliasasongko12@guru.smp.belajar.id',
-      phone: '089681287339',
-      schoolId: 'sch_20320123',
-      schoolNpsn: '20320123',
-      schoolName: 'SMP N 2 Susukan'
-    };
-  }, [initialCounselors]);
-
-  const handleQuickLogin = (counselorToLogin: any) => {
-    setError(null);
-    setLoading(true);
-    try {
-      const isAulia = counselorToLogin.id === 'c1' || counselorToLogin.username === 'aulia' || (counselorToLogin.name && counselorToLogin.name.toLowerCase().includes('aulia'));
-      const targetSchool = getSchoolConfig(isAulia ? 'sch_20320123' : counselorToLogin.schoolId);
-      switchSchoolWorkspace(targetSchool);
-      setCurrentSchool(targetSchool);
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem('bk_active_counselor_id', counselorToLogin.id);
-        localStorage.setItem('bk_is_logged_in', 'true');
-      }
-      if (isAulia) {
-        setActiveSchoolId('sch_20320123');
-      }
-      onLoginSuccess(counselorToLogin);
-    } catch (err: any) {
-      setError('Gagal masuk cepat: ' + (err?.message || err));
-      setLoading(false);
-    }
-  };
-
-  // Submit Login
+  // Submit Login via Firebase Auth
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setSuccessNotice(null);
+    onClearExternalAuthMessage?.();
 
-    if (!username.trim() || !password.trim()) {
-      setError('Silakan masukkan Username / NIP dan Kata Sandi.');
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !password) {
+      setError('Silakan masukkan Email dan Kata Sandi.');
       return;
     }
 
     setLoading(true);
-
-    const autoDetectedSchool = findSchoolForAccount(username);
-    let activeTargetSchool = currentSchool;
-    if (autoDetectedSchool) {
-      const curId = currentSchool.schoolId ? sanitizeSchoolId(currentSchool.schoolId) : getActiveSchoolId();
-      const detId = autoDetectedSchool.schoolId ? sanitizeSchoolId(autoDetectedSchool.schoolId) : '';
-      if (detId && detId !== curId) {
-        activeTargetSchool = switchSchoolWorkspace(autoDetectedSchool);
-        setCurrentSchool(activeTargetSchool);
-      }
-    }
-
-    // 1. Cek autentikasi Cloud Firestore
-    let matched: any = null;
     try {
-      const cloudResult = await searchCloudCounselor(username, password);
-      if (cloudResult && cloudResult.counselor) {
-        matched = cloudResult.counselor;
-        const targetCfg = cloudResult.schoolConfig || autoDetectedSchool;
-        if (targetCfg) {
-          activeTargetSchool = switchSchoolWorkspace(targetCfg);
-          setCurrentSchool(activeTargetSchool);
-        }
-        const currentSchoolId = cloudResult.schoolId || activeTargetSchool.schoolId || getActiveSchoolId();
-        const currentList = loadSchoolData('bk_counselors', [], currentSchoolId);
-        const merged = [...currentList.filter((c: any) => c.id !== matched.id), matched];
-        saveSchoolData('bk_counselors', merged, currentSchoolId);
-      }
-    } catch (err) {
-      console.warn('Cloud login lookup notice:', err);
+      const credential = await signInWithEmailAndPassword(auth, cleanEmail, password);
+      await verifyUserDocAndProceed(credential.user.uid, credential.user.email, credential.user.displayName);
+    } catch (err: any) {
+      setError(mapFirebaseAuthError(err));
+    } finally {
+      setLoading(false);
     }
+  };
 
-    // 2. Fallback autentikasi lokal
-    if (!matched) {
-      const targetSchoolId = activeTargetSchool.schoolId ? sanitizeSchoolId(activeTargetSchool.schoolId) : getActiveSchoolId();
-      matched = findMatchingCounselor(username, password, targetSchoolId);
+  // Login / Registrasi dengan Google
+  const handleGoogleLogin = async () => {
+    setError(null);
+    setSuccessNotice(null);
+    onClearExternalAuthMessage?.();
+    setLoading(true);
+    setAuthRegistrationInProgress(true);
 
-      if (!matched) {
-        for (const sch of registeredSchools) {
-          const sId = sch.schoolId ? sanitizeSchoolId(sch.schoolId) : '';
-          if (sId && sId !== targetSchoolId) {
-            const found = findMatchingCounselor(username, password, sId);
-            if (found) {
-              matched = found;
-              activeTargetSchool = sch;
-              break;
-            }
-          }
-        }
-      }
-    }
+    try {
+      const googleProvider = new GoogleAuthProvider();
+      googleProvider.setCustomParameters({ prompt: 'select_account' });
+      const result = await signInWithPopup(auth, googleProvider);
+      const fbUser = result.user;
 
-    setLoading(false);
-
-    if (matched) {
-      if (matched.approvalStatus === 'pending') {
-        setError(`Akun "${matched.name}" masih berstatus MENUNGGU PERSETUJUAN dari Administrator BK.`);
+      const existingDoc = await getUserDocFromFirestore(fbUser.uid);
+      if (!existingDoc) {
+        const targetSchoolId = sanitizeSchoolId(currentSchool.schoolId || currentSchool.npsn || 'sch_20320123');
+        await createUserRegistrationInFirestore({
+          uid: fbUser.uid,
+          name: fbUser.displayName || fbUser.email?.split('@')[0] || 'Guru BK',
+          email: fbUser.email || '',
+          jabatan: 'Guru Pembimbing BK',
+          role: 'guru',
+          allowedClasses: [],
+          schoolId: targetSchoolId,
+          schoolName: currentSchool.schoolName || 'SMP N 2 Susukan',
+          schoolNpsn: currentSchool.npsn || '20320123'
+        });
+        await signOut(auth);
+        setSuccessNotice('Pendaftaran berhasil! Akun kamu masih menunggu persetujuan Admin. Hubungi Koordinator BK.');
         return;
       }
-      if (matched.approvalStatus === 'rejected') {
-        setError(`Pendaftaran akun "${matched.name}" ditolak oleh Administrator BK.`);
-        return;
-      }
-      if (matched.isBlocked) {
-        setError('Akun Anda dinonaktifkan oleh Administrator BK.');
-        return;
-      }
 
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem('bk_active_counselor_id', matched.id);
-      }
-
-      const isAulia = username.trim().toLowerCase() === 'aulia' || 
-                      username.toLowerCase().includes('aulia') ||
-                      matched.id === 'c1' || 
-                      matched.username === 'aulia' || 
-                      (matched.name && matched.name.toLowerCase().includes('aulia'));
-
-      if (isAulia) {
-        setActiveSchoolId('sch_20320123');
-      }
-
-      const resolvedSchoolId = isAulia ? 'sch_20320123' : (activeTargetSchool.schoolId ? sanitizeSchoolId(activeTargetSchool.schoolId) : getActiveSchoolId());
-      const finalizedCounselor = isAulia ? {
-        ...matched,
-        id: 'c1',
-        name: 'Aulia Aji Sasongko, S.Pd.',
-        role: 'Koordinator BK & Guru Pembimbing Kelas 8',
-        nip: matched.nip && matched.nip !== '-' ? matched.nip : 'NIP. 19931231 202221 1 002',
-        avatar: matched.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=120',
-        allowedClasses: ['8A', '8B', '8C', '8D', '8E', '8F', '8G'],
-        username: 'aulia',
-        password: password || 'aulia',
-        email: 'auliasasongko12@guru.smp.belajar.id',
-        phone: '089681287339',
-        schoolId: 'sch_20320123',
-        schoolNpsn: '20320123',
-        schoolName: 'SMP N 2 Susukan'
-      } : {
-        ...matched,
-        schoolId: resolvedSchoolId,
-        schoolNpsn: activeTargetSchool.npsn || matched.schoolNpsn || '',
-        schoolName: activeTargetSchool.schoolName || matched.schoolName || ''
-      };
-
-      switchSchoolWorkspace(activeTargetSchool);
-      setCurrentSchool(activeTargetSchool);
-      onLoginSuccess(finalizedCounselor);
-    } else {
-      setError('Akun tidak ditemukan atau kata sandi tidak cocok. Silakan periksa kembali kredensial Anda.');
+      await verifyUserDocAndProceed(fbUser.uid, fbUser.email, fbUser.displayName);
+    } catch (err: any) {
+      setError(mapFirebaseAuthError(err));
+    } finally {
+      setAuthRegistrationInProgress(false);
+      setLoading(false);
     }
   };
 
@@ -536,108 +378,97 @@ export default function LoginView({
     }
   };
 
-  // Submit Registrasi Akun Baru
+  // Submit Registrasi Akun Baru via Firebase Auth + Firestore users/{uid}
   const handleSaveNewAccount = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!regName.trim() || !regUsername.trim()) {
-      showToast('Nama Lengkap dan Username wajib diisi.', 'error');
+    setError(null);
+    setSuccessNotice(null);
+
+    const cleanName = regName.trim();
+    const cleanEmail = regEmail.trim().toLowerCase();
+    const cleanPassword = regPassword;
+    const cleanNpsn = regSchoolNpsn.trim().replace(/[^0-9a-zA-Z]/g, '');
+
+    if (!cleanName || !cleanEmail || !cleanPassword) {
+      showToast('Nama Lengkap, Email, dan Kata Sandi wajib diisi.', 'error');
       return;
     }
-    const cleanNpsn = regSchoolNpsn.trim().replace(/[^0-9a-zA-Z]/g, '');
-    if (!cleanNpsn) {
-      showToast('NPSN Sekolah wajib diisi.', 'error');
+    if (cleanPassword.length < 6) {
+      showToast('Kata Sandi minimal 6 karakter.', 'error');
+      return;
+    }
+    if (!cleanNpsn && !regSchoolId) {
+      showToast('Sekolah / NPSN wajib dipilih.', 'error');
       return;
     }
 
     setIsSubmittingReg(true);
+    setAuthRegistrationInProgress(true);
     try {
       const targetSchoolId = sanitizeSchoolId(regSchoolId || cleanNpsn);
-      const targetSchoolConfig: SchoolConfig = {
-        schoolId: targetSchoolId,
-        schoolName: regSchoolName.trim() || `SMP Terdaftar (NPSN: ${cleanNpsn})`,
-        npsn: cleanNpsn,
-        schoolAddress: regSchoolAddress.trim() || 'Alamat Sekolah Terdaftar',
-        principalName: 'Kepala Sekolah',
-        principalNip: '-',
-        governmentName: 'PEMERINTAH KABUPATEN / KOTA',
-        departmentName: 'DINAS PENDIDIKAN'
-      };
+      const targetSchoolName = regSchoolName.trim() || currentSchool.schoolName || 'Sekolah Terdaftar';
+      const parsedClasses = regClasses
+        .split(',')
+        .map((c) => c.trim().toUpperCase())
+        .filter(Boolean);
 
-      const existingInSchool = loadSchoolData<any[]>('bk_counselors', [], targetSchoolId);
-      const isFirstAccount = existingInSchool.length === 0 && cleanNpsn !== '20320123';
-      const cleanUsername = regUsername.trim().toLowerCase();
+      // 1. Daftarkan akun di Firebase Auth
+      const cred = await createUserWithEmailAndPassword(auth, cleanEmail, cleanPassword);
+      await updateProfile(cred.user, { displayName: cleanName }).catch(() => {});
 
-      const parsedClasses = regClasses.split(',').map(c => c.trim()).filter(Boolean);
-
-      const newAccount: Counselor & { username?: string; password?: string } = {
-        id: `c-${Date.now()}`,
-        name: regName.trim(),
-        nip: regNip.trim() || '-',
-        role: regRole.trim() || 'Guru Pembimbing BK',
-        email: regEmail.trim() || `${cleanUsername}@guru.smp.belajar.id`,
-        avatar: regAvatar,
-        allowedClasses: parsedClasses,
-        username: cleanUsername,
-        password: regPassword.trim() || '123456',
-        isBlocked: false,
-        approvalStatus: isFirstAccount ? 'approved' : 'pending',
-        registeredAt: new Date().toISOString(),
-        schoolId: targetSchoolId,
-        schoolNpsn: cleanNpsn,
-        schoolName: regSchoolName.trim()
-      };
-
-      // 1. Simpan ke Firestore users collection
+      // 2. Buat dokumen users/{uid} di Firestore (status: pending, role: guru, isApproved: false)
       await createUserRegistrationInFirestore({
-        uid: newAccount.id,
-        name: newAccount.name,
-        email: newAccount.email || `${cleanUsername}@guru.smp.belajar.id`,
-        username: cleanUsername,
-        password: regPassword.trim() || '123456',
+        uid: cred.user.uid,
+        name: cleanName,
+        email: cleanEmail,
+        username: cleanEmail.split('@')[0],
         nip: regNip.trim() || '-',
-        role: regRole.trim() || 'Guru Pembimbing BK',
+        jabatan: regJabatan.trim() || 'Guru Pembimbing BK',
+        role: 'guru',
         allowedClasses: parsedClasses,
         schoolId: targetSchoolId,
-        schoolName: regSchoolName.trim() || targetSchoolConfig.schoolName,
+        schoolName: targetSchoolName,
         schoolNpsn: cleanNpsn
       });
 
-      // 2. Simpan ke account_requests dan cloud registry
-      await saveAccountRequestToCloud(newAccount, targetSchoolConfig);
+      // 3. Langsung logout agar user berstatus pending tidak otomatis masuk sesi
+      await signOut(auth);
 
-      setLiveSubmissionStatus(newAccount);
-      sessionStorage.setItem('bk_tracked_reg_id', newAccount.id);
-
-      const switchedSchool = switchSchoolWorkspace(targetSchoolConfig);
-      setCurrentSchool(switchedSchool);
-
-      const updatedSchoolCounselors = [...existingInSchool.filter(c => c.id !== newAccount.id), newAccount];
-      saveSchoolData('bk_counselors', updatedSchoolCounselors, targetSchoolId);
-      window.dispatchEvent(new Event('storage'));
-
-      if (onCreateNewCounselor) {
-        onCreateNewCounselor(newAccount, false);
-      }
-
-      setUsername(newAccount.username || '');
+      setEmail('');
       setPassword('');
       setShowRegisterModal(false);
-
-      if (isFirstAccount) {
-        setSuccessNotice(`Akun "${newAccount.name}" berhasil didaftarkan sebagai Admin pertama untuk ${targetSchoolConfig.schoolName}. Silakan masukkan kata sandi untuk masuk.`);
-      } else {
-        setSuccessNotice(`Pendaftaran akun "${newAccount.name}" telah dikirim. Menunggu persetujuan Administrator BK sekolah.`);
-      }
+      setSuccessNotice('Pendaftaran berhasil! Akun kamu masih menunggu persetujuan Admin. Hubungi Koordinator BK.');
 
       setRegName('');
       setRegNip('');
-      setRegUsername('');
-      setRegPassword('');
       setRegEmail('');
+      setRegPassword('');
+      setRegClasses('');
     } catch (err: any) {
-      showToast('Gagal mengirim pendaftaran: ' + (err?.message || 'Terjadi kesalahan'), 'error');
+      showToast(mapFirebaseAuthError(err), 'error');
     } finally {
+      setAuthRegistrationInProgress(false);
       setIsSubmittingReg(false);
+    }
+  };
+
+  const handleSendPasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetEmail = forgotEmail.trim();
+    if (!targetEmail) {
+      showToast('Masukkan alamat email akun Anda.', 'error');
+      return;
+    }
+    setIsSendingReset(true);
+    try {
+      await sendPasswordResetEmail(auth, targetEmail);
+      showToast('Tautan reset kata sandi telah dikirim ke email Anda.', 'success');
+      setShowForgotModal(false);
+      setForgotEmail('');
+    } catch (err: any) {
+      showToast(mapFirebaseAuthError(err), 'error');
+    } finally {
+      setIsSendingReset(false);
     }
   };
 
@@ -645,14 +476,13 @@ export default function LoginView({
     if (!schoolSearch.trim()) return registeredSchools;
     const q = schoolSearch.toLowerCase();
     return registeredSchools.filter(
-      s => s.schoolName.toLowerCase().includes(q) || (s.npsn && s.npsn.includes(q))
+      (s) => s.schoolName.toLowerCase().includes(q) || (s.npsn && s.npsn.includes(q))
     );
   }, [registeredSchools, schoolSearch]);
 
   return (
     <div className="min-h-screen bg-[#f8faf9] flex flex-col justify-between py-8 px-4 sm:px-6 lg:px-8 font-sans">
-      
-      {/* Top Bar: Identitas Sekolah & Navigasi Bersih */}
+      {/* Top Bar: Identitas Sekolah */}
       <header className="w-full max-w-xl mx-auto flex items-center justify-between gap-3 pb-4">
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
@@ -680,27 +510,17 @@ export default function LoginView({
         </button>
       </header>
 
-      {/* Main Container - Bersih, Elegan, Terpusat */}
+      {/* Main Login Card */}
       <main className="w-full max-w-xl mx-auto my-auto">
         <div className="bg-white p-5 sm:p-7 rounded-2xl border border-[#bcc9c6]/50 shadow-xs space-y-4">
-          
-          {/* Header Card Guru BK */}
           <div className="text-center space-y-1 pb-1">
             <h2 className="text-xl font-extrabold text-[#0b1c30] tracking-tight">
               Masuk Guru & Petugas BK
             </h2>
             <p className="text-xs text-[#3d4947]">
-              Pangkalan data terpadu Bimbingan Konseling SMP N 2 Susukan
+              Silakan masuk menggunakan email dan kata sandi akun yang telah disetujui Admin.
             </p>
           </div>
-
-              {/* Notifikasi Otomatis / Status */}
-              {autoSwitchedNotice && (
-                <div className="p-3 bg-[#e6f4f1] border border-[#00685f]/30 rounded-xl text-xs text-[#00685f] font-semibold flex gap-2 items-center">
-                  <Building2 className="w-4 h-4 shrink-0 text-[#00685f]" />
-                  <span className="leading-snug">{autoSwitchedNotice}</span>
-                </div>
-              )}
 
           {error && (
             <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-800 font-semibold flex gap-2 items-center">
@@ -716,100 +536,33 @@ export default function LoginView({
             </div>
           )}
 
-          {liveSubmissionStatus && liveSubmissionStatus.approvalStatus === 'pending' && (
-            <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 space-y-1">
-              <p className="font-bold flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
-                Pendaftaran Sedang Diproses
-              </p>
-              <p className="text-[11px] text-amber-800 leading-relaxed">
-                Akun untuk <strong>{liveSubmissionStatus.name}</strong> sedang menunggu verifikasi dari Administrator BK.
-              </p>
-            </div>
-          )}
-
-          {/* Quick Access / Masuk 1-Klik - Super User Friendly */}
-          <div className="bg-gradient-to-br from-[#e6f4f1] via-teal-50/70 to-emerald-50/50 border border-[#00685f]/30 rounded-2xl p-4 shadow-2xs space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#00685f] bg-white px-2.5 py-0.5 rounded-full border border-[#00685f]/20 shadow-2xs">
-                Akses Cepat 1-Klik
-              </span>
-              <span className="text-[10px] text-[#00685f] font-bold">
-                SMP N 2 Susukan
-              </span>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-xl overflow-hidden ring-2 ring-[#00685f]/40 shrink-0 bg-white shadow-2xs">
-                {auliaCounselor.avatar ? (
-                  <img
-                    src={auliaCounselor.avatar}
-                    alt={auliaCounselor.name}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center bg-[#00685f] text-white font-bold text-sm">
-                    AS
-                  </div>
-                )}
-              </div>
-              <div className="min-w-0 flex-1">
-                <h3 className="text-xs sm:text-sm font-extrabold text-[#0b1c30] truncate">
-                  {auliaCounselor.name}
-                </h3>
-                <p className="text-[11px] text-[#00685f] font-bold truncate">
-                  {auliaCounselor.role}
-                </p>
-                <p className="text-[10px] text-gray-500 font-medium">
-                  {auliaCounselor.nip || 'NIP. 19931231 202221 1 002'}
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => handleQuickLogin(auliaCounselor)}
-              disabled={loading}
-              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl font-extrabold text-xs shadow-xs hover:shadow-sm transition-all cursor-pointer disabled:opacity-50"
-            >
-              <span>Masuk Langsung sebagai Koordinator BK</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="relative flex py-1 items-center">
-            <div className="flex-grow border-t border-gray-200"></div>
-            <span className="flex-shrink mx-3 text-gray-400 text-[11px] font-semibold">atau masuk akun lain</span>
-            <div className="flex-grow border-t border-gray-200"></div>
-          </div>
-
-          {/* Form Login Manual */}
-          <form className="space-y-4" onSubmit={handleSubmit}>
-            
-            {/* Input Username / NIP / Email */}
+          <form className="space-y-4" onSubmit={handleSubmit} autoComplete="off">
             <div className="space-y-1">
-              <label htmlFor="login-username" className="block text-xs font-bold text-[#0b1c30]">
-                Nama Pengguna / NIP / Email
+              <label htmlFor="login-email" className="block text-xs font-bold text-[#0b1c30]">
+                Email Akun
               </label>
               <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400">
-                  <User className="h-4 w-4" />
+                  <Mail className="h-4 w-4" />
                 </div>
                 <input
-                  id="login-username"
-                  name="username"
-                  type="text"
+                  id="login-email"
+                  name="bk_login_email"
+                  type="email"
                   required
-                  autoComplete="username"
-                  value={username}
-                  onChange={(e) => handleUsernameChange(e.target.value)}
+                  autoComplete="off"
+                  value={email}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    setError(null);
+                    onClearExternalAuthMessage?.();
+                  }}
                   className="block w-full pl-10 pr-3 py-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl text-xs text-[#0b1c30] placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] transition-all"
-                  placeholder="Masukkan username atau NIP"
+                  placeholder="Masukkan alamat email terdaftar"
                 />
               </div>
             </div>
 
-            {/* Input Kata Sandi */}
             <div className="space-y-1">
               <div className="flex justify-between items-center">
                 <label htmlFor="login-password" className="block text-xs font-bold text-[#0b1c30]">
@@ -829,12 +582,16 @@ export default function LoginView({
                 </div>
                 <input
                   id="login-password"
-                  name="password"
+                  name="bk_login_password"
                   type={showPassword ? 'text' : 'password'}
                   required
-                  autoComplete="current-password"
+                  autoComplete="new-password"
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    setError(null);
+                    onClearExternalAuthMessage?.();
+                  }}
                   className="block w-full pl-10 pr-10 py-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl text-xs text-[#0b1c30] placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] transition-all"
                   placeholder="Masukkan kata sandi"
                 />
@@ -849,8 +606,7 @@ export default function LoginView({
               </div>
             </div>
 
-            {/* Tombol Submit */}
-            <div className="pt-2">
+            <div className="pt-1 space-y-2.5">
               <button
                 type="submit"
                 disabled={loading}
@@ -865,15 +621,36 @@ export default function LoginView({
                   </>
                 )}
               </button>
+
+              <button
+                type="button"
+                onClick={handleGoogleLogin}
+                disabled={loading}
+                className="w-full flex justify-center items-center gap-2 py-2.5 px-4 rounded-xl border border-[#bcc9c6]/70 bg-white hover:bg-gray-50 text-xs font-bold text-[#0b1c30] transition-all cursor-pointer disabled:opacity-50"
+              >
+                <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
+                  <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z" />
+                  <path fill="#34A853" d="M12 24c3.3 0 6.08-1.09 8.105-2.96l-3.88-3.05c-1.08.72-2.46 1.16-4.225 1.16-3.25 0-6-2.19-6.98-5.14H1.01v3.14C3.05 21.2 7.23 24 12 24Z" />
+                  <path fill="#FBBC05" d="M5.02 14.01c-.25-.74-.39-1.53-.39-2.34s.14-1.6.39-2.34V6.19H1.01C.37 7.47 0 8.9 0 11.67c0 2.77.37 4.2 1.01 5.48l4.01-3.14Z" />
+                  <path fill="#EA4335" d="M12 4.75c1.79 0 3.4.62 4.66 1.83l3.5-3.5C18.07 1.19 15.3 0 12 0 7.23 0 3.05 2.8 1.01 6.86l4.01 3.14c.98-2.95 3.73-5.25 6.98-5.25Z" />
+                </svg>
+                <span>Masuk dengan Google</span>
+              </button>
             </div>
           </form>
 
-          {/* Opsi Tambahan Bersih */}
           <div className="pt-4 border-t border-gray-100 flex items-center justify-between text-xs text-[#3d4947]">
             <span className="text-gray-500 text-[11px]">Belum memiliki akun?</span>
             <button
               type="button"
-              onClick={() => setShowRegisterModal(true)}
+              onClick={() => {
+                setRegName('');
+                setRegNip('');
+                setRegEmail('');
+                setRegPassword('');
+                setRegClasses('');
+                setShowRegisterModal(true);
+              }}
               className="inline-flex items-center gap-1 font-bold text-[#00685f] hover:underline cursor-pointer text-xs"
             >
               <UserPlus className="w-3.5 h-3.5" />
@@ -881,18 +658,15 @@ export default function LoginView({
             </button>
           </div>
 
-          {/* Badge Keamanan Ringkas */}
           <div className="pt-3 border-t border-gray-100 flex items-center justify-center gap-1.5 text-[10px] text-gray-400">
             <ShieldCheck className="w-3.5 h-3.5 text-[#00685f]" />
-            <span>Kerahasiaan Data Terisolasi Khusus {currentSchool.schoolName}</span>
+            <span>Akses dilindungi Firebase Authentication &amp; Persetujuan Admin</span>
           </div>
-
         </div>
       </main>
 
-      {/* Footer Bersih */}
       <footer className="w-full text-center text-[11px] text-gray-400 font-medium pt-4">
-        SIKAP-BK • Sistem Informasi Konseling & Bimbingan Konseling Sekolah
+        SIKAP-BK • Sistem Informasi Konseling &amp; Bimbingan Konseling Sekolah
       </footer>
 
       {/* Modal Lupa Sandi */}
@@ -904,7 +678,7 @@ export default function LoginView({
                 <div className="p-1.5 bg-teal-50 text-[#00685f] rounded-xl">
                   <Lock className="w-4 h-4" />
                 </div>
-                <h3 className="font-bold text-sm text-[#0b1c30]">Lupa Kata Sandi</h3>
+                <h3 className="font-bold text-sm text-[#0b1c30]">Reset Kata Sandi</h3>
               </div>
               <button
                 type="button"
@@ -915,28 +689,36 @@ export default function LoginView({
               </button>
             </div>
 
-            <div className="space-y-3 text-xs text-[#3d4947] leading-relaxed">
-              <p>
-                Untuk menjaga privasi dan kerahasiaan catatan konseling siswa, pengaturan ulang kata sandi dilakukan secara aman melalui Koordinator BK / Administrator Sekolah.
+            <form onSubmit={handleSendPasswordReset} className="space-y-3">
+              <p className="text-xs text-[#3d4947] leading-relaxed">
+                Masukkan email akun terdaftar untuk menerima tautan pengaturan ulang kata sandi, atau hubungi Koordinator BK sekolah Anda.
               </p>
-              <div className="p-3 bg-[#e6f4f1] rounded-xl border border-[#00685f]/20 space-y-1 text-xs">
-                <p className="font-bold text-[#0b1c30]">Administrator Sekolah:</p>
-                <p className="font-semibold text-[#00685f]">Bapak Aulia Aji Sasongko, S.Pd.</p>
-                <p className="text-[11px] text-gray-600">
-                  Reset kata sandi dapat diatur pada menu <em>Pengaturan &gt; Hak Akses</em>.
-                </p>
+              <input
+                type="email"
+                required
+                autoComplete="off"
+                value={forgotEmail}
+                onChange={(e) => setForgotEmail(e.target.value)}
+                placeholder="email@sekolah.sch.id"
+                className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
+              />
+              <div className="pt-2 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowForgotModal(false)}
+                  className="px-4 py-2 border border-gray-200 text-gray-600 hover:bg-gray-50 text-xs font-bold rounded-xl cursor-pointer"
+                >
+                  Tutup
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSendingReset}
+                  className="px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white text-xs font-bold rounded-xl transition-all cursor-pointer disabled:opacity-50"
+                >
+                  {isSendingReset ? 'Mengirim...' : 'Kirim Reset'}
+                </button>
               </div>
-            </div>
-
-            <div className="pt-2 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setShowForgotModal(false)}
-                className="px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white text-xs font-bold rounded-xl transition-all cursor-pointer"
-              >
-                Tutup
-              </button>
-            </div>
+            </form>
           </div>
         </div>
       )}
@@ -1075,7 +857,7 @@ export default function LoginView({
                       type="text"
                       value={newPrincipalName}
                       onChange={(e) => setNewPrincipalName(e.target.value)}
-                      placeholder="Drs. H. Ahmad, M.Pd."
+                      placeholder="Nama Kepala Sekolah"
                       className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
                     />
                   </div>
@@ -1088,7 +870,7 @@ export default function LoginView({
                       type="text"
                       value={newPrincipalNip}
                       onChange={(e) => setNewPrincipalNip(e.target.value)}
-                      placeholder="19700101 199503 1 002"
+                      placeholder="NIP"
                       className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
                     />
                   </div>
@@ -1127,7 +909,7 @@ export default function LoginView({
                 <div>
                   <h3 className="font-bold text-sm text-[#0b1c30]">Daftar Akun Guru BK Baru</h3>
                   <p className="text-[10px] text-gray-400">
-                    Sekolah: <span className="font-bold text-[#00685f]">{currentSchool.schoolName}</span>
+                    Memerlukan persetujuan Admin sebelum dapat login
                   </p>
                 </div>
               </div>
@@ -1140,22 +922,21 @@ export default function LoginView({
               </button>
             </div>
 
-            <form onSubmit={handleSaveNewAccount} className="space-y-3">
+            <form onSubmit={handleSaveNewAccount} className="space-y-3" autoComplete="off">
               <div className="space-y-1">
                 <label className="text-[11px] font-bold text-gray-700 block">
-                  Nama Lengkap & Gelar <span className="text-red-500">*</span>
+                  Nama Lengkap &amp; Gelar <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="text"
                   required
                   value={regName}
-                  onChange={(e) => handleNameChange(e.target.value)}
+                  onChange={(e) => setRegName(e.target.value)}
                   placeholder="Contoh: Dra. Siti Rahayu, M.Pd."
                   className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
                 />
               </div>
 
-              {/* Dropdown Koleksi schools & Tombol Daftarkan Sekolah Baru */}
               <div className="space-y-1.5 p-3 bg-teal-50/50 rounded-xl border border-teal-200/60">
                 <div className="flex items-center justify-between">
                   <label className="text-[11px] font-bold text-gray-800 block">
@@ -1176,7 +957,7 @@ export default function LoginView({
                   onChange={(e) => {
                     const chosen = e.target.value;
                     setRegSchoolId(chosen);
-                    const matched = registeredSchools.find(s => (s.schoolId || s.npsn) === chosen);
+                    const matched = registeredSchools.find((s) => (s.schoolId || s.npsn) === chosen);
                     if (matched) {
                       setRegSchoolName(matched.schoolName);
                       setRegSchoolNpsn(matched.npsn || '');
@@ -1185,7 +966,7 @@ export default function LoginView({
                   }}
                   className="w-full text-xs p-2.5 bg-white border border-[#bcc9c6]/70 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] font-semibold text-[#0b1c30]"
                 >
-                  <option value="" disabled>-- Pilih Sekolah dari Koleksi schools --</option>
+                  <option value="" disabled>-- Pilih Sekolah --</option>
                   {registeredSchools.map((s) => (
                     <option key={s.schoolId || s.npsn} value={s.schoolId || s.npsn}>
                       {s.schoolName} {s.npsn ? `(NPSN: ${s.npsn})` : ''}
@@ -1198,80 +979,85 @@ export default function LoginView({
                 </div>
               </div>
 
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-gray-700 block">
-                  NIP Guru (Opsional)
-                </label>
-                <input
-                  type="text"
-                  value={regNip}
-                  onChange={(e) => setRegNip(e.target.value)}
-                  placeholder="19850101 201001 2 001"
-                  className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-gray-700 block">
-                  Jabatan / Peran
-                </label>
-                <input
-                  type="text"
-                  value={regRole}
-                  onChange={(e) => setRegRole(e.target.value)}
-                  placeholder="Guru Pembimbing BK"
-                  className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
-                />
-              </div>
-
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-[11px] font-bold text-gray-700 block">
-                    Username Login <span className="text-red-500">*</span>
+                    NIP Guru (Opsional)
                   </label>
                   <input
                     type="text"
-                    required
-                    value={regUsername}
-                    onChange={(e) => setRegUsername(e.target.value)}
-                    placeholder="username"
-                    className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] font-mono font-bold text-[#00685f]"
+                    value={regNip}
+                    onChange={(e) => setRegNip(e.target.value)}
+                    placeholder="NIP"
+                    className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
                   />
                 </div>
 
                 <div className="space-y-1">
                   <label className="text-[11px] font-bold text-gray-700 block">
-                    Kata Sandi <span className="text-red-500">*</span>
+                    Jabatan / Peran
                   </label>
-                  <div className="relative">
-                    <input
-                      type={showRegPassword ? 'text' : 'password'}
-                      required
-                      value={regPassword}
-                      onChange={(e) => setRegPassword(e.target.value)}
-                      placeholder="Password"
-                      className="w-full text-xs p-2.5 pr-8 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] font-mono font-bold"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowRegPassword(!showRegPassword)}
-                      className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-gray-400 hover:text-gray-600 cursor-pointer"
-                    >
-                      {showRegPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                    </button>
-                  </div>
+                  <input
+                    type="text"
+                    value={regJabatan}
+                    onChange={(e) => setRegJabatan(e.target.value)}
+                    placeholder="Guru Pembimbing BK"
+                    className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
+                  />
                 </div>
               </div>
 
               <div className="space-y-1">
                 <label className="text-[11px] font-bold text-gray-700 block">
-                  Kelas Bimbingan
+                  Email Aktif <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="email"
+                  name="reg_email"
+                  required
+                  autoComplete="off"
+                  value={regEmail}
+                  onChange={(e) => setRegEmail(e.target.value)}
+                  placeholder="nama@guru.smp.belajar.id"
+                  className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] font-medium text-[#0b1c30]"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-gray-700 block">
+                  Kata Sandi (min. 6 karakter) <span className="text-red-500">*</span>
+                </label>
+                <div className="relative">
+                  <input
+                    type={showRegPassword ? 'text' : 'password'}
+                    name="reg_password"
+                    required
+                    minLength={6}
+                    autoComplete="new-password"
+                    value={regPassword}
+                    onChange={(e) => setRegPassword(e.target.value)}
+                    placeholder="Buat kata sandi minimal 6 karakter"
+                    className="w-full text-xs p-2.5 pr-8 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowRegPassword(!showRegPassword)}
+                    className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-gray-400 hover:text-gray-600 cursor-pointer"
+                  >
+                    {showRegPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-gray-700 block">
+                  Kelas Bimbingan (Opsional)
                 </label>
                 <input
                   type="text"
                   value={regClasses}
                   onChange={(e) => setRegClasses(e.target.value)}
-                  placeholder="Contoh: 8A, 8B, 8C, 8D"
+                  placeholder="Contoh: 7A, 7B, 7C (kosongkan jika semua kelas)"
                   className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
                 />
               </div>
@@ -1293,10 +1079,10 @@ export default function LoginView({
                   {isSubmittingReg ? (
                     <>
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      <span>Menyimpan...</span>
+                      <span>Mendaftarkan...</span>
                     </>
                   ) : (
-                    <span>Ajukan Akun</span>
+                    <span>Ajukan Pendaftaran</span>
                   )}
                 </button>
               </div>
@@ -1316,7 +1102,7 @@ export default function LoginView({
                 </div>
                 <div>
                   <h3 className="font-bold text-sm text-[#0b1c30]">Daftarkan Sekolah Baru</h3>
-                  <p className="text-[10px] text-gray-500">Akan ditambahkan ke koleksi <code className="text-[#00685f] font-mono">schools</code> Firestore</p>
+                  <p className="text-[10px] text-gray-500">Tambahkan sekolah baru ke daftar sekolah</p>
                 </div>
               </div>
               <button
@@ -1390,7 +1176,7 @@ export default function LoginView({
                       <span>Menyimpan...</span>
                     </>
                   ) : (
-                    <span>Simpan & Pilih Sekolah</span>
+                    <span>Simpan &amp; Pilih Sekolah</span>
                   )}
                 </button>
               </div>
@@ -1398,7 +1184,6 @@ export default function LoginView({
           </div>
         </div>
       )}
-
     </div>
   );
 }

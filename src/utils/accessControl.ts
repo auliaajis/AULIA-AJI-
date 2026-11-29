@@ -111,26 +111,22 @@ export function isClassAllowed(studentClass: string, allowedClasses: string[] | 
  */
 export function isAdministrator(counselor?: Counselor): boolean {
   if (!counselor) return false;
-  
-  const nameLower = (counselor.name || '').toLowerCase();
-  const usernameLower = (counselor.username || '').toLowerCase();
-  const emailLower = (counselor.email || '').toLowerCase();
+  if (counselor.isBlocked === true) return false;
+  if (counselor.isApproved === false) return false;
+  if (counselor.status === 'pending' || counselor.status === 'rejected') return false;
+  if (counselor.approvalStatus === 'pending' || counselor.approvalStatus === 'rejected') return false;
 
-  // Bapak Aulia Aji Sasongko is the Creator & Koordinator BK / Administrator Utama
-  if (
-    counselor.id === 'c1' || 
-    counselor.id === 'admin' ||
-    usernameLower === 'aulia' || 
-    usernameLower === 'admin' ||
-    nameLower.includes('aulia') || 
-    emailLower.includes('auliasasongko')
-  ) {
-    return true;
-  }
+  const role = (counselor.role || '').toLowerCase().trim();
+  const jabatan = (counselor.jabatan || '').toLowerCase().trim();
+  const combined = `${role} ${jabatan}`;
 
-  const role = (counselor.role || '').toLowerCase();
-  if (role.includes('admin') || role.includes('administrator') || role.includes('koordinator')) return true;
-  return false;
+  return (
+    role === 'admin' ||
+    role === 'koordinator_bk' ||
+    combined.includes('admin') ||
+    combined.includes('administrator') ||
+    combined.includes('koordinator')
+  );
 }
 
 /**

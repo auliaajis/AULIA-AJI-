@@ -774,7 +774,7 @@ export default function Sidebar({
             className="flex items-center gap-2 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50 rounded-xl transition-all cursor-pointer text-left w-full border border-transparent hover:border-rose-200"
           >
             <LogOut className="w-4 h-4 shrink-0" />
-            <span>Keluar Akun</span>
+            <span>Keluar / Logout</span>
           </button>
         </div>
       </aside>

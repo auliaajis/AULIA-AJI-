@@ -18,13 +18,11 @@ export function getActiveCounselorSigner(counselorOverride?: any): { name: strin
   }
   try {
     const activeSchoolId = getActiveSchoolId();
-    const activeCounselors = loadSchoolData<any[]>('bk_counselors', [], activeSchoolId);
-    const activeId = typeof localStorage !== 'undefined' ? localStorage.getItem('bk_active_counselor_id') : null;
-    const found = activeCounselors.find(c => c.id === activeId) || activeCounselors[0];
-    if (found && found.name) {
+    const cfg = getSchoolConfig(activeSchoolId);
+    if (cfg?.koordinatorBkName && cfg.koordinatorBkName !== 'Koordinator BK') {
       return {
-        name: found.name,
-        nip: found.nip && found.nip !== '-' ? found.nip : '-'
+        name: cfg.koordinatorBkName,
+        nip: cfg.koordinatorBkNip && cfg.koordinatorBkNip !== '-' ? cfg.koordinatorBkNip : '-'
       };
     }
   } catch (e) {}
@@ -1761,11 +1759,12 @@ export function downloadAttendanceRecapPDF(
   doc.setFont('Helvetica', 'normal');
   doc.text(`NIP. ${config.principalNip}`, 20, finalY + 32);
 
+  const signer = getActiveCounselorSigner();
   doc.text('Guru Pembimbing / Konselor,', 130, finalY + 5);
   doc.setFont('Helvetica', 'bold');
-  doc.text('Aulia Aji Sasongko, S.Pd.', 130, finalY + 27);
+  doc.text(signer.name || config.koordinatorBkName || 'Guru Pembimbing BK', 130, finalY + 27);
   doc.setFont('Helvetica', 'normal');
-  doc.text('NIP. 19931231 202221 1 002', 130, finalY + 32);
+  doc.text(signer.nip || config.koordinatorBkNip || 'NIP. -', 130, finalY + 32);
 
   // Footer metadata
   doc.setFont('Helvetica', 'italic');

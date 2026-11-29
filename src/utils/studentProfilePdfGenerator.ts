@@ -149,7 +149,7 @@ export function generateStudentProfilePdf({
   doc.setFont('Helvetica', 'bold');
   doc.text('Guru Pembimbing BK', 110, currentY + 18);
   doc.setFont('Helvetica', 'normal');
-  doc.text(`:  ${activeCounselor?.name || 'Aulia Aji Sasongko, S.Pd.'}`, 140, currentY + 18);
+  doc.text(`:  ${activeCounselor?.name || 'Guru Pembimbing BK'}`, 140, currentY + 18);
 
   // Status Perkembangan
   const hasActiveRestitution = violations.some(v => {
@@ -445,8 +445,8 @@ export function generateStudentProfilePdf({
   // 8. TANDA TANGAN PENGESAHAN
   checkPageBreak(35);
   const signY = currentY;
-  const signerName = activeCounselor?.name || 'Aulia Aji Sasongko, S.Pd.';
-  const signerNip = activeCounselor?.nip && activeCounselor.nip !== '-' ? activeCounselor.nip : 'NIP. 19931231 202221 1 002';
+  const signerName = activeCounselor?.name || 'Guru Pembimbing BK';
+  const signerNip = activeCounselor?.nip && activeCounselor.nip !== '-' ? activeCounselor.nip : '-';
 
   // Kiri: Wali Kelas
   doc.setFont('Helvetica', 'normal');

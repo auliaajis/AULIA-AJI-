@@ -9,7 +9,8 @@ import {
   SchoolConfig, 
   DEFAULT_SCHOOL_CONFIG,
   sanitizeSchoolId,
-  matchesSchoolOrLegacy
+  matchesSchoolOrLegacy,
+  deriveSchoolCode
 } from './schoolConfig';
 import { Counselor, Student, ViolationRecord, CounselingService, SchoolDocument } from '../types';
 import {
@@ -41,6 +42,10 @@ export async function ensureSchoolDocumentExists(
 
   const isCanonical = schoolId === CANONICAL_SCHOOL_ID;
   const schoolName = isCanonical ? CANONICAL_SCHOOL_NAME : (customConfig?.schoolName || counselor?.schoolName || config.schoolName || CANONICAL_SCHOOL_NAME);
+  const schoolCode = deriveSchoolCode(
+    { ...config, ...customConfig, schoolId, schoolName, npsn: config.npsn || counselor?.schoolNpsn },
+    schoolId
+  );
 
   const schoolDocData: SchoolDocument = {
     id: schoolId,
@@ -63,7 +68,8 @@ export async function ensureSchoolDocumentExists(
     updatedAt: now,
     createdBy: counselor?.name || 'Koordinator BK',
     isActive: true,
-    ...customConfig
+    ...customConfig,
+    schoolCode
   };
 
   try {
@@ -75,12 +81,16 @@ export async function ensureSchoolDocumentExists(
       await setDoc(schoolDocRef, schoolDocData, { merge: true });
       console.log(`[MultiSchool] Created new school document in collection "schools": schools/${schoolId}`);
     } else {
-      // Ensure required fields schoolId and schoolName are always present
+      const existingData = existingSnap.data() as any;
+      const resolvedExistingCode = existingData?.schoolCode || schoolCode;
+      // Ensure required fields schoolId, schoolCode, and schoolName are always present
       await setDoc(schoolDocRef, {
         schoolId,
+        schoolCode: resolvedExistingCode,
         schoolName,
         updatedAt: now,
       }, { merge: true });
+      schoolDocData.schoolCode = resolvedExistingCode;
     }
 
     // Mirror to schools_registry for lookup
@@ -97,6 +107,7 @@ export async function ensureSchoolDocumentExists(
   saveSchoolConfig({
     ...config,
     schoolId,
+    schoolCode: schoolDocData.schoolCode,
     schoolName,
     npsn: schoolDocData.npsn,
   });
@@ -356,7 +367,7 @@ export async function runMultiSchoolMigrationOnce(
         schoolName: targetSchoolName,
         completedAt: now,
         counts,
-        migratedBy: adminCounselor?.name || 'Aulia Aji Sasongko, S.Pd.'
+        migratedBy: adminCounselor?.name || 'Koordinator BK'
       }, { merge: true });
     } catch (markerErr) {
       // non-blocking

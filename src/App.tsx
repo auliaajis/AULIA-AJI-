@@ -62,6 +62,7 @@ import {
   CANONICAL_AULIA_PARENT_SUMMONS,
   CANONICAL_AULIA_JOURNALS
 } from './data/canonicalAuliaData';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { 
   initRealtimeFirestoreSync, 
   stopRealtimeFirestoreSync,
@@ -78,11 +79,17 @@ import {
   setCloudCollectionData,
   getCloudConnectionInfo,
   testConnection,
-  promoteFrequentGuestTeachers
+  promoteFrequentGuestTeachers,
+  getUserDocFromFirestore,
+  setCurrentAuthCounselorProfile,
+  isAuthRegistrationInProgress,
+  updateUserDocInFirestore,
+  UserAccountDoc
 } from './utils/firestoreSync';
 import { firebaseConfig, auth } from './firebase';
-import { googleSignIn } from './utils/firebaseAuth';
+import { googleSignIn, clearExpiredGoogleToken } from './utils/firebaseAuth';
 import PiketPage from './components/PiketPage';
+import TatibPage from './components/TatibPage';
 import KelolaGuruPiketView from './components/KelolaGuruPiketView';
 import { getActiveSchoolId, setActiveSchoolId, getSchoolConfig, loadSchoolData, saveSchoolData, sanitizeSchoolId, switchSchoolWorkspace, getRegisteredSchools, getValidatedSchoolIdentity, buildSchoolStamp, enforceCanonicalSchoolCacheRepair } from './utils/schoolConfig';
 import { runStartupStorageCheck } from './utils/storageQuota';
@@ -90,9 +97,6 @@ import { purgeDummyData, purgeDummyStudents, isDummyStudent, deduplicateAndPurge
 import { applyTheme, getIsDarkMode } from './utils/theme';
 import { ensureSchoolDocumentExists } from './utils/multiSchoolMigration';
 
-import {
-  counselors
-} from './data/mockData';
 import { Student, ViolationRecord, CounselingService, BKComponentType, ActivityLog, Counselor, StudentAchievement, PresetServiceData, ProgramEvaluation } from './types';
 import { HeartHandshake, Calendar, Clock, Plus, UserCheck, Download, Edit2, Trash2, CheckCircle2, Search, Filter, Home, Mail, Layers, Info, Sparkles, BookOpen, Target, ShieldAlert, Settings, FileText, Printer, ArrowLeft, AlertTriangle, RefreshCw } from 'lucide-react';
 import { filterStudents, filterViolations, filterServices, filterAchievements, filterHomeVisits, filterLogs } from './utils/accessControl';
@@ -110,12 +114,40 @@ function isPiketPublicPath(): boolean {
   );
 }
 
+function getTatibRouteFromLocation(): { isTatib: boolean; schoolCode: string | null } {
+  if (typeof window === 'undefined') return { isTatib: false, schoolCode: null };
+  const path = window.location.pathname || '';
+  const hash = window.location.hash || '';
+
+  const pathMatch = path.match(/^\/tatib(?:\/([^/?#]+))?\/?$/i);
+  if (pathMatch) {
+    const code = pathMatch[1]
+      ? decodeURIComponent(pathMatch[1]).trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '')
+      : null;
+    return { isTatib: true, schoolCode: code || null };
+  }
+
+  const hashMatch = hash.match(/^#\/tatib(?:\/([^/?#]+))?\/?$/i);
+  if (hashMatch) {
+    const code = hashMatch[1]
+      ? decodeURIComponent(hashMatch[1]).trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '')
+      : null;
+    return { isTatib: true, schoolCode: code || null };
+  }
+
+  return { isTatib: false, schoolCode: null };
+}
+
 export default function App() {
   const [isPiketRoute, setIsPiketRoute] = useState<boolean>(() => isPiketPublicPath());
+  const [tatibRoute, setTatibRoute] = useState<{ isTatib: boolean; schoolCode: string | null }>(() =>
+    getTatibRouteFromLocation()
+  );
 
   useEffect(() => {
     const handleRouteChange = () => {
       setIsPiketRoute(isPiketPublicPath());
+      setTatibRoute(getTatibRouteFromLocation());
     };
     window.addEventListener('popstate', handleRouteChange);
     window.addEventListener('hashchange', handleRouteChange);
@@ -130,6 +162,16 @@ export default function App() {
     return (
       <>
         <PiketPage />
+        <ToastContainer />
+      </>
+    );
+  }
+
+  // Route publik /tatib/[KODE_SEKOLAH]: form laporan tata tertib per sekolah tanpa login
+  if (tatibRoute.isTatib) {
+    return (
+      <>
+        <TatibPage schoolCode={tatibRoute.schoolCode} />
         <ToastContainer />
       </>
     );
@@ -160,169 +202,127 @@ function AuthenticatedBkApp() {
     period?: string;
   } | null>(null);
 
-  // Authentication states: Cek status login tersimpan agar user-friendly & tidak logout berulang saat reload
-  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => {
-    try {
-      if (typeof window !== 'undefined') {
-        const stored = localStorage.getItem('bk_is_logged_in') || sessionStorage.getItem('bk_session_logged_in');
-        return stored === 'true';
-      }
-    } catch (e) {}
-    return false;
-  });
+  // Authentication states: Strictly Firebase Auth + Firestore users/{uid} approval (no localStorage sessions)
+  const [authChecked, setAuthChecked] = useState<boolean>(false);
+  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
+  const [authBlockedMessage, setAuthBlockedMessage] = useState<string | null>(null);
+  const activeSessionUidRef = useRef<string | null>(null);
 
   const [allCounselors, setAllCounselors] = useState<Counselor[]>(() => {
     enforceCanonicalSchoolCacheRepair();
     const currentSchoolId = getActiveSchoolId();
-    let list: Counselor[] = loadSchoolData('bk_counselors', counselors, currentSchoolId);
-    if (!list || list.length === 0) {
-      list = [...counselors];
+    const list: Counselor[] = loadSchoolData('bk_counselors', [], currentSchoolId);
+    return (Array.isArray(list) ? list : []).map((c) => {
+      const { password: _ignored, ...safe } = c as any;
+      return {
+        ...safe,
+        allowedClasses: Array.isArray(c.allowedClasses) ? c.allowedClasses : [],
+        role: c.role || 'guru',
+        nip: c.nip || '-',
+        avatar: c.avatar || ''
+      };
+    });
+  });
+
+  const [activeCounselor, setActiveCounselor] = useState<Counselor | null>(null);
+
+  const activateAuthenticatedSession = async (counselor: Counselor) => {
+    const uid = counselor.uid || counselor.id;
+    activeSessionUidRef.current = uid;
+
+    const cleanNpsn = counselor.schoolNpsn ? String(counselor.schoolNpsn).replace(/[^0-9a-zA-Z]/g, '') : '';
+    const hasCounselorSchool = Boolean(cleanNpsn || counselor.schoolId || counselor.schoolName);
+    const cSchoolId =
+      (cleanNpsn ? sanitizeSchoolId(cleanNpsn) : '') ||
+      (counselor.schoolId ? sanitizeSchoolId(counselor.schoolId) : '') ||
+      getActiveSchoolId();
+
+    const finalSchoolId = cSchoolId || getActiveSchoolId() || 'sch_20320123';
+
+    if (hasCounselorSchool && finalSchoolId !== getActiveSchoolId()) {
+      const registered = getRegisteredSchools();
+      const targetSchool = registered.find(
+        (s) => s.schoolId === finalSchoolId || (cleanNpsn && s.npsn === cleanNpsn)
+      ) || {
+        schoolId: finalSchoolId,
+        schoolName: counselor.schoolName || getSchoolConfig(finalSchoolId).schoolName || 'Sekolah Terdaftar',
+        npsn: cleanNpsn || counselor.schoolNpsn || '',
+        schoolAddress: 'Alamat Sekolah',
+        principalName: 'Kepala Sekolah',
+        principalNip: '-',
+        governmentName: 'PEMERINTAH KABUPATEN / KOTA',
+        departmentName: 'DINAS PENDIDIKAN'
+      };
+      switchSchoolWorkspace(targetSchool);
     }
 
-    const activeCfg = getSchoolConfig(currentSchoolId);
-    const hasManualOverride = typeof localStorage !== 'undefined' && localStorage.getItem('bk_manual_school_override') === 'true';
+    if (hasCounselorSchool) {
+      setActiveSchoolId(finalSchoolId);
+    }
 
-    // Always guarantee Bapak Aulia Aji Sasongko exists with full privileges as Koordinator BK & Administrator
-    let auliaIndex = list.findIndex(c => c.id === 'c1' || c.username === 'aulia' || (c.email && c.email.includes('auliasasongko')) || (c.name && c.name.toLowerCase().includes('aulia')));
-    const defaultAulia: Counselor = {
-      id: 'c1',
-      name: 'Aulia Aji Sasongko, S.Pd.',
-      role: 'Koordinator BK & Guru Pembimbing Kelas 8',
-      nip: 'NIP. 19931231 202221 1 002',
-      avatar: counselors.find(c => c.id === 'c1')?.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=120',
-      allowedClasses: ['8A', '8B', '8C', '8D', '8E', '8F', '8G'],
-      username: 'aulia',
-      password: 'aulia',
-      email: 'auliasasongko12@guru.smp.belajar.id',
-      phone: '089681287339',
-      schoolId: 'sch_20320123',
-      schoolNpsn: '20320123',
-      schoolName: 'SMP N 2 Susukan'
+    const { password: _ignored, ...safeCounselor } = counselor as any;
+    const finalizedCounselor: Counselor = {
+      ...safeCounselor,
+      id: uid,
+      uid,
+      schoolId: finalSchoolId,
+      schoolNpsn: cleanNpsn || counselor.schoolNpsn || '',
+      schoolName: counselor.schoolName || getSchoolConfig(finalSchoolId).schoolName || '',
+      allowedClasses: Array.isArray(counselor.allowedClasses) ? counselor.allowedClasses : []
     };
 
-    if (auliaIndex !== -1) {
-      const storedRole = String(list[auliaIndex].role || '').trim();
-      const safeRole = !storedRole || storedRole.toLowerCase().includes('admin & guru')
-        ? defaultAulia.role
-        : storedRole;
-      const safeSchoolName = hasManualOverride && activeCfg?.schoolName && !activeCfg.schoolName.toLowerCase().includes('kroya')
-        ? activeCfg.schoolName
-        : 'SMP N 2 Susukan';
-      list[auliaIndex] = {
-        ...defaultAulia,
-        ...list[auliaIndex],
-        id: 'c1',
-        name: hasManualOverride && activeCfg?.koordinatorBkName ? activeCfg.koordinatorBkName : (list[auliaIndex].name || 'Aulia Aji Sasongko, S.Pd.'),
-        role: safeRole,
-        nip: list[auliaIndex].nip && list[auliaIndex].nip !== '-' ? list[auliaIndex].nip : 'NIP. 19931231 202221 1 002',
-        username: 'aulia',
-        email: 'auliasasongko12@guru.smp.belajar.id',
-        phone: list[auliaIndex].phone || '089681287339',
-        schoolId: hasManualOverride ? currentSchoolId : 'sch_20320123',
-        schoolNpsn: hasManualOverride ? (activeCfg?.npsn || '') : '20320123',
-        schoolName: safeSchoolName,
-        allowedClasses: Array.isArray(list[auliaIndex].allowedClasses) ? list[auliaIndex].allowedClasses : defaultAulia.allowedClasses
-      };
-    } else {
-      list.unshift(defaultAulia);
-    }
+    setCurrentAuthCounselorProfile(finalizedCounselor);
 
-    let binaIndex = list.findIndex(c => c.name?.toLowerCase().includes('bina saptarina') || c.username === 'bina' || c.id === 'c4');
-    if (binaIndex !== -1) {
-      list[binaIndex] = {
-        ...list[binaIndex],
-        email: 'binasaptarina58@guru.sma.belajar.id'
-      };
-    } else {
-      const defaultBina = counselors.find(c => c.id === 'c4') || {
-        id: 'c4',
-        name: 'Bina Saptarina, S.Pd.',
-        role: 'Guru Pembimbing BK (Anggota)',
-        nip: 'NIP. 19920814 202121 2 005',
-        avatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&q=80&w=120',
-        allowedClasses: ['7A', '7B', '8A', '8B'],
-        username: 'bina',
-        password: 'bina',
-        email: 'binasaptarina58@guru.sma.belajar.id',
-        phone: '081234567815'
-      };
-      list.push(defaultBina);
-    }
-    // Always ensure all 5 default counselors for SMP N 2 Susukan are present in the list
-    counselors.forEach(defC => {
-      const idx = list.findIndex(c => c.id === defC.id || c.username === defC.username);
-      if (idx === -1) {
-        list.push(defC);
-      }
-    });
+    setStudents(getCloudCollectionData<Student>('bk_students', finalSchoolId));
+    setViolations(getCloudCollectionData<ViolationRecord>('bk_violations', finalSchoolId));
+    setServices(getCloudCollectionData<CounselingService>('bk_services', finalSchoolId));
+    setLogs(getCloudCollectionData<ActivityLog>('bk_logs', finalSchoolId));
+    setHomeVisits(getCloudCollectionData<any>('bk_home_visits', finalSchoolId));
+    setAchievements(getCloudCollectionData<any>('bk_achievements', finalSchoolId));
+    setProgramEvaluations(getCloudCollectionData<ProgramEvaluation>('bk_program_evaluations', finalSchoolId));
+    setServiceEvaluations(getCloudCollectionData<ProgramEvaluation>('bk_service_evaluations', finalSchoolId));
 
-    saveSchoolData('bk_counselors', list, currentSchoolId);
+    setActiveCounselor(finalizedCounselor);
+    setAuthBlockedMessage(null);
+    setIsLoggedIn(true);
+    setAuthChecked(true);
 
-    return list.map(c => {
-      const isAulia = c.id === 'c1' || c.username === 'aulia' || (c.name && c.name.toLowerCase().includes('aulia')) || (c.email && c.email.includes('auliasasongko'));
-      return {
-        ...c,
-        allowedClasses: Array.isArray(c.allowedClasses) ? c.allowedClasses : [],
-        role: isAulia ? (c.role || 'Koordinator BK & Administrator Sekolah') : (c.role || 'Guru Pembimbing BK'),
-        nip: c.nip || '-',
-        avatar: c.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=120'
-      };
-    });
-  });
+    try {
+      await ensureSchoolDocumentExists(finalSchoolId, finalizedCounselor);
 
-  const [activeCounselor, setActiveCounselor] = useState<Counselor>(() => {
-    const savedId = localStorage.getItem('bk_active_counselor_id');
-    let found = allCounselors?.find((c) => c.id === savedId);
-    
-    // Always prioritize Bapak Aulia Aji Sasongko as the primary counselor if saved profile is missing, invalid, or generic admin
-    if (!found || savedId === 'admin' || (found.name && found.name.toLowerCase().includes('admin utama'))) {
-      found = allCounselors?.find(c => c.id === 'c1' || c.username === 'aulia' || (c.email && c.email.includes('auliasasongko')) || (c.name && c.name.toLowerCase().includes('aulia')));
-      if (found) {
-        localStorage.setItem('bk_active_counselor_id', found.id);
-      }
+      const loadedCounselors = loadSchoolData<Counselor[]>('bk_counselors', [], finalSchoolId);
+      const mergedCounselors = [...(Array.isArray(loadedCounselors) ? loadedCounselors : [])];
+      const idx = mergedCounselors.findIndex((mc) => mc.id === finalizedCounselor.id);
+      if (idx !== -1) mergedCounselors[idx] = { ...mergedCounselors[idx], ...finalizedCounselor };
+      else mergedCounselors.push(finalizedCounselor);
+
+      setAllCounselors(mergedCounselors);
+      saveSchoolData('bk_counselors', mergedCounselors, finalSchoolId);
+
+      stopRealtimeFirestoreSync();
+      await initRealtimeFirestoreSync();
+      await forceFullCloudSync();
+      await flushPendingCloudQueue();
+    } catch (syncErr: any) {
+      setFirebaseConnectionError(syncErr?.message || String(syncErr));
     }
-    if (found) {
-      const isAulia = found.id === 'c1' || found.username === 'aulia' || (found.name && found.name.toLowerCase().includes('aulia')) || (found.email && found.email.includes('auliasasongko'));
-      if (isAulia) {
-        const hasManualOverride = typeof localStorage !== 'undefined' && localStorage.getItem('bk_manual_school_override') === 'true';
-        const cfg = getSchoolConfig(hasManualOverride ? getActiveSchoolId() : 'sch_20320123');
-        const safeRole = found.role && !String(found.role).toLowerCase().includes('admin & guru')
-          ? found.role
-          : 'Koordinator BK & Guru Pembimbing Kelas 8';
-        return {
-          ...found,
-          id: 'c1',
-          name: hasManualOverride && cfg?.koordinatorBkName ? cfg.koordinatorBkName : (found.name || 'Aulia Aji Sasongko, S.Pd.'),
-          role: safeRole,
-          schoolId: hasManualOverride ? (cfg.schoolId || 'sch_20320123') : 'sch_20320123',
-          schoolNpsn: hasManualOverride ? (cfg.npsn || '') : '20320123',
-          schoolName: hasManualOverride && cfg?.schoolName && !cfg.schoolName.toLowerCase().includes('kroya') ? cfg.schoolName : 'SMP N 2 Susukan',
-          allowedClasses: Array.isArray(found.allowedClasses) ? found.allowedClasses : []
-        };
-      }
-      return found;
-    }
-    if (allCounselors && allCounselors.length > 0) {
-      const auliaFound = allCounselors.find(c => c.id === 'c1' || c.name?.toLowerCase().includes('aulia'));
-      return auliaFound || allCounselors[0];
-    }
-    return counselors[0];
-  });
+  };
 
   const handleUpdateCounselor = (updatedRaw: Counselor) => {
-    const cleanNpsn = updatedRaw.schoolNpsn ? String(updatedRaw.schoolNpsn).replace(/[^0-9a-zA-Z]/g, '') : '';
+    const { password: _ignored, ...cleanRaw } = updatedRaw as any;
+    const cleanNpsn = cleanRaw.schoolNpsn ? String(cleanRaw.schoolNpsn).replace(/[^0-9a-zA-Z]/g, '') : '';
     const currentSchoolId = getActiveSchoolId();
-    const targetSchoolId = (cleanNpsn ? sanitizeSchoolId(cleanNpsn) : '') || 
-                           (updatedRaw.schoolId ? sanitizeSchoolId(updatedRaw.schoolId) : currentSchoolId);
+    const targetSchoolId = (cleanNpsn ? sanitizeSchoolId(cleanNpsn) : '') ||
+                           (cleanRaw.schoolId ? sanitizeSchoolId(cleanRaw.schoolId) : currentSchoolId);
 
     const updated: Counselor = {
-      ...updatedRaw,
+      ...cleanRaw,
       schoolId: targetSchoolId,
-      schoolNpsn: cleanNpsn || updatedRaw.schoolNpsn,
-      allowedClasses: Array.isArray(updatedRaw.allowedClasses) ? updatedRaw.allowedClasses : [],
-      role: updatedRaw.role || 'Guru Pembimbing BK',
-      nip: updatedRaw.nip || '-',
-      avatar: updatedRaw.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=120'
+      schoolNpsn: cleanNpsn || cleanRaw.schoolNpsn,
+      allowedClasses: Array.isArray(cleanRaw.allowedClasses) ? cleanRaw.allowedClasses : [],
+      role: cleanRaw.role || 'guru',
+      nip: cleanRaw.nip || '-',
+      avatar: cleanRaw.avatar || ''
     };
 
     if (targetSchoolId === currentSchoolId) {
@@ -331,13 +331,12 @@ function AuthenticatedBkApp() {
         ? allCounselors.map(c => c.id === updated.id ? updated : c)
         : [...allCounselors, updated];
       setAllCounselors(newList);
-      if (activeCounselor.id === updated.id) {
+      if (activeCounselor?.id === updated.id) {
         setActiveCounselor(updated);
-        localStorage.setItem('bk_active_counselor_id', updated.id);
+        setCurrentAuthCounselorProfile(updated);
       }
       saveSchoolData('bk_counselors', newList, targetSchoolId);
     } else {
-      // Account belongs to another registered school partition
       const otherSchoolList = loadSchoolData<Counselor[]>('bk_counselors', [], targetSchoolId);
       const exists = otherSchoolList.some(c => c.id === updated.id);
       const updatedOtherList = exists
@@ -345,40 +344,55 @@ function AuthenticatedBkApp() {
         : [...otherSchoolList, updated];
       saveSchoolData('bk_counselors', updatedOtherList, targetSchoolId);
 
-      // If this account was present in current allCounselors state, update it there too
       if (allCounselors.some(c => c.id === updated.id)) {
         setAllCounselors(prev => prev.map(c => c.id === updated.id ? updated : c));
       }
     }
 
+    const uid = updated.uid || updated.id;
+    updateUserDocInFirestore(uid, {
+      name: updated.name,
+      nip: updated.nip,
+      role: updated.role,
+      jabatan: updated.jabatan,
+      email: updated.email,
+      phone: updated.phone,
+      allowedClasses: updated.allowedClasses,
+      isBlocked: updated.isBlocked,
+      schoolId: targetSchoolId,
+      schoolName: updated.schoolName,
+      schoolNpsn: updated.schoolNpsn
+    }).catch(console.warn);
     saveToFirestore('bk_counselors', updated, targetSchoolId);
     updateAccountRequestInCloud(updated).catch(console.warn);
     window.dispatchEvent(new Event('storage'));
   };
 
   const handleChangeCounselor = (counselor: Counselor) => {
+    const { password: _ignored, ...clean } = counselor as any;
     const sanitized = {
-      ...counselor,
+      ...clean,
       allowedClasses: Array.isArray(counselor.allowedClasses) ? counselor.allowedClasses : []
     };
     setActiveCounselor(sanitized);
-    localStorage.setItem('bk_active_counselor_id', sanitized.id);
+    setCurrentAuthCounselorProfile(sanitized);
     window.dispatchEvent(new Event('storage'));
   };
 
   const handleCreateCounselor = (newCounselorRaw: Counselor, makeActive: boolean = false) => {
+    const { password: _ignored, ...cleanRaw } = newCounselorRaw as any;
     const currentSchoolId = activeCounselor?.schoolId || getActiveSchoolId();
-    const targetSchoolId = newCounselorRaw.schoolId || currentSchoolId;
-    const targetSchoolName = newCounselorRaw.schoolName || (targetSchoolId === 'sch_20320123' ? 'SMP N 2 Susukan' : (getSchoolConfig(targetSchoolId).schoolName || 'SMP N 2 Susukan'));
+    const targetSchoolId = cleanRaw.schoolId || currentSchoolId;
+    const targetSchoolName = cleanRaw.schoolName || (getSchoolConfig(targetSchoolId).schoolName || '');
 
     const newCounselor: Counselor = {
-      ...newCounselorRaw,
+      ...cleanRaw,
       schoolId: targetSchoolId,
       schoolName: targetSchoolName,
-      allowedClasses: Array.isArray(newCounselorRaw.allowedClasses) ? newCounselorRaw.allowedClasses : [],
-      role: newCounselorRaw.role || 'Guru Pembimbing BK',
-      nip: newCounselorRaw.nip || '-',
-      avatar: newCounselorRaw.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=120'
+      allowedClasses: Array.isArray(cleanRaw.allowedClasses) ? cleanRaw.allowedClasses : [],
+      role: cleanRaw.role || 'guru',
+      nip: cleanRaw.nip || '-',
+      avatar: cleanRaw.avatar || ''
     };
 
     if (targetSchoolId === currentSchoolId) {
@@ -386,7 +400,7 @@ function AuthenticatedBkApp() {
       setAllCounselors(newList);
       if (makeActive) {
         setActiveCounselor(newCounselor);
-        localStorage.setItem('bk_active_counselor_id', newCounselor.id);
+        setCurrentAuthCounselorProfile(newCounselor);
       }
       saveSchoolData('bk_counselors', newList, targetSchoolId);
     } else {
@@ -425,7 +439,7 @@ function AuthenticatedBkApp() {
         return prev;
       }
       saveSchoolData('bk_counselors', res.next, targetSchoolId);
-      if (activeCounselor.id === id) {
+      if (activeCounselor?.id === id) {
         nextActiveFallback = res.next[0];
       }
       return res.next;
@@ -434,7 +448,7 @@ function AuthenticatedBkApp() {
     if (aborted) return;
     if (nextActiveFallback) {
       setActiveCounselor(nextActiveFallback);
-      localStorage.setItem('bk_active_counselor_id', (nextActiveFallback as Counselor).id);
+      setCurrentAuthCounselorProfile(nextActiveFallback);
     }
 
     softDeleteFromFirestore('bk_counselors', targetCounselor || id, {
@@ -648,31 +662,20 @@ function AuthenticatedBkApp() {
     };
   }, [isLoggedIn, activeCounselor?.id, activeCounselor?.schoolId, serviceEvaluations]);
 
-  // Initialize Firebase Realtime Firestore Synchronization, Theme & Connection Health on mount
+  // Initialize Firebase Auth Gate, Realtime Firestore Synchronization, Theme & Connection Health on mount
   useEffect(() => {
     runStartupStorageCheck();
     applyTheme(getIsDarkMode());
 
-    const initialSchoolId = getActiveSchoolId();
-    const checkCounselors = loadSchoolData<Counselor[]>('bk_counselors', [], initialSchoolId);
-    if (!checkCounselors || checkCounselors.length < 5) {
-      const mergedCounselors = [...counselors];
-      if (checkCounselors && checkCounselors.length > 0) {
-        checkCounselors.forEach(c => {
-          const idx = mergedCounselors.findIndex(mc => mc.id === c.id || mc.username === c.username);
-          if (idx !== -1) mergedCounselors[idx] = { ...mergedCounselors[idx], ...c };
-          else mergedCounselors.push(c);
-        });
-      }
-      saveSchoolData('bk_counselors', mergedCounselors, initialSchoolId);
-      setAllCounselors(mergedCounselors);
-    }
-
-    // Ensure active counselor defaults to Bapak Aulia Aji Sasongko if missing or admin
-    const savedActiveCounselorId = localStorage.getItem('bk_active_counselor_id');
-    if (!savedActiveCounselorId || savedActiveCounselorId === 'admin') {
-      localStorage.setItem('bk_active_counselor_id', 'c1');
-    }
+    // Bersihkan sisa key sesi lokal lama agar autentikasi murni lewat Firebase Auth
+    try {
+      sessionStorage.removeItem('bk_session_logged_in');
+      localStorage.removeItem('bk_is_logged_in');
+      localStorage.removeItem('bk_active_counselor_id');
+      localStorage.removeItem('bk_active_counselor');
+      localStorage.removeItem('bk_require_login');
+      localStorage.removeItem('bk_hide_simulation_helpers');
+    } catch {}
 
     // Verify Firebase connection immediately & listen for status errors
     testConnection().then((res) => {
@@ -696,15 +699,120 @@ function AuthenticatedBkApp() {
     };
     window.addEventListener('bk_cloud_status', handleCloudStatus);
 
-    // Only start full Firestore realtime sync once Guru BK is logged in
-    if (isLoggedIn) {
-      initRealtimeFirestoreSync();
-      forceFullCloudSync().catch((err: any) => {
-        setFirebaseConnectionError(err?.message || String(err));
-      });
-      ensureDriveFolderStructure().catch(console.warn);
-      ensureSchoolDocumentExists(initialSchoolId).catch(console.warn);
-    }
+    const unsubAuth = onAuthStateChanged(auth, async (fbUser) => {
+      if (isAuthRegistrationInProgress()) {
+        return;
+      }
+
+      if (!fbUser) {
+        activeSessionUidRef.current = null;
+        stopRealtimeFirestoreSync();
+        setCurrentAuthCounselorProfile(null);
+        setActiveCounselor(null);
+        setIsLoggedIn(false);
+        setStudents([]);
+        setViolations([]);
+        setServices([]);
+        setLogs([]);
+        setAchievements([]);
+        setHomeVisits([]);
+        setAuthChecked(true);
+        return;
+      }
+
+      if (fbUser.isAnonymous) {
+        await signOut(auth).catch(() => {});
+        activeSessionUidRef.current = null;
+        stopRealtimeFirestoreSync();
+        setCurrentAuthCounselorProfile(null);
+        setActiveCounselor(null);
+        setIsLoggedIn(false);
+        setAuthChecked(true);
+        return;
+      }
+
+      try {
+        const userDoc: UserAccountDoc | null = await getUserDocFromFirestore(fbUser.uid);
+
+        if (!userDoc || userDoc.isApproved !== true || userDoc.status === 'pending' || userDoc.approvalStatus === 'pending') {
+          await signOut(auth).catch(() => {});
+          activeSessionUidRef.current = null;
+          setCurrentAuthCounselorProfile(null);
+          setActiveCounselor(null);
+          setIsLoggedIn(false);
+          setAuthBlockedMessage('Akun kamu masih menunggu persetujuan Admin. Hubungi Koordinator BK.');
+          setAuthChecked(true);
+          return;
+        }
+
+        if (userDoc.status === 'rejected' || userDoc.approvalStatus === 'rejected') {
+          await signOut(auth).catch(() => {});
+          activeSessionUidRef.current = null;
+          setCurrentAuthCounselorProfile(null);
+          setActiveCounselor(null);
+          setIsLoggedIn(false);
+          setAuthBlockedMessage('Pendaftaran akun Anda ditolak oleh Admin. Hubungi Koordinator BK.');
+          setAuthChecked(true);
+          return;
+        }
+
+        if (userDoc.isBlocked === true) {
+          await signOut(auth).catch(() => {});
+          activeSessionUidRef.current = null;
+          setCurrentAuthCounselorProfile(null);
+          setActiveCounselor(null);
+          setIsLoggedIn(false);
+          setAuthBlockedMessage('Akun Anda dinonaktifkan oleh Admin. Hubungi Koordinator BK.');
+          setAuthChecked(true);
+          return;
+        }
+
+        if (activeSessionUidRef.current === fbUser.uid) {
+          setAuthChecked(true);
+          return;
+        }
+
+        const cleanNpsn = userDoc.schoolNpsn ? String(userDoc.schoolNpsn).replace(/[^0-9a-zA-Z]/g, '') : '';
+        const resolvedSchoolId =
+          (userDoc.schoolId ? sanitizeSchoolId(userDoc.schoolId) : '') ||
+          (cleanNpsn ? sanitizeSchoolId(cleanNpsn) : 'sch_20320123');
+
+        const counselorProfile: Counselor = {
+          id: fbUser.uid,
+          uid: fbUser.uid,
+          name: userDoc.name || userDoc.displayName || fbUser.displayName || 'Guru Pembimbing BK',
+          role: userDoc.role || 'guru',
+          jabatan: userDoc.jabatan || (userDoc.role === 'admin' ? 'Koordinator BK & Administrator Sekolah' : 'Guru Pembimbing BK'),
+          nip: userDoc.nip || '-',
+          avatar: userDoc.avatar || fbUser.photoURL || '',
+          allowedClasses: Array.isArray(userDoc.allowedClasses) ? userDoc.allowedClasses : [],
+          email: userDoc.email || fbUser.email || '',
+          phone: userDoc.phone || '',
+          username: userDoc.username || (fbUser.email ? fbUser.email.split('@')[0] : ''),
+          isApproved: true,
+          status: 'active',
+          approvalStatus: 'approved',
+          isBlocked: false,
+          schoolId: resolvedSchoolId,
+          schoolNpsn: cleanNpsn || '',
+          schoolName: userDoc.schoolName || getSchoolConfig(resolvedSchoolId).schoolName || ''
+        };
+
+        await activateAuthenticatedSession(counselorProfile);
+      } catch (authCheckErr: any) {
+        await signOut(auth).catch(() => {});
+        activeSessionUidRef.current = null;
+        setCurrentAuthCounselorProfile(null);
+        setActiveCounselor(null);
+        setIsLoggedIn(false);
+        setAuthBlockedMessage(
+          authCheckErr?.code === 'permission-denied'
+            ? 'Akun kamu belum terverifikasi atau belum disetujui Admin. Hubungi Koordinator BK.'
+            : (authCheckErr?.message || 'Gagal memverifikasi status akun.')
+        );
+        setAuthChecked(true);
+      }
+    });
 
     const handleGoogleSessionRestored = (e: any) => {
       const tok = e?.detail?.token;
@@ -847,16 +955,9 @@ function AuthenticatedBkApp() {
       setProgramEvaluations(getCloudCollectionData<ProgramEvaluation>('bk_program_evaluations', newSchoolId));
       setServiceEvaluations(getCloudCollectionData<ProgramEvaluation>('bk_service_evaluations', newSchoolId));
 
-      const loadedCounselors = loadSchoolData('bk_counselors', counselors, newSchoolId);
+      const loadedCounselors = loadSchoolData<Counselor[]>('bk_counselors', [], newSchoolId);
       if (loadedCounselors && loadedCounselors.length > 0) {
         setAllCounselors(loadedCounselors);
-        const savedActiveId = localStorage.getItem('bk_active_counselor_id');
-        const matched = loadedCounselors.find(c => c.id === savedActiveId) || loadedCounselors.find(c => c.id === 'c1' || c.name?.toLowerCase().includes('aulia'));
-        if (matched) {
-          setActiveCounselor(matched);
-        } else {
-          setActiveCounselor(loadedCounselors[0]);
-        }
       }
     };
 
@@ -865,6 +966,7 @@ function AuthenticatedBkApp() {
     window.addEventListener('bk_account_requests_updated', handleAccountRequestsUpdated);
 
     return () => {
+      unsubAuth();
       window.removeEventListener('bk_cloud_status', handleCloudStatus);
       window.removeEventListener('bk_realtime_sync', handleRealtimeSync);
       window.removeEventListener('bk_school_changed', handleSchoolChanged);
@@ -1268,7 +1370,7 @@ function AuthenticatedBkApp() {
       description: `Pencatatan kasus pelanggaran & pembinaan ${newViolation.studentName} (${newViolation.studentClass}). Lokasi: ${newViolation.location}. Pelapor: ${newViolation.reportedBy}. Catatan: ${newViolation.notes || '-'}`,
       target: `${newViolation.studentName} (${newViolation.studentClass})`,
       status: newViolation.handledBy && newViolation.handledBy !== 'Belum Ditangani' ? 'Selesai' : 'Perlu Tindak Lanjut',
-      counselorId: activeCounselor.id,
+      counselorId: activeCounselor?.id || '',
       proofPhotoUrl: newViolation.proofPhotoUrl,
       proofPhotoName: newViolation.proofPhotoName
     });
@@ -1367,7 +1469,7 @@ function AuthenticatedBkApp() {
           date,
           time: '07:30',
           location: 'Absensi Harian Sekolah',
-          reportedBy: `Absensi Harian (${activeCounselor.name})`,
+          reportedBy: `Absensi Harian (${activeCounselor?.name || 'Guru BK'})`,
           notes: rec.notes
             ? `Absensi Alpa: ${rec.notes}`
             : `Tidak masuk tanpa keterangan pada tanggal ${date} (Diinput via Absensi Harian)`,
@@ -1531,7 +1633,7 @@ function AuthenticatedBkApp() {
       description: `Sesi ${newService.status}. Rincian Sesi: ${newService.description}. Hasil/Output: ${newService.output}. Tindak Lanjut: ${newService.followUp}`,
       target: targetNamesStr || 'Siswa',
       status: newService.status === 'Selesai' ? 'Selesai' : newService.status === 'Terjadwal' ? 'Dalam Proses' : 'Perlu Tindak Lanjut',
-      counselorId: activeCounselor.id,
+      counselorId: activeCounselor?.id || '',
       proofPhotoUrl: newService.proofPhotoUrl,
       proofPhotoName: newService.proofPhotoName
     });
@@ -1609,7 +1711,7 @@ function AuthenticatedBkApp() {
       description: `Pencatatan prestasi & apresiasi positif siswa ${newAchievement.studentName} (${newAchievement.studentClass}). Kategori: ${newAchievement.category}. Bobot Apresiasi: +${newAchievement.pointsReward}. Catatan: ${newAchievement.notes || '-'}`,
       target: `${newAchievement.studentName} (${newAchievement.studentClass})`,
       status: 'Selesai',
-      counselorId: activeCounselor.id
+      counselorId: activeCounselor?.id || ''
     });
   };
 
@@ -3270,25 +3372,44 @@ function AuthenticatedBkApp() {
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    activeSessionUidRef.current = null;
     stopRealtimeFirestoreSync();
+    setCurrentAuthCounselorProfile(null);
+    clearExpiredGoogleToken();
+    try {
+      await signOut(auth);
+    } catch {}
     try {
       sessionStorage.removeItem('bk_session_logged_in');
       localStorage.removeItem('bk_is_logged_in');
       localStorage.removeItem('bk_active_counselor_id');
+      localStorage.removeItem('bk_active_counselor');
     } catch (e) {}
+    setActiveCounselor(null);
     setIsLoggedIn(false);
+    setAuthBlockedMessage(null);
     setCurrentView('dashboard');
-    // Clear all states in memory so no data from the previous account is kept
     setStudents([]);
     setViolations([]);
     setServices([]);
     setLogs([]);
     setAchievements([]);
     setHomeVisits([]);
+    showToast('Anda telah keluar dari sesi login.', 'info');
   };
 
-  if (!isLoggedIn) {
+  if (!authChecked) {
+    return (
+      <div className="min-h-screen bg-[#f8faf9] flex flex-col items-center justify-center p-6 text-center">
+        <div className="w-10 h-10 border-4 border-[#00685f]/20 border-t-[#00685f] rounded-full animate-spin mb-3" />
+        <p className="text-sm font-bold text-[#0b1c30]">Memeriksa sesi autentikasi...</p>
+        <p className="text-xs text-[#3d4947] mt-1">Menghubungkan dengan Firebase Authentication</p>
+      </div>
+    );
+  }
+
+  if (!isLoggedIn || !activeCounselor) {
     return (
       <>
         <div className={`px-4 py-1.5 text-[11px] sm:text-xs font-bold flex flex-wrap items-center justify-between gap-2 border-b relative z-[1200] ${
@@ -3314,8 +3435,9 @@ function AuthenticatedBkApp() {
               type="button"
               onClick={() => {
                 setFirebaseConnectionError(null);
-                initRealtimeFirestoreSync();
-                forceFullCloudSync().catch((err: any) => setFirebaseConnectionError(err?.message || String(err)));
+                testConnection().then((res) => {
+                  if (!res.ok && res.error) setFirebaseConnectionError(res.error);
+                }).catch((err: any) => setFirebaseConnectionError(err?.message || String(err)));
               }}
               className="px-3 py-1 rounded-lg bg-white text-red-700 text-xs font-extrabold cursor-pointer"
             >
@@ -3325,106 +3447,14 @@ function AuthenticatedBkApp() {
         )}
         <LoginView
           allCounselors={allCounselors}
+          externalAuthMessage={authBlockedMessage}
+          onClearExternalAuthMessage={() => setAuthBlockedMessage(null)}
           onCreateNewCounselor={handleCreateCounselor}
-          onLoginSuccess={async (counselor) => {
-            const isAulia = counselor.id === 'c1' || 
-                            counselor.username === 'aulia' || 
-                            (counselor.email && counselor.email.toLowerCase().includes('auliasasongko')) ||
-                            (counselor.name && counselor.name.toLowerCase().includes('aulia'));
-
-            const cleanNpsn = counselor.schoolNpsn ? String(counselor.schoolNpsn).replace(/[^0-9a-zA-Z]/g, '') : '';
-            const hasCounselorSchool = Boolean(isAulia || cleanNpsn || counselor.schoolId || counselor.schoolName);
-            const cSchoolId = isAulia 
-              ? 'sch_20320123' 
-              : ((cleanNpsn ? sanitizeSchoolId(cleanNpsn) : '') || (counselor.schoolId ? sanitizeSchoolId(counselor.schoolId) : (hasCounselorSchool ? getActiveSchoolId() : '')));
-
-            const finalSchoolId = (isAulia || cSchoolId === 'sch_20320123' || cleanNpsn === '20320123') ? 'sch_20320123' : (cSchoolId || getActiveSchoolId());
-
-            if (hasCounselorSchool && finalSchoolId !== getActiveSchoolId()) {
-              const registered = getRegisteredSchools();
-              const targetSchool = registered.find(s => s.schoolId === finalSchoolId || (cleanNpsn && s.npsn === cleanNpsn)) || {
-                schoolId: finalSchoolId,
-                schoolName: isAulia ? 'SMP N 2 Susukan' : (counselor.schoolName || ''),
-                npsn: isAulia ? '20320123' : (cleanNpsn || counselor.schoolNpsn || ''),
-                schoolAddress: isAulia ? 'Jl. Kyai Hasan Anwar No. 16, Susukan, Kab. Semarang' : 'Alamat Sekolah',
-                principalName: isAulia ? 'Agus Setiawan, S.Pd. Fis' : 'Kepala Sekolah',
-                principalNip: isAulia ? '19680831 199103 1 007' : '-',
-                governmentName: 'PEMERINTAH KABUPATEN SEMARANG',
-                departmentName: 'DINAS PENDIDIKAN, KEBUDAYAAN, KEPEMUDAAN DAN OLAHRAGA'
-              };
-              switchSchoolWorkspace(targetSchool);
-            }
-
-            if (hasCounselorSchool) {
-              setActiveSchoolId(finalSchoolId);
-            }
-
-            const finalizedCounselor: Counselor = isAulia ? {
-              ...counselor,
-              id: 'c1',
-              name: 'Aulia Aji Sasongko, S.Pd.',
-              role: 'Koordinator BK & Guru Pembimbing Kelas 8',
-              nip: counselor.nip && counselor.nip !== '-' ? counselor.nip : 'NIP. 19931231 202221 1 002',
-              avatar: counselor.avatar || counselors.find(c => c.id === 'c1')?.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=120',
-              allowedClasses: ['8A', '8B', '8C', '8D', '8E', '8F', '8G'],
-              username: 'aulia',
-              email: 'auliasasongko12@guru.smp.belajar.id',
-              phone: '089681287339',
-              schoolId: 'sch_20320123',
-              schoolNpsn: '20320123',
-              schoolName: 'SMP N 2 Susukan'
-            } : {
-              ...counselor,
-              schoolId: counselor.schoolId || (cleanNpsn ? sanitizeSchoolId(cleanNpsn) : ''),
-              schoolNpsn: cleanNpsn || counselor.schoolNpsn || '',
-              schoolName: counselor.schoolName || ''
-            };
-
-            // 1. PURE FIRESTORE SOURCE OF TRUTH: Isi state hanya dari snapshot cloud di memori (mulai 0 jika belum ada di Firestore)
-            const isCanonical = finalSchoolId === 'sch_20320123';
-            setStudents(getCloudCollectionData<Student>('bk_students', finalSchoolId));
-            setViolations(getCloudCollectionData<ViolationRecord>('bk_violations', finalSchoolId));
-            setServices(getCloudCollectionData<CounselingService>('bk_services', finalSchoolId));
-            setLogs(getCloudCollectionData<ActivityLog>('bk_logs', finalSchoolId));
-            setHomeVisits(getCloudCollectionData<any>('bk_home_visits', finalSchoolId));
-            setAchievements(getCloudCollectionData<any>('bk_achievements', finalSchoolId));
-            setProgramEvaluations(getCloudCollectionData<ProgramEvaluation>('bk_program_evaluations', finalSchoolId));
-            setServiceEvaluations(getCloudCollectionData<ProgramEvaluation>('bk_service_evaluations', finalSchoolId));
-
-            // 2. Set authenticated state
-            setActiveCounselor(finalizedCounselor);
-            setIsLoggedIn(true);
-            sessionStorage.setItem('bk_session_logged_in', 'true');
-            localStorage.setItem('bk_is_logged_in', 'true');
-            localStorage.setItem('bk_active_counselor_id', finalizedCounselor.id);
-
-            // 3. Langsung jalankan onSnapshot & forceFullCloudSync dari Firestore
-            (async () => {
-              try {
-                await ensureSchoolDocumentExists(finalSchoolId, finalizedCounselor);
-
-                const loadedCounselors = loadSchoolData('bk_counselors', isCanonical ? counselors : [finalizedCounselor], finalSchoolId);
-                let mergedCounselors = isCanonical ? [...counselors] : [finalizedCounselor];
-                if (loadedCounselors && loadedCounselors.length > 0) {
-                  loadedCounselors.forEach(c => {
-                    const idx = mergedCounselors.findIndex(mc => mc.id === c.id || mc.username === c.username);
-                    if (idx !== -1) mergedCounselors[idx] = { ...mergedCounselors[idx], ...c };
-                    else mergedCounselors.push(c);
-                  });
-                }
-                setAllCounselors(mergedCounselors);
-                saveSchoolData('bk_counselors', mergedCounselors, finalSchoolId);
-
-                stopRealtimeFirestoreSync();
-                await initRealtimeFirestoreSync();
-                await forceFullCloudSync();
-                await flushPendingCloudQueue();
-              } catch (syncErr: any) {
-                setFirebaseConnectionError(syncErr?.message || String(syncErr));
-              }
-            })();
+          onLoginSuccess={(counselor) => {
+            void activateAuthenticatedSession(counselor);
           }}
         />
+        <ToastContainer />
       </>
     );
   }

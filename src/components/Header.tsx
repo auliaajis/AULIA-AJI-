@@ -267,7 +267,7 @@ export default function Header({
         success: res.success,
         counts: res.counts,
         message: res.success
-          ? `Seluruh data preview berhasil dikirim & disimpan ke Cloud Akun Aulia Aji Sasongko (SMP N 2 Susukan)! Data tersimpan: ${res.counts.students} Data Siswa, ${res.counts.violations} Pelanggaran, ${res.counts.services} Sesi Konseling, ${res.counts.homeVisits} Home Visit, dan ${res.counts.attendance} Absensi. Saat login via web menggunakan akun Aulia, data tidak akan berubah dan langsung sinkron otomatis.`
+          ? `Seluruh data berhasil dikirim & disimpan ke Cloud sekolah (${res.counts.students} Data Siswa, ${res.counts.violations} Pelanggaran, ${res.counts.services} Sesi Konseling, ${res.counts.homeVisits} Home Visit, dan ${res.counts.attendance} Absensi). Data otomatis sinkron saat Anda login.`
           : `Gagal mengirim data: ${res.error || 'Terjadi kesalahan sistem.'}`
       });
     } catch (err: any) {
@@ -1536,10 +1536,10 @@ export default function Header({
               type="button"
               onClick={onLogout}
               className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 border border-rose-200/70 rounded-xl text-xs font-bold transition-all cursor-pointer active:scale-95 shrink-0"
-              title="Keluar (Logout) / Ganti Akun"
+              title="Keluar / Logout"
             >
               <LogOut className="w-4 h-4" />
-              <span className="hidden lg:inline">Keluar</span>
+              <span className="hidden lg:inline">Keluar / Logout</span>
             </button>
           )}
         </div>
@@ -1589,7 +1589,7 @@ export default function Header({
                     {cloudSyncResultModal.success ? 'Sinkronisasi Cloud Berhasil!' : 'Sinkronisasi Gagal'}
                   </h3>
                   <p className="text-xs text-gray-500 font-semibold">
-                    Akun: Aulia Aji Sasongko, S.Pd. (SMP N 2 Susukan)
+                    Akun: {activeCounselor?.name || 'Guru Pembimbing BK'}
                   </p>
                 </div>
               </div>

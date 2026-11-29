@@ -186,74 +186,15 @@ export function verifyAndEnforceAccountPrivacy(schoolId?: string, counselorId?: 
     }
   }
 
-  // 5. Ensure Aulia Aji Sasongko profile is always intact as Koordinator BK & Administrator
-  let currentCounselors = loadSchoolData<any[]>('bk_counselors', [], currentSchoolId);
-  if (!Array.isArray(currentCounselors) || currentCounselors.length === 0) {
-    saveSchoolData('bk_counselors', [
-      {
-        id: 'c1',
-        name: 'Aulia Aji Sasongko, S.Pd.',
-        role: 'Koordinator BK & Administrator Sekolah',
-        nip: 'NIP. 19931231 202221 1 002',
-        username: 'aulia',
-        password: 'aulia',
-        email: 'auliasasongko12@guru.smp.belajar.id',
-        phone: '089681287339',
-        allowedClasses: [],
-        schoolId: currentSchoolId,
-        schoolNpsn: '20320123',
-        schoolName: 'SMP N 2 Susukan'
-      }
-    ], currentSchoolId);
-    currentCounselors = loadSchoolData<any[]>('bk_counselors', [], currentSchoolId);
-  }
-
+  // 5. Ensure counselors list is normalized without injecting hardcoded credentials
+  const currentCounselors = loadSchoolData<any[]>('bk_counselors', [], currentSchoolId);
   if (Array.isArray(currentCounselors) && currentCounselors.length > 0) {
-    let counselorModified = false;
-    let hasAulia = false;
-
     const cleanCounselors = currentCounselors.map((c: any) => {
       if (!c) return c;
-      const isAulia = c.id === 'c1' || c.username === 'aulia' || (c.name && String(c.name).toLowerCase().includes('aulia')) || (c.email && String(c.email).includes('auliasasongko'));
-      if (isAulia) {
-        hasAulia = true;
-        counselorModified = true;
-        return {
-          ...c,
-          id: 'c1',
-          name: 'Aulia Aji Sasongko, S.Pd.',
-          role: c.role || 'Koordinator BK & Administrator Sekolah',
-          nip: c.nip && c.nip !== '-' ? c.nip : 'NIP. 19931231 202221 1 002',
-          username: 'aulia',
-          email: 'auliasasongko12@guru.smp.belajar.id',
-          phone: c.phone || '089681287339',
-          allowedClasses: Array.isArray(c.allowedClasses) ? c.allowedClasses : []
-        };
-      }
-      return c;
+      const { password: _removedPassword, ...rest } = c;
+      return rest;
     });
-
-    if (!hasAulia) {
-      cleanCounselors.unshift({
-        id: 'c1',
-        name: 'Aulia Aji Sasongko, S.Pd.',
-        role: 'Koordinator BK & Administrator Sekolah',
-        nip: 'NIP. 19931231 202221 1 002',
-        username: 'aulia',
-        password: 'aulia',
-        email: 'auliasasongko12@guru.smp.belajar.id',
-        phone: '089681287339',
-        allowedClasses: [],
-        schoolId: currentSchoolId,
-        schoolNpsn: '20320123',
-        schoolName: 'SMP N 2 Susukan'
-      });
-      counselorModified = true;
-    }
-
-    if (counselorModified) {
-      saveSchoolData('bk_counselors', cleanCounselors, currentSchoolId);
-    }
+    saveSchoolData('bk_counselors', cleanCounselors, currentSchoolId);
   }
 
   const finalViolations = loadSchoolData<any[]>('bk_violations', [], currentSchoolId);

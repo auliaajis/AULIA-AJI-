@@ -23,6 +23,7 @@ export interface Student {
 export interface SchoolDocument {
   id: string;
   schoolId: string;
+  schoolCode?: string;
   schoolName: string;
   schoolAddress: string;
   npsn?: string;
@@ -76,6 +77,8 @@ export interface ViolationRecord {
   pdfFileName?: string;
   pdfGeneratedAt?: any;
   schoolId?: string;
+  schoolCode?: string;
+  canonicalSchoolId?: string;
   schoolName?: string;
   counselorId?: string;
   nis?: string;
@@ -416,8 +419,10 @@ export interface ClassAttendanceRecord {
 
 export interface Counselor {
   id: string;
+  uid?: string;
   name: string;
   role: string;
+  jabatan?: string;
   nip: string;
   avatar: string;
   allowedClasses: string[];
@@ -425,6 +430,8 @@ export interface Counselor {
   phone?: string;
   username?: string;
   password?: string;
+  isApproved?: boolean;
+  status?: 'pending' | 'active' | 'rejected';
   isBlocked?: boolean;
   approvalStatus?: 'approved' | 'pending' | 'rejected';
   registeredAt?: string;

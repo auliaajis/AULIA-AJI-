@@ -132,8 +132,8 @@ export default function StudioPdfMakerView({
       headmasterName: schoolConfig.principalName || 'Drs. H. Sukardi, M.Pd.',
       headmasterNip: schoolConfig.principalNip || 'NIP. 19680512 199412 1 001',
       headmasterTitle: 'Mengetahui,\nKepala Sekolah',
-      counselorName: activeCounselor.name || 'Aulia Aji Sasongko, S.Pd.',
-      counselorNip: activeCounselor.nip && activeCounselor.nip !== '-' ? activeCounselor.nip : 'NIP. 19931231 202221 1 002',
+      counselorName: activeCounselor.name || 'Guru Pembimbing BK',
+      counselorNip: activeCounselor.nip && activeCounselor.nip !== '-' ? activeCounselor.nip : '-',
       counselorTitle: 'Guru Pembimbing BK / Koordinator',
       
       primaryColorHex: '#00685f'

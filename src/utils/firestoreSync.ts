@@ -14,10 +14,10 @@ import {
   orderBy,
   updateDoc,
   serverTimestamp,
-  getDocsFromServer
+  getDocsFromServer,
+  getDocFromServer
 } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
-import { signInAnonymously, onAuthStateChanged } from 'firebase/auth';
 import { app, db, auth, firebaseConfig, testConnection, FIRESTORE_DATABASE_ID } from '../firebase';
 import { getDeletedIds, registerDeletedId, unregisterDeletedId } from './deletionTracker';
 import { isDummyRecord } from './purgeDummyData';
@@ -38,7 +38,8 @@ import {
   matchesSchoolOrLegacy,
   isLegacyUnassignedRecord,
   belongsToOtherSchool,
-  extractRecordSchoolId
+  extractRecordSchoolId,
+  deriveSchoolCode
 } from './schoolConfig';
 import { Counselor, HapusLogEntry } from '../types';
 import { initialStudents } from '../data/mockData';
@@ -70,16 +71,29 @@ export async function getCurrentUserSchoolId(): Promise<string> {
   return sanitizeSchoolId(getActiveSchoolId() || 'sch_20320123');
 }
 
+let currentAuthCounselorProfile: Counselor | null = null;
+let authRegistrationInProgress = false;
+
+export function setAuthRegistrationInProgress(inProgress: boolean): void {
+  authRegistrationInProgress = inProgress;
+}
+
+export function isAuthRegistrationInProgress(): boolean {
+  return authRegistrationInProgress;
+}
+
+export function setCurrentAuthCounselorProfile(counselor: Counselor | null): void {
+  currentAuthCounselorProfile = counselor;
+}
+
+export function getCurrentAuthCounselorProfile(): Counselor | null {
+  return currentAuthCounselorProfile;
+}
+
 export function getCurrentUserSchoolIdSync(): string {
-  try {
-    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('bk_active_counselor') : null;
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed?.schoolId) {
-        return sanitizeSchoolId(parsed.schoolId);
-      }
-    }
-  } catch {}
+  if (currentAuthCounselorProfile?.schoolId) {
+    return sanitizeSchoolId(currentAuthCounselorProfile.schoolId);
+  }
   return sanitizeSchoolId(getActiveSchoolId() || 'sch_20320123');
 }
 
@@ -134,8 +148,9 @@ export function getCanonicalRootCollections(colName: string): string[] {
     case 'layanan':
       return ['services'];
     case 'counselors':
-    case 'users':
       return ['counselors'];
+    case 'users':
+      return ['users'];
     case 'agenda':
       return ['daily_journals'];
     default:
@@ -1010,27 +1025,9 @@ export async function resetQuotaState(): Promise<void> {
   }
 }
 
-// Ensure user has valid Firebase session for Firestore security rules (non-blocking)
+// Ensure Firebase Auth state is checked without anonymous sign-in
 export async function ensureFirebaseAuth(): Promise<void> {
-  if (auth.currentUser) return;
-  try {
-    const authWait = new Promise<void>((resolve) => {
-      const unsub = onAuthStateChanged(auth, (u) => {
-        if (u) {
-          unsub();
-          resolve();
-        }
-      });
-    });
-    // Attempt anonymous session silently if not signed in yet, without blocking offline reads/writes
-    signInAnonymously(auth).catch(() => {});
-    await Promise.race([
-      authWait,
-      new Promise<void>((resolve) => setTimeout(resolve, 400))
-    ]);
-  } catch {
-    // Gracefully continue with Firestore cached/public rules
-  }
+  return;
 }
 
 /**
@@ -1100,10 +1097,12 @@ export async function syncSettingsToPengaturan(
   const nowIso = new Date().toISOString();
   const nowMs = Date.now();
   const cfg = partialSettings?.schoolConfig || getSchoolConfig(schoolId);
+  const schoolCode = deriveSchoolCode(cfg, schoolId);
   const payload: Record<string, any> = {
     id: schoolId,
     schoolId,
     ...cfg,
+    schoolCode,
     ...(partialSettings?.walikelasConfig !== undefined ? { walikelasConfig: partialSettings.walikelasConfig } : {}),
     ...(partialSettings?.violationRules !== undefined ? { violationRules: partialSettings.violationRules } : {}),
     ...(partialSettings?.parentSummonTemplates !== undefined ? { parentSummonTemplates: partialSettings.parentSummonTemplates } : {}),
@@ -1616,14 +1615,11 @@ export async function softDeleteFromFirestore(
 
   const deletedAt = formatDeletedAtIndonesian(new Date());
   const deletedAtMs = Date.now();
-  let defaultCounselorName = options.deletedBy || '';
-  if (!defaultCounselorName && typeof localStorage !== 'undefined') {
-    try {
-      const cRaw = localStorage.getItem('bk_active_counselor');
-      if (cRaw) defaultCounselorName = JSON.parse(cRaw)?.name || '';
-    } catch {}
-  }
-  const deletedBy = defaultCounselorName || 'Aulia Aji Sasongko, S.Pd.';
+  const deletedBy =
+    options.deletedBy ||
+    currentAuthCounselorProfile?.name ||
+    auth.currentUser?.displayName ||
+    'Guru Pembimbing BK';
   const deletedReason = options.reason || options.deletedReason || 'Dihapus oleh pengguna';
 
   const meta = resolveEntityLabelAndMeta(localKey, snapshotObj, options);
@@ -2400,96 +2396,12 @@ export async function fetchCloudAttendance(schoolId?: string): Promise<any[]> {
 }
 
 /**
- * Live search and authentication helper across Firestore collections
+ * Legacy lookup deprecated: authentication uses Firebase Auth + Firestore users/{uid}.
  */
 export async function searchCloudCounselor(
-  inputUser: string, 
-  inputPass: string
+  _inputUser: string, 
+  _inputPass: string
 ): Promise<{ counselor: any; schoolConfig?: SchoolConfig; schoolId: string } | null> {
-  const rawUser = inputUser.trim().toLowerCase();
-  const rawDigits = rawUser.replace(/[^0-9]/g, '');
-  const cleanPass = inputPass.trim();
-
-  const isMatch = (c: any) => {
-    if (!c) return false;
-    const uMatch = c.username?.trim().toLowerCase() === rawUser;
-    const eMatch = c.email?.trim().toLowerCase() === rawUser;
-    const nameMatch = c.name?.trim().toLowerCase() === rawUser;
-    const cNipDigits = (c.nip || '').replace(/[^0-9]/g, '');
-    const nipMatch = rawDigits.length >= 4 && cNipDigits.includes(rawDigits);
-
-    if (!(uMatch || eMatch || nameMatch || nipMatch)) return false;
-
-    const storedPass = (c.password || '').trim();
-    if (!storedPass) {
-      return cleanPass === '123456' || cleanPass === 'password' || cleanPass === (c.username || '').toLowerCase() || cleanPass === 'admin';
-    }
-    return storedPass === cleanPass || storedPass.toLowerCase() === cleanPass.toLowerCase();
-  };
-
-  try {
-    await ensureFirebaseAuth();
-    const activeSchoolId = getActiveSchoolId();
-
-    // 0. Check in global account_requests collection first for immediate real-time recognition
-    try {
-      const accReqCol = collection(db, 'account_requests');
-      const accSnap = await getDocs(accReqCol);
-      for (const d of accSnap.docs) {
-        const data = { id: d.id, ...d.data() } as any;
-        if (isMatch(data)) {
-          const cleanNpsn = data.schoolNpsn ? String(data.schoolNpsn).replace(/[^0-9a-zA-Z]/g, '') : '';
-          const sId = (cleanNpsn ? sanitizeSchoolId(cleanNpsn) : '') || (data.schoolId ? sanitizeSchoolId(data.schoolId) : activeSchoolId);
-          const schoolConfig: SchoolConfig = {
-            schoolId: sId,
-            schoolName: data.schoolName || 'Sekolah Terdaftar',
-            npsn: cleanNpsn || '',
-            schoolAddress: 'Alamat Sekolah',
-            principalName: 'Kepala Sekolah',
-            principalNip: '-',
-            governmentName: 'PEMERINTAH KABUPATEN / KOTA',
-            departmentName: 'DINAS PENDIDIKAN'
-          };
-          return { counselor: { ...data, schoolId: sId }, schoolConfig, schoolId: sId };
-        }
-      }
-    } catch (e) {
-      console.warn('Error checking account_requests:', e);
-    }
-
-    // 1. Check in active school first
-    const activeCol = getSchoolColRef('counselors', activeSchoolId);
-    const snap = await getDocs(activeCol);
-    for (const d of snap.docs) {
-      const data = { id: d.id, ...d.data() } as any;
-      if (isMatch(data)) {
-        const cleanNpsn = data.schoolNpsn ? String(data.schoolNpsn).replace(/[^0-9a-zA-Z]/g, '') : '';
-        const sId = (cleanNpsn ? sanitizeSchoolId(cleanNpsn) : '') || (data.schoolId ? sanitizeSchoolId(data.schoolId) : activeSchoolId);
-        const schoolConfig: SchoolConfig = getSchoolConfig(sId);
-        return { counselor: { ...data, schoolId: sId, schoolNpsn: cleanNpsn || schoolConfig.npsn || '' }, schoolConfig, schoolId: sId };
-      }
-    }
-
-    // 2. Check across all registered schools in cloud
-    const schools = await fetchCloudRegisteredSchools();
-    for (const school of schools) {
-      const sId = (school as any).schoolId || (school.npsn ? `sch_${school.npsn.replace(/[^0-9a-zA-Z]/g, '')}` : null);
-      if (sId && sId !== activeSchoolId) {
-        const colRef = getSchoolColRef('counselors', sId);
-        const colSnap = await getDocs(colRef);
-        for (const d of colSnap.docs) {
-          const data = { id: d.id, ...d.data() } as any;
-          if (isMatch(data)) {
-            const cleanNpsn = data.schoolNpsn ? String(data.schoolNpsn).replace(/[^0-9a-zA-Z]/g, '') : (school.npsn || '');
-            return { counselor: { ...data, schoolId: sId, schoolNpsn: cleanNpsn }, schoolConfig: school, schoolId: sId };
-          }
-        }
-      }
-    }
-  } catch (err) {
-    console.warn('Error during cloud counselor search:', err);
-  }
-
   return null;
 }
 
@@ -3131,9 +3043,7 @@ export async function initRealtimeFirestoreSync(): Promise<void> {
       if (!checkAndHandleQuotaError(error)) {
         const isUnauthViolationBeforeLogin =
           (colName === 'violations' || colName === 'cases') &&
-          !auth.currentUser &&
-          typeof localStorage !== 'undefined' &&
-          localStorage.getItem('bk_is_logged_in') !== 'true';
+          (!auth.currentUser || auth.currentUser.isAnonymous);
         if (!isUnauthViolationBeforeLogin) {
           const errMsg = handleFirestoreError(error, 'list', colRef.path);
           notifyCloudStatusChange('error', false, errMsg);
@@ -3155,9 +3065,7 @@ export async function initRealtimeFirestoreSync(): Promise<void> {
         if (!checkAndHandleQuotaError(error)) {
           const isUnauthViolationBeforeLogin =
             (colName === 'violations' || colName === 'cases' || rootColName === 'violations') &&
-            !auth.currentUser &&
-            typeof localStorage !== 'undefined' &&
-            localStorage.getItem('bk_is_logged_in') !== 'true';
+            (!auth.currentUser || auth.currentUser.isAnonymous);
           if (!isUnauthViolationBeforeLogin) {
             const errMsg = handleFirestoreError(error, 'list', rootColRef.path);
             notifyCloudStatusChange('error', false, errMsg);
@@ -3262,18 +3170,8 @@ export async function initRealtimeFirestoreSync(): Promise<void> {
         // Only add to active school list if it strictly belongs to this active school
         if (reqSchoolId === activeSchoolId || (!reqSchoolId && activeSchoolId === 'sch_20320123')) {
           const existing = map.get(req.id);
-          const isAuliaReq = req.id === 'c1' || req.username === 'aulia' || (req.email && String(req.email).toLowerCase().includes('auliasasongko'));
-          const safeReq = isAuliaReq
-            ? {
-                ...req,
-                id: 'c1',
-                name: 'Aulia Aji Sasongko, S.Pd.',
-                schoolId: 'sch_20320123',
-                schoolNpsn: '20320123',
-                schoolName: 'SMP N 2 Susukan',
-                role: req.role && !String(req.role).toLowerCase().includes('admin & guru') ? req.role : 'Koordinator BK & Guru Pembimbing Kelas 8'
-              }
-            : { ...req, schoolId: activeSchoolId };
+          const { password: _removedPassword, ...safeReqRaw } = req as any;
+          const safeReq = { ...safeReqRaw, schoolId: activeSchoolId };
           if (!existing || existing.approvalStatus !== req.approvalStatus || JSON.stringify(existing) !== JSON.stringify(safeReq)) {
             map.set(req.id, { ...(existing || {}), ...safeReq });
             changed = true;
@@ -3782,9 +3680,7 @@ export function stopRealtimeFirestoreSync(): void {
 }
 
 /**
- * Explicitly sends/pushes all preview data to Cloud Firestore for Bapak Aulia Aji Sasongko (SMP N 2 Susukan)
- * Guarantees that when logging in from any browser/device on the web, all students (194 students),
- * violations, counseling services, home visits, achievements, journals, and configs are 100% synchronized.
+ * Syncs current school workspace datasets to Cloud Firestore without hardcoded credentials.
  */
 export async function syncPreviewDataToAuliaAccount(): Promise<{
   success: boolean;
@@ -3799,86 +3695,27 @@ export async function syncPreviewDataToAuliaAccount(): Promise<{
   };
   error?: string;
 }> {
-  const targetSchoolId = 'sch_20320123';
+  const targetSchoolId = getActiveSchoolId();
 
   try {
     notifyCloudStatusChange('syncing');
 
-    // 1. Jangan pernah membuka kembali ID yang sudah dihapus pengguna (anti-resurrection)
     const deletedSet = new Set(getDeletedIds());
-
-    // 2. Load authentic local students (filter out dummy s1..s194 placeholders & deleted records)
     const rawStudents = loadSchoolData<any[]>('bk_students', [], targetSchoolId);
     const currentStudents = Array.isArray(rawStudents)
       ? rawStudents.filter(s => s && s.isDeleted !== true && !deletedSet.has(String(s.id)) && !isDummyRecord(s, 'bk_students'))
       : [];
 
-    // 3. Load other preview datasets
     const currentViolations = loadSchoolData<any[]>('bk_violations', [], targetSchoolId);
     const currentServices = loadSchoolData<any[]>('bk_services', [], targetSchoolId);
     const currentAchievements = loadSchoolData<any[]>('bk_achievements', [], targetSchoolId);
     const currentHomeVisits = loadSchoolData<any[]>('bk_home_visits', [], targetSchoolId);
     const currentAttendance = loadSchoolData<any[]>('bk_attendance_history', [], targetSchoolId);
     const currentJournals = loadSchoolData<any[]>('bk_daily_journals', [], targetSchoolId);
-    const currentLogs = loadSchoolData<any[]>('bk_logs', [], targetSchoolId);
+    const currentCounselors = loadSchoolData<Counselor[]>('bk_counselors', [], targetSchoolId);
 
-    // 4. Ensure Aulia Aji Sasongko account exists in counselors with Kelas 8 scope
-    let currentCounselors = loadSchoolData<Counselor[]>('bk_counselors', [], targetSchoolId);
-    const auliaCounselor: Counselor = {
-      id: 'c1',
-      name: 'Aulia Aji Sasongko, S.Pd.',
-      role: 'Koordinator BK & Guru Pembimbing Kelas 8',
-      nip: 'NIP. 19931231 202221 1 002',
-      avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=120',
-      allowedClasses: ['8A', '8B', '8C', '8D', '8E', '8F', '8G'],
-      username: 'aulia',
-      password: 'aulia',
-      email: 'auliasasongko12@guru.smp.belajar.id',
-      phone: '089681287339',
-      schoolId: targetSchoolId,
-      schoolNpsn: '20320123',
-      schoolName: 'SMP N 2 Susukan',
-      approvalStatus: 'approved' as const
-    };
-
-    if (!Array.isArray(currentCounselors) || currentCounselors.length === 0) {
-      currentCounselors = [auliaCounselor];
-    } else {
-      const idx = currentCounselors.findIndex(c => c.id === 'c1' || c.username === 'aulia' || c.email?.includes('auliasasongko'));
-      if (idx !== -1) {
-        currentCounselors[idx] = { ...auliaCounselor, ...currentCounselors[idx], id: 'c1', approvalStatus: 'approved' };
-      } else {
-        currentCounselors.unshift(auliaCounselor);
-      }
-    }
-
-    // 5. Save all to LocalStorage
-    saveSchoolData('bk_students', currentStudents, targetSchoolId);
-    saveSchoolData('bk_violations', currentViolations, targetSchoolId);
-    saveSchoolData('bk_services', currentServices, targetSchoolId);
-    saveSchoolData('bk_achievements', currentAchievements, targetSchoolId);
-    saveSchoolData('bk_home_visits', currentHomeVisits, targetSchoolId);
-    saveSchoolData('bk_attendance_history', currentAttendance, targetSchoolId);
-    saveSchoolData('bk_daily_journals', currentJournals, targetSchoolId);
-    saveSchoolData('bk_logs', currentLogs, targetSchoolId);
-    saveSchoolData('bk_counselors', currentCounselors, targetSchoolId);
-
-    // Save school config
     const schoolCfg = getSchoolConfig(targetSchoolId);
-    saveSchoolConfig({
-      ...schoolCfg,
-      schoolId: targetSchoolId,
-      schoolName: 'SMP N 2 Susukan',
-      namaSekolah: 'SMP Negeri 2 Susukan',
-      jenjang: 'SMP',
-      npsn: '20320123',
-      koordinatorBkName: 'Aulia Aji Sasongko, S.Pd.',
-      koordinatorBkNip: 'NIP. 19931231 202221 1 002',
-    });
-
-    // 6. Push all datasets to Cloud Firestore
-    await ensureFirebaseAuth();
-    await registerSchoolToCloud(getSchoolConfig(targetSchoolId), targetSchoolId);
+    await registerSchoolToCloud(schoolCfg, targetSchoolId);
 
     await Promise.all([
       saveBulkToFirestore('bk_students', currentStudents, targetSchoolId, false),
@@ -3888,23 +3725,11 @@ export async function syncPreviewDataToAuliaAccount(): Promise<{
       saveBulkToFirestore('bk_home_visits', currentHomeVisits, targetSchoolId, false),
       saveBulkToFirestore('bk_attendance_history', currentAttendance, targetSchoolId, false),
       saveBulkToFirestore('bk_daily_journals', currentJournals, targetSchoolId, false),
-      saveBulkToFirestore('bk_counselors', currentCounselors, targetSchoolId, false),
-      saveAccountRequestToCloud(auliaCounselor).catch(() => {})
     ]);
 
-    // 7. Broadcast realtime sync events
     broadcastRealtimeChange({ type: 'sync', key: 'bk_students', data: currentStudents, schoolId: targetSchoolId });
     broadcastRealtimeChange({ type: 'sync', key: 'bk_violations', data: currentViolations, schoolId: targetSchoolId });
     broadcastRealtimeChange({ type: 'sync', key: 'bk_services', data: currentServices, schoolId: targetSchoolId });
-    broadcastRealtimeChange({ type: 'sync', key: 'bk_counselors', data: currentCounselors, schoolId: targetSchoolId });
-
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('bk_realtime_sync', { detail: { key: 'bk_students', data: currentStudents, schoolId: targetSchoolId } }));
-      window.dispatchEvent(new CustomEvent('bk_realtime_sync', { detail: { key: 'bk_violations', data: currentViolations, schoolId: targetSchoolId } }));
-      window.dispatchEvent(new CustomEvent('bk_realtime_sync', { detail: { key: 'bk_services', data: currentServices, schoolId: targetSchoolId } }));
-      window.dispatchEvent(new CustomEvent('bk_realtime_sync', { detail: { key: 'bk_counselors', data: currentCounselors, schoolId: targetSchoolId } }));
-      window.dispatchEvent(new Event('storage'));
-    }
 
     notifyCloudStatusChange('connected');
 
@@ -3917,11 +3742,11 @@ export async function syncPreviewDataToAuliaAccount(): Promise<{
         achievements: currentAchievements.length,
         homeVisits: currentHomeVisits.length,
         attendance: currentAttendance.length,
-        counselors: currentCounselors.length,
+        counselors: Array.isArray(currentCounselors) ? currentCounselors.length : 0,
       }
     };
   } catch (err: any) {
-    console.error('Error syncing preview data to Aulia account:', err);
+    console.error('Error syncing school data to cloud:', err);
     return {
       success: false,
       counts: {
@@ -3974,12 +3799,14 @@ export interface UserAccountDoc {
   displayName?: string;
   email?: string;
   username?: string;
-  password?: string;
   nip?: string;
   role?: string;
+  jabatan?: string;
   schoolId?: string;
   schoolName?: string;
   schoolNpsn?: string;
+  isApproved?: boolean;
+  isBlocked?: boolean;
   status?: 'pending' | 'active' | 'rejected';
   approvalStatus?: 'pending' | 'approved' | 'rejected';
   createdAt?: any;
@@ -3993,8 +3820,26 @@ export interface UserAccountDoc {
 }
 
 /**
- * Real-time listener for pending users in collection `users`:
- * query(collection(db, "users"), where("schoolId", "==", schoolIdAdmin), where("status", "==", "pending"), orderBy("createdAt", "desc"))
+ * Ambil dokumen users/{uid} langsung dari server Firestore (fallback ke cache jika offline sementara)
+ */
+export async function getUserDocFromFirestore(uid: string): Promise<UserAccountDoc | null> {
+  if (!uid) return null;
+  const userRef = doc(db, 'users', uid);
+  try {
+    const snap = await getDocFromServer(userRef);
+    if (!snap.exists()) return null;
+    return { id: snap.id, uid: snap.id, ...snap.data() } as UserAccountDoc;
+  } catch (err: any) {
+    // Fallback to regular getDoc if server fetch fails transiently (e.g. offline), but propagate permission errors
+    if (err?.code === 'permission-denied') throw err;
+    const snap = await getDoc(userRef);
+    if (!snap.exists()) return null;
+    return { id: snap.id, uid: snap.id, ...snap.data() } as UserAccountDoc;
+  }
+}
+
+/**
+ * Real-time listener for pending users in collection `users`
  */
 export function listenToPendingUsersQuery(
   schoolIdAdmin: string,
@@ -4004,78 +3849,43 @@ export function listenToPendingUsersQuery(
   let unsub: (() => void) | null = null;
   let isCancelled = false;
 
-  const runListener = async () => {
+  const runListener = () => {
     try {
-      await ensureFirebaseAuth();
       if (isCancelled) return;
+      const usersCol = collection(db, 'users');
 
-      const usersCol = collection(db, 'counselors');
+      unsub = onSnapshot(
+        usersCol,
+        (snapshot) => {
+          const list: UserAccountDoc[] = [];
+          snapshot.forEach((docSnap) => {
+            const d = docSnap.data() as any;
+            const docSchool = d.schoolId ? sanitizeSchoolId(d.schoolId) : '';
+            const matchesSchool = !docSchool || docSchool === currentSchoolId;
+            const isPending =
+              d.status === 'pending' ||
+              d.approvalStatus === 'pending' ||
+              (d.isApproved === false && d.status !== 'rejected' && d.approvalStatus !== 'rejected');
 
-      // Primary query as requested
-      try {
-        const qPrimary = query(
-          usersCol,
-          where('schoolId', '==', currentSchoolId),
-          where('status', '==', 'pending'),
-          orderBy('createdAt', 'desc')
-        );
-
-        unsub = onSnapshot(
-          qPrimary,
-          (snapshot) => {
-            const list: UserAccountDoc[] = [];
-            snapshot.forEach((docSnap) => {
-              const d = docSnap.data();
+            if (matchesSchool && isPending) {
               list.push({
                 id: docSnap.id,
                 uid: docSnap.id,
                 ...d
               } as UserAccountDoc);
-            });
-            callback(list);
-          },
-          (err) => {
-            console.warn('Index notice for pending query with orderBy, falling back to in-memory sorting:', err?.message || err);
-            // Fallback without orderBy to prevent crash if composite index is pending
-            const qFallback = query(
-              usersCol,
-              where('schoolId', '==', currentSchoolId),
-              where('status', '==', 'pending')
-            );
-            unsub = onSnapshot(qFallback, (snapshot) => {
-              const list: UserAccountDoc[] = [];
-              snapshot.forEach((docSnap) => {
-                const d = docSnap.data();
-                list.push({
-                  id: docSnap.id,
-                  uid: docSnap.id,
-                  ...d
-                } as UserAccountDoc);
-              });
-              // Sort by createdAt desc in memory
-              list.sort((a, b) => {
-                const timeA = a.createdAt?.toDate ? a.createdAt.toDate().getTime() : new Date(a.createdAt || 0).getTime();
-                const timeB = b.createdAt?.toDate ? b.createdAt.toDate().getTime() : new Date(b.createdAt || 0).getTime();
-                return timeB - timeA;
-              });
-              callback(list);
-            });
-          }
-        );
-      } catch (innerErr) {
-        // Fallback simple query
-        const qSimple = query(usersCol, where('schoolId', '==', currentSchoolId));
-        unsub = onSnapshot(qSimple, (snapshot) => {
-          const list: UserAccountDoc[] = [];
-          snapshot.forEach((docSnap) => {
-            const d = docSnap.data();
-            if (d.status === 'pending' || d.approvalStatus === 'pending') {
-              list.push({ id: docSnap.id, uid: docSnap.id, ...d } as UserAccountDoc);
             }
           });
+          list.sort((a, b) => {
+            const timeA = a.createdAt?.toDate ? a.createdAt.toDate().getTime() : new Date(a.createdAt || 0).getTime();
+            const timeB = b.createdAt?.toDate ? b.createdAt.toDate().getTime() : new Date(b.createdAt || 0).getTime();
+            return timeB - timeA;
+          });
           callback(list);
-        });
-      }
+        },
+        (err) => {
+          console.warn('listenToPendingUsersQuery onSnapshot error:', err?.message || err);
+        }
+      );
     } catch (e) {
       console.warn('Error setting up listenToPendingUsersQuery:', e);
     }
@@ -4090,7 +3900,7 @@ export function listenToPendingUsersQuery(
 }
 
 /**
- * Real-time listener for ALL users of a school in collection `users`:
+ * Real-time listener for ALL users in collection `users`:
  * Supplies segregated lists for [Menunggu (X)], [Aktif], and [Ditolak] tabs
  */
 export function listenToSchoolUsers(
@@ -4101,16 +3911,13 @@ export function listenToSchoolUsers(
   let unsub: (() => void) | null = null;
   let isCancelled = false;
 
-  const runListener = async () => {
+  const runListener = () => {
     try {
-      await ensureFirebaseAuth();
       if (isCancelled) return;
-
-      const usersCol = collection(db, 'counselors');
-      const q = query(usersCol, where('schoolId', '==', currentSchoolId));
+      const usersCol = collection(db, 'users');
 
       unsub = onSnapshot(
-        q,
+        usersCol,
         (snapshot) => {
           const all: UserAccountDoc[] = [];
           const pending: UserAccountDoc[] = [];
@@ -4118,7 +3925,10 @@ export function listenToSchoolUsers(
           const rejected: UserAccountDoc[] = [];
 
           snapshot.forEach((docSnap) => {
-            const d = docSnap.data();
+            const d = docSnap.data() as any;
+            const docSchool = d.schoolId ? sanitizeSchoolId(d.schoolId) : '';
+            if (docSchool && docSchool !== currentSchoolId) return;
+
             const item: UserAccountDoc = {
               id: docSnap.id,
               uid: docSnap.id,
@@ -4126,17 +3936,16 @@ export function listenToSchoolUsers(
             };
             all.push(item);
 
-            const st = (item.status || item.approvalStatus || 'pending').toLowerCase();
-            if (st === 'active' || st === 'approved') {
-              active.push(item);
-            } else if (st === 'rejected') {
+            const st = String(item.status || item.approvalStatus || '').toLowerCase();
+            if (st === 'rejected') {
               rejected.push(item);
+            } else if (item.isApproved === true || st === 'active' || st === 'approved') {
+              active.push(item);
             } else {
               pending.push(item);
             }
           });
 
-          // Sort each category by date desc
           const sortByDate = (arr: UserAccountDoc[]) => {
             return arr.sort((a, b) => {
               const timeA = a.createdAt?.toDate ? a.createdAt.toDate().getTime() : new Date(a.createdAt || 0).getTime();
@@ -4170,11 +3979,7 @@ export function listenToSchoolUsers(
 }
 
 /**
- * Panggil Cloud Function approveUser saat admin klik [Setujui]
- * 1. Cek role pemanggil adalah koordinator_bk
- * 2. Set Custom Claims schoolId + role guru_bk ke user yang di-approve
- * 3. Ubah status di Firestore users/{uid} jadi "active"
- * 4. Berikan pesan: "Akun disetujui. Suruh guru logout lalu login ulang."
+ * Setujui pendaftaran user pada koleksi `users/{uid}` di Firestore
  */
 export async function approveUserViaCloudFunction(
   uidToApprove: string,
@@ -4183,80 +3988,54 @@ export async function approveUserViaCloudFunction(
 ): Promise<{ success: boolean; message: string }> {
   const currentSchoolId = sanitizeSchoolId(schoolId || getActiveSchoolId());
 
-  // 1. Panggil Cloud Function approveUser
+  const userRef = doc(db, 'users', uidToApprove);
+  await setDoc(
+    userRef,
+    {
+      isApproved: true,
+      isBlocked: false,
+      status: 'active',
+      approvalStatus: 'approved',
+      schoolId: currentSchoolId,
+      approvedAt: serverTimestamp(),
+      approvedBy: approvedByUid || auth.currentUser?.uid || 'admin'
+    },
+    { merge: true }
+  );
+
+  // Clean up legacy account_requests mirror if exists
+  try {
+    await setDoc(
+      doc(db, 'account_requests', uidToApprove),
+      {
+        isApproved: true,
+        status: 'active',
+        approvalStatus: 'approved',
+        approvedAt: new Date().toISOString()
+      },
+      { merge: true }
+    );
+  } catch {}
+
   try {
     const functions = getFunctions(app);
     const approveUserFn = httpsCallable<{ uidToApprove: string; schoolId: string }, { success: boolean }>(
       functions,
       'approveUser'
     );
-    await approveUserFn({ uidToApprove, schoolId: currentSchoolId });
-  } catch (cfErr: any) {
-    console.warn('approveUser Cloud Function call (will guarantee direct Firestore update):', cfErr?.message || cfErr);
-  }
+    approveUserFn({ uidToApprove, schoolId: currentSchoolId }).catch(() => {});
+  } catch {}
 
-  // 2. Pastikan status dokumen counselors/{uidToApprove} terupdate di Firestore
-  try {
-    const userRef = doc(db, 'counselors', uidToApprove);
-    await updateDoc(userRef, {
-      status: 'active',
-      approvalStatus: 'approved',
-      schoolId: currentSchoolId,
-      approvedAt: serverTimestamp(),
-      approvedBy: approvedByUid || auth.currentUser?.uid || 'koordinator_bk'
-    });
-  } catch (updErr) {
-    // If updateDoc fails because document doesn't exist yet, set with merge
-    try {
-      const userRef = doc(db, 'counselors', uidToApprove);
-      await setDoc(
-        userRef,
-        {
-          status: 'active',
-          approvalStatus: 'approved',
-          schoolId: currentSchoolId,
-          approvedAt: new Date().toISOString(),
-          approvedBy: approvedByUid || auth.currentUser?.uid || 'koordinator_bk'
-        },
-        { merge: true }
-      );
-    } catch (setErr) {
-      console.error('Failed to update user status in Firestore:', setErr);
-    }
-  }
-
-  // 3. Mirror status to local cache / bk_counselors / account_requests
-  try {
-    const cachedReqs = localStorage.getItem('bk_all_account_requests');
-    if (cachedReqs) {
-      const list: any[] = JSON.parse(cachedReqs);
-      const updatedList = list.map((c) =>
-        c.id === uidToApprove || c.uid === uidToApprove
-          ? { ...c, status: 'active', approvalStatus: 'approved' }
-          : c
-      );
-      localStorage.setItem('bk_all_account_requests', JSON.stringify(updatedList));
-    }
-
-    const counselors = loadSchoolData<Counselor[]>('bk_counselors', [], currentSchoolId);
-    const updatedCounselors = counselors.map((c) =>
-      c.id === uidToApprove || (c as any).uid === uidToApprove
-        ? { ...c, approvalStatus: 'approved' as const, isBlocked: false }
-        : c
-    );
-    saveSchoolData('bk_counselors', updatedCounselors, currentSchoolId);
-
-    window.dispatchEvent(new CustomEvent('bk_account_requests_updated'));
-  } catch (e) {}
+  window.dispatchEvent(new CustomEvent('bk_account_requests_updated'));
 
   return {
     success: true,
-    message: 'Akun disetujui. Suruh guru logout lalu login ulang.'
+    message: 'Akun disetujui. Guru sekarang dapat masuk menggunakan email dan kata sandi.'
   };
 }
 
 /**
- * Tolak pengajuan akun di Firestore users/{uid}
+ * Tolak pengajuan akun di Firestore `users/{uid}`
  */
 export async function rejectUserInFirestore(
   uidToReject: string,
@@ -4264,44 +4043,76 @@ export async function rejectUserInFirestore(
   reason?: string
 ): Promise<{ success: boolean; message: string }> {
   const currentSchoolId = sanitizeSchoolId(schoolId || getActiveSchoolId());
-  const rejectionReason = reason?.trim() || 'Ditolak oleh Koordinator / Administrator BK';
+  const rejectionReason = reason?.trim() || 'Ditolak oleh Administrator BK';
+
+  const userRef = doc(db, 'users', uidToReject);
+  await setDoc(
+    userRef,
+    {
+      isApproved: false,
+      status: 'rejected',
+      approvalStatus: 'rejected',
+      schoolId: currentSchoolId,
+      rejectedAt: serverTimestamp(),
+      rejectionReason
+    },
+    { merge: true }
+  );
 
   try {
-    const userRef = doc(db, 'counselors', uidToReject);
     await setDoc(
-      userRef,
+      doc(db, 'account_requests', uidToReject),
       {
+        isApproved: false,
         status: 'rejected',
         approvalStatus: 'rejected',
-        schoolId: currentSchoolId,
-        rejectedAt: serverTimestamp(),
         rejectionReason
       },
       { merge: true }
     );
-  } catch (e) {
-    console.warn('Failed to update rejection in Firestore:', e);
-  }
+  } catch {}
 
-  // Update local cache
-  try {
-    const cachedReqs = localStorage.getItem('bk_all_account_requests');
-    if (cachedReqs) {
-      const list: any[] = JSON.parse(cachedReqs);
-      const updatedList = list.map((c) =>
-        c.id === uidToReject || c.uid === uidToReject
-          ? { ...c, status: 'rejected', approvalStatus: 'rejected', rejectionReason }
-          : c
-      );
-      localStorage.setItem('bk_all_account_requests', JSON.stringify(updatedList));
-    }
-    window.dispatchEvent(new CustomEvent('bk_account_requests_updated'));
-  } catch (e) {}
+  window.dispatchEvent(new CustomEvent('bk_account_requests_updated'));
 
   return {
     success: true,
-    message: `Permintaan pendaftaran akun telah ditolak.`
+    message: 'Permintaan pendaftaran akun telah ditolak.'
   };
+}
+
+/**
+ * Hapus permanen dokumen user di Firestore `users/{uid}`
+ */
+export async function deleteUserInFirestore(
+  uidToDelete: string
+): Promise<{ success: boolean }> {
+  if (!uidToDelete) return { success: false };
+  await deleteDoc(doc(db, 'users', uidToDelete));
+  try {
+    await deleteDoc(doc(db, 'account_requests', uidToDelete));
+  } catch {}
+  window.dispatchEvent(new CustomEvent('bk_account_requests_updated'));
+  return { success: true };
+}
+
+/**
+ * Perbarui profil/role/hak akses user pada koleksi `users/{uid}` tanpa menyimpan kata sandi
+ */
+export async function updateUserDocInFirestore(
+  uid: string,
+  updates: Partial<UserAccountDoc>
+): Promise<void> {
+  if (!uid) return;
+  const { password: _ignored, ...safeUpdates } = updates as any;
+  await setDoc(
+    doc(db, 'users', uid),
+    {
+      ...safeUpdates,
+      updatedAt: serverTimestamp()
+    },
+    { merge: true }
+  );
+  window.dispatchEvent(new CustomEvent('bk_account_requests_updated'));
 }
 
 /**
@@ -4310,9 +4121,7 @@ export async function rejectUserInFirestore(
 export async function fetchSchoolsCollection(): Promise<SchoolConfig[]> {
   const map = new Map<string, SchoolConfig>();
 
-  // 1. Baca dari collection `schools`
   try {
-    await ensureFirebaseAuth();
     const schoolsCol = collection(db, 'schools');
     const snap = await getDocs(schoolsCol);
     snap.forEach((d) => {
@@ -4321,6 +4130,7 @@ export async function fetchSchoolsCollection(): Promise<SchoolConfig[]> {
       if (sId && data.schoolName) {
         map.set(sId, {
           schoolId: sId,
+          schoolCode: deriveSchoolCode(data, sId),
           schoolName: data.schoolName,
           npsn: data.npsn || '',
           schoolAddress: data.schoolAddress || 'Alamat Sekolah',
@@ -4335,7 +4145,6 @@ export async function fetchSchoolsCollection(): Promise<SchoolConfig[]> {
     console.warn('Could not read collection "schools":', err);
   }
 
-  // 2. Baca dari schools_registry sebagai fallback / pelengkap
   try {
     const regCol = collection(db, 'schools_registry');
     const snap = await getDocs(regCol);
@@ -4345,6 +4154,7 @@ export async function fetchSchoolsCollection(): Promise<SchoolConfig[]> {
       if (sId && data.schoolName && !map.has(sId)) {
         map.set(sId, {
           schoolId: sId,
+          schoolCode: deriveSchoolCode(data, sId),
           schoolName: data.schoolName,
           npsn: data.npsn || '',
           schoolAddress: data.schoolAddress || 'Alamat Sekolah',
@@ -4357,7 +4167,6 @@ export async function fetchSchoolsCollection(): Promise<SchoolConfig[]> {
     });
   } catch (err) {}
 
-  // 3. Gabungkan dengan sekolah lokal terdaftar (termasuk SMPN 2 Susukan)
   const localRegistered = getRegisteredSchools();
   localRegistered.forEach((s) => {
     const sId = sanitizeSchoolId(s.schoolId || s.npsn || '');
@@ -4380,9 +4189,7 @@ export function listenToSchoolsCollection(callback: (schools: SchoolConfig[]) =>
 
   const startListener = async () => {
     try {
-      await ensureFirebaseAuth();
       if (isCancelled) return;
-
       const schoolsCol = collection(db, 'schools');
       unsub = onSnapshot(
         schoolsCol,
@@ -4394,6 +4201,7 @@ export function listenToSchoolsCollection(callback: (schools: SchoolConfig[]) =>
             if (sId && data.schoolName) {
               map.set(sId, {
                 schoolId: sId,
+                schoolCode: deriveSchoolCode(data, sId),
                 schoolName: data.schoolName,
                 npsn: data.npsn || '',
                 schoolAddress: data.schoolAddress || 'Alamat Sekolah',
@@ -4405,7 +4213,6 @@ export function listenToSchoolsCollection(callback: (schools: SchoolConfig[]) =>
             }
           });
 
-          // Gabung dengan default SMPN 2 Susukan jika belum ada
           const canonical = getRegisteredSchools();
           canonical.forEach((c) => {
             const cId = sanitizeSchoolId(c.schoolId || c.npsn || '');
@@ -4442,10 +4249,12 @@ export function listenToSchoolsCollection(callback: (schools: SchoolConfig[]) =>
 export async function registerSchoolToFirestore(school: Partial<SchoolConfig>): Promise<SchoolConfig> {
   const cleanNpsn = (school.npsn || '').trim().replace(/[^0-9a-zA-Z]/g, '');
   const schoolId = sanitizeSchoolId(school.schoolId || cleanNpsn || school.schoolName || 'school_' + Date.now());
+  const schoolCode = deriveSchoolCode(school, schoolId);
   const now = new Date().toISOString();
 
   const newSchoolDoc: SchoolConfig = {
     schoolId,
+    schoolCode,
     schoolName: (school.schoolName || 'Sekolah Baru').trim(),
     npsn: cleanNpsn,
     schoolAddress: (school.schoolAddress || 'Alamat Sekolah').trim(),
@@ -4455,9 +4264,7 @@ export async function registerSchoolToFirestore(school: Partial<SchoolConfig>): 
     departmentName: school.departmentName || 'DINAS PENDIDIKAN'
   };
 
-  // 1. Simpan di Firestore collection `schools`
   try {
-    await ensureFirebaseAuth();
     const docRef = doc(db, 'schools', schoolId);
     await setDoc(
       docRef,
@@ -4469,14 +4276,12 @@ export async function registerSchoolToFirestore(school: Partial<SchoolConfig>): 
       { merge: true }
     );
 
-    // Mirror to schools_registry for backwards compatibility
     const regDocRef = doc(db, 'schools_registry', schoolId);
     await setDoc(regDocRef, { ...newSchoolDoc, updatedAt: now }, { merge: true });
   } catch (err) {
     console.warn('Failed to write to schools collection in Firestore:', err);
   }
 
-  // 2. Simpan di LocalStorage
   const existing = getRegisteredSchools();
   const filtered = existing.filter((s) => s.schoolId !== schoolId && s.npsn !== cleanNpsn);
   const updatedList = [...filtered, newSchoolDoc];
@@ -4487,16 +4292,17 @@ export async function registerSchoolToFirestore(school: Partial<SchoolConfig>): 
 }
 
 /**
- * Buat pendaftaran akun baru ke collection `users` di Firestore dengan status 'pending'
+ * Buat pendaftaran akun baru ke collection `users/{uid}` di Firestore dengan status 'pending' dan isApproved: false.
+ * Tidak pernah menyimpan password plaintext ke Firestore.
  */
 export async function createUserRegistrationInFirestore(userData: {
   uid: string;
   name: string;
   email: string;
-  username: string;
-  password?: string;
+  username?: string;
   nip?: string;
-  role?: string;
+  jabatan?: string;
+  role?: 'guru' | 'admin';
   allowedClasses?: string[];
   schoolId: string;
   schoolName: string;
@@ -4505,33 +4311,26 @@ export async function createUserRegistrationInFirestore(userData: {
   const currentSchoolId = sanitizeSchoolId(userData.schoolId || getActiveSchoolId());
   const userDocData = {
     uid: userData.uid,
+    id: userData.uid,
     name: userData.name,
     displayName: userData.name,
     email: userData.email,
-    username: userData.username,
-    password: userData.password || '123456',
+    username: userData.username || userData.email.split('@')[0],
     nip: userData.nip || '-',
-    role: userData.role || 'Guru Pembimbing BK',
-    allowedClasses: userData.allowedClasses || ['8A', '8B', '8C'],
+    jabatan: userData.jabatan || 'Guru Pembimbing BK',
+    role: 'guru',
+    isApproved: false,
+    status: 'pending',
+    approvalStatus: 'pending',
+    allowedClasses: Array.isArray(userData.allowedClasses) ? userData.allowedClasses : [],
     schoolId: currentSchoolId,
     schoolName: userData.schoolName,
     schoolNpsn: userData.schoolNpsn || '',
-    status: 'pending',
-    approvalStatus: 'pending',
     createdAt: serverTimestamp()
   };
 
-  try {
-    await ensureFirebaseAuth();
-    const userDocRef = doc(db, 'counselors', userData.uid);
-    await setDoc(userDocRef, userDocData, { merge: true });
-
-    // Mirror to account_requests
-    const reqDocRef = doc(db, 'account_requests', userData.uid);
-    await setDoc(reqDocRef, { ...userDocData, createdAt: new Date().toISOString() }, { merge: true });
-  } catch (err) {
-    console.warn('Could not write new user to Firestore:', err);
-  }
+  const userDocRef = doc(db, 'users', userData.uid);
+  await setDoc(userDocRef, userDocData, { merge: true });
 }
 
 

@@ -44,9 +44,14 @@ export function isPiketReferralViolation(v: ViolationRecord | any): boolean {
   const rep = String(v.reportedBy || '').toLowerCase().trim();
   return (
     via.includes('piket') ||
+    via.includes('tatib') ||
+    via.includes('tata tertib') ||
     src === 'link_piket' ||
     src === 'piket' ||
-    rep.includes('piket')
+    src === 'tatib' ||
+    src === 'link_tatib' ||
+    rep.includes('piket') ||
+    rep.includes('tata tertib')
   );
 }
 
@@ -58,12 +63,14 @@ export function getViolationOriginDisplay(v: ViolationRecord | any): {
   const isPiket = isPiketReferralViolation(v);
   const rawRep = String(v?.reportedBy || '').trim();
   const rawVia = String(v?.reportedVia || '').trim();
+  const src = String(v?.source || '').toLowerCase().trim();
 
   if (isPiket) {
+    const isTatib = src === 'tatib' || src === 'link_tatib' || rawVia.toLowerCase().includes('tatib');
     return {
       isPiket: true,
-      reporterLabel: rawRep || 'Guru Piket',
-      reportedViaLabel: rawVia || 'Link Piket',
+      reporterLabel: rawRep || (isTatib ? 'Guru Tata Tertib' : 'Guru Piket'),
+      reportedViaLabel: rawVia || (isTatib ? 'Link Tata Tertib' : 'Link Piket'),
     };
   }
   return {

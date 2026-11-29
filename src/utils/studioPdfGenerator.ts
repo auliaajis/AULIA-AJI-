@@ -486,7 +486,7 @@ export function generateStudioPdf(
     
     // Names (Bold & Underlined on Exact Same Baseline)
     const hmName = config.headmasterName || schoolConfig.principalName;
-    const csName = config.counselorName || data.activeCounselor?.name || 'Aulia Aji Sasongko, S.Pd.';
+    const csName = config.counselorName || data.activeCounselor?.name || 'Guru Pembimbing BK';
     
     doc.setFont('Helvetica', 'bold');
     doc.setFontSize(9);
@@ -505,7 +505,7 @@ export function generateStudioPdf(
     
     // NIPs (Normal font, exact same baseline)
     const hmNip = config.headmasterNip || schoolConfig.principalNip;
-    const csNip = config.counselorNip || data.activeCounselor?.nip || '19931231 202221 1 002';
+    const csNip = config.counselorNip || data.activeCounselor?.nip || '-';
     const cleanHmNip = hmNip.toUpperCase().startsWith('NIP') ? hmNip : `NIP. ${hmNip}`;
     const cleanCsNip = csNip.toUpperCase().startsWith('NIP') ? csNip : `NIP. ${csNip}`;
     

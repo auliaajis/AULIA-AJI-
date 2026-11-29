@@ -2,7 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { Counselor, Student } from '../types';
 import { 
   getSchoolConfig, 
-  saveSchoolConfig, 
+  saveSchoolConfig,
+  deriveSchoolCode,
+  normalizeSchoolCode,
   resetSchoolConfigToDefault, 
   getActiveSchoolId,
   setActiveSchoolId,
@@ -13,13 +15,15 @@ import {
   SchoolConfig,
   PRESET_LOGOS
 } from '../utils/schoolConfig';
-import { initialViolations, initialServices, initialLogs, initialHomeVisits, counselors } from '../data/mockData';
+import { initialViolations, initialServices, initialLogs, initialHomeVisits } from '../data/mockData';
 import SchoolLogo from './SchoolLogo';
 import KabupatenLogo from './KabupatenLogo';
 import { getAutoJournalSettings, saveAutoJournalSettings, AutoJournalSettings } from '../utils/journalAutoLink';
 import { purgeDummyData } from '../utils/purgeDummyData';
 import { restoreOriginalUserData } from '../utils/multiSchoolMigration';
 import { isAdministrator } from '../utils/accessControl';
+import { sendPasswordResetEmail } from 'firebase/auth';
+import { auth } from '../firebase';
 import {
   exportArchiveViolationsAndServicesExcel,
   exportArchiveViolationsAndServicesCSV,
@@ -38,6 +42,8 @@ import {
   listenToSchoolUsers,
   approveUserViaCloudFunction,
   rejectUserInFirestore,
+  deleteUserInFirestore,
+  updateUserDocInFirestore,
   formatTanggalPengajuan,
   syncSettingsToPengaturan,
   broadcastRealtimeChange,
@@ -79,12 +85,8 @@ import {
   UserCheck,
   UserX,
   Key,
-  Eye,
-  EyeOff,
   ShieldCheck,
   Phone,
-  Copy,
-  CopyCheck,
   CheckCheck,
   Building2,
   ArrowRight,
@@ -152,9 +154,11 @@ export default function PengaturanView({
     return () => window.removeEventListener('bk_switch_settings_tab', handleSwitchTab);
   }, []);
 
-  // Visible passwords map for admin user table
-  const [visiblePasswords, setVisiblePasswords] = useState<Record<string, boolean>>({});
   const [pendingDeleteCounselor, setPendingDeleteCounselor] = useState<Counselor | null>(null);
+  const [pendingRejectUser, setPendingRejectUser] = useState<any | null>(null);
+  const [rejectReasonInput, setRejectReasonInput] = useState('Data pendaftaran belum lengkap / belum diverifikasi');
+  const [pendingPermanentDeleteUser, setPendingPermanentDeleteUser] = useState<any | null>(null);
+  const [isSendingResetEmail, setIsSendingResetEmail] = useState(false);
   const [pendingPengaturanConfirm, setPendingPengaturanConfirm] = useState<{
     kind: 'approve-all' | 'db-mode' | 'purge-dummy' | 'reload-demo' | 'fresh-school' | 'delete-walikelas' | 'reset-walikelas' | 'clear-logo' | 'reset-school';
     title: string;
@@ -162,17 +166,13 @@ export default function PengaturanView({
     confirmLabel: string;
     payload?: any;
   } | null>(null);
-  const togglePasswordVisibility = (id: string) => {
-    setVisiblePasswords(prev => ({ ...prev, [id]: !prev[id] }));
-  };
 
   // Personal Profile Edit Form states
   const [profileName, setProfileName] = useState(activeCounselor?.name || '');
   const [profileNip, setProfileNip] = useState(activeCounselor?.nip || '');
-  const [profileRole, setProfileRole] = useState(activeCounselor?.role || '');
+  const [profileRole, setProfileRole] = useState(activeCounselor?.jabatan || activeCounselor?.role || '');
   const [profileEmail, setProfileEmail] = useState(activeCounselor?.email || '');
   const [profilePhone, setProfilePhone] = useState(activeCounselor?.phone || '');
-  const [profilePassword, setProfilePassword] = useState(activeCounselor?.password || '');
   
   // Class selection and filter mode states
   const [classFilterMode, setClassFilterMode] = useState<'all' | 'custom'>(() => {
@@ -195,7 +195,6 @@ export default function PengaturanView({
   const [profileAllowedClasses, setProfileAllowedClasses] = useState<string>(() => {
     return Array.isArray(activeCounselor?.allowedClasses) ? activeCounselor.allowedClasses.join(', ') : '';
   });
-  const [showMyPassword, setShowMyPassword] = useState(false);
   const [profileSaved, setProfileSaved] = useState(false);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
 
@@ -276,10 +275,9 @@ export default function PengaturanView({
     if (activeCounselor) {
       setProfileName(activeCounselor.name);
       setProfileNip(activeCounselor.nip);
-      setProfileRole(activeCounselor.role);
+      setProfileRole(activeCounselor.jabatan || activeCounselor.role);
       setProfileEmail(activeCounselor.email || '');
       setProfilePhone(activeCounselor.phone || '');
-      setProfilePassword(activeCounselor.password || '');
       
       const classes = Array.isArray(activeCounselor.allowedClasses) ? activeCounselor.allowedClasses : [];
       setProfileAllowedClasses(classes.join(', '));
@@ -309,12 +307,15 @@ export default function PengaturanView({
     all: []
   });
 
-  // Real-time Firestore onSnapshot listener for users collection
-  // query(collection(db, "users"), where("schoolId", "==", schoolIdAdmin), where("status", "==", "pending"), orderBy("createdAt", "desc"))
+  // Real-time Firestore onSnapshot listener for users collection (Admin only)
   useEffect(() => {
+    if (!isUserAdmin) {
+      setRealtimeSchoolUsers({ pending: [], active: [], rejected: [], all: [] });
+      return;
+    }
+
     const schoolIdAdmin = config.schoolId ? sanitizeSchoolId(config.schoolId) : getActiveSchoolId();
 
-    // 1. Real-time onSnapshot for pending users
     const unsubPending = listenToPendingUsersQuery(schoolIdAdmin, (pendingUsers) => {
       setRealtimeSchoolUsers(prev => ({
         ...prev,
@@ -322,22 +323,15 @@ export default function PengaturanView({
       }));
     });
 
-    // 2. Real-time onSnapshot for all school users to populate Aktif & Ditolak tabs
     const unsubAll = listenToSchoolUsers(schoolIdAdmin, (res) => {
       setRealtimeSchoolUsers(res);
     });
 
-    const handleLocalUpdate = () => {
-      // Re-trigger refresh if needed
-    };
-    window.addEventListener('bk_account_requests_updated', handleLocalUpdate);
-
     return () => {
       unsubPending();
       unsubAll();
-      window.removeEventListener('bk_account_requests_updated', handleLocalUpdate);
     };
-  }, [config.schoolId]);
+  }, [config.schoolId, isUserAdmin]);
 
   const [isRefreshingPendingCloud, setIsRefreshingPendingCloud] = useState(false);
   const handleRefreshCloudPending = async () => {
@@ -394,27 +388,52 @@ export default function PengaturanView({
   }, [allCounselors, realtimeSchoolUsers.pending, config.schoolId, config.npsn]);
 
   const counselorsInCurrentSchoolTable = React.useMemo(() => {
+    const map = new Map<string, Counselor>();
     const curSchoolId = config.schoolId ? sanitizeSchoolId(config.schoolId) : getActiveSchoolId();
     const curNpsn = (config.npsn || '').replace(/[^0-9a-zA-Z]/g, '');
 
-    const filtered = (allCounselors || []).filter(c => {
-      if (!c) return false;
+    (allCounselors || []).forEach(c => {
+      if (!c) return;
       const cSchoolId = c.schoolId ? sanitizeSchoolId(c.schoolId) : '';
       const cNpsn = c.schoolNpsn ? String(c.schoolNpsn).replace(/[^0-9a-zA-Z]/g, '') : '';
-      if (cSchoolId && cSchoolId !== curSchoolId) return false;
-      if (cNpsn && curNpsn && cNpsn !== curNpsn) return false;
-      if (!cSchoolId && !cNpsn && curSchoolId !== 'sch_20320123') return false;
-      return true;
+      if (cSchoolId && cSchoolId !== curSchoolId) return;
+      if (cNpsn && curNpsn && cNpsn !== curNpsn) return;
+      if (!cSchoolId && !cNpsn && curSchoolId !== 'sch_20320123') return;
+      map.set(c.uid || c.id, c);
     });
 
-    if (filtered.length > 0) return filtered;
-    return allCounselors && allCounselors.length > 0 ? allCounselors : counselors;
-  }, [allCounselors, config.schoolId, config.npsn]);
+    (realtimeSchoolUsers.all || []).forEach(u => {
+      const uid = u.uid || u.id || '';
+      if (!uid) return;
+      map.set(uid, {
+        id: uid,
+        uid,
+        name: u.name || u.displayName || 'Guru BK',
+        nip: u.nip || '-',
+        role: u.role || 'guru',
+        jabatan: u.jabatan || (u.role === 'admin' ? 'Koordinator BK & Administrator Sekolah' : 'Guru Pembimbing BK'),
+        email: u.email || '',
+        phone: u.phone || '',
+        username: u.username || (u.email ? u.email.split('@')[0] : ''),
+        avatar: u.avatar || '',
+        allowedClasses: Array.isArray(u.allowedClasses) ? u.allowedClasses : [],
+        isApproved: u.isApproved === true,
+        status: u.status || (u.isApproved ? 'active' : 'pending'),
+        approvalStatus: u.approvalStatus || (u.status === 'rejected' ? 'rejected' : u.isApproved ? 'approved' : 'pending'),
+        isBlocked: u.isBlocked === true,
+        schoolId: u.schoolId || curSchoolId,
+        schoolName: u.schoolName || config.schoolName || '',
+        schoolNpsn: u.schoolNpsn || curNpsn
+      });
+    });
+
+    return Array.from(map.values());
+  }, [allCounselors, realtimeSchoolUsers.all, config.schoolId, config.npsn, config.schoolName]);
 
   const handleSavePersonalProfile = (e: React.FormEvent) => {
     e.preventDefault();
     if (!profileName.trim()) {
-      alert('Nama tidak boleh kosong.');
+      showToast('Nama tidak boleh kosong.', 'error');
       return;
     }
     let parsedClasses: string[] = [];
@@ -434,13 +453,11 @@ export default function PengaturanView({
         ...activeCounselor,
         name: profileName.trim(),
         nip: profileNip.trim(),
-        role: profileRole.trim() || activeCounselor.role,
+        jabatan: profileRole.trim() || activeCounselor.jabatan || 'Guru Pembimbing BK',
         email: profileEmail.trim(),
         phone: profilePhone.trim(),
-        password: profilePassword.trim() || activeCounselor.password,
         allowedClasses: parsedClasses
       });
-      // Save filter scope preference
       if (classFilterMode === 'custom' && parsedClasses.length > 0) {
         localStorage.setItem('bk_filter_scope_pref', 'assigned');
       } else {
@@ -448,7 +465,25 @@ export default function PengaturanView({
       }
       window.dispatchEvent(new Event('storage'));
       setProfileSaved(true);
+      showToast('Profil akun berhasil disimpan ke Firestore.', 'success');
       setTimeout(() => setProfileSaved(false), 3000);
+    }
+  };
+
+  const handleSendMyPasswordReset = async () => {
+    const targetEmail = (profileEmail || activeCounselor?.email || auth.currentUser?.email || '').trim();
+    if (!targetEmail) {
+      showToast('Email akun belum diisi.', 'error');
+      return;
+    }
+    setIsSendingResetEmail(true);
+    try {
+      await sendPasswordResetEmail(auth, targetEmail);
+      showToast(`Tautan ubah kata sandi telah dikirim ke ${targetEmail}.`, 'success');
+    } catch (err: any) {
+      showToast('Gagal mengirim email reset kata sandi: ' + (err?.message || err), 'error');
+    } finally {
+      setIsSendingResetEmail(false);
     }
   };
   const [autoJournalSettings, setAutoJournalSettings] = useState<AutoJournalSettings>(() => {
@@ -480,96 +515,22 @@ export default function PengaturanView({
     details?: string[];
   } | null>(null);
 
-  // Security Access Control settings states
-  const [requireLogin, setRequireLogin] = useState<boolean>(() => {
-    return localStorage.getItem('bk_require_login') !== 'false';
-  });
-  const [hideSimulations, setHideSimulations] = useState<boolean>(() => {
-    return localStorage.getItem('bk_hide_simulation_helpers') === 'true';
-  });
-
-  const handleToggleRequireLogin = (val: boolean) => {
-    if (!isUserAdmin) {
-      alert('Akses Ditolak: Hanya Bapak Aulia Aji Sasongko atau Administrator Utama yang berhak mengubah pengaturan keamanan global ini.');
-      return;
-    }
-    setRequireLogin(val);
-    localStorage.setItem('bk_require_login', val ? 'true' : 'false');
-    window.dispatchEvent(new Event('storage'));
-  };
-
-  const handleToggleHideSimulations = (val: boolean) => {
-    if (!isUserAdmin) {
-      alert('Akses Ditolak: Hanya Bapak Aulia Aji Sasongko atau Administrator Utama yang berhak mengubah pengaturan pintasan ini.');
-      return;
-    }
-    setHideSimulations(val);
-    localStorage.setItem('bk_hide_simulation_helpers', val ? 'true' : 'false');
-    window.dispatchEvent(new Event('storage'));
-  };
-
-  // Counselor Account Manager states
+  // Counselor Account Manager states (Firestore users/{uid})
   const [editingCounselorId, setEditingCounselorId] = useState<string | null>(null);
   const [editCName, setEditCName] = useState('');
   const [editCNip, setEditCNip] = useState('');
-  const [editCRole, setEditCRole] = useState('');
+  const [editCRole, setEditCRole] = useState<'guru' | 'admin'>('guru');
+  const [editCJabatan, setEditCJabatan] = useState('');
   const [editCEmail, setEditCEmail] = useState('');
-  const [editCUsername, setEditCUsername] = useState('');
-  const [editCPassword, setEditCPassword] = useState('');
   const [editCClasses, setEditCClasses] = useState('');
 
-  const [isAddingC, setIsAddingC] = useState(false);
-  const [newCName, setNewCName] = useState('');
-  const [newCNip, setNewCNip] = useState('');
-  const [newCRole, setNewCRole] = useState('');
-  const [newCEmail, setNewCEmail] = useState('');
-  const [newCUsername, setNewCUsername] = useState('');
-  const [newCPassword, setNewCPassword] = useState('123456');
-  const [newCClasses, setNewCClasses] = useState('');
-  const [copiedCounselorId, setCopiedCounselorId] = useState<string | null>(null);
-
-  const handleApplyAddPreset = (type: 'kelas7' | 'kelas8' | 'kelas9' | 'admin' | 'walikelas') => {
-    if (type === 'kelas7') {
-      setNewCRole('Guru Pembimbing BK Kelas 7');
-      setNewCClasses('7A, 7B, 7C, 7D, 7E, 7F');
-    } else if (type === 'kelas8') {
-      setNewCRole('Guru Pembimbing BK Kelas 8');
-      setNewCClasses('8A, 8B, 8C, 8D, 8E, 8F, 8G');
-    } else if (type === 'kelas9') {
-      setNewCRole('Guru Pembimbing BK Kelas 9');
-      setNewCClasses('9A, 9B, 9C, 9D, 9E, 9F, 9G');
-    } else if (type === 'admin') {
-      setNewCRole('Koordinator BK & Administrator');
-      setNewCClasses('');
-    } else if (type === 'walikelas') {
-      setNewCRole('Wali Kelas / Guru Piket');
-      setNewCClasses('7A, 8A, 9A');
-    }
-  };
-
-  const handleCopyCredentials = (c: Counselor) => {
-    const text = `Kredensial Login BK SMPN 2 Susukan:\nNama: ${c.name}\nUsername: ${c.username || '-'}\nPassword: ${c.password || '123456'}\nRole: ${c.role}`;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text);
-    }
-    setCopiedCounselorId(c.id);
-    setTimeout(() => setCopiedCounselorId(null), 3000);
-  };
-
-  const handleSaveCounselorEdit = () => {
-    if (!editCName.trim() || !editCUsername.trim() || !editCPassword.trim()) {
-      alert('Nama, Username, dan Password tidak boleh kosong.');
+  const handleSaveCounselorEdit = async () => {
+    if (!editCName.trim()) {
+      showToast('Nama lengkap tidak boleh kosong.', 'error');
       return;
     }
     if (!isUserAdmin && editingCounselorId !== activeCounselor?.id) {
-      alert('Akses Ditolak: Hanya Bapak Aulia Aji Sasongko atau Administrator Utama yang berhak mengedit data akun lain.');
-      return;
-    }
-    const usernameTaken = allCounselors.some(
-      c => c.id !== editingCounselorId && c.username?.toLowerCase() === editCUsername.trim().toLowerCase()
-    );
-    if (usernameTaken) {
-      alert('Username ini sudah digunakan oleh akun lain. Silakan pilih username lain.');
+      showToast('Akses Ditolak: Hanya Administrator BK yang berhak mengedit akun lain.', 'error');
       return;
     }
 
@@ -578,61 +539,97 @@ export default function PengaturanView({
       .map(cl => cl.trim().toUpperCase())
       .filter(cl => cl.length > 0);
 
-    const target = allCounselors.find(c => c.id === editingCounselorId);
-    if (target && onUpdateCounselor) {
-      onUpdateCounselor({
-        ...target,
-        name: editCName.trim(),
-        nip: editCNip.trim(),
-        role: editCRole.trim(),
-        email: editCEmail.trim() || target.email,
-        username: editCUsername.trim(),
-        password: editCPassword.trim(),
-        allowedClasses: parsedClasses
-      });
-      setEditingCounselorId(null);
-      alert('Data akun konselor berhasil diperbarui!');
+    const target = counselorsInCurrentSchoolTable.find(c => (c.uid || c.id) === editingCounselorId);
+    if (target) {
+      const uid = target.uid || target.id;
+      const nextRole = isUserAdmin ? editCRole : (target.role || 'guru');
+      try {
+        await updateUserDocInFirestore(uid, {
+          name: editCName.trim(),
+          nip: editCNip.trim() || '-',
+          role: nextRole,
+          jabatan: editCJabatan.trim() || (nextRole === 'admin' ? 'Koordinator BK & Administrator' : 'Guru Pembimbing BK'),
+          email: editCEmail.trim() || target.email,
+          allowedClasses: parsedClasses
+        });
+        if (onUpdateCounselor) {
+          onUpdateCounselor({
+            ...target,
+            name: editCName.trim(),
+            nip: editCNip.trim() || '-',
+            role: nextRole,
+            jabatan: editCJabatan.trim() || (nextRole === 'admin' ? 'Koordinator BK & Administrator' : 'Guru Pembimbing BK'),
+            email: editCEmail.trim() || target.email,
+            allowedClasses: parsedClasses
+          });
+        }
+        setEditingCounselorId(null);
+        showToast('Data akun guru BK berhasil diperbarui di Firestore.', 'success');
+      } catch (err: any) {
+        showToast('Gagal memperbarui akun: ' + (err?.message || err), 'error');
+      }
     }
   };
 
-  const handleToggleBlockUser = (c: Counselor) => {
+  const handleToggleUserRole = async (c: Counselor) => {
     if (!isUserAdmin) {
-      alert('Akses Ditolak: Hanya Bapak Aulia Aji Sasongko atau Administrator Utama yang dapat menonaktifkan akun.');
+      showToast('Akses Ditolak: Hanya Administrator BK yang dapat mengubah role.', 'error');
       return;
     }
-    if (c.id === activeCounselor?.id) {
-      alert('Anda tidak dapat menonaktifkan akun Anda sendiri yang sedang digunakan saat ini.');
+    const uid = c.uid || c.id;
+    if (uid === activeCounselor?.id) {
+      showToast('Anda tidak dapat menurunkan role akun Anda sendiri.', 'error');
       return;
     }
-    if (onUpdateCounselor) {
-      const isBlocked = !c.isBlocked;
-      onUpdateCounselor({
-        ...c,
-        isBlocked
-      });
-      alert(`Akun "${c.name}" berhasil ${isBlocked ? 'dinonaktifkan' : 'diaktifkan kembali'}.`);
+    const nextRole = c.role === 'admin' ? 'guru' : 'admin';
+    try {
+      await updateUserDocInFirestore(uid, { role: nextRole });
+      if (onUpdateCounselor) {
+        onUpdateCounselor({ ...c, role: nextRole });
+      }
+      showToast(`Role "${c.name}" diubah menjadi ${nextRole === 'admin' ? 'Admin' : 'Guru BK'}.`, 'success');
+    } catch (err: any) {
+      showToast('Gagal mengubah role: ' + (err?.message || err), 'error');
+    }
+  };
+
+  const handleToggleBlockUser = async (c: Counselor) => {
+    if (!isUserAdmin) {
+      showToast('Akses Ditolak: Hanya Administrator BK yang dapat menonaktifkan akun.', 'error');
+      return;
+    }
+    const uid = c.uid || c.id;
+    if (uid === activeCounselor?.id) {
+      showToast('Anda tidak dapat menonaktifkan akun Anda sendiri yang sedang digunakan.', 'error');
+      return;
+    }
+    const isBlocked = !c.isBlocked;
+    try {
+      await updateUserDocInFirestore(uid, { isBlocked });
+      if (onUpdateCounselor) {
+        onUpdateCounselor({ ...c, isBlocked });
+      }
+      showToast(`Akun "${c.name}" berhasil ${isBlocked ? 'dinonaktifkan' : 'diaktifkan kembali'}.`, 'success');
+    } catch (err: any) {
+      showToast('Gagal mengubah status akun: ' + (err?.message || err), 'error');
     }
   };
 
   const handleDeleteUser = (c: Counselor) => {
     if (!isUserAdmin) {
-      alert('Akses Ditolak: Hanya Bapak Aulia Aji Sasongko atau Administrator Utama yang dapat menghapus akun.');
+      showToast('Akses Ditolak: Hanya Administrator BK yang dapat menghapus akun.', 'error');
       return;
     }
-    if (c.id === activeCounselor?.id) {
-      alert('Anda tidak dapat menghapus akun Anda sendiri yang sedang digunakan saat ini.');
+    if ((c.uid || c.id) === activeCounselor?.id) {
+      showToast('Anda tidak dapat menghapus akun Anda sendiri yang sedang digunakan.', 'error');
       return;
     }
-    if (allCounselors.length <= 1) {
-      alert('Sistem wajib menyisakan minimal 1 akun konselor aktif.');
-      return;
-    }
-    setPendingDeleteCounselor(c);
+    setPendingPermanentDeleteUser(c);
   };
 
   const handleApproveCounselor = async (c: any) => {
     if (!isUserAdmin) {
-      alert('Akses Ditolak: Hanya Administrator BK (Bapak Aulia Aji Sasongko) yang berhak menyetujui (ACC) pendaftaran akun.');
+      showToast('Akses Ditolak: Hanya Administrator BK yang berhak menyetujui pendaftaran akun.', 'error');
       return;
     }
     const uid = c.uid || c.id;
@@ -643,13 +640,17 @@ export default function PengaturanView({
 
       const updated: Counselor = {
         id: uid,
+        uid,
         name: c.name || c.displayName || 'Guru BK',
         allowedClasses: Array.isArray(c.allowedClasses) ? c.allowedClasses : [],
-        role: c.role || 'Guru Pembimbing BK',
+        role: c.role || 'guru',
+        jabatan: c.jabatan || 'Guru Pembimbing BK',
         nip: c.nip || '-',
         email: c.email || '',
         username: c.username || '',
-        avatar: c.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=120',
+        avatar: c.avatar || '',
+        isApproved: true,
+        status: 'active',
         approvalStatus: 'approved',
         approvedAt: new Date().toISOString(),
         approvedBy: activeCounselor?.name || 'Administrator BK',
@@ -663,35 +664,45 @@ export default function PengaturanView({
       }
       updateAccountRequestInCloud(updated).catch(console.warn);
 
-      alert('Akun disetujui. Suruh guru logout lalu login ulang.');
+      showToast(`Akun "${updated.name}" telah disetujui dan dapat login sekarang.`, 'success');
     } catch (err: any) {
-      alert('Gagal menyetujui akun: ' + (err?.message || err));
+      showToast('Gagal menyetujui akun: ' + (err?.message || err), 'error');
     }
   };
 
-  const handleRejectCounselor = async (c: any) => {
+  const handleRejectCounselor = (c: any) => {
     if (!isUserAdmin) {
-      alert('Akses Ditolak: Hanya Administrator BK yang berhak menolak pendaftaran akun.');
+      showToast('Akses Ditolak: Hanya Administrator BK yang berhak menolak pendaftaran akun.', 'error');
       return;
     }
+    setRejectReasonInput('Data pendaftaran belum lengkap / belum diverifikasi');
+    setPendingRejectUser(c);
+  };
+
+  const confirmRejectCounselor = async () => {
+    if (!pendingRejectUser) return;
+    const c = pendingRejectUser;
     const uid = c.uid || c.id;
     const curSchoolId = config.schoolId ? sanitizeSchoolId(config.schoolId) : getActiveSchoolId();
-
-    const reason = prompt(`Masukkan alasan penolakan pendaftaran akun untuk "${c.name}" (opsional):`, 'Data pendaftaran belum lengkap / belum diverifikasi');
-    if (reason === null) return; // Batal ditekan
+    const reason = rejectReasonInput.trim() || 'Ditolak oleh Administrator BK';
+    setPendingRejectUser(null);
 
     try {
       await rejectUserInFirestore(uid, curSchoolId, reason);
 
       const updated: Counselor = {
         id: uid,
+        uid,
         name: c.name || c.displayName || 'Guru BK',
         allowedClasses: Array.isArray(c.allowedClasses) ? c.allowedClasses : [],
-        role: c.role || 'Guru Pembimbing BK',
+        role: c.role || 'guru',
+        jabatan: c.jabatan || 'Guru Pembimbing BK',
         nip: c.nip || '-',
-        avatar: c.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=120',
+        avatar: c.avatar || '',
+        isApproved: false,
+        status: 'rejected',
         approvalStatus: 'rejected',
-        rejectionReason: reason.trim() || 'Ditolak oleh Administrator BK',
+        rejectionReason: reason,
         isBlocked: true,
         schoolId: curSchoolId
       };
@@ -700,9 +711,25 @@ export default function PengaturanView({
       }
       updateAccountRequestInCloud(updated).catch(console.warn);
 
-      alert(`Permintaan pendaftaran akun "${c.name}" telah ditolak.`);
+      showToast(`Permintaan pendaftaran akun "${c.name || c.email}" telah ditolak.`, 'info');
     } catch (err: any) {
-      alert('Gagal menolak akun: ' + (err?.message || err));
+      showToast('Gagal menolak akun: ' + (err?.message || err), 'error');
+    }
+  };
+
+  const confirmPermanentDeleteUser = async () => {
+    if (!pendingPermanentDeleteUser) return;
+    const target = pendingPermanentDeleteUser;
+    const uid = target.uid || target.id;
+    setPendingPermanentDeleteUser(null);
+    try {
+      await deleteUserInFirestore(uid);
+      if (allCounselors.some(c => c.id === uid) && allCounselors.length > 1 && onDeleteCounselor) {
+        onDeleteCounselor(uid);
+      }
+      showToast(`Akun "${target.name || target.email || uid}" telah dihapus dari sistem.`, 'success');
+    } catch (err: any) {
+      showToast('Gagal menghapus akun: ' + (err?.message || err), 'error');
     }
   };
 
@@ -716,57 +743,6 @@ export default function PengaturanView({
       message: `Setujui (ACC) sekaligus ${allPendingCounselors.length} permintaan pendaftaran akun guru baru?`,
       confirmLabel: 'Ya, Setujui Semua',
     });
-  };
-
-  const handleSaveNewUser = () => {
-    if (!newCName.trim()) {
-      showToast('Nama Lengkap wajib diisi.', 'error');
-      return;
-    }
-    const cleanUser = (newCUsername.trim() || newCName.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10)).toLowerCase();
-    const cleanPass = newCPassword.trim() || '123456';
-
-    const usernameTaken = allCounselors.some(
-      c => c.username?.toLowerCase() === cleanUser
-    );
-    if (usernameTaken) {
-      showToast(`Username "${cleanUser}" sudah digunakan oleh akun lain.`, 'error');
-      return;
-    }
-
-    const parsedClasses = newCClasses
-      .split(',')
-      .map(cl => cl.trim().toUpperCase())
-      .filter(cl => cl.length > 0);
-
-    if (onCreateCounselor) {
-      const newAcc: Counselor = {
-        id: generateUniqueId('c'),
-        name: newCName.trim(),
-        nip: newCNip.trim() || '-',
-        role: newCRole.trim() || 'Guru Pembimbing BK',
-        email: newCEmail.trim() || `${cleanUser}@guru.smp.belajar.id`,
-        avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=120',
-        allowedClasses: parsedClasses,
-        username: cleanUser,
-        password: cleanPass,
-        isBlocked: false,
-        approvalStatus: 'approved',
-        approvedAt: new Date().toISOString(),
-        approvedBy: activeCounselor?.name || 'Administrator BK'
-      };
-
-      onCreateCounselor(newAcc);
-      setIsAddingC(false);
-      setNewCName('');
-      setNewCNip('');
-      setNewCRole('');
-      setNewCEmail('');
-      setNewCUsername('');
-      setNewCPassword('123456');
-      setNewCClasses('');
-      showToast(`Akun baru "${newAcc.name}" (username: ${newAcc.username}) berhasil dibuat!`, 'success');
-    }
   };
 
   const handleToggleDbMode = (mode: 'shared' | 'isolated') => {
@@ -812,7 +788,7 @@ export default function PengaturanView({
       ];
       
       const backupData: Record<string, string | null> = {};
-      const activeCounselorId = localStorage.getItem('bk_active_counselor_id') || 'admin';
+      const activeCounselorId = activeCounselor?.id || 'user';
       const isIsolated = localStorage.getItem('bk_database_mode') === 'isolated';
 
       keysToExport.forEach(key => {
@@ -957,57 +933,11 @@ export default function PengaturanView({
     void executeImportRestore('replace');
   };
 
-  const handleRestoreAuliaData = () => {
-    const defaultAulia: Counselor = {
-      id: 'c1',
-      name: 'Aulia Aji Sasongko, S.Pd.',
-      role: 'Koordinator BK & Administrator Sekolah',
-      nip: 'NIP. 19931231 202221 1 002',
-      avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=120',
-      allowedClasses: ['8A', '8B', '8C', '8D', '8E', '8F', '8G'],
-      username: 'aulia',
-      password: 'aulia',
-      email: 'auliasasongko12@guru.smp.belajar.id',
-      phone: '089681287339',
-      schoolId: 'sch_20320123',
-      schoolNpsn: '20320123',
-      schoolName: 'SMP N 2 Susukan'
-    };
-
-    // 1. Set canonical school workspace without wiping deleted records
-    setActiveSchoolId('sch_20320123');
-    restoreOriginalUserData('sch_20320123').then((res) => {
-      // 3. Update profile in state
-      if (onUpdateCounselor) onUpdateCounselor(defaultAulia);
-      if (onChangeCounselor) onChangeCounselor(defaultAulia);
-      localStorage.setItem('bk_active_counselor_id', 'c1');
-      localStorage.setItem('bk_filter_scope_pref', 'assigned');
-      setProfileName(defaultAulia.name);
-      setProfileNip(defaultAulia.nip || '');
-      setProfileRole(defaultAulia.role);
-      setProfileEmail(defaultAulia.email || '');
-      setProfilePhone(defaultAulia.phone || '');
-      setProfilePassword(defaultAulia.password || '');
-      setClassFilterMode('custom');
-      setSelectedClassesList(['8A', '8B', '8C', '8D', '8E', '8F', '8G']);
-
-      alert(`🎉 ${res.message}`);
-    }).catch((err) => {
-      alert(`Gagal memulihkan data: ${err?.message || err}`);
-    });
-  };
-
-  const handleRestoreKelas8 = async () => {
-    setActiveSchoolId('sch_20320123');
-    const res = await restoreOriginalUserData('sch_20320123');
-    alert(`🎉 ${res.message}`);
-  };
-
   const handleReloadDemoData = () => {
     setPendingPengaturanConfirm({
       kind: 'reload-demo',
       title: 'Sinkronkan Data Asli',
-      message: 'Sinkronkan & pulihkan catatan kasus, layanan BK, dan daftar siswa asli Anda?',
+      message: 'Sinkronkan & pulihkan catatan kasus, layanan BK, dan daftar siswa sekolah Anda dari cadangan lokal?',
       confirmLabel: 'Ya, Sinkronkan',
     });
   };
@@ -1022,17 +952,17 @@ export default function PengaturanView({
   };
 
   const defaultWaliKelasList: WaliKelasConfig[] = [
-    { class: 'Kelas 7A', name: 'Ibu Nona Marlina, S.Pd.', email: 'wali.kelas.7a@smpn2susukan.sch.id', phone: '081234567801' },
-    { class: 'Kelas 7B', name: 'Bapak Budi Santoso, S.Pd.', email: 'wali.kelas.7b@smpn2susukan.sch.id', phone: '081234567802' },
-    { class: 'Kelas 7C', name: 'Ibu Citra Lestari, S.Pd.', email: 'wali.kelas.7c@smpn2susukan.sch.id', phone: '081234567803' },
-    { class: 'Kelas 7D', name: 'Ibu Dewi Setyowati, S.Pd.', email: 'wali.kelas.7d@smpn2susukan.sch.id', phone: '081234567804' },
-    { class: 'Kelas 7E', name: 'Bapak Eko Prasetyo, S.Pd.', email: 'wali.kelas.7e@smpn2susukan.sch.id', phone: '081234567805' },
-    { class: 'Kelas 7F', name: 'Ibu Farida Asri, S.Pd.', email: 'wali.kelas.7f@smpn2susukan.sch.id', phone: '081234567806' },
-    { class: 'Kelas 8A', name: 'Bapak Aulia Aji Sasongko, S.Pd.', email: 'wali.kelas.8a@smpn2susukan.sch.id', phone: '081234567807' },
-    { class: 'Kelas 8B', name: 'Bapak Heri Wibowo, S.Pd.', email: 'wali.kelas.8b@smpn2susukan.sch.id', phone: '081234567808' },
-    { class: 'Kelas 8C', name: 'Ibu Indah Permata, S.Pd.', email: 'wali.kelas.8c@smpn2susukan.sch.id', phone: '081234567809' },
-    { class: 'Kelas 8D', name: 'Ibu Joko Susilo, S.Pd.', email: 'wali.kelas.8d@smpn2susukan.sch.id', phone: '081234567810' },
-    { class: 'Kelas 8E', name: 'Bapak Kusuma Wijaya, S.Pd.', email: 'wali.kelas.8e@smpn2susukan.sch.id', phone: '081234567811' },
+    { class: 'Kelas 7A', name: 'Wali Kelas 7A', email: 'wali.kelas.7a@sekolah.sch.id', phone: '-' },
+    { class: 'Kelas 7B', name: 'Wali Kelas 7B', email: 'wali.kelas.7b@sekolah.sch.id', phone: '-' },
+    { class: 'Kelas 7C', name: 'Wali Kelas 7C', email: 'wali.kelas.7c@sekolah.sch.id', phone: '-' },
+    { class: 'Kelas 7D', name: 'Wali Kelas 7D', email: 'wali.kelas.7d@sekolah.sch.id', phone: '-' },
+    { class: 'Kelas 7E', name: 'Wali Kelas 7E', email: 'wali.kelas.7e@sekolah.sch.id', phone: '-' },
+    { class: 'Kelas 7F', name: 'Wali Kelas 7F', email: 'wali.kelas.7f@sekolah.sch.id', phone: '-' },
+    { class: 'Kelas 8A', name: 'Wali Kelas 8A', email: 'wali.kelas.8a@sekolah.sch.id', phone: '-' },
+    { class: 'Kelas 8B', name: 'Wali Kelas 8B', email: 'wali.kelas.8b@sekolah.sch.id', phone: '-' },
+    { class: 'Kelas 8C', name: 'Wali Kelas 8C', email: 'wali.kelas.8c@sekolah.sch.id', phone: '-' },
+    { class: 'Kelas 8D', name: 'Wali Kelas 8D', email: 'wali.kelas.8d@sekolah.sch.id', phone: '-' },
+    { class: 'Kelas 8E', name: 'Wali Kelas 8E', email: 'wali.kelas.8e@sekolah.sch.id', phone: '-' },
     { class: 'Kelas 8F', name: 'Ibu Lilis Handayani, S.Pd.', email: 'wali.kelas.8f@smpn2susukan.sch.id', phone: '081234567812' },
     { class: 'Kelas 8G', name: 'Bapak Mujiyono, S.Pd.', email: 'wali.kelas.8g@smpn2susukan.sch.id', phone: '081234567813' },
     { class: 'Kelas 9A', name: 'Ibu Tri Handayani, S.Pd.', email: 'wali.kelas.9a@smpn2susukan.sch.id', phone: '081234567814' },
@@ -1208,7 +1138,7 @@ export default function PengaturanView({
     if (!file) return;
 
     if (!file.type.match('image/jpeg') && !file.type.match('image/png') && !file.type.match('image/jpg')) {
-      alert('Format file tidak didukung. Silakan unggah file gambar berformat JPG, JPEG, atau PNG.');
+      showToast('Format file tidak didukung. Silakan unggah file gambar berformat JPG, JPEG, atau PNG.', 'error');
       return;
     }
 
@@ -1285,14 +1215,18 @@ export default function PengaturanView({
     const resolvedSchoolId = config.schoolId
       ? sanitizeSchoolId(config.schoolId)
       : generateSchoolIdFromConfig(config);
+    const resolvedSchoolCode = normalizeSchoolCode(
+      config.schoolCode || deriveSchoolCode(config, resolvedSchoolId)
+    );
     const updatedConfig: SchoolConfig = {
       ...config,
       schoolId: resolvedSchoolId,
+      schoolCode: resolvedSchoolCode,
       schoolName: config.schoolName.trim(),
       namaSekolah: (config.namaSekolah || '').trim() || getKopSuratSchoolName(config),
       npsn: (config.npsn || '').trim(),
       jenjang: config.jenjang || 'SMP',
-      koordinatorBkName: (config.koordinatorBkName || '').trim() || activeCounselor?.name || 'Aulia Aji Sasongko, S.Pd.'
+      koordinatorBkName: (config.koordinatorBkName || '').trim() || activeCounselor?.name || 'Koordinator BK'
     };
     setConfig(updatedConfig);
     markManualSchoolIdentitySaved();
@@ -1536,36 +1470,6 @@ export default function PengaturanView({
               </div>
             )}
 
-            {/* Quick Action: Pulihkan Data & Akun Bapak Aulia Aji Sasongko */}
-            <div className="p-3.5 bg-gradient-to-r from-teal-50 to-emerald-50 border border-teal-200/80 rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#00685f] shrink-0" />
-                <span className="text-[#0b1c30] font-semibold">
-                  Koordinator BK & Administrator Sekolah: <strong>Bapak Aulia Aji Sasongko, S.Pd.</strong>
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleRestoreKelas8}
-                  className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-bold rounded-lg transition-all shadow-xs cursor-pointer active:scale-97 flex items-center gap-1.5"
-                  title="Kembalikan Seluruh 194 Siswa Kelas 8"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Kembalikan 194 Siswa Kelas 8</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleRestoreAuliaData}
-                  className="px-3 py-1.5 bg-[#00685f] hover:bg-[#005049] text-white text-[11px] font-bold rounded-lg transition-all shadow-xs cursor-pointer active:scale-97 flex items-center gap-1.5"
-                  title="Pulihkan Data & Akun Bapak Aulia Aji Sasongko"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Pulihkan Data Aulia Aji Sasongko</span>
-                </button>
-              </div>
-            </div>
-
             <form onSubmit={handleSavePersonalProfile} className="space-y-5">
               {/* Profile Card Summary */}
               <div className="p-4 bg-slate-50 border border-gray-200/80 rounded-2xl flex flex-wrap items-center gap-4">
@@ -1660,25 +1564,18 @@ export default function PengaturanView({
 
                 <div>
                   <label className="block text-[11px] font-bold text-gray-700 uppercase tracking-wider mb-1">
-                    Kata Sandi / PIN Masuk Akun
+                    Keamanan Kata Sandi (Firebase Auth)
                   </label>
-                  <div className="relative">
-                    <input
-                      type={showMyPassword ? 'text' : 'password'}
-                      value={profilePassword}
-                      onChange={(e) => setProfilePassword(e.target.value)}
-                      className="w-full text-xs p-2.5 pr-10 border border-gray-300 rounded-xl focus:ring-2 focus:ring-[#00685f] focus:border-[#00685f] bg-white font-semibold font-mono"
-                      placeholder="Masukkan kata sandi baru"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowMyPassword(!showMyPassword)}
-                      className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600 transition-colors"
-                    >
-                      {showMyPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                  <p className="text-[10px] text-gray-500 mt-1">Gunakan kata sandi yang mudah Anda ingat saat login.</p>
+                  <button
+                    type="button"
+                    disabled={isSendingResetEmail}
+                    onClick={handleSendMyPasswordReset}
+                    className="w-full py-2.5 px-3 border border-[#00685f]/30 bg-teal-50/70 hover:bg-teal-100 text-[#00685f] rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    <Key className="w-3.5 h-3.5" />
+                    <span>{isSendingResetEmail ? 'Mengirim Tautan...' : 'Kirim Email Ubah Kata Sandi'}</span>
+                  </button>
+                  <p className="text-[10px] text-gray-500 mt-1">Kata sandi dikelola aman oleh Firebase Authentication.</p>
                 </div>
 
                 {/* Pengaturan Pilihan Kelas & Filter Database */}
@@ -2343,6 +2240,25 @@ export default function PengaturanView({
                   </div>
                 </div>
 
+                {/* Kode Unik Sekolah untuk Form Tata Tertib (/tatib/[KODE_SEKOLAH]) */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-gray-700 block uppercase tracking-wider">
+                    Kode Unik Sekolah (Link Laporan Tata Tertib /tatib/...)
+                  </label>
+                  <input
+                    type="text"
+                    value={config.schoolCode ?? deriveSchoolCode(config)}
+                    onChange={(e) =>
+                      setConfig({
+                        ...config,
+                        schoolCode: normalizeSchoolCode(e.target.value),
+                      })
+                    }
+                    className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#00685f] focus:border-transparent transition-all font-bold font-mono uppercase"
+                    placeholder="Contoh: SMPN2SUSUKAN"
+                  />
+                </div>
+
                 {/* Jenjang, Status, Akreditasi Grid */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="space-y-1.5">
@@ -2488,10 +2404,10 @@ export default function PengaturanView({
                     </label>
                     <input
                       type="text"
-                      value={config.koordinatorBkName ?? activeCounselor?.name ?? 'Aulia Aji Sasongko, S.Pd.'}
+                      value={config.koordinatorBkName ?? activeCounselor?.name ?? 'Koordinator BK'}
                       onChange={(e) => setConfig({ ...config, koordinatorBkName: e.target.value })}
                       className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-300 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#00685f]"
-                      placeholder="Contoh: Aulia Aji Sasongko, S.Pd."
+                      placeholder="Nama Koordinator BK"
                     />
                   </div>
 
@@ -2501,10 +2417,10 @@ export default function PengaturanView({
                     </label>
                     <input
                       type="text"
-                      value={config.koordinatorBkNip || 'NIP. 19931231 202221 1 002'}
+                      value={config.koordinatorBkNip || '-'}
                       onChange={(e) => setConfig({ ...config, koordinatorBkNip: e.target.value })}
                       className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-300 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#00685f] font-mono"
-                      placeholder="NIP. 19931231 202221 1 002"
+                      placeholder="NIP Koordinator BK"
                     />
                   </div>
                 </div>
@@ -3108,7 +3024,7 @@ export default function PengaturanView({
                     {dbMode === 'isolated' && <span className="bg-[#00685f] text-white text-[8px] font-extrabold px-1.5 py-0.2 rounded-full">AKTIF</span>}
                   </div>
                   <p className="text-[11px] text-gray-500 leading-relaxed">
-                    Setiap akun konselor yang masuk (misal: <strong>Aulia</strong>, <strong>Nona</strong>, atau <strong>Tri</strong>) akan memiliki database siswa, pelanggaran, bimbingan, serta pengaturan sinkronisasi Google Sheets yang <strong>100% terpisah secara lokal</strong>. Sangat aman jika bergantian menggunakan satu komputer.
+                    Setiap akun konselor yang masuk akan memiliki ruang kerja lokal yang terpisah secara otomatis berdasarkan UID akun masing-masing.
                   </p>
                 </div>
               </button>
@@ -3123,12 +3039,12 @@ export default function PengaturanView({
             </h4>
             <div className="space-y-2 text-[11px] text-[#3d4947] leading-relaxed">
               <p>
-                <strong>1. Pembagian Kelas Bimbingan:</strong> Secara default, aplikasi telah mengonfigurasi hak akses kelas bimbingan masing-masing Guru BK secara presisi:
+                <strong>1. Pembagian Kelas Bimbingan:</strong> Admin dapat mengatur hak akses kelas bimbingan setiap Guru BK di tab Hak Akses & Pengguna:
               </p>
               <ul className="list-disc list-inside pl-2 space-y-1 font-semibold text-gray-700 font-sans">
-                <li>Ibu Nona Muanifah, S.Pd. &rarr; Kelas Bimbingan 7</li>
-                <li>Bapak Aulia Aji Sasongko, S.Pd. &rarr; Kelas Bimbingan 8</li>
-                <li>Ibu Tri Juni Budiastuti, S.Pd. &rarr; Kelas Bimbingan 9</li>
+                <li>Guru BK Kelas 7 &rarr; Kelas Bimbingan 7</li>
+                <li>Guru BK Kelas 8 &rarr; Kelas Bimbingan 8</li>
+                <li>Guru BK Kelas 9 &rarr; Kelas Bimbingan 9</li>
               </ul>
               <p className="mt-2">
                 <strong>2. Pengaturan Sinkronisasi Google Sheets:</strong> Jika Anda menggunakan <strong>Mode Database Mandiri per Akun</strong>, setiap kali akun konselor masuk, mereka dapat menautkan akun Google pribadinya di menu <strong>Integrasi Google</strong>. Spreadsheet baru bernama <em>&quot;Database BK Sekolah&quot;</em> akan otomatis dibuat di Google Drive masing-masing konselor, memastikan kedaulatan data tetap aman di akun Google Drive pribadi mereka.
@@ -3304,46 +3220,7 @@ export default function PengaturanView({
               Aplikasi SIKAP-BK siap digunakan untuk sekolah umum di seluruh Indonesia. Anda dapat membersihkan data siswa contoh untuk mulai dari nol, memulihkan data percontohan jika ingin uji coba, atau memulihkan akun Koordinator BK jika akun Anda hilang/terhapus.
             </p>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
-              {/* 1. Pulihkan Akun & 194 Siswa Bapak Aulia Aji Sasongko */}
-              <div className="p-4 bg-white rounded-xl border border-teal-200 shadow-2xs space-y-2 flex flex-col justify-between">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#00685f]">
-                    <UserCheck className="w-4 h-4" />
-                    <span>Pulihkan 194 Siswa Aulia</span>
-                  </div>
-                  <p className="text-[11px] text-gray-500 leading-snug">
-                    Kembalikan seluruh 194 siswa SMP N 2 Susukan dan profil Bapak Aulia Aji Sasongko (Admin Penuh).
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleRestoreAuliaData}
-                  className="w-full py-2 px-3 bg-[#00685f] hover:bg-[#005049] text-white rounded-lg text-xs font-bold transition-all cursor-pointer shadow-xs active:scale-97 text-center"
-                >
-                  🔄 Pulihkan 194 Siswa
-                </button>
-              </div>
-
-              {/* 2. Kembalikan Data Siswa Kelas 8 */}
-              <div className="p-4 bg-white rounded-xl border border-teal-300 shadow-2xs space-y-2 flex flex-col justify-between ring-1 ring-teal-200">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-teal-800">
-                    <Sparkles className="w-4 h-4 text-teal-600" />
-                    <span>Kembalikan Siswa Kelas 8</span>
-                  </div>
-                  <p className="text-[11px] text-gray-500 leading-snug">
-                    Kembalikan 194 siswa Kelas 8 (Rombel 8A, 8B, 8C, 8D, 8E, 8F, 8G) Database Bapak Aulia Aji Sasongko.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleRestoreKelas8}
-                  className="w-full py-2 px-3 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-bold transition-all cursor-pointer shadow-xs active:scale-97 text-center"
-                >
-                  ⭐ Kembalikan 194 Siswa Kelas 8
-                </button>
-              </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
 
               {/* 2. Setup Bersih Sekolah Baru */}
               <div className="p-4 bg-white rounded-xl border border-teal-200 shadow-2xs space-y-2 flex flex-col justify-between">
@@ -3422,251 +3299,51 @@ export default function PengaturanView({
         </div>
       )}
 
-      {/* Tab: Hak Akses & Pengguna - Open to all users; Account approval (ACC) reserved for Administrator */}
+      {/* Tab: Hak Akses & Pengguna - Persetujuan Admin melalui Firebase Auth & Firestore users/{uid} */}
       {activeTab === 'akses' && (
         <div className="space-y-6 animate-in fade-in duration-200">
-          {/* Informative Banner for non-admin users */}
           {!isUserAdmin && (
             <div className="p-4 bg-teal-50 border border-teal-200 rounded-2xl flex items-start gap-3 shadow-2xs">
               <ShieldCheck className="w-5 h-5 text-[#00685f] shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <h4 className="font-extrabold text-xs text-[#00685f]">Wewenang Akses & Persetujuan (ACC) Akun</h4>
+                <h4 className="font-extrabold text-xs text-[#00685f]">Wewenang Akses &amp; Persetujuan (ACC) Akun</h4>
                 <p className="text-xs text-[#3d4947] leading-relaxed">
-                  Semua guru BK memiliki kebebasan penuh mengelola logo kop dinas sekolah, identitas surat, wali kelas, dan pembagian kelas binaan masing-masing. Khusus persetujuan (ACC) pendaftaran akun baru tetap diverifikasi oleh Administrator Sekolah (Bapak Aulia Aji Sasongko) untuk menjaga validitas dan keamanan data siswa.
+                  Persetujuan pendaftaran akun baru, pengaturan role Admin/Guru, dan penghapusan akun hanya dapat dilakukan oleh Administrator / Koordinator BK sekolah.
                 </p>
               </div>
             </div>
           )}
 
-          {/* Card Penjelasan & Toggles Keamanan */}
-          <div className="bg-white rounded-2xl p-6 border border-[#bcc9c6]/30 shadow-sm space-y-6">
-            <h3 className="font-extrabold text-sm text-[#0b1c30] flex items-center gap-2 pb-2 border-b border-gray-100">
-              <Lock className="w-4.5 h-4.5 text-[#ba1a1a]" />
-              <span>Pengaturan Akses & Keamanan Aplikasi</span>
-            </h3>
-
-            <p className="text-xs text-[#3d4947] leading-relaxed">
-              Pengaturan autentikasi keamanan dan pembatasan login sistem. {isUserAdmin ? 'Sebagai Administrator Utama, Anda dapat mengatur mode keamanan di bawah ini.' : 'Hanya Administrator Utama yang dapat mengaktifkan atau menonaktifkan mode login.'}
-            </p>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Toggle 1: Require Login */}
-              <div className="p-4 bg-[#f8fafa] rounded-xl border border-gray-100 flex items-start gap-3">
-                <div className="pt-0.5">
-                  <input
-                    type="checkbox"
-                    id="toggle-require-login"
-                    checked={requireLogin}
-                    disabled={!isUserAdmin}
-                    onChange={(e) => handleToggleRequireLogin(e.target.checked)}
-                    className="w-4.5 h-4.5 text-[#00685f] focus:ring-[#00685f] border-gray-300 rounded cursor-pointer disabled:opacity-50"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="toggle-require-login" className="font-extrabold text-xs text-[#0b1c30] cursor-pointer block">
-                    Wajibkan Autentikasi Login (Rekomendasi)
-                  </label>
-                  <p className="text-[11px] text-gray-500 leading-relaxed">
-                    Setiap pengguna wajib memasukkan Username & Password yang terdaftar untuk mengakses dashboard. Jika dimatikan (Bypass Mode), siapa saja dapat langsung masuk.
-                  </p>
-                  <span className={`inline-block text-[9px] font-extrabold px-2 py-0.2 rounded-full ${requireLogin ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>
-                    {requireLogin ? 'KEAMANAN AKTIF' : 'PINTU TERBUKA (AKSES BEBAS)'}
-                  </span>
-                </div>
+          {/* Ringkasan Kebijakan Keamanan Firebase Auth */}
+          <div className="bg-white rounded-2xl p-5 border border-[#bcc9c6]/30 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
+                <Lock className="w-5 h-5" />
               </div>
-
-              {/* Toggle 2: Hide Simulation Helpers */}
-              <div className="p-4 bg-[#f8fafa] rounded-xl border border-gray-100 flex items-start gap-3">
-                <div className="pt-0.5">
-                  <input
-                    type="checkbox"
-                    id="toggle-hide-helpers"
-                    checked={hideSimulations}
-                    disabled={!isUserAdmin}
-                    onChange={(e) => handleToggleHideSimulations(e.target.checked)}
-                    className="w-4.5 h-4.5 text-[#00685f] focus:ring-[#00685f] border-gray-300 rounded cursor-pointer disabled:opacity-50"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="toggle-hide-helpers" className="font-extrabold text-xs text-[#0b1c30] cursor-pointer block">
-                    Sembunyikan Pintasan Akun Simulasi
-                  </label>
-                  <p className="text-[11px] text-gray-500 leading-relaxed">
-                    Sembunyikan kotak bantuan akun di layar login. Pengguna harus mengetikkan username & password secara manual tanpa bantuan klik otomatis.
-                  </p>
-                  <span className={`inline-block text-[9px] font-extrabold px-2 py-0.2 rounded-full ${hideSimulations ? 'bg-slate-100 text-slate-700' : 'bg-amber-50 text-amber-700'}`}>
-                    {hideSimulations ? 'PINTASAN DISEMBUNYIKAN' : 'PINTASAN DITAMPILKAN'}
-                  </span>
-                </div>
+              <div>
+                <h3 className="font-extrabold text-sm text-[#0b1c30]">Keamanan Autentikasi Firebase Aktif</h3>
+                <p className="text-xs text-[#3d4947] mt-0.5 leading-relaxed">
+                  Seluruh login diverifikasi lewat Firebase Authentication dan status persetujuan Admin pada koleksi <code className="font-mono text-[#00685f]">users</code>. Akun pendaftar baru otomatis berstatus <strong>pending</strong> hingga disetujui Admin.
+                </p>
               </div>
             </div>
+            <span className="px-3 py-1 bg-emerald-100 text-emerald-800 text-[10px] font-black rounded-full border border-emerald-200 uppercase shrink-0 self-start sm:self-center">
+              Terproteksi Admin
+            </span>
           </div>
 
-          {/* Form Tambah Pengguna Baru */}
-          {isAddingC && (
-            <div className="bg-white rounded-2xl p-6 border border-[#00685f]/30 shadow-md space-y-4 animate-in slide-in-from-top-4 duration-200">
-              <div className="flex justify-between items-center pb-2 border-b border-gray-100">
-                <h4 className="font-extrabold text-sm text-[#00685f] flex items-center gap-1.5">
-                  <Plus className="w-4 h-4" />
-                  <span>Tambah Akun Guru Pembimbing (BK) Baru</span>
-                </h4>
-                <button
-                  type="button"
-                  onClick={() => setIsAddingC(false)}
-                  className="text-gray-400 hover:text-gray-600 p-1 rounded-full hover:bg-gray-100"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Template Cepat */}
-              <div className="space-y-1.5 bg-teal-50/50 p-3 rounded-xl border border-teal-100">
-                <label className="text-[10px] font-bold text-gray-700 uppercase tracking-wider block">
-                  ⚡ Isi Otomatis dengan Template Cepat:
-                </label>
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => handleApplyAddPreset('kelas7')}
-                    className="px-2.5 py-1 bg-white hover:bg-teal-50 hover:text-[#00685f] border border-teal-200 rounded-lg text-[11px] font-bold transition-all"
-                  >
-                    🏫 Guru BK Kelas 7
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleApplyAddPreset('kelas8')}
-                    className="px-2.5 py-1 bg-white hover:bg-teal-50 hover:text-[#00685f] border border-teal-200 rounded-lg text-[11px] font-bold transition-all"
-                  >
-                    🏫 Guru BK Kelas 8
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleApplyAddPreset('kelas9')}
-                    className="px-2.5 py-1 bg-white hover:bg-teal-50 hover:text-[#00685f] border border-teal-200 rounded-lg text-[11px] font-bold transition-all"
-                  >
-                    🏫 Guru BK Kelas 9
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleApplyAddPreset('admin')}
-                    className="px-2.5 py-1 bg-white hover:bg-teal-50 hover:text-[#00685f] border border-teal-200 rounded-lg text-[11px] font-bold transition-all"
-                  >
-                    ⭐ Koordinator / Admin BK
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleApplyAddPreset('walikelas')}
-                    className="px-2.5 py-1 bg-white hover:bg-teal-50 hover:text-[#00685f] border border-teal-200 rounded-lg text-[11px] font-bold transition-all"
-                  >
-                    👤 Wali Kelas / Guru Piket
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-gray-700 uppercase tracking-wider block">Nama Lengkap & Gelar</label>
-                  <input
-                    type="text"
-                    value={newCName}
-                    onChange={(e) => setNewCName(e.target.value)}
-                    placeholder="Contoh: Aulia Aji Sasongko, S.Pd."
-                    className="w-full text-xs p-2.5 border border-gray-300 rounded-xl focus:ring-[#00685f] focus:border-[#00685f]"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-gray-700 uppercase tracking-wider block">NIP (Nomor Induk Pegawai)</label>
-                  <input
-                    type="text"
-                    value={newCNip}
-                    onChange={(e) => setNewCNip(e.target.value)}
-                    placeholder="Contoh: 19890101 201503 1 001 atau -"
-                    className="w-full text-xs p-2.5 border border-gray-300 rounded-xl focus:ring-[#00685f] focus:border-[#00685f]"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-gray-700 uppercase tracking-wider block">Jabatan / Role</label>
-                  <input
-                    type="text"
-                    value={newCRole}
-                    onChange={(e) => setNewCRole(e.target.value)}
-                    placeholder="Contoh: Guru Pembimbing Kelas 8"
-                    className="w-full text-xs p-2.5 border border-gray-300 rounded-xl focus:ring-[#00685f] focus:border-[#00685f]"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-gray-700 uppercase tracking-wider block">Email Akun (Google / Belajar.id)</label>
-                  <input
-                    type="email"
-                    value={newCEmail}
-                    onChange={(e) => setNewCEmail(e.target.value)}
-                    placeholder="Contoh: binasaptarina58@guru.sma.belajar.id"
-                    className="w-full text-xs p-2.5 border border-gray-300 rounded-xl focus:ring-[#00685f] focus:border-[#00685f]"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-gray-700 uppercase tracking-wider block">Hak Kelas Bimbingan (Pisahkan koma)</label>
-                  <input
-                    type="text"
-                    value={newCClasses}
-                    onChange={(e) => setNewCClasses(e.target.value)}
-                    placeholder="Contoh: 8A, 8B, 8C (Kosongkan jika Administrator)"
-                    className="w-full text-xs p-2.5 border border-gray-300 rounded-xl focus:ring-[#00685f] focus:border-[#00685f]"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-gray-700 uppercase tracking-wider block">Username Login</label>
-                  <input
-                    type="text"
-                    value={newCUsername}
-                    onChange={(e) => setNewCUsername(e.target.value)}
-                    placeholder="Username untuk login"
-                    className="w-full text-xs p-2.5 border border-gray-300 rounded-xl focus:ring-[#00685f] focus:border-[#00685f]"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-gray-700 uppercase tracking-wider block">Password / PIN</label>
-                  <input
-                    type="text"
-                    value={newCPassword}
-                    onChange={(e) => setNewCPassword(e.target.value)}
-                    placeholder="Password atau PIN masuk"
-                    className="w-full text-xs p-2.5 border border-gray-300 rounded-xl focus:ring-[#00685f] focus:border-[#00685f]"
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
-                <button
-                  type="button"
-                  onClick={() => setIsAddingC(false)}
-                  className="px-4 py-2 border border-gray-200 text-gray-500 hover:bg-gray-50 rounded-xl text-xs font-bold"
-                >
-                  Batal
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSaveNewUser}
-                  className="px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-bold transition-all"
-                >
-                  Simpan Akun Baru
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Modal Edit Pengguna */}
+          {/* Form Edit Pengguna */}
           {editingCounselorId && (
             <div className="bg-slate-50 rounded-2xl p-6 border border-[#bcc9c6] shadow-md space-y-4 animate-in slide-in-from-top-4 duration-200">
               <div className="flex justify-between items-center pb-2 border-b border-gray-200">
                 <h4 className="font-extrabold text-sm text-gray-800 flex items-center gap-1.5">
                   <Pencil className="w-4 h-4 text-[#00685f]" />
-                  <span>Edit Data Akun & Kredensial Login</span>
+                  <span>Edit Profil &amp; Hak Akses Pengguna</span>
                 </h4>
                 <button
                   type="button"
                   onClick={() => setEditingCounselorId(null)}
-                  className="text-gray-400 hover:text-gray-600 p-1 rounded-full hover:bg-gray-200"
+                  className="text-gray-400 hover:text-gray-600 p-1 rounded-full hover:bg-gray-200 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -3674,7 +3351,7 @@ export default function PengaturanView({
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-gray-700 uppercase tracking-wider block">Nama Lengkap & Gelar</label>
+                  <label className="text-[11px] font-bold text-gray-700 uppercase tracking-wider block">Nama Lengkap &amp; Gelar</label>
                   <input
                     type="text"
                     value={editCName}
@@ -3692,21 +3369,34 @@ export default function PengaturanView({
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-gray-700 uppercase tracking-wider block">Jabatan / Role</label>
+                  <label className="text-[11px] font-bold text-gray-700 uppercase tracking-wider block">Role Akses Sistem</label>
+                  <select
+                    value={editCRole}
+                    onChange={(e) => setEditCRole(e.target.value as 'guru' | 'admin')}
+                    disabled={!isUserAdmin || editingCounselorId === activeCounselor?.id}
+                    className="w-full text-xs p-2.5 border border-gray-300 rounded-xl bg-white disabled:opacity-60"
+                  >
+                    <option value="guru">Guru Pembimbing BK (guru)</option>
+                    <option value="admin">Koordinator / Administrator BK (admin)</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-gray-700 uppercase tracking-wider block">Jabatan / Keterangan</label>
                   <input
                     type="text"
-                    value={editCRole}
-                    onChange={(e) => setEditCRole(e.target.value)}
+                    value={editCJabatan}
+                    onChange={(e) => setEditCJabatan(e.target.value)}
+                    placeholder="Contoh: Guru Pembimbing Kelas 8"
                     className="w-full text-xs p-2.5 border border-gray-300 rounded-xl bg-white"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-gray-700 uppercase tracking-wider block">Email Akun (Google / Belajar.id)</label>
+                  <label className="text-[11px] font-bold text-gray-700 uppercase tracking-wider block">Email Akun</label>
                   <input
                     type="email"
                     value={editCEmail}
                     onChange={(e) => setEditCEmail(e.target.value)}
-                    placeholder="Contoh: binasaptarina58@guru.sma.belajar.id"
+                    placeholder="email@guru.smp.belajar.id"
                     className="w-full text-xs p-2.5 border border-gray-300 rounded-xl bg-white"
                   />
                 </div>
@@ -3716,25 +3406,7 @@ export default function PengaturanView({
                     type="text"
                     value={editCClasses}
                     onChange={(e) => setEditCClasses(e.target.value)}
-                    placeholder="Contoh: 8A, 8B (Kosongkan jika Administrator)"
-                    className="w-full text-xs p-2.5 border border-gray-300 rounded-xl bg-white"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-gray-700 uppercase tracking-wider block">Username Login</label>
-                  <input
-                    type="text"
-                    value={editCUsername}
-                    onChange={(e) => setEditCUsername(e.target.value)}
-                    className="w-full text-xs p-2.5 border border-gray-300 rounded-xl bg-white"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-gray-700 uppercase tracking-wider block">Password / PIN Baru</label>
-                  <input
-                    type="text"
-                    value={editCPassword}
-                    onChange={(e) => setEditCPassword(e.target.value)}
+                    placeholder="Contoh: 8A, 8B (Kosongkan jika semua kelas)"
                     className="w-full text-xs p-2.5 border border-gray-300 rounded-xl bg-white"
                   />
                 </div>
@@ -3744,14 +3416,14 @@ export default function PengaturanView({
                 <button
                   type="button"
                   onClick={() => setEditingCounselorId(null)}
-                  className="px-4 py-2 border border-gray-200 text-gray-500 hover:bg-gray-200 rounded-xl text-xs font-bold"
+                  className="px-4 py-2 border border-gray-200 text-gray-500 hover:bg-gray-200 rounded-xl text-xs font-bold cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="button"
                   onClick={handleSaveCounselorEdit}
-                  className="px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-bold"
+                  className="px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-bold cursor-pointer"
                 >
                   Simpan Perubahan
                 </button>
@@ -3760,264 +3432,316 @@ export default function PengaturanView({
           )}
 
           {/* SECTION: Manajemen & Persetujuan Pengajuan Akun Guru BK Realtime */}
-          <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 p-5 shadow-xs space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-teal-50 text-[#00685f] border border-teal-200/80 flex items-center justify-center shadow-2xs shrink-0">
-                  <UserCheck className="w-5 h-5 text-[#00685f]" />
+          {isUserAdmin && (
+            <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 p-5 shadow-xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-xl bg-teal-50 text-[#00685f] border border-teal-200/80 flex items-center justify-center shadow-2xs shrink-0">
+                    <UserCheck className="w-5 h-5 text-[#00685f]" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h4 className="font-extrabold text-sm text-[#0b1c30]">Persetujuan Akun Guru BK</h4>
+                      <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 text-[10px] font-bold rounded-md border border-emerald-200 flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
+                        Realtime Firebase
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-gray-500 font-medium">
+                      Kelola permintaan pendaftaran dari koleksi <code className="text-[#00685f] font-mono">users</code> Firestore.
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h4 className="font-extrabold text-sm text-[#0b1c30]">Persetujuan Akun Guru BK</h4>
-                    <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 text-[10px] font-bold rounded-md border border-emerald-200 flex items-center gap-1">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
-                      Realtime Firebase
+
+                {/* 3 Tab: [Menunggu (X)] [Aktif] [Ditolak] */}
+                <div className="flex items-center bg-gray-100/90 p-1 rounded-xl border border-gray-200/70">
+                  <button
+                    type="button"
+                    onClick={() => setUserAccountTab('pending')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                      userAccountTab === 'pending'
+                        ? 'bg-[#00685f] text-white shadow-2xs'
+                        : 'text-gray-600 hover:text-[#00685f]'
+                    }`}
+                  >
+                    <span>Menunggu</span>
+                    <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                      userAccountTab === 'pending'
+                        ? 'bg-amber-400 text-amber-950'
+                        : 'bg-amber-100 text-amber-900 border border-amber-300'
+                    }`}>
+                      {realtimeSchoolUsers.pending.length}
                     </span>
-                  </div>
-                  <p className="text-[11px] text-gray-500 font-medium">
-                    Sinkronisasi langsung dengan koleksi <code className="text-[#00685f] font-mono">users</code> Firestore per sekolah.
-                  </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setUserAccountTab('active')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                      userAccountTab === 'active'
+                        ? 'bg-[#00685f] text-white shadow-2xs'
+                        : 'text-gray-600 hover:text-[#00685f]'
+                    }`}
+                  >
+                    <span>Aktif</span>
+                    <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                      userAccountTab === 'active'
+                        ? 'bg-white/30 text-white'
+                        : 'bg-emerald-50 text-emerald-800'
+                    }`}>
+                      {realtimeSchoolUsers.active.length}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setUserAccountTab('rejected')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                      userAccountTab === 'rejected'
+                        ? 'bg-[#00685f] text-white shadow-2xs'
+                        : 'text-gray-600 hover:text-[#00685f]'
+                    }`}
+                  >
+                    <span>Ditolak</span>
+                    <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                      userAccountTab === 'rejected'
+                        ? 'bg-white/30 text-white'
+                        : 'bg-rose-50 text-rose-800'
+                    }`}>
+                      {realtimeSchoolUsers.rejected.length}
+                    </span>
+                  </button>
                 </div>
               </div>
 
-              {/* 3 Tab: [Menunggu (X)] [Aktif] [Ditolak] */}
-              <div className="flex items-center bg-gray-100/90 p-1 rounded-xl border border-gray-200/70">
-                <button
-                  type="button"
-                  onClick={() => setUserAccountTab('pending')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                    userAccountTab === 'pending'
-                      ? 'bg-[#00685f] text-white shadow-2xs'
-                      : 'text-gray-600 hover:text-[#00685f]'
-                  }`}
-                >
-                  <span>Menunggu</span>
-                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
-                    userAccountTab === 'pending'
-                      ? 'bg-amber-400 text-amber-950'
-                      : 'bg-amber-100 text-amber-900 border border-amber-300'
-                  }`}>
-                    {realtimeSchoolUsers.pending.length}
-                  </span>
-                </button>
+              {/* TAB 1: MENUNGGU (PENDING) */}
+              {userAccountTab === 'pending' && (
+                <div className="space-y-3">
+                  {realtimeSchoolUsers.pending.length === 0 ? (
+                    <div className="p-6 text-center bg-gray-50/70 border border-dashed border-gray-200 rounded-xl space-y-1">
+                      <CheckCircle2 className="w-6 h-6 text-emerald-600 mx-auto" />
+                      <p className="text-xs font-bold text-gray-700">Tidak ada pengajuan akun baru yang menunggu</p>
+                      <p className="text-[11px] text-gray-400">Semua pengajuan akun guru untuk sekolah ini telah diproses.</p>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-gray-100 border border-gray-200/80 rounded-xl overflow-hidden bg-white shadow-2xs">
+                      {realtimeSchoolUsers.pending.map((u) => {
+                        const uid = u.uid || u.id || '';
+                        return (
+                          <div key={uid} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-amber-50/30 transition-colors">
+                            <div className="flex items-start gap-3 min-w-0">
+                              <div className="w-10 h-10 rounded-full bg-teal-50 border border-teal-200 flex items-center justify-center font-bold text-[#00685f] text-sm shrink-0">
+                                {(u.name || u.displayName || 'G').charAt(0).toUpperCase()}
+                              </div>
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <h5 className="font-extrabold text-xs sm:text-sm text-[#0b1c30] truncate">
+                                    {u.name || u.displayName || 'Nama Belum Diisi'}
+                                  </h5>
+                                  <span className="px-2 py-0.5 bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-black rounded-full">
+                                    Menunggu ACC
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-500">
+                                  <span>Email: <strong className="font-mono text-gray-700">{u.email || '-'}</strong></span>
+                                  <span>•</span>
+                                  <span>Jabatan: <strong className="text-[#00685f]">{u.jabatan || 'Guru Pembimbing BK'}</strong></span>
+                                  <span>•</span>
+                                  <span>Diajukan: <strong className="text-gray-700 font-semibold">{formatTanggalPengajuan(u.createdAt)}</strong></span>
+                                </div>
+                              </div>
+                            </div>
 
-                <button
-                  type="button"
-                  onClick={() => setUserAccountTab('active')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                    userAccountTab === 'active'
-                      ? 'bg-[#00685f] text-white shadow-2xs'
-                      : 'text-gray-600 hover:text-[#00685f]'
-                  }`}
-                >
-                  <span>Aktif</span>
-                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                    userAccountTab === 'active'
-                      ? 'bg-white/30 text-white'
-                      : 'bg-emerald-50 text-emerald-800'
-                  }`}>
-                    {realtimeSchoolUsers.active.length}
-                  </span>
-                </button>
+                            <div className="flex items-center justify-end gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-gray-100 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleRejectCounselor(u)}
+                                className="px-3 py-1.5 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 hover:border-rose-300 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1 active:scale-97"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                                <span>Tolak</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPendingPermanentDeleteUser(u)}
+                                className="p-1.5 text-gray-400 hover:text-red-700 hover:bg-red-50 rounded-xl border border-gray-200 cursor-pointer"
+                                title="Hapus Pengajuan"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleApproveCounselor(u)}
+                                className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer flex items-center gap-1.5 active:scale-97"
+                              >
+                                <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                                <span>Setujui</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
 
-                <button
-                  type="button"
-                  onClick={() => setUserAccountTab('rejected')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                    userAccountTab === 'rejected'
-                      ? 'bg-[#00685f] text-white shadow-2xs'
-                      : 'text-gray-600 hover:text-[#00685f]'
-                  }`}
-                >
-                  <span>Ditolak</span>
-                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                    userAccountTab === 'rejected'
-                      ? 'bg-white/30 text-white'
-                      : 'bg-rose-50 text-rose-800'
-                  }`}>
-                    {realtimeSchoolUsers.rejected.length}
-                  </span>
-                </button>
-              </div>
+              {/* TAB 2: AKTIF */}
+              {userAccountTab === 'active' && (
+                <div className="space-y-3">
+                  {realtimeSchoolUsers.active.length === 0 ? (
+                    <div className="p-6 text-center bg-gray-50/70 border border-dashed border-gray-200 rounded-xl space-y-1">
+                      <p className="text-xs font-bold text-gray-700">Belum ada akun guru berstatus aktif</p>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-gray-100 border border-gray-200/80 rounded-xl overflow-hidden bg-white shadow-2xs">
+                      {realtimeSchoolUsers.active.map((u) => {
+                        const uid = u.uid || u.id || '';
+                        const isSelf = uid === activeCounselor?.id;
+                        return (
+                          <div key={uid} className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-gray-50 transition-colors">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-9 h-9 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 flex items-center justify-center font-bold text-xs shrink-0">
+                                {(u.name || u.displayName || 'G').charAt(0).toUpperCase()}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <p className="font-extrabold text-xs text-[#0b1c30] truncate">
+                                    {u.name || u.displayName}
+                                  </p>
+                                  <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 text-[9px] font-bold rounded-md border border-emerald-200">
+                                    Aktif
+                                  </span>
+                                  <span className={`px-2 py-0.5 text-[9px] font-bold rounded-md border uppercase ${
+                                    u.role === 'admin'
+                                      ? 'bg-purple-50 text-purple-800 border-purple-200'
+                                      : 'bg-teal-50 text-teal-800 border-teal-200'
+                                  }`}>
+                                    {u.role === 'admin' ? 'Admin' : 'Guru'}
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-gray-500 font-mono truncate">
+                                  {u.email || '-'} • Disetujui: {formatTanggalPengajuan(u.approvedAt || u.createdAt)}
+                                </p>
+                              </div>
+                            </div>
+                            {!isSelf && (
+                              <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleUserRole({
+                                    id: uid,
+                                    uid,
+                                    name: u.name || u.displayName || 'Guru BK',
+                                    nip: u.nip || '-',
+                                    role: u.role || 'guru',
+                                    avatar: u.avatar || '',
+                                    allowedClasses: Array.isArray(u.allowedClasses) ? u.allowedClasses : []
+                                  })}
+                                  className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[10px] font-bold cursor-pointer"
+                                >
+                                  {u.role === 'admin' ? 'Jadikan Guru' : 'Jadikan Admin'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setPendingPermanentDeleteUser(u)}
+                                  className="p-1.5 text-gray-400 hover:text-red-700 hover:bg-red-50 rounded-lg cursor-pointer"
+                                  title="Hapus Akun"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* TAB 3: DITOLAK */}
+              {userAccountTab === 'rejected' && (
+                <div className="space-y-3">
+                  {realtimeSchoolUsers.rejected.length === 0 ? (
+                    <div className="p-6 text-center bg-gray-50/70 border border-dashed border-gray-200 rounded-xl space-y-1">
+                      <p className="text-xs font-bold text-gray-700">Tidak ada pengajuan akun yang ditolak</p>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-gray-100 border border-rose-200/60 rounded-xl overflow-hidden bg-white shadow-2xs">
+                      {realtimeSchoolUsers.rejected.map((u) => {
+                        const uid = u.uid || u.id || '';
+                        return (
+                          <div key={uid} className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-rose-50/20 hover:bg-rose-50/40 transition-colors">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-9 h-9 rounded-full bg-rose-100 border border-rose-200 text-rose-800 flex items-center justify-center font-bold text-xs shrink-0">
+                                {(u.name || u.displayName || 'G').charAt(0).toUpperCase()}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <p className="font-extrabold text-xs text-[#0b1c30] truncate">
+                                    {u.name || u.displayName}
+                                  </p>
+                                  <span className="px-2 py-0.5 bg-rose-100 text-rose-800 text-[9px] font-bold rounded-md border border-rose-200">
+                                    Ditolak
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-rose-800/80">
+                                  Alasan: {u.rejectionReason || 'Ditolak oleh Administrator'}
+                                </p>
+                                <p className="text-[10px] text-gray-400 font-mono">
+                                  {u.email || '-'}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 self-end sm:self-center">
+                              <button
+                                type="button"
+                                onClick={() => setPendingPermanentDeleteUser(u)}
+                                className="px-2.5 py-1.5 bg-white hover:bg-red-50 text-red-700 border border-red-200 rounded-xl text-xs font-bold cursor-pointer flex items-center gap-1"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Hapus</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleApproveCounselor(u)}
+                                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer flex items-center gap-1 active:scale-97"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                                <span>Setujui Kembali</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
+          )}
 
-            {/* TAB 1: MENUNGGU (PENDING) */}
-            {userAccountTab === 'pending' && (
-              <div className="space-y-3">
-                {realtimeSchoolUsers.pending.length === 0 ? (
-                  <div className="p-6 text-center bg-gray-50/70 border border-dashed border-gray-200 rounded-xl space-y-1">
-                    <CheckCircle2 className="w-6 h-6 text-emerald-600 mx-auto" />
-                    <p className="text-xs font-bold text-gray-700">Tidak ada pengajuan akun baru yang menunggu</p>
-                    <p className="text-[11px] text-gray-400">Semua pengajuan akun guru untuk sekolah ini telah disetujui atau diproses.</p>
-                  </div>
-                ) : (
-                  <div className="divide-y divide-gray-100 border border-gray-200/80 rounded-xl overflow-hidden bg-white shadow-2xs">
-                    {realtimeSchoolUsers.pending.map((u) => {
-                      const uid = u.uid || u.id || '';
-                      return (
-                        <div key={uid} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-amber-50/30 transition-colors">
-                          <div className="flex items-start gap-3 min-w-0">
-                            <div className="w-10 h-10 rounded-full bg-teal-50 border border-teal-200 flex items-center justify-center font-bold text-[#00685f] text-sm shrink-0">
-                              {(u.name || u.displayName || 'G').charAt(0).toUpperCase()}
-                            </div>
-                            <div className="min-w-0 space-y-0.5">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <h5 className="font-extrabold text-xs sm:text-sm text-[#0b1c30] truncate">
-                                  {u.name || u.displayName || 'Nama Belum Diisi'}
-                                </h5>
-                                <span className="px-2 py-0.5 bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-black rounded-full">
-                                  Menunggu ACC
-                                </span>
-                              </div>
-                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-500">
-                                <span>Email: <strong className="font-mono text-gray-700">{u.email || '-'}</strong></span>
-                                <span>•</span>
-                                <span>Username: <strong className="font-mono text-[#00685f]">{u.username || '-'}</strong></span>
-                                <span>•</span>
-                                <span>Tanggal Pengajuan: <strong className="text-gray-700 font-semibold">{formatTanggalPengajuan(u.createdAt)}</strong></span>
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center justify-end gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-gray-100 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => handleRejectCounselor(u)}
-                              className="px-3 py-1.5 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 hover:border-rose-300 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1 active:scale-97"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                              <span>Tolak</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleApproveCounselor(u)}
-                              className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer flex items-center gap-1.5 active:scale-97"
-                            >
-                              <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                              <span>Setujui</span>
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* TAB 2: AKTIF */}
-            {userAccountTab === 'active' && (
-              <div className="space-y-3">
-                {realtimeSchoolUsers.active.length === 0 ? (
-                  <div className="p-6 text-center bg-gray-50/70 border border-dashed border-gray-200 rounded-xl space-y-1">
-                    <p className="text-xs font-bold text-gray-700">Belum ada akun guru berstatus aktif</p>
-                  </div>
-                ) : (
-                  <div className="divide-y divide-gray-100 border border-gray-200/80 rounded-xl overflow-hidden bg-white shadow-2xs">
-                    {realtimeSchoolUsers.active.map((u) => {
-                      const uid = u.uid || u.id || '';
-                      return (
-                        <div key={uid} className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-gray-50 transition-colors">
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-9 h-9 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 flex items-center justify-center font-bold text-xs shrink-0">
-                              {(u.name || u.displayName || 'G').charAt(0).toUpperCase()}
-                            </div>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <p className="font-extrabold text-xs text-[#0b1c30] truncate">
-                                  {u.name || u.displayName}
-                                </p>
-                                <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 text-[9px] font-bold rounded-md border border-emerald-200">
-                                  Aktif
-                                </span>
-                              </div>
-                              <p className="text-[11px] text-gray-500 font-mono">
-                                {u.email || '-'} • Username: {u.username || '-'}
-                              </p>
-                            </div>
-                          </div>
-                          <span className="text-[10px] text-gray-400 font-medium">
-                            Disetujui: {formatTanggalPengajuan(u.approvedAt || u.createdAt)}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* TAB 3: DITOLAK */}
-            {userAccountTab === 'rejected' && (
-              <div className="space-y-3">
-                {realtimeSchoolUsers.rejected.length === 0 ? (
-                  <div className="p-6 text-center bg-gray-50/70 border border-dashed border-gray-200 rounded-xl space-y-1">
-                    <p className="text-xs font-bold text-gray-700">Tidak ada pengajuan akun yang ditolak</p>
-                  </div>
-                ) : (
-                  <div className="divide-y divide-gray-100 border border-rose-200/60 rounded-xl overflow-hidden bg-white shadow-2xs">
-                    {realtimeSchoolUsers.rejected.map((u) => {
-                      const uid = u.uid || u.id || '';
-                      return (
-                        <div key={uid} className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-rose-50/20 hover:bg-rose-50/40 transition-colors">
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-9 h-9 rounded-full bg-rose-100 border border-rose-200 text-rose-800 flex items-center justify-center font-bold text-xs shrink-0">
-                              {(u.name || u.displayName || 'G').charAt(0).toUpperCase()}
-                            </div>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <p className="font-extrabold text-xs text-[#0b1c30] truncate">
-                                  {u.name || u.displayName}
-                                </p>
-                                <span className="px-2 py-0.5 bg-rose-100 text-rose-800 text-[9px] font-bold rounded-md border border-rose-200">
-                                  Ditolak
-                                </span>
-                              </div>
-                              <p className="text-[11px] text-rose-800/80">
-                                Alasan: {u.rejectionReason || 'Ditolak oleh Administrator'}
-                              </p>
-                              <p className="text-[10px] text-gray-400 font-mono">
-                                {u.email || '-'} • Username: {u.username || '-'}
-                              </p>
-                            </div>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => handleApproveCounselor(u)}
-                            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer flex items-center gap-1 active:scale-97 self-end sm:self-center"
-                          >
-                            <Check className="w-3.5 h-3.5" />
-                            <span>Setujui Kembali</span>
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Tabel Pengguna Terdaftar */}
+          {/* Tabel Pengguna Terdaftar (Tanpa Kolom Password) */}
           <div className="bg-white rounded-2xl border border-[#bcc9c6]/30 shadow-sm overflow-hidden">
             <div className="p-5 border-b border-gray-100 flex flex-wrap justify-between items-center gap-4">
               <div>
-                <h4 className="font-extrabold text-sm text-[#0b1c30]">Daftar Akun Guru BK & Pembimbing</h4>
-                <p className="text-[11px] text-gray-500 font-medium mt-0.5">Kelola data guru pembimbing, kredensial login, hak akses kelas bimbingan, serta persetujuan akun.</p>
+                <h4 className="font-extrabold text-sm text-[#0b1c30]">Daftar Akun Guru BK &amp; Pembimbing</h4>
+                <p className="text-[11px] text-gray-500 font-medium mt-0.5">
+                  Guru baru mendaftar lewat tombol &ldquo;Daftar Akun Guru BK&rdquo; di halaman Login, lalu Admin menyetujui di panel di atas.
+                </p>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsAddingC(true);
-                  setEditingCounselorId(null);
-                  window.scrollTo({ top: 300, behavior: 'smooth' });
-                }}
-                className="inline-flex items-center gap-1 px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white text-xs font-bold rounded-xl transition-all shadow-xs cursor-pointer active:scale-97"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Tambah Akun Guru BK</span>
-              </button>
+              {isUserAdmin && allPendingCounselors.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleApproveAllPending}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white text-xs font-bold rounded-xl transition-all shadow-xs cursor-pointer active:scale-97"
+                >
+                  <CheckCheck className="w-3.5 h-3.5" />
+                  <span>Setujui Semua ({allPendingCounselors.length})</span>
+                </button>
+              )}
             </div>
 
             <div className="overflow-x-auto">
@@ -4025,8 +3749,7 @@ export default function PengaturanView({
                 <thead>
                   <tr className="bg-slate-50 border-b border-gray-100 text-[10px] font-bold text-gray-400 uppercase tracking-wider">
                     <th className="py-3 px-5">Nama / Jabatan / NIP</th>
-                    <th className="py-3 px-5">Username</th>
-                    <th className="py-3 px-5">Kata Sandi</th>
+                    <th className="py-3 px-5">Email &amp; Role</th>
                     <th className="py-3 px-5">Hak Akses Kelas</th>
                     <th className="py-3 px-5 text-center">Status</th>
                     <th className="py-3 px-5 text-right">Aksi</th>
@@ -4034,29 +3757,35 @@ export default function PengaturanView({
                 </thead>
                 <tbody className="divide-y divide-gray-100 text-xs">
                   {counselorsInCurrentSchoolTable.map((c) => {
-                    const isSelf = activeCounselor?.id === c.id;
+                    const uid = c.uid || c.id;
+                    const isSelf = activeCounselor?.id === uid;
                     const cClasses = Array.isArray(c.allowedClasses) ? c.allowedClasses : [];
-                    const isGlobalAdmin = cClasses.length === 0;
-                    const isPending = c.approvalStatus === 'pending';
-                    const isRejected = c.approvalStatus === 'rejected';
+                    const isGlobalScope = cClasses.length === 0;
+                    const isPending = c.approvalStatus === 'pending' || c.status === 'pending';
+                    const isRejected = c.approvalStatus === 'rejected' || c.status === 'rejected';
+                    const isRoleAdmin = c.role === 'admin' || c.role === 'koordinator_bk';
 
                     return (
-                      <tr 
-                        key={c.id} 
+                      <tr
+                        key={uid}
                         className={`hover:bg-slate-50/50 transition-colors ${
-                          isPending 
-                            ? 'bg-amber-50/30' 
-                            : isRejected 
-                              ? 'opacity-65 bg-rose-50/20' 
-                              : c.isBlocked 
-                                ? 'opacity-65 bg-red-50/10' 
+                          isPending
+                            ? 'bg-amber-50/30'
+                            : isRejected
+                              ? 'opacity-65 bg-rose-50/20'
+                              : c.isBlocked
+                                ? 'opacity-65 bg-red-50/10'
                                 : ''
                         }`}
                       >
                         <td className="py-3.5 px-5">
                           <div className="flex items-center gap-3">
-                            <div className="w-8 h-8 rounded-full overflow-hidden border bg-gray-100 shrink-0">
-                              <img referrerPolicy="no-referrer" src={c.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=120'} alt={c.name} className="w-full h-full object-cover" />
+                            <div className="w-8 h-8 rounded-full overflow-hidden border bg-teal-50 text-[#00685f] flex items-center justify-center font-bold text-xs shrink-0">
+                              {c.avatar ? (
+                                <img referrerPolicy="no-referrer" src={c.avatar} alt={c.name} className="w-full h-full object-cover" />
+                              ) : (
+                                (c.name || 'G').charAt(0).toUpperCase()
+                              )}
                             </div>
                             <div>
                               <p className="font-extrabold text-[#0b1c30] flex items-center gap-1.5 flex-wrap">
@@ -4067,41 +3796,30 @@ export default function PengaturanView({
                                   </span>
                                 )}
                               </p>
-                              <p className="text-[10px] text-gray-500 font-semibold">{c.role}</p>
-                              {c.email && (
-                                <p className="text-[9px] text-[#00685f] font-mono font-medium">{c.email}</p>
-                              )}
-                              <p className="text-[9px] text-gray-400 font-medium">NIP: {c.nip}</p>
+                              <p className="text-[10px] text-gray-500 font-semibold">{c.jabatan || 'Guru Pembimbing BK'}</p>
+                              <p className="text-[9px] text-gray-400 font-medium">NIP: {c.nip || '-'}</p>
                             </div>
                           </div>
                         </td>
-                        <td className="py-3.5 px-5 font-mono text-[11px] font-bold text-[#00685f]">
-                          {c.username || 'belum_diatur'}
-                        </td>
-                        <td className="py-3.5 px-5 font-mono text-[11px] text-gray-700">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-bold">
-                              {visiblePasswords[c.id] ? (c.password || 'belum_diatur') : '••••••••'}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => togglePasswordVisibility(c.id)}
-                              className="text-gray-400 hover:text-gray-600 p-1 rounded-lg transition-colors cursor-pointer"
-                              title={visiblePasswords[c.id] ? 'Sembunyikan Kata Sandi' : 'Tampilkan Kata Sandi'}
-                            >
-                              {visiblePasswords[c.id] ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                            </button>
-                          </div>
+                        <td className="py-3.5 px-5 text-[11px]">
+                          <p className="font-mono font-semibold text-[#00685f]">{c.email || '-'}</p>
+                          <span className={`inline-block mt-1 px-2 py-0.5 text-[9px] font-extrabold rounded-full border uppercase ${
+                            isRoleAdmin
+                              ? 'bg-purple-50 text-purple-700 border-purple-200'
+                              : 'bg-slate-100 text-slate-700 border-slate-200'
+                          }`}>
+                            {isRoleAdmin ? 'Admin' : 'Guru BK'}
+                          </span>
                         </td>
                         <td className="py-3.5 px-5">
-                          {isGlobalAdmin ? (
+                          {isGlobalScope ? (
                             <span className="bg-purple-50 text-purple-700 text-[9px] font-extrabold px-2 py-0.5 rounded-full border border-purple-100 uppercase">
-                              Full Administrator
+                              Semua Kelas
                             </span>
                           ) : (
                             <div className="space-y-1">
                               <span className="bg-teal-50 text-teal-700 text-[9px] font-bold px-2 py-0.5 rounded-full border border-teal-100 uppercase">
-                                Terbatas (Guru BK Kelas)
+                                Terbatas
                               </span>
                               <p className="text-[10px] text-gray-500 font-bold mt-0.5 pl-1">
                                 Kelas: {cClasses.join(', ')}
@@ -4140,7 +3858,7 @@ export default function PengaturanView({
                                 title="Setujui (ACC) Akun Ini"
                               >
                                 <Check className="w-3 h-3" />
-                                <span>ACC</span>
+                                <span>Setujui</span>
                               </button>
                             )}
 
@@ -4156,67 +3874,58 @@ export default function PengaturanView({
                               </button>
                             )}
 
-                            <button
-                              type="button"
-                              onClick={() => handleCopyCredentials(c)}
-                              className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                                copiedCounselorId === c.id 
-                                  ? 'text-emerald-700 bg-emerald-100' 
-                                  : 'text-gray-500 hover:text-[#00685f] hover:bg-slate-100'
-                              }`}
-                              title="Salin Kredensial Login (Username & Password)"
-                            >
-                              {copiedCounselorId === c.id ? <CopyCheck className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                            </button>
+                            {(isUserAdmin || isSelf) && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingCounselorId(uid);
+                                  setEditCName(c.name);
+                                  setEditCNip(c.nip || '-');
+                                  setEditCRole(isRoleAdmin ? 'admin' : 'guru');
+                                  setEditCJabatan(c.jabatan || 'Guru Pembimbing BK');
+                                  setEditCEmail(c.email || '');
+                                  setEditCClasses(cClasses.join(', '));
+                                }}
+                                className="p-1.5 text-gray-500 hover:text-[#00685f] hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                                title="Edit Profil &amp; Hak Akses"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                            )}
 
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingCounselorId(c.id);
-                                setEditCName(c.name);
-                                setEditCNip(c.nip);
-                                setEditCRole(c.role);
-                                setEditCEmail(c.email || '');
-                                setEditCUsername(c.username || '');
-                                setEditCPassword(c.password || '');
-                                setEditCClasses(cClasses.join(', '));
-                                setIsAddingC(false);
-                              }}
-                              className="p-1.5 text-gray-500 hover:text-[#00685f] hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
-                              title="Edit Profil & Password"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
+                            {isUserAdmin && (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleBlockUser(c)}
+                                disabled={isSelf}
+                                className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                                  isSelf
+                                    ? 'text-gray-300 cursor-not-allowed'
+                                    : c.isBlocked
+                                      ? 'text-emerald-600 hover:bg-emerald-50'
+                                      : 'text-red-600 hover:bg-red-50'
+                                }`}
+                                title={c.isBlocked ? 'Aktifkan Akun' : 'Nonaktifkan/Blokir Akun'}
+                              >
+                                {c.isBlocked ? <UserCheck className="w-3.5 h-3.5" /> : <UserX className="w-3.5 h-3.5" />}
+                              </button>
+                            )}
 
-                            <button
-                              type="button"
-                              onClick={() => handleToggleBlockUser(c)}
-                              disabled={isSelf}
-                              className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                                isSelf 
-                                  ? 'text-gray-300 cursor-not-allowed' 
-                                  : c.isBlocked 
-                                    ? 'text-emerald-600 hover:bg-emerald-50' 
-                                    : 'text-red-600 hover:bg-red-50'
-                              }`}
-                              title={c.isBlocked ? 'Aktifkan Akun' : 'Nonaktifkan/Blokir Akun'}
-                            >
-                              {c.isBlocked ? <UserCheck className="w-3.5 h-3.5" /> : <UserX className="w-3.5 h-3.5" />}
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteUser(c)}
-                              disabled={isSelf}
-                              className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                                isSelf 
-                                  ? 'text-gray-300 cursor-not-allowed' 
-                                  : 'text-gray-400 hover:text-red-700 hover:bg-red-50'
-                              }`}
-                              title="Hapus Akun Pengguna"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {isUserAdmin && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteUser(c)}
+                                disabled={isSelf}
+                                className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                                  isSelf
+                                    ? 'text-gray-300 cursor-not-allowed'
+                                    : 'text-gray-400 hover:text-red-700 hover:bg-red-50'
+                                }`}
+                                title="Hapus Akun Pengguna"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -4711,21 +4420,30 @@ export default function PengaturanView({
                   const act = pendingPengaturanConfirm;
                   setPendingPengaturanConfirm(null);
                   if (act.kind === 'approve-all') {
-                    allPendingCounselors.forEach(c => {
-                      const updated: Counselor = {
-                        ...c,
-                        allowedClasses: Array.isArray(c.allowedClasses) ? c.allowedClasses : [],
-                        role: c.role || 'Guru Pembimbing BK',
-                        nip: c.nip || '-',
-                        avatar: c.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=120',
-                        approvalStatus: 'approved',
-                        approvedAt: new Date().toISOString(),
-                        approvedBy: activeCounselor?.name || 'Administrator BK',
-                        isBlocked: false
-                      };
-                      if (onUpdateCounselor) onUpdateCounselor(updated);
-                      updateAccountRequestInCloud(updated).catch(console.warn);
-                    });
+                    const curSchoolId = config.schoolId ? sanitizeSchoolId(config.schoolId) : getActiveSchoolId();
+                    await Promise.all(
+                      allPendingCounselors.map(async (c) => {
+                        const uid = c.uid || c.id;
+                        await approveUserViaCloudFunction(uid, curSchoolId, activeCounselor?.id).catch(console.warn);
+                        const updated: Counselor = {
+                          ...c,
+                          id: uid,
+                          uid,
+                          allowedClasses: Array.isArray(c.allowedClasses) ? c.allowedClasses : [],
+                          role: c.role || 'guru',
+                          nip: c.nip || '-',
+                          avatar: c.avatar || '',
+                          isApproved: true,
+                          status: 'active',
+                          approvalStatus: 'approved',
+                          approvedAt: new Date().toISOString(),
+                          approvedBy: activeCounselor?.name || 'Administrator BK',
+                          isBlocked: false
+                        };
+                        if (onUpdateCounselor) onUpdateCounselor(updated);
+                        updateAccountRequestInCloud(updated).catch(console.warn);
+                      })
+                    );
                     showToast(`Berhasil menyetujui ${allPendingCounselors.length} akun guru baru.`, 'success');
                   } else if (act.kind === 'db-mode') {
                     const mode = act.payload as 'shared' | 'isolated';
@@ -4803,6 +4521,81 @@ export default function PengaturanView({
                 className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
               >
                 {pendingPengaturanConfirm.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {pendingRejectUser && (
+        <div className="fixed inset-0 z-[125] bg-[#0b1c30]/60 backdrop-blur-[2px] flex items-center justify-center p-4">
+          <div className="bg-white w-full max-w-md rounded-2xl border border-rose-200 shadow-2xl p-5 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                <UserX className="w-5 h-5" />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-sm font-black text-[#0b1c30]">Tolak Pendaftaran Akun</h3>
+                <p className="text-xs text-[#3d4947] mt-1">
+                  Masukkan alasan penolakan untuk <strong>{pendingRejectUser.name || pendingRejectUser.email}</strong> (opsional):
+                </p>
+              </div>
+            </div>
+            <textarea
+              value={rejectReasonInput}
+              onChange={(e) => setRejectReasonInput(e.target.value)}
+              rows={2}
+              className="w-full p-2.5 text-xs border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-rose-500"
+              placeholder="Contoh: Data pendaftaran belum lengkap"
+            />
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingRejectUser(null)}
+                className="px-3.5 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-xs font-bold text-gray-700 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => { void confirmRejectCounselor(); }}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+              >
+                Ya, Tolak Akun
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {pendingPermanentDeleteUser && (
+        <div className="fixed inset-0 z-[125] bg-[#0b1c30]/60 backdrop-blur-[2px] flex items-center justify-center p-4">
+          <div className="bg-white w-full max-w-sm rounded-2xl border border-red-200 shadow-2xl p-5 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-sm font-black text-[#0b1c30]">Hapus Akun Pengguna?</h3>
+                <p className="text-xs text-[#3d4947] mt-1 leading-relaxed">
+                  Akun <strong>{pendingPermanentDeleteUser.name || pendingPermanentDeleteUser.email}</strong> akan dihapus permanen dari daftar pengguna Firestore.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingPermanentDeleteUser(null)}
+                className="px-3.5 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-xs font-bold text-gray-700 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => { void confirmPermanentDeleteUser(); }}
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
+              >
+                Ya, Hapus Akun
               </button>
             </div>
           </div>

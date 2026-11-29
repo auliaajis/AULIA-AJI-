@@ -1,24 +1,98 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
+    function userPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() && exists(userPath());
+    }
+
+    function userData() {
+      return get(userPath()).data;
+    }
+
+    function isApprovedUser() {
+      return hasUserDoc()
+        && userData().isApproved == true
+        && userData().status != 'pending'
+        && userData().status != 'rejected'
+        && userData().isBlocked != true;
+    }
+
+    function isAdminUser() {
+      return isApprovedUser()
+        && (userData().role == 'admin' || userData().role == 'koordinator_bk');
+    }
+
+    // PIKET PUBLIK: boleh baca daftar guru untuk dropdown /piket
     match /teachers/{docId} {
       allow read: if true;
-      allow create, update, delete: if request.auth != null;
+      allow create, update, delete: if isApprovedUser();
     }
+
+    // PIKET PUBLIK: boleh cari siswa untuk keperluan input /piket
     match /students/{docId} {
       allow read: if true;
-      allow create, update, delete: if request.auth != null;
+      allow create, update, delete: if isApprovedUser();
     }
+
     match /siswa/{docId} {
       allow read: if true;
-      allow create, update, delete: if request.auth != null;
+      allow create, update, delete: if isApprovedUser();
     }
+
+    // LAPORAN PIKET & TATA TERTIB: publik boleh buat dengan validasi schoolId wajib, tapi TIDAK boleh baca / ubah / hapus
     match /violations/{docId} {
-      allow create: if true;
-      allow read, update, delete: if request.auth != null;
+      allow create: if isApprovedUser()
+        || (
+          request.resource.data.schoolId is string
+          && request.resource.data.schoolId.size() > 0
+          && request.resource.data.schoolId.size() <= 64
+          && request.resource.data.studentName is string
+          && request.resource.data.studentName.size() > 0
+          && request.resource.data.studentName.size() <= 120
+          && request.resource.data.category is string
+          && request.resource.data.category.size() > 0
+          && request.resource.data.category.size() <= 200
+          && (!('isDeleted' in request.resource.data) || request.resource.data.isDeleted == false)
+        );
+      allow read, update, delete: if isApprovedUser();
     }
+
+    // SEKOLAH: publik boleh baca daftar & kode sekolah untuk pilih sekolah di login dan form /tatib/[KODE_SEKOLAH]
+    match /schools/{docId} {
+      allow read: if true;
+      allow create, update, delete: if isApprovedUser();
+    }
+
+    // AKUN PENGGUNA: wajib persetujuan Admin
+    match /users/{userId} {
+      allow get: if isSignedIn() && (request.auth.uid == userId || isAdminUser());
+      allow list: if isAdminUser();
+      allow create: if isSignedIn()
+        && request.auth.uid == userId
+        && request.resource.data.role == 'guru'
+        && request.resource.data.status == 'pending'
+        && request.resource.data.isApproved == false;
+      allow update: if isAdminUser()
+        || (isSignedIn()
+          && request.auth.uid == userId
+          && request.resource.data.role == resource.data.role
+          && request.resource.data.isApproved == resource.data.isApproved
+          && request.resource.data.status == resource.data.status
+          && request.resource.data.isBlocked == resource.data.isBlocked);
+      allow delete: if isAdminUser();
+    }
+
+    // Seluruh data operasional BK lainnya hanya dapat diakses akun yang sudah disetujui Admin
     match /{document=**} {
-      allow read, write: if request.auth != null;
+      allow read, write: if isApprovedUser();
     }
   }
 }
