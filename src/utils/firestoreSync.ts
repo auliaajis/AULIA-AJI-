@@ -18,7 +18,14 @@ import {
   getDocFromServer
 } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
+import { signInAnonymously } from 'firebase/auth';
 import { app, db, auth, firebaseConfig, testConnection, FIRESTORE_DATABASE_ID } from '../firebase';
+import {
+  hashPassword,
+  normalizeUsername,
+  usernameToSyntheticEmail,
+  verifyPasswordAgainstRecord
+} from './passwordAuth';
 import { getDeletedIds, registerDeletedId, unregisterDeletedId } from './deletionTracker';
 import { isDummyRecord } from './purgeDummyData';
 import { showToast } from './toast';
@@ -1025,9 +1032,15 @@ export async function resetQuotaState(): Promise<void> {
   }
 }
 
-// Ensure Firebase Auth state is checked without anonymous sign-in
+// Ensure Firebase Auth session when possible (falls back silently if Anonymous Auth is disabled in Console)
 export async function ensureFirebaseAuth(): Promise<void> {
-  return;
+  try {
+    if (!auth.currentUser) {
+      await signInAnonymously(auth);
+    }
+  } catch {
+    // Ignore if Anonymous Auth provider is disabled on the project
+  }
 }
 
 /**
@@ -3798,7 +3811,10 @@ export interface UserAccountDoc {
   name?: string;
   displayName?: string;
   email?: string;
+  authEmail?: string;
   username?: string;
+  passwordHash?: string;
+  passwordSalt?: string;
   nip?: string;
   role?: string;
   jabatan?: string;
@@ -4030,7 +4046,7 @@ export async function approveUserViaCloudFunction(
 
   return {
     success: true,
-    message: 'Akun disetujui. Guru sekarang dapat masuk menggunakan email dan kata sandi.'
+    message: 'Akun disetujui. Guru sekarang dapat masuk menggunakan username dan kata sandi.'
   };
 }
 
@@ -4292,8 +4308,281 @@ export async function registerSchoolToFirestore(school: Partial<SchoolConfig>): 
 }
 
 /**
- * Buat pendaftaran akun baru ke collection `users/{uid}` di Firestore dengan status 'pending' dan isApproved: false.
- * Tidak pernah menyimpan password plaintext ke Firestore.
+ * Periksa apakah sekolah sudah memiliki minimal 1 Admin aktif & disetujui
+ */
+export async function hasActiveAdminInSchool(schoolIdInput?: string): Promise<boolean> {
+  const targetSchoolId = sanitizeSchoolId(schoolIdInput || getActiveSchoolId());
+  try {
+    const usersSnap = await getDocs(collection(db, 'users'));
+    let found = false;
+    usersSnap.forEach((docSnap) => {
+      if (found) return;
+      const d = docSnap.data() as any;
+      const docSchool = d.schoolId ? sanitizeSchoolId(d.schoolId) : '';
+      const matchesSchool = !docSchool || docSchool === targetSchoolId;
+      const role = String(d.role || '').toLowerCase();
+      const isAdminRole = role === 'admin' || role === 'koordinator_bk';
+      const isActiveApproved =
+        d.isApproved === true &&
+        d.status !== 'pending' &&
+        d.status !== 'rejected' &&
+        d.isBlocked !== true;
+      if (matchesSchool && isAdminRole && isActiveApproved) {
+        found = true;
+      }
+    });
+    return found;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Cari akun user di Firestore (`users` / `counselors`) berdasarkan username atau email
+ */
+export async function findUserAccountByUsernameOrEmail(
+  identifier: string,
+  preferredSchoolId?: string
+): Promise<UserAccountDoc | null> {
+  const raw = String(identifier || '').trim().toLowerCase();
+  if (!raw) return null;
+  const cleanUser = normalizeUsername(raw);
+  const targetSchool = preferredSchoolId ? sanitizeSchoolId(preferredSchoolId) : '';
+
+  const candidates: UserAccountDoc[] = [];
+
+  try {
+    const usersSnap = await getDocs(collection(db, 'users'));
+    usersSnap.forEach((docSnap) => {
+      const d = docSnap.data() as any;
+      const uName = normalizeUsername(d.username || '');
+      const uEmail = String(d.email || '').trim().toLowerCase();
+      const uAuthEmail = String(d.authEmail || '').trim().toLowerCase();
+      const emailPrefix = uEmail ? normalizeUsername(uEmail.split('@')[0]) : '';
+      if (
+        (uName && (uName === cleanUser || uName === raw)) ||
+        (uEmail && uEmail === raw) ||
+        (uAuthEmail && uAuthEmail === raw) ||
+        (!raw.includes('@') && emailPrefix && emailPrefix === cleanUser)
+      ) {
+        candidates.push({ id: docSnap.id, uid: docSnap.id, ...d } as UserAccountDoc);
+      }
+    });
+  } catch {}
+
+  if (candidates.length === 0) {
+    try {
+      const counselorsSnap = await getDocs(collection(db, 'counselors'));
+      counselorsSnap.forEach((docSnap) => {
+        const d = docSnap.data() as any;
+        const uName = normalizeUsername(d.username || '');
+        const uEmail = String(d.email || '').trim().toLowerCase();
+        if ((uName && uName === cleanUser) || (uEmail && uEmail === raw)) {
+          candidates.push({
+            id: docSnap.id,
+            uid: d.uid || docSnap.id,
+            isApproved: d.isApproved !== false && d.approvalStatus !== 'pending' && d.approvalStatus !== 'rejected',
+            status: d.status || (d.approvalStatus === 'pending' ? 'pending' : 'active'),
+            ...d
+          } as UserAccountDoc);
+        }
+      });
+    } catch {}
+  }
+
+  if (candidates.length === 0) return null;
+  if (targetSchool) {
+    const sameSchool = candidates.find((c) => sanitizeSchoolId(c.schoolId || '') === targetSchool);
+    if (sameSchool) return sameSchool;
+  }
+  return candidates[0];
+}
+
+/**
+ * Verifikasi login Username + Kata Sandi terhadap koleksi `users` / `counselors`
+ */
+export async function verifyUsernamePasswordInFirestore(
+  identifier: string,
+  plainPassword: string,
+  preferredSchoolId?: string
+): Promise<
+  | { status: 'ok'; userDoc: UserAccountDoc }
+  | { status: 'not_found' | 'wrong_password' | 'pending' | 'rejected' | 'blocked'; userDoc?: UserAccountDoc; message: string }
+> {
+  const matched = await findUserAccountByUsernameOrEmail(identifier, preferredSchoolId);
+  if (!matched) {
+    return {
+      status: 'not_found',
+      message: 'Username tidak ditemukan. Periksa kembali atau daftar akun baru.'
+    };
+  }
+
+  const validPass = await verifyPasswordAgainstRecord(plainPassword, matched as any);
+  if (!validPass) {
+    return {
+      status: 'wrong_password',
+      userDoc: matched,
+      message: 'Kata sandi salah. Periksa kembali kata sandi Anda.'
+    };
+  }
+
+  if (matched.status === 'rejected' || matched.approvalStatus === 'rejected') {
+    return {
+      status: 'rejected',
+      userDoc: matched,
+      message: 'Pendaftaran akun Anda ditolak oleh Admin. Hubungi Koordinator BK.'
+    };
+  }
+
+  if (matched.isBlocked === true) {
+    return {
+      status: 'blocked',
+      userDoc: matched,
+      message: 'Akun Anda dinonaktifkan oleh Admin. Hubungi Koordinator BK.'
+    };
+  }
+
+  if (matched.isApproved !== true || matched.status === 'pending' || matched.approvalStatus === 'pending') {
+    return {
+      status: 'pending',
+      userDoc: matched,
+      message: 'Akun kamu masih menunggu persetujuan Admin. Hubungi Koordinator BK.'
+    };
+  }
+
+  // Upgrade legacy plaintext password silently if present
+  if ((matched as any).password && !matched.passwordHash && matched.uid) {
+    try {
+      const { passwordHash, passwordSalt } = await hashPassword(plainPassword);
+      await setDoc(doc(db, 'users', matched.uid), { passwordHash, passwordSalt }, { merge: true });
+    } catch {}
+  }
+
+  return { status: 'ok', userDoc: matched };
+}
+
+/**
+ * Daftarkan akun Username + Kata Sandi ke Firestore `users/{uid}`.
+ * Jika sekolah belum memiliki Admin aktif, pendaftar pertama otomatis aktif sebagai Admin agar tidak terjadi deadlock login.
+ */
+export async function registerUsernameAccountInFirestore(userData: {
+  uid?: string;
+  name: string;
+  username: string;
+  password: string;
+  email?: string;
+  authEmail?: string;
+  nip?: string;
+  jabatan?: string;
+  allowedClasses?: string[];
+  schoolId: string;
+  schoolName: string;
+  schoolNpsn?: string;
+  forceActiveRole?: 'admin' | 'guru';
+}): Promise<{ userDoc: UserAccountDoc; autoActivatedAsFirstAdmin: boolean }> {
+  const currentSchoolId = sanitizeSchoolId(userData.schoolId || getActiveSchoolId());
+  const cleanUsername = normalizeUsername(userData.username);
+  const uid = userData.uid || `usr_${cleanUsername}_${Date.now()}`;
+  const existingAdmin = userData.forceActiveRole ? true : await hasActiveAdminInSchool(currentSchoolId);
+  const isFirstAdmin = userData.forceActiveRole ? userData.forceActiveRole === 'admin' : !existingAdmin;
+  const isForceActive = Boolean(userData.forceActiveRole) || isFirstAdmin;
+
+  const { passwordHash, passwordSalt } = await hashPassword(userData.password);
+  const role: 'admin' | 'guru' = userData.forceActiveRole || (isFirstAdmin ? 'admin' : 'guru');
+
+  const userDocData: Record<string, any> = {
+    uid,
+    id: uid,
+    name: userData.name.trim(),
+    displayName: userData.name.trim(),
+    username: cleanUsername,
+    email: (userData.email || '').trim().toLowerCase(),
+    authEmail: userData.authEmail || usernameToSyntheticEmail(cleanUsername),
+    passwordHash,
+    passwordSalt,
+    nip: userData.nip?.trim() || '-',
+    jabatan:
+      userData.jabatan?.trim() ||
+      (role === 'admin' ? 'Koordinator BK & Administrator Sekolah' : 'Guru Pembimbing BK'),
+    role,
+    isApproved: isForceActive,
+    isBlocked: false,
+    status: isForceActive ? 'active' : 'pending',
+    approvalStatus: isForceActive ? 'approved' : 'pending',
+    allowedClasses: Array.isArray(userData.allowedClasses) ? userData.allowedClasses : [],
+    schoolId: currentSchoolId,
+    schoolName: userData.schoolName,
+    schoolNpsn: userData.schoolNpsn || '',
+    createdAt: serverTimestamp()
+  };
+
+  if (isForceActive) {
+    userDocData.approvedAt = serverTimestamp();
+    userDocData.approvedBy = isFirstAdmin ? 'first_admin_setup' : (auth.currentUser?.uid || 'admin');
+  }
+
+  await setDoc(doc(db, 'users', uid), userDocData, { merge: true });
+
+  // Mirror safe counselor profile (never store passwordHash/passwordSalt in counselors mirror)
+  const safeCounselorMirror = {
+    id: uid,
+    uid,
+    name: userDocData.name,
+    username: cleanUsername,
+    email: userDocData.email,
+    nip: userDocData.nip,
+    jabatan: userDocData.jabatan,
+    role: userDocData.role,
+    isApproved: userDocData.isApproved,
+    isBlocked: false,
+    status: userDocData.status,
+    approvalStatus: userDocData.approvalStatus,
+    allowedClasses: userDocData.allowedClasses,
+    schoolId: currentSchoolId,
+    schoolName: userData.schoolName,
+    schoolNpsn: userData.schoolNpsn || ''
+  };
+  await Promise.all([
+    setDoc(doc(db, 'counselors', uid), safeCounselorMirror, { merge: true }).catch(() => {}),
+    setDoc(doc(db, 'schools', currentSchoolId, 'counselors', uid), safeCounselorMirror, { merge: true }).catch(() => {})
+  ]);
+
+  window.dispatchEvent(new CustomEvent('bk_account_requests_updated'));
+
+  return {
+    userDoc: {
+      ...userDocData,
+      createdAt: new Date().toISOString()
+    } as UserAccountDoc,
+    autoActivatedAsFirstAdmin: isFirstAdmin && !userData.forceActiveRole
+  };
+}
+
+/**
+ * Perbarui passwordHash pengguna pada koleksi `users/{uid}` (tanpa pernah menyimpan plaintext password)
+ */
+export async function updateUserPasswordHashInFirestore(
+  uid: string,
+  newPlainPassword: string
+): Promise<void> {
+  if (!uid || !newPlainPassword || newPlainPassword.length < 6) {
+    throw new Error('Kata sandi baru minimal 6 karakter.');
+  }
+  const { passwordHash, passwordSalt } = await hashPassword(newPlainPassword);
+  await setDoc(
+    doc(db, 'users', uid),
+    {
+      passwordHash,
+      passwordSalt,
+      updatedAt: serverTimestamp()
+    },
+    { merge: true }
+  );
+}
+
+/**
+ * Buat pendaftaran akun baru ke collection `users/{uid}` di Firestore (untuk login Google / Firebase Auth).
+ * Jika sekolah belum memiliki Admin aktif, akun pertama otomatis aktif sebagai Admin agar tidak terjadi deadlock.
  */
 export async function createUserRegistrationInFirestore(userData: {
   uid: string;
@@ -4307,21 +4596,25 @@ export async function createUserRegistrationInFirestore(userData: {
   schoolId: string;
   schoolName: string;
   schoolNpsn?: string;
-}): Promise<void> {
+}): Promise<{ isFirstAdmin: boolean }> {
   const currentSchoolId = sanitizeSchoolId(userData.schoolId || getActiveSchoolId());
-  const userDocData = {
+  const hasAdmin = await hasActiveAdminInSchool(currentSchoolId);
+  const isFirstAdmin = !hasAdmin;
+
+  const userDocData: Record<string, any> = {
     uid: userData.uid,
     id: userData.uid,
     name: userData.name,
     displayName: userData.name,
     email: userData.email,
-    username: userData.username || userData.email.split('@')[0],
+    username: normalizeUsername(userData.username || (userData.email ? userData.email.split('@')[0] : userData.name)),
     nip: userData.nip || '-',
-    jabatan: userData.jabatan || 'Guru Pembimbing BK',
-    role: 'guru',
-    isApproved: false,
-    status: 'pending',
-    approvalStatus: 'pending',
+    jabatan: userData.jabatan || (isFirstAdmin ? 'Koordinator BK & Administrator Sekolah' : 'Guru Pembimbing BK'),
+    role: isFirstAdmin ? 'admin' : 'guru',
+    isApproved: isFirstAdmin,
+    isBlocked: false,
+    status: isFirstAdmin ? 'active' : 'pending',
+    approvalStatus: isFirstAdmin ? 'approved' : 'pending',
     allowedClasses: Array.isArray(userData.allowedClasses) ? userData.allowedClasses : [],
     schoolId: currentSchoolId,
     schoolName: userData.schoolName,
@@ -4329,9 +4622,16 @@ export async function createUserRegistrationInFirestore(userData: {
     createdAt: serverTimestamp()
   };
 
+  if (isFirstAdmin) {
+    userDocData.approvedAt = serverTimestamp();
+    userDocData.approvedBy = 'first_admin_setup';
+  }
+
   const userDocRef = doc(db, 'users', userData.uid);
   await setDoc(userDocRef, userDocData, { merge: true });
+  return { isFirstAdmin };
 }
+
 
 
 

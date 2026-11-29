@@ -272,6 +272,9 @@ function AuthenticatedBkApp() {
     };
 
     setCurrentAuthCounselorProfile(finalizedCounselor);
+    try {
+      sessionStorage.setItem('bk_active_tab_uid', uid);
+    } catch {}
 
     setStudents(getCloudCollectionData<Student>('bk_students', finalSchoolId));
     setViolations(getCloudCollectionData<ViolationRecord>('bk_violations', finalSchoolId));
@@ -352,6 +355,7 @@ function AuthenticatedBkApp() {
     const uid = updated.uid || updated.id;
     updateUserDocInFirestore(uid, {
       name: updated.name,
+      username: updated.username,
       nip: updated.nip,
       role: updated.role,
       jabatan: updated.jabatan,
@@ -699,12 +703,76 @@ function AuthenticatedBkApp() {
     };
     window.addEventListener('bk_cloud_status', handleCloudStatus);
 
+    const tryRestoreTabSession = async (): Promise<boolean> => {
+      let tabUid: string | null = null;
+      try {
+        tabUid = sessionStorage.getItem('bk_active_tab_uid');
+      } catch {}
+      if (!tabUid) return false;
+      if (activeSessionUidRef.current === tabUid) {
+        setAuthChecked(true);
+        return true;
+      }
+      try {
+        const userDoc = await getUserDocFromFirestore(tabUid);
+        if (
+          userDoc &&
+          userDoc.isApproved === true &&
+          userDoc.status !== 'pending' &&
+          userDoc.status !== 'rejected' &&
+          userDoc.approvalStatus !== 'pending' &&
+          userDoc.approvalStatus !== 'rejected' &&
+          userDoc.isBlocked !== true
+        ) {
+          const cleanNpsn = userDoc.schoolNpsn ? String(userDoc.schoolNpsn).replace(/[^0-9a-zA-Z]/g, '') : '';
+          const resolvedSchoolId =
+            (userDoc.schoolId ? sanitizeSchoolId(userDoc.schoolId) : '') ||
+            (cleanNpsn ? sanitizeSchoolId(cleanNpsn) : 'sch_20320123');
+          await activateAuthenticatedSession({
+            id: tabUid,
+            uid: tabUid,
+            name: userDoc.name || userDoc.displayName || 'Guru Pembimbing BK',
+            role: userDoc.role || 'guru',
+            jabatan: userDoc.jabatan || (userDoc.role === 'admin' ? 'Koordinator BK & Administrator Sekolah' : 'Guru Pembimbing BK'),
+            nip: userDoc.nip || '-',
+            avatar: userDoc.avatar || '',
+            allowedClasses: Array.isArray(userDoc.allowedClasses) ? userDoc.allowedClasses : [],
+            email: userDoc.email || '',
+            phone: userDoc.phone || '',
+            username: userDoc.username || '',
+            isApproved: true,
+            status: 'active',
+            approvalStatus: 'approved',
+            isBlocked: false,
+            schoolId: resolvedSchoolId,
+            schoolNpsn: cleanNpsn || '',
+            schoolName: userDoc.schoolName || getSchoolConfig(resolvedSchoolId).schoolName || ''
+          });
+          return true;
+        }
+      } catch {}
+      try {
+        sessionStorage.removeItem('bk_active_tab_uid');
+      } catch {}
+      return false;
+    };
+
     const unsubAuth = onAuthStateChanged(auth, async (fbUser) => {
       if (isAuthRegistrationInProgress()) {
         return;
       }
 
-      if (!fbUser) {
+      if (!fbUser || fbUser.isAnonymous) {
+        if (activeSessionUidRef.current) {
+          setAuthChecked(true);
+          return;
+        }
+        const restored = await tryRestoreTabSession();
+        if (restored) return;
+
+        if (fbUser?.isAnonymous) {
+          await signOut(auth).catch(() => {});
+        }
         activeSessionUidRef.current = null;
         stopRealtimeFirestoreSync();
         setCurrentAuthCounselorProfile(null);
@@ -716,17 +784,6 @@ function AuthenticatedBkApp() {
         setLogs([]);
         setAchievements([]);
         setHomeVisits([]);
-        setAuthChecked(true);
-        return;
-      }
-
-      if (fbUser.isAnonymous) {
-        await signOut(auth).catch(() => {});
-        activeSessionUidRef.current = null;
-        stopRealtimeFirestoreSync();
-        setCurrentAuthCounselorProfile(null);
-        setActiveCounselor(null);
-        setIsLoggedIn(false);
         setAuthChecked(true);
         return;
       }
@@ -3381,6 +3438,7 @@ function AuthenticatedBkApp() {
       await signOut(auth);
     } catch {}
     try {
+      sessionStorage.removeItem('bk_active_tab_uid');
       sessionStorage.removeItem('bk_session_logged_in');
       localStorage.removeItem('bk_is_logged_in');
       localStorage.removeItem('bk_active_counselor_id');
@@ -3419,7 +3477,7 @@ function AuthenticatedBkApp() {
         }`}>
           <div className="flex items-center gap-2">
             <span className={`w-2 h-2 rounded-full shrink-0 ${firebaseConnectionError ? 'bg-red-600' : 'bg-emerald-600 animate-pulse'}`} />
-            <span>Cloud: {firebaseConfig.projectId} - students: {students.length} data</span>
+            <span>Cloud: {firebaseConfig.projectId} • {firebaseConnectionError ? 'Gangguan Koneksi' : 'Siap Masuk'}</span>
           </div>
           <span className="text-[10px] opacity-80 font-mono">
             {firebaseConnectionError ? `Error: ${firebaseConnectionError}` : 'TERHUBUNG'} • projectId: {firebaseConfig.projectId}

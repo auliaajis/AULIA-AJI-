@@ -3,7 +3,7 @@ import {
   Eye,
   EyeOff,
   Lock,
-  Mail,
+  User,
   CheckCircle2,
   ShieldAlert,
   ArrowRight,
@@ -33,10 +33,16 @@ import {
   listenToSchoolsCollection,
   registerSchoolToFirestore,
   createUserRegistrationInFirestore,
+  registerUsernameAccountInFirestore,
+  verifyUsernamePasswordInFirestore,
+  findUserAccountByUsernameOrEmail,
+  hasActiveAdminInSchool,
+  ensureFirebaseAuth,
   getUserDocFromFirestore,
   setAuthRegistrationInProgress,
   UserAccountDoc
 } from '../utils/firestoreSync';
+import { normalizeUsername, usernameToSyntheticEmail } from '../utils/passwordAuth';
 import {
   getSchoolConfig,
   getRegisteredSchools,
@@ -134,7 +140,7 @@ export default function LoginView({
   const [newPrincipalNip, setNewPrincipalNip] = useState('');
 
   // State login: selalu kosong saat pertama dibuka (zero autofill)
-  const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -147,6 +153,7 @@ export default function LoginView({
   const [isSendingReset, setIsSendingReset] = useState(false);
   const [showRegisterModal, setShowRegisterModal] = useState(false);
   const [showRegPassword, setShowRegPassword] = useState(false);
+  const [schoolHasAdmin, setSchoolHasAdmin] = useState<boolean>(true);
 
   // Form registrasi akun guru baru (kosong saat dibuka)
   const [regSchoolId, setRegSchoolId] = useState<string>(() => currentSchool.schoolId || 'sch_20320123');
@@ -156,6 +163,7 @@ export default function LoginView({
   const [regName, setRegName] = useState('');
   const [regNip, setRegNip] = useState('');
   const [regJabatan, setRegJabatan] = useState('Guru Pembimbing BK');
+  const [regUsername, setRegUsername] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regClasses, setRegClasses] = useState('');
@@ -173,6 +181,17 @@ export default function LoginView({
       setError(externalAuthMessage);
     }
   }, [externalAuthMessage]);
+
+  useEffect(() => {
+    if (!showRegisterModal) return;
+    let cancelled = false;
+    hasActiveAdminInSchool(regSchoolId).then((hasAdm) => {
+      if (!cancelled) setSchoolHasAdmin(hasAdm);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [showRegisterModal, regSchoolId]);
 
   useEffect(() => {
     const handleSchoolUpdated = () => {
@@ -207,7 +226,7 @@ export default function LoginView({
     setCurrentSchool(switched);
     setShowSchoolModal(false);
     setError(null);
-    setEmail('');
+    setUsername('');
     setPassword('');
     setSuccessNotice(`Sekolah aktif diatur ke ${switched.schoolName} (NPSN: ${switched.npsn || '-'}).`);
   };
@@ -243,33 +262,7 @@ export default function LoginView({
     setSuccessNotice(`Sekolah "${switched.schoolName}" berhasil didaftarkan.`);
   };
 
-  const verifyUserDocAndProceed = async (uid: string, userEmail?: string | null, displayName?: string | null) => {
-    const userDoc = await getUserDocFromFirestore(uid);
-
-    if (!userDoc) {
-      await signOut(auth);
-      setError('Akun kamu masih menunggu persetujuan Admin. Hubungi Koordinator BK.');
-      return;
-    }
-
-    if (userDoc.status === 'rejected' || userDoc.approvalStatus === 'rejected') {
-      await signOut(auth);
-      setError('Pendaftaran akun Anda ditolak oleh Admin. Hubungi Koordinator BK.');
-      return;
-    }
-
-    if (userDoc.isBlocked === true) {
-      await signOut(auth);
-      setError('Akun Anda dinonaktifkan oleh Admin. Hubungi Koordinator BK.');
-      return;
-    }
-
-    if (userDoc.isApproved !== true || userDoc.status === 'pending' || userDoc.approvalStatus === 'pending') {
-      await signOut(auth);
-      setError('Akun kamu masih menunggu persetujuan Admin. Hubungi Koordinator BK.');
-      return;
-    }
-
+  const proceedWithUserDoc = (uid: string, userDoc: UserAccountDoc, userEmail?: string | null, displayName?: string | null) => {
     const counselor = buildCounselorFromUserDoc(uid, userDoc, userEmail, displayName);
     const targetCfg = getSchoolConfig(counselor.schoolId);
     switchSchoolWorkspace({
@@ -281,26 +274,124 @@ export default function LoginView({
     onLoginSuccess(counselor);
   };
 
-  // Submit Login via Firebase Auth
+  const verifyUserDocAndProceed = async (uid: string, userEmail?: string | null, displayName?: string | null) => {
+    const userDoc = await getUserDocFromFirestore(uid);
+
+    if (!userDoc) {
+      await signOut(auth).catch(() => {});
+      setError('Akun kamu masih menunggu persetujuan Admin. Hubungi Koordinator BK.');
+      return;
+    }
+
+    if (userDoc.status === 'rejected' || userDoc.approvalStatus === 'rejected') {
+      await signOut(auth).catch(() => {});
+      setError('Pendaftaran akun Anda ditolak oleh Admin. Hubungi Koordinator BK.');
+      return;
+    }
+
+    if (userDoc.isBlocked === true) {
+      await signOut(auth).catch(() => {});
+      setError('Akun Anda dinonaktifkan oleh Admin. Hubungi Koordinator BK.');
+      return;
+    }
+
+    if (userDoc.isApproved !== true || userDoc.status === 'pending' || userDoc.approvalStatus === 'pending') {
+      await signOut(auth).catch(() => {});
+      setError('Akun kamu masih menunggu persetujuan Admin. Hubungi Koordinator BK.');
+      return;
+    }
+
+    proceedWithUserDoc(uid, userDoc, userEmail, displayName);
+  };
+
+  // Submit Login dengan Username + Kata Sandi
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setSuccessNotice(null);
     onClearExternalAuthMessage?.();
 
-    const cleanEmail = email.trim();
-    if (!cleanEmail || !password) {
-      setError('Silakan masukkan Email dan Kata Sandi.');
+    const rawInput = username.trim();
+    if (!rawInput || !password) {
+      setError('Silakan masukkan Username dan Kata Sandi.');
       return;
     }
 
     setLoading(true);
+    setAuthRegistrationInProgress(true);
     try {
-      const credential = await signInWithEmailAndPassword(auth, cleanEmail, password);
-      await verifyUserDocAndProceed(credential.user.uid, credential.user.email, credential.user.displayName);
+      const cleanInput = rawInput.toLowerCase();
+      const preferredSchoolId = currentSchool.schoolId || 'sch_20320123';
+
+      // 1. Cek kecocokan akun di Firestore `users` / `counselors` via username atau email
+      const firestoreCheck = await verifyUsernamePasswordInFirestore(cleanInput, password, preferredSchoolId);
+      if (firestoreCheck.status === 'ok') {
+        const matched = firestoreCheck.userDoc;
+        const candidateAuthEmail = matched.authEmail || matched.email || usernameToSyntheticEmail(cleanInput);
+        if (candidateAuthEmail) {
+          try {
+            await signInWithEmailAndPassword(auth, candidateAuthEmail, password);
+          } catch {
+            // Jika Firebase Email/Password belum aktif atau akun tersimpan via hash Firestore, lanjut dengan sesi anonim jika tersedia
+            await ensureFirebaseAuth();
+          }
+        } else {
+          await ensureFirebaseAuth();
+        }
+
+        const uid = matched.uid || matched.id || `usr_${normalizeUsername(cleanInput)}`;
+        proceedWithUserDoc(uid, matched, matched.email, matched.name);
+        return;
+      }
+
+      if (
+        firestoreCheck.status === 'pending' ||
+        firestoreCheck.status === 'rejected' ||
+        firestoreCheck.status === 'blocked'
+      ) {
+        setError(firestoreCheck.message);
+        return;
+      }
+
+      // 2. Fallback: coba Firebase Auth langsung jika akun terdaftar lewat Firebase Email/Password tanpa hash lokal
+      const matchedDoc = firestoreCheck.userDoc || (await findUserAccountByUsernameOrEmail(cleanInput, preferredSchoolId));
+      const candidateEmails = Array.from(
+        new Set(
+          [
+            cleanInput.includes('@') ? cleanInput : '',
+            matchedDoc?.authEmail || '',
+            matchedDoc?.email || '',
+            !cleanInput.includes('@') ? usernameToSyntheticEmail(cleanInput) : ''
+          ].filter(Boolean)
+        )
+      );
+
+      let firebaseLoginSuccess = false;
+      let lastAuthErr: any = null;
+      for (const candidateEmail of candidateEmails) {
+        try {
+          const credential = await signInWithEmailAndPassword(auth, candidateEmail, password);
+          await verifyUserDocAndProceed(credential.user.uid, credential.user.email, credential.user.displayName);
+          firebaseLoginSuccess = true;
+          break;
+        } catch (authErr: any) {
+          lastAuthErr = authErr;
+        }
+      }
+
+      if (!firebaseLoginSuccess) {
+        if (firestoreCheck.status === 'wrong_password') {
+          setError('Username atau kata sandi salah. Periksa kembali akun Anda.');
+        } else if (lastAuthErr && lastAuthErr?.code !== 'auth/operation-not-allowed' && lastAuthErr?.code !== 'auth/user-not-found') {
+          setError(mapFirebaseAuthError(lastAuthErr).replace('Email atau kata sandi salah', 'Username atau kata sandi salah'));
+        } else {
+          setError('Username atau kata sandi salah. Jika belum memiliki akun, silakan klik "Daftar Guru BK".');
+        }
+      }
     } catch (err: any) {
-      setError(mapFirebaseAuthError(err));
+      setError(err?.message || 'Terjadi kesalahan saat masuk.');
     } finally {
+      setAuthRegistrationInProgress(false);
       setLoading(false);
     }
   };
@@ -322,7 +413,7 @@ export default function LoginView({
       const existingDoc = await getUserDocFromFirestore(fbUser.uid);
       if (!existingDoc) {
         const targetSchoolId = sanitizeSchoolId(currentSchool.schoolId || currentSchool.npsn || 'sch_20320123');
-        await createUserRegistrationInFirestore({
+        const { isFirstAdmin } = await createUserRegistrationInFirestore({
           uid: fbUser.uid,
           name: fbUser.displayName || fbUser.email?.split('@')[0] || 'Guru BK',
           email: fbUser.email || '',
@@ -333,6 +424,12 @@ export default function LoginView({
           schoolName: currentSchool.schoolName || 'SMP N 2 Susukan',
           schoolNpsn: currentSchool.npsn || '20320123'
         });
+
+        if (isFirstAdmin) {
+          await verifyUserDocAndProceed(fbUser.uid, fbUser.email, fbUser.displayName);
+          return;
+        }
+
         await signOut(auth);
         setSuccessNotice('Pendaftaran berhasil! Akun kamu masih menunggu persetujuan Admin. Hubungi Koordinator BK.');
         return;
@@ -378,19 +475,24 @@ export default function LoginView({
     }
   };
 
-  // Submit Registrasi Akun Baru via Firebase Auth + Firestore users/{uid}
+  // Submit Registrasi Akun Baru dengan Username + Kata Sandi
   const handleSaveNewAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setSuccessNotice(null);
 
     const cleanName = regName.trim();
+    const cleanUsername = normalizeUsername(regUsername);
     const cleanEmail = regEmail.trim().toLowerCase();
     const cleanPassword = regPassword;
     const cleanNpsn = regSchoolNpsn.trim().replace(/[^0-9a-zA-Z]/g, '');
 
-    if (!cleanName || !cleanEmail || !cleanPassword) {
-      showToast('Nama Lengkap, Email, dan Kata Sandi wajib diisi.', 'error');
+    if (!cleanName || !cleanUsername || !cleanPassword) {
+      showToast('Nama Lengkap, Username, dan Kata Sandi wajib diisi.', 'error');
+      return;
+    }
+    if (cleanUsername.length < 3) {
+      showToast('Username minimal 3 karakter (huruf/angka tanpa spasi).', 'error');
       return;
     }
     if (cleanPassword.length < 6) {
@@ -412,40 +514,63 @@ export default function LoginView({
         .map((c) => c.trim().toUpperCase())
         .filter(Boolean);
 
-      // 1. Daftarkan akun di Firebase Auth
-      const cred = await createUserWithEmailAndPassword(auth, cleanEmail, cleanPassword);
-      await updateProfile(cred.user, { displayName: cleanName }).catch(() => {});
+      const existingUser = await findUserAccountByUsernameOrEmail(cleanUsername, targetSchoolId);
+      if (existingUser && normalizeUsername(existingUser.username || '') === cleanUsername) {
+        showToast('Username ini sudah terdaftar. Silakan gunakan username lain.', 'error');
+        return;
+      }
 
-      // 2. Buat dokumen users/{uid} di Firestore (status: pending, role: guru, isApproved: false)
-      await createUserRegistrationInFirestore({
-        uid: cred.user.uid,
+      const authEmailForFirebase = cleanEmail || usernameToSyntheticEmail(cleanUsername);
+      let createdUid: string | undefined;
+
+      try {
+        const cred = await createUserWithEmailAndPassword(auth, authEmailForFirebase, cleanPassword);
+        await updateProfile(cred.user, { displayName: cleanName }).catch(() => {});
+        createdUid = cred.user.uid;
+      } catch (fbRegErr: any) {
+        // Jika Email/Password Auth di Firebase Console belum diaktifkan, lanjut simpan dengan hash aman di Firestore
+        const code = String(fbRegErr?.code || '').toLowerCase();
+        if (code !== 'auth/operation-not-allowed' && code !== 'auth/email-already-in-use') {
+          console.warn('[Register] Firebase Auth optional create note:', fbRegErr?.message || fbRegErr);
+        }
+      }
+
+      const { userDoc, autoActivatedAsFirstAdmin } = await registerUsernameAccountInFirestore({
+        uid: createdUid,
         name: cleanName,
+        username: cleanUsername,
+        password: cleanPassword,
         email: cleanEmail,
-        username: cleanEmail.split('@')[0],
+        authEmail: authEmailForFirebase,
         nip: regNip.trim() || '-',
-        jabatan: regJabatan.trim() || 'Guru Pembimbing BK',
-        role: 'guru',
+        jabatan: regJabatan.trim() || (schoolHasAdmin ? 'Guru Pembimbing BK' : 'Koordinator BK & Administrator Sekolah'),
         allowedClasses: parsedClasses,
         schoolId: targetSchoolId,
         schoolName: targetSchoolName,
         schoolNpsn: cleanNpsn
       });
 
-      // 3. Langsung logout agar user berstatus pending tidak otomatis masuk sesi
-      await signOut(auth);
-
-      setEmail('');
+      setUsername('');
       setPassword('');
       setShowRegisterModal(false);
-      setSuccessNotice('Pendaftaran berhasil! Akun kamu masih menunggu persetujuan Admin. Hubungi Koordinator BK.');
-
       setRegName('');
       setRegNip('');
+      setRegUsername('');
       setRegEmail('');
       setRegPassword('');
       setRegClasses('');
+
+      if (autoActivatedAsFirstAdmin) {
+        await ensureFirebaseAuth();
+        showToast('Akun Administrator pertama berhasil dibuat dan langsung aktif!', 'success');
+        proceedWithUserDoc(userDoc.uid || userDoc.id || '', userDoc, userDoc.email, userDoc.name);
+        return;
+      }
+
+      await signOut(auth).catch(() => {});
+      setSuccessNotice('Pendaftaran berhasil! Akun kamu masih menunggu persetujuan Admin. Hubungi Koordinator BK.');
     } catch (err: any) {
-      showToast(mapFirebaseAuthError(err), 'error');
+      showToast(err?.message || 'Gagal mendaftarkan akun baru.', 'error');
     } finally {
       setAuthRegistrationInProgress(false);
       setIsSubmittingReg(false);
@@ -515,10 +640,10 @@ export default function LoginView({
         <div className="bg-white p-5 sm:p-7 rounded-2xl border border-[#bcc9c6]/50 shadow-xs space-y-4">
           <div className="text-center space-y-1 pb-1">
             <h2 className="text-xl font-extrabold text-[#0b1c30] tracking-tight">
-              Masuk Guru & Petugas BK
+              Masuk Guru &amp; Petugas BK
             </h2>
             <p className="text-xs text-[#3d4947]">
-              Silakan masuk menggunakan email dan kata sandi akun yang telah disetujui Admin.
+              Silakan masuk menggunakan username dan kata sandi akun Anda.
             </p>
           </div>
 
@@ -538,27 +663,30 @@ export default function LoginView({
 
           <form className="space-y-4" onSubmit={handleSubmit} autoComplete="off">
             <div className="space-y-1">
-              <label htmlFor="login-email" className="block text-xs font-bold text-[#0b1c30]">
-                Email Akun
+              <label htmlFor="login-username" className="block text-xs font-bold text-[#0b1c30]">
+                Username
               </label>
               <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400">
-                  <Mail className="h-4 w-4" />
+                  <User className="h-4 w-4" />
                 </div>
                 <input
-                  id="login-email"
-                  name="bk_login_email"
-                  type="email"
+                  id="login-username"
+                  name="bk_login_username"
+                  type="text"
                   required
                   autoComplete="off"
-                  value={email}
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  value={username}
                   onChange={(e) => {
-                    setEmail(e.target.value);
+                    setUsername(e.target.value);
                     setError(null);
                     onClearExternalAuthMessage?.();
                   }}
                   className="block w-full pl-10 pr-3 py-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl text-xs text-[#0b1c30] placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] transition-all"
-                  placeholder="Masukkan alamat email terdaftar"
+                  placeholder="Masukkan username"
                 />
               </div>
             </div>
@@ -646,6 +774,7 @@ export default function LoginView({
               onClick={() => {
                 setRegName('');
                 setRegNip('');
+                setRegUsername('');
                 setRegEmail('');
                 setRegPassword('');
                 setRegClasses('');
@@ -660,7 +789,7 @@ export default function LoginView({
 
           <div className="pt-3 border-t border-gray-100 flex items-center justify-center gap-1.5 text-[10px] text-gray-400">
             <ShieldCheck className="w-3.5 h-3.5 text-[#00685f]" />
-            <span>Akses dilindungi Firebase Authentication &amp; Persetujuan Admin</span>
+            <span>Login aman dengan Username &amp; Persetujuan Admin</span>
           </div>
         </div>
       </main>
@@ -691,7 +820,7 @@ export default function LoginView({
 
             <form onSubmit={handleSendPasswordReset} className="space-y-3">
               <p className="text-xs text-[#3d4947] leading-relaxed">
-                Masukkan email akun terdaftar untuk menerima tautan pengaturan ulang kata sandi, atau hubungi Koordinator BK sekolah Anda.
+                Untuk akun Username biasa, silakan hubungi Koordinator BK / Admin sekolah untuk mengatur ulang kata sandi di menu Pengaturan &gt; Hak Akses. Jika akun terhubung dengan email Firebase, masukkan email di bawah:
               </p>
               <input
                 type="email"
@@ -909,7 +1038,9 @@ export default function LoginView({
                 <div>
                   <h3 className="font-bold text-sm text-[#0b1c30]">Daftar Akun Guru BK Baru</h3>
                   <p className="text-[10px] text-gray-400">
-                    Memerlukan persetujuan Admin sebelum dapat login
+                    {schoolHasAdmin
+                      ? 'Memerlukan persetujuan Admin sebelum dapat login'
+                      : 'Admin pertama untuk sekolah ini langsung aktif'}
                   </p>
                 </div>
               </div>
@@ -921,6 +1052,12 @@ export default function LoginView({
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            {!schoolHasAdmin && (
+              <div className="p-3 bg-[#e6f4f1] border border-[#00685f]/25 rounded-xl text-[11px] text-[#005049] font-semibold">
+                Belum ada Admin aktif di sekolah ini. Pendaftar pertama otomatis aktif sebagai Admin / Koordinator BK.
+              </div>
+            )}
 
             <form onSubmit={handleSaveNewAccount} className="space-y-3" autoComplete="off">
               <div className="space-y-1">
@@ -1007,20 +1144,40 @@ export default function LoginView({
                 </div>
               </div>
 
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-gray-700 block">
-                  Email Aktif <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="email"
-                  name="reg_email"
-                  required
-                  autoComplete="off"
-                  value={regEmail}
-                  onChange={(e) => setRegEmail(e.target.value)}
-                  placeholder="nama@guru.smp.belajar.id"
-                  className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] font-medium text-[#0b1c30]"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-gray-700 block">
+                    Username <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    name="reg_username"
+                    required
+                    autoComplete="off"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    value={regUsername}
+                    onChange={(e) => setRegUsername(e.target.value.replace(/\s+/g, ''))}
+                    placeholder="Contoh: budi_bk"
+                    className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] font-medium text-[#0b1c30]"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-gray-700 block">
+                    Email (Opsional)
+                  </label>
+                  <input
+                    type="email"
+                    name="reg_email"
+                    autoComplete="off"
+                    value={regEmail}
+                    onChange={(e) => setRegEmail(e.target.value)}
+                    placeholder="Opsional"
+                    className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] font-medium text-[#0b1c30]"
+                  />
+                </div>
               </div>
 
               <div className="space-y-1">

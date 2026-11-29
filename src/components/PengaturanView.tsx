@@ -44,6 +44,9 @@ import {
   rejectUserInFirestore,
   deleteUserInFirestore,
   updateUserDocInFirestore,
+  registerUsernameAccountInFirestore,
+  updateUserPasswordHashInFirestore,
+  findUserAccountByUsernameOrEmail,
   formatTanggalPengajuan,
   syncSettingsToPengaturan,
   broadcastRealtimeChange,
@@ -52,6 +55,7 @@ import {
   subscribeCloudCollection,
   UserAccountDoc
 } from '../utils/firestoreSync';
+import { normalizeUsername } from '../utils/passwordAuth';
 import { 
   Save, 
   RotateCcw, 
@@ -197,6 +201,22 @@ export default function PengaturanView({
   });
   const [profileSaved, setProfileSaved] = useState(false);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
+
+  // Modals for Username + Password account management
+  const [passwordTargetUser, setPasswordTargetUser] = useState<{ uid: string; name: string; username?: string } | null>(null);
+  const [newPasswordInput, setNewPasswordInput] = useState('');
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
+  const [isSavingNewPassword, setIsSavingNewPassword] = useState(false);
+
+  const [showAddUserModal, setShowAddUserModal] = useState(false);
+  const [addUserName, setAddUserName] = useState('');
+  const [addUserUsername, setAddUserUsername] = useState('');
+  const [addUserPassword, setAddUserPassword] = useState('');
+  const [addUserRole, setAddUserRole] = useState<'guru' | 'admin'>('guru');
+  const [addUserJabatan, setAddUserJabatan] = useState('Guru Pembimbing BK');
+  const [addUserNip, setAddUserNip] = useState('');
+  const [addUserClasses, setAddUserClasses] = useState('');
+  const [isCreatingUser, setIsCreatingUser] = useState(false);
 
   // Distinct classes detected from student database + standard classes
   const detectedClasses = React.useMemo(() => {
@@ -1564,18 +1584,40 @@ export default function PengaturanView({
 
                 <div>
                   <label className="block text-[11px] font-bold text-gray-700 uppercase tracking-wider mb-1">
-                    Keamanan Kata Sandi (Firebase Auth)
+                    Username &amp; Keamanan Kata Sandi
                   </label>
-                  <button
-                    type="button"
-                    disabled={isSendingResetEmail}
-                    onClick={handleSendMyPasswordReset}
-                    className="w-full py-2.5 px-3 border border-[#00685f]/30 bg-teal-50/70 hover:bg-teal-100 text-[#00685f] rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
-                  >
-                    <Key className="w-3.5 h-3.5" />
-                    <span>{isSendingResetEmail ? 'Mengirim Tautan...' : 'Kirim Email Ubah Kata Sandi'}</span>
-                  </button>
-                  <p className="text-[10px] text-gray-500 mt-1">Kata sandi dikelola aman oleh Firebase Authentication.</p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewPasswordInput('');
+                        setConfirmPasswordInput('');
+                        setPasswordTargetUser({
+                          uid: activeCounselor?.uid || activeCounselor?.id || '',
+                          name: activeCounselor?.name || 'Akun Saya',
+                          username: activeCounselor?.username
+                        });
+                      }}
+                      className="flex-1 py-2.5 px-3 border border-[#00685f]/30 bg-teal-50/70 hover:bg-teal-100 text-[#00685f] rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <Key className="w-3.5 h-3.5" />
+                      <span>Ubah Kata Sandi</span>
+                    </button>
+                    {(profileEmail || activeCounselor?.email || auth.currentUser?.email) && (
+                      <button
+                        type="button"
+                        disabled={isSendingResetEmail}
+                        onClick={handleSendMyPasswordReset}
+                        className="py-2.5 px-3 border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                      >
+                        <Mail className="w-3.5 h-3.5" />
+                        <span>{isSendingResetEmail ? 'Mengirim...' : 'Reset via Email'}</span>
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[10px] text-gray-500 mt-1">
+                    Username aktif: <strong className="font-mono text-[#00685f]">@{activeCounselor?.username || '-'}</strong>
+                  </p>
                 </div>
 
                 {/* Pengaturan Pilihan Kelas & Filter Database */}
@@ -3543,7 +3585,13 @@ export default function PengaturanView({
                                   </span>
                                 </div>
                                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-500">
-                                  <span>Email: <strong className="font-mono text-gray-700">{u.email || '-'}</strong></span>
+                                  <span>Username: <strong className="font-mono text-[#00685f]">@{u.username || '-'}</strong></span>
+                                  {u.email && (
+                                    <>
+                                      <span>•</span>
+                                      <span>Email: <strong className="font-mono text-gray-700">{u.email}</strong></span>
+                                    </>
+                                  )}
                                   <span>•</span>
                                   <span>Jabatan: <strong className="text-[#00685f]">{u.jabatan || 'Guru Pembimbing BK'}</strong></span>
                                   <span>•</span>
@@ -3621,37 +3669,54 @@ export default function PengaturanView({
                                   </span>
                                 </div>
                                 <p className="text-[11px] text-gray-500 font-mono truncate">
-                                  {u.email || '-'} • Disetujui: {formatTanggalPengajuan(u.approvedAt || u.createdAt)}
+                                  @{u.username || '-'}{u.email ? ` • ${u.email}` : ''} • Disetujui: {formatTanggalPengajuan(u.approvedAt || u.createdAt)}
                                 </p>
                               </div>
                             </div>
-                            {!isSelf && (
-                              <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleUserRole({
-                                    id: uid,
+                            <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setNewPasswordInput('');
+                                  setConfirmPasswordInput('');
+                                  setPasswordTargetUser({
                                     uid,
                                     name: u.name || u.displayName || 'Guru BK',
-                                    nip: u.nip || '-',
-                                    role: u.role || 'guru',
-                                    avatar: u.avatar || '',
-                                    allowedClasses: Array.isArray(u.allowedClasses) ? u.allowedClasses : []
-                                  })}
-                                  className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[10px] font-bold cursor-pointer"
-                                >
-                                  {u.role === 'admin' ? 'Jadikan Guru' : 'Jadikan Admin'}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setPendingPermanentDeleteUser(u)}
-                                  className="p-1.5 text-gray-400 hover:text-red-700 hover:bg-red-50 rounded-lg cursor-pointer"
-                                  title="Hapus Akun"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            )}
+                                    username: u.username
+                                  });
+                                }}
+                                className="px-2.5 py-1 bg-teal-50 hover:bg-teal-100 text-[#00685f] rounded-lg text-[10px] font-bold cursor-pointer border border-teal-200/70"
+                              >
+                                Reset Sandi
+                              </button>
+                              {!isSelf && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleUserRole({
+                                      id: uid,
+                                      uid,
+                                      name: u.name || u.displayName || 'Guru BK',
+                                      nip: u.nip || '-',
+                                      role: u.role || 'guru',
+                                      avatar: u.avatar || '',
+                                      allowedClasses: Array.isArray(u.allowedClasses) ? u.allowedClasses : []
+                                    })}
+                                    className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[10px] font-bold cursor-pointer"
+                                  >
+                                    {u.role === 'admin' ? 'Jadikan Guru' : 'Jadikan Admin'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setPendingPermanentDeleteUser(u)}
+                                    className="p-1.5 text-gray-400 hover:text-red-700 hover:bg-red-50 rounded-lg cursor-pointer"
+                                    title="Hapus Akun"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </>
+                              )}
+                            </div>
                           </div>
                         );
                       })}
@@ -3729,19 +3794,40 @@ export default function PengaturanView({
               <div>
                 <h4 className="font-extrabold text-sm text-[#0b1c30]">Daftar Akun Guru BK &amp; Pembimbing</h4>
                 <p className="text-[11px] text-gray-500 font-medium mt-0.5">
-                  Guru baru mendaftar lewat tombol &ldquo;Daftar Akun Guru BK&rdquo; di halaman Login, lalu Admin menyetujui di panel di atas.
+                  Guru baru mendaftar lewat tombol &ldquo;Daftar Guru BK&rdquo; di halaman Login atau ditambahkan langsung oleh Admin.
                 </p>
               </div>
-              {isUserAdmin && allPendingCounselors.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleApproveAllPending}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white text-xs font-bold rounded-xl transition-all shadow-xs cursor-pointer active:scale-97"
-                >
-                  <CheckCheck className="w-3.5 h-3.5" />
-                  <span>Setujui Semua ({allPendingCounselors.length})</span>
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {isUserAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddUserName('');
+                      setAddUserUsername('');
+                      setAddUserPassword('');
+                      setAddUserRole('guru');
+                      setAddUserJabatan('Guru Pembimbing BK');
+                      setAddUserNip('');
+                      setAddUserClasses('');
+                      setShowAddUserModal(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-teal-50 hover:bg-teal-100 text-[#00685f] border border-[#00685f]/30 text-xs font-bold rounded-xl transition-all cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Tambah Akun</span>
+                  </button>
+                )}
+                {isUserAdmin && allPendingCounselors.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleApproveAllPending}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white text-xs font-bold rounded-xl transition-all shadow-xs cursor-pointer active:scale-97"
+                  >
+                    <CheckCheck className="w-3.5 h-3.5" />
+                    <span>Setujui Semua ({allPendingCounselors.length})</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="overflow-x-auto">
@@ -3749,7 +3835,7 @@ export default function PengaturanView({
                 <thead>
                   <tr className="bg-slate-50 border-b border-gray-100 text-[10px] font-bold text-gray-400 uppercase tracking-wider">
                     <th className="py-3 px-5">Nama / Jabatan / NIP</th>
-                    <th className="py-3 px-5">Email &amp; Role</th>
+                    <th className="py-3 px-5">Username &amp; Role</th>
                     <th className="py-3 px-5">Hak Akses Kelas</th>
                     <th className="py-3 px-5 text-center">Status</th>
                     <th className="py-3 px-5 text-right">Aksi</th>
@@ -3802,7 +3888,8 @@ export default function PengaturanView({
                           </div>
                         </td>
                         <td className="py-3.5 px-5 text-[11px]">
-                          <p className="font-mono font-semibold text-[#00685f]">{c.email || '-'}</p>
+                          <p className="font-mono font-bold text-[#00685f]">@{c.username || '-'}</p>
+                          {c.email && <p className="font-mono text-[10px] text-gray-500">{c.email}</p>}
                           <span className={`inline-block mt-1 px-2 py-0.5 text-[9px] font-extrabold rounded-full border uppercase ${
                             isRoleAdmin
                               ? 'bg-purple-50 text-purple-700 border-purple-200'
@@ -4347,6 +4434,258 @@ export default function PengaturanView({
                 Batal Pemulihan
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {passwordTargetUser && (
+        <div className="fixed inset-0 z-[120] bg-[#0b1c30]/60 backdrop-blur-[2px] flex items-center justify-center p-4">
+          <div className="bg-white w-full max-w-sm rounded-2xl border border-[#bcc9c6]/50 shadow-2xl p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+              <div>
+                <h3 className="text-sm font-black text-[#0b1c30]">Atur Kata Sandi</h3>
+                <p className="text-[11px] text-gray-500">
+                  {passwordTargetUser.name} {passwordTargetUser.username ? `(@${passwordTargetUser.username})` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPasswordTargetUser(null)}
+                className="text-gray-400 hover:text-gray-600 p-1 rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (newPasswordInput.length < 6) {
+                  showToast('Kata sandi baru minimal 6 karakter.', 'error');
+                  return;
+                }
+                if (newPasswordInput !== confirmPasswordInput) {
+                  showToast('Konfirmasi kata sandi tidak sama.', 'error');
+                  return;
+                }
+                setIsSavingNewPassword(true);
+                try {
+                  await updateUserPasswordHashInFirestore(passwordTargetUser.uid, newPasswordInput);
+                  showToast(`Kata sandi "${passwordTargetUser.name}" berhasil diperbarui.`, 'success');
+                  setPasswordTargetUser(null);
+                  setNewPasswordInput('');
+                  setConfirmPasswordInput('');
+                } catch (err: any) {
+                  showToast(err?.message || 'Gagal memperbarui kata sandi.', 'error');
+                } finally {
+                  setIsSavingNewPassword(false);
+                }
+              }}
+              className="space-y-3"
+              autoComplete="off"
+            >
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-gray-700 block">Kata Sandi Baru (min. 6 karakter)</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  autoComplete="new-password"
+                  value={newPasswordInput}
+                  onChange={(e) => setNewPasswordInput(e.target.value)}
+                  placeholder="Masukkan kata sandi baru"
+                  className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-gray-700 block">Ulangi Kata Sandi Baru</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  autoComplete="new-password"
+                  value={confirmPasswordInput}
+                  onChange={(e) => setConfirmPasswordInput(e.target.value)}
+                  placeholder="Ketik ulang kata sandi baru"
+                  className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPasswordTargetUser(null)}
+                  className="px-3.5 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-xs font-bold text-gray-700 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingNewPassword}
+                  className="px-4 py-2 rounded-xl bg-[#00685f] hover:bg-[#005049] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {isSavingNewPassword ? 'Menyimpan...' : 'Simpan Kata Sandi'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {showAddUserModal && (
+        <div className="fixed inset-0 z-[120] bg-[#0b1c30]/60 backdrop-blur-[2px] flex items-center justify-center p-4">
+          <div className="bg-white w-full max-w-md rounded-2xl border border-[#bcc9c6]/50 shadow-2xl p-5 space-y-4 max-h-[85vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+              <div>
+                <h3 className="text-sm font-black text-[#0b1c30]">Tambah Akun Guru / Admin BK</h3>
+                <p className="text-[11px] text-gray-500">Buat akun login langsung dengan Username &amp; Kata Sandi</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddUserModal(false)}
+                className="text-gray-400 hover:text-gray-600 p-1 rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const cleanUsername = normalizeUsername(addUserUsername);
+                if (!addUserName.trim() || !cleanUsername || addUserPassword.length < 6) {
+                  showToast('Nama, Username, dan Kata Sandi (min. 6 karakter) wajib diisi.', 'error');
+                  return;
+                }
+                const curSchoolId = config.schoolId ? sanitizeSchoolId(config.schoolId) : getActiveSchoolId();
+                setIsCreatingUser(true);
+                try {
+                  const existing = await findUserAccountByUsernameOrEmail(cleanUsername, curSchoolId);
+                  if (existing && normalizeUsername(existing.username || '') === cleanUsername) {
+                    showToast('Username sudah terdaftar.', 'error');
+                    setIsCreatingUser(false);
+                    return;
+                  }
+                  const parsedClasses = addUserClasses
+                    .split(',')
+                    .map((cl) => cl.trim().toUpperCase())
+                    .filter(Boolean);
+                  await registerUsernameAccountInFirestore({
+                    name: addUserName.trim(),
+                    username: cleanUsername,
+                    password: addUserPassword,
+                    nip: addUserNip.trim() || '-',
+                    jabatan: addUserJabatan.trim() || (addUserRole === 'admin' ? 'Koordinator BK & Administrator' : 'Guru Pembimbing BK'),
+                    allowedClasses: parsedClasses,
+                    schoolId: curSchoolId,
+                    schoolName: config.schoolName || 'Sekolah Terdaftar',
+                    schoolNpsn: config.npsn || '',
+                    forceActiveRole: addUserRole
+                  });
+                  showToast(`Akun "@${cleanUsername}" berhasil dibuat dan langsung aktif.`, 'success');
+                  setShowAddUserModal(false);
+                } catch (err: any) {
+                  showToast(err?.message || 'Gagal menambah akun.', 'error');
+                } finally {
+                  setIsCreatingUser(false);
+                }
+              }}
+              className="space-y-3"
+              autoComplete="off"
+            >
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-gray-700 block">Nama Lengkap &amp; Gelar *</label>
+                <input
+                  type="text"
+                  required
+                  value={addUserName}
+                  onChange={(e) => setAddUserName(e.target.value)}
+                  placeholder="Contoh: Siti Aminah, S.Pd."
+                  className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-gray-700 block">Username *</label>
+                  <input
+                    type="text"
+                    required
+                    autoComplete="off"
+                    value={addUserUsername}
+                    onChange={(e) => setAddUserUsername(e.target.value.replace(/\s+/g, ''))}
+                    placeholder="Contoh: siti_bk"
+                    className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-gray-700 block">Kata Sandi *</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    autoComplete="new-password"
+                    value={addUserPassword}
+                    onChange={(e) => setAddUserPassword(e.target.value)}
+                    placeholder="Minimal 6 karakter"
+                    className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-gray-700 block">Role</label>
+                  <select
+                    value={addUserRole}
+                    onChange={(e) => setAddUserRole(e.target.value as 'guru' | 'admin')}
+                    className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl"
+                  >
+                    <option value="guru">Guru BK</option>
+                    <option value="admin">Admin / Koordinator BK</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-gray-700 block">NIP (Opsional)</label>
+                  <input
+                    type="text"
+                    value={addUserNip}
+                    onChange={(e) => setAddUserNip(e.target.value)}
+                    placeholder="NIP"
+                    className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl"
+                  />
+                </div>
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-gray-700 block">Jabatan</label>
+                <input
+                  type="text"
+                  value={addUserJabatan}
+                  onChange={(e) => setAddUserJabatan(e.target.value)}
+                  className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-gray-700 block">Kelas Binaan (Opsional)</label>
+                <input
+                  type="text"
+                  value={addUserClasses}
+                  onChange={(e) => setAddUserClasses(e.target.value)}
+                  placeholder="Contoh: 7A, 7B (kosongkan jika semua kelas)"
+                  className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddUserModal(false)}
+                  className="px-3.5 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-xs font-bold text-gray-700 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isCreatingUser}
+                  className="px-4 py-2 rounded-xl bg-[#00685f] hover:bg-[#005049] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {isCreatingUser ? 'Menyimpan...' : 'Simpan Akun'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

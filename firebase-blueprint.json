@@ -34,6 +34,8 @@
         "email": { "type": "string" },
         "phone": { "type": "string" },
         "username": { "type": "string" },
+        "passwordHash": { "type": "string" },
+        "passwordSalt": { "type": "string" },
         "allowedClasses": { "type": "array" },
         "status": { "type": "string" },
         "isApproved": { "type": "boolean" },
@@ -43,7 +45,7 @@
         "createdAt": { "type": "string" },
         "approvedAt": { "type": "string" }
       },
-      "required": ["uid", "email", "role", "status", "isApproved", "schoolId", "schoolName"]
+      "required": ["uid", "username", "role", "status", "isApproved", "schoolId", "schoolName"]
     },
     "students": {
       "title": "Data Siswa",
