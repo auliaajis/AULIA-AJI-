@@ -27,29 +27,19 @@ import {
   X,
 } from 'lucide-react';
 import { showToast } from '../utils/toast';
-
-// === DAFTAR SEKOLAH UNTUK LINK PER SEKOLAH ===
-// Link: /catatan/smpn-2-susukan , /catatan/smpn-1-susukan
-// Tambah sekolah baru tinggal tambah 1 baris di sini
 export const SCHOOLS_BY_SLUG: Record<string, { id: string; name: string }> = {
   'smpn-2-susukan': { id: 'sch_20320123', name: 'SMP N 2 Susukan' },
   'smpn-1-susukan': { id: 'sch_20320124', name: 'SMP N 1 Susukan' },
 };
-
 export function getSchoolFromSlug(slug?: string) {
-  if (!slug) return SCHOOLS_BY_SLUG['smpn-2-susukan'];
-  return SCHOOLS_BY_SLUG[slug.toLowerCase()] || SCHOOLS_BY_SLUG['smpn-2-susukan'];
+  return SCHOOLS_BY_SLUG[(slug || '').toLowerCase()] || SCHOOLS_BY_SLUG['smpn-2-susukan'];
 }
-
-function getSlugFromUrl(): string {
-  try {
-    const parts = window.location.pathname.split('/').filter(Boolean);
-    // /catatan/smpn-2-susukan -> ambil bagian terakhir
-    if (parts.length >= 2 && parts[0] === 'catatan') return parts[1];
-    if (parts.length >= 1 && parts[0] !== 'catatan') return parts[0];
-  } catch {}
+function getSlugFromUrl() {
+  const p = window.location.pathname.split('/').filter(Boolean);
+  if (p[0] === 'catatan' && p[1]) return p[1];
   return 'smpn-2-susukan';
 }
+
 
 interface PiketTeacherOption {
   id: string;
