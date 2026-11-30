@@ -3028,6 +3028,29 @@ export async function initRealtimeFirestoreSync(): Promise<void> {
               hardRemovedFromServer.delete(itemId);
             }
             let normalizedItem: any = isLegacy ? { ...item, isLegacyUnmigrated: true } : { ...item };
+            if (colName === 'students') {
+              const resolvedName = String(normalizedItem.name || normalizedItem.nama || '').trim();
+              const resolvedClass = String(normalizedItem.class || normalizedItem.kelas || '').trim();
+              const initials =
+                normalizedItem.initials ||
+                (resolvedName
+                  .split(/\s+/)
+                  .filter(Boolean)
+                  .slice(0, 2)
+                  .map((w: string) => w[0])
+                  .join('')
+                  .toUpperCase() || 'S');
+              normalizedItem = {
+                ...normalizedItem,
+                name: resolvedName,
+                class: resolvedClass,
+                nis: String(normalizedItem.nis ?? '').trim(),
+                gender: normalizedItem.gender === 'P' ? 'P' : 'L',
+                violationPoints: Number(normalizedItem.violationPoints) || 0,
+                bkServicesCount: Number(normalizedItem.bkServicesCount) || 0,
+                initials,
+              };
+            }
             if (colName === 'violations' && normalizedItem.migratedAt === undefined) {
               normalizedItem.migratedAt = null;
             }
@@ -3448,7 +3471,30 @@ export async function forceFullCloudSync(): Promise<void> {
             }
             if (!deletedSet.has(rid) && !isDummyRecord(item, localKeys[0]) && matchesSchoolOrLegacy(item, currentSchoolId)) {
               const isLegacy = isLegacyUnassignedRecord(item);
-              const normalizedItem: any = isLegacy ? { ...item, isLegacyUnmigrated: true } : { ...item };
+              let normalizedItem: any = isLegacy ? { ...item, isLegacyUnmigrated: true } : { ...item };
+              if (colName === 'students') {
+                const resolvedName = String(normalizedItem.name || normalizedItem.nama || '').trim();
+                const resolvedClass = String(normalizedItem.class || normalizedItem.kelas || '').trim();
+                const initials =
+                  normalizedItem.initials ||
+                  (resolvedName
+                    .split(/\s+/)
+                    .filter(Boolean)
+                    .slice(0, 2)
+                    .map((w: string) => w[0])
+                    .join('')
+                    .toUpperCase() || 'S');
+                normalizedItem = {
+                  ...normalizedItem,
+                  name: resolvedName,
+                  class: resolvedClass,
+                  nis: String(normalizedItem.nis ?? '').trim(),
+                  gender: normalizedItem.gender === 'P' ? 'P' : 'L',
+                  violationPoints: Number(normalizedItem.violationPoints) || 0,
+                  bkServicesCount: Number(normalizedItem.bkServicesCount) || 0,
+                  initials,
+                };
+              }
               if (colName === 'violations' && normalizedItem.migratedAt === undefined) {
                 normalizedItem.migratedAt = null;
               }
@@ -3612,7 +3658,31 @@ export async function clearLocalCacheAndReloadFromCloud(): Promise<{
             if (!item || !item.id || item.isDeleted === true) return;
             if (!isDummyRecord(item, localKeys[0]) && matchesSchoolOrLegacy(item, currentSchoolId)) {
               const isLegacy = isLegacyUnassignedRecord(item);
-              docMap.set(String(item.id), isLegacy ? { ...item, isLegacyUnmigrated: true } : item);
+              let normalizedItem: any = isLegacy ? { ...item, isLegacyUnmigrated: true } : { ...item };
+              if (colName === 'students') {
+                const resolvedName = String(normalizedItem.name || normalizedItem.nama || '').trim();
+                const resolvedClass = String(normalizedItem.class || normalizedItem.kelas || '').trim();
+                const initials =
+                  normalizedItem.initials ||
+                  (resolvedName
+                    .split(/\s+/)
+                    .filter(Boolean)
+                    .slice(0, 2)
+                    .map((w: string) => w[0])
+                    .join('')
+                    .toUpperCase() || 'S');
+                normalizedItem = {
+                  ...normalizedItem,
+                  name: resolvedName,
+                  class: resolvedClass,
+                  nis: String(normalizedItem.nis ?? '').trim(),
+                  gender: normalizedItem.gender === 'P' ? 'P' : 'L',
+                  violationPoints: Number(normalizedItem.violationPoints) || 0,
+                  bkServicesCount: Number(normalizedItem.bkServicesCount) || 0,
+                  initials,
+                };
+              }
+              docMap.set(String(item.id), normalizedItem);
             }
           });
         };

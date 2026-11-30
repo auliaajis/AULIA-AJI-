@@ -54,12 +54,16 @@
       "properties": {
         "id": { "type": "string" },
         "name": { "type": "string" },
+        "nama": { "type": "string" },
         "nis": { "type": "string" },
         "class": { "type": "string" },
+        "kelas": { "type": "string" },
         "gender": { "type": "string" },
         "violationPoints": { "type": "number" },
         "schoolId": { "type": "string" },
-        "schoolName": { "type": "string" }
+        "schoolName": { "type": "string" },
+        "source": { "type": "string" },
+        "createdAt": { "type": "string" }
       },
       "required": ["schoolId", "schoolName"]
     },

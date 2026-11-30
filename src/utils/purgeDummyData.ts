@@ -54,10 +54,11 @@ export function isLegacyMockTemplateStudent(item: any): boolean {
 export function isDummyStudent(item: any): boolean {
   if (!item || typeof item !== 'object') return false;
   if (item.__isExplicitPurgeableDummy === true) return true;
+  if (item.source === 'csv_import') return false;
   if (isLegacyMockTemplateStudent(item)) return true;
 
   const id = String(item.id || '').trim();
-  const name = String(item.name || '').toLowerCase().trim();
+  const name = String(item.name || item.nama || '').toLowerCase().trim();
   // Jangan pernah menganggap data buatan pengguna (ID berawalan s-) sebagai dummy template hanya karena nama
   if (
     !id.startsWith('s-') &&

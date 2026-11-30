@@ -84,6 +84,7 @@ import {
   setCurrentAuthCounselorProfile,
   isAuthRegistrationInProgress,
   updateUserDocInFirestore,
+  ensureFirebaseAuth,
   UserAccountDoc
 } from './utils/firestoreSync';
 import { firebaseConfig, auth } from './firebase';
@@ -295,6 +296,9 @@ function AuthenticatedBkApp() {
     setAuthChecked(true);
 
     try {
+      if (!auth.currentUser) {
+        await ensureFirebaseAuth();
+      }
       await ensureSchoolDocumentExists(finalSchoolId, finalizedCounselor);
 
       const loadedCounselors = loadSchoolData<Counselor[]>('bk_counselors', [], finalSchoolId);
@@ -1251,6 +1255,15 @@ function AuthenticatedBkApp() {
     setStudents((prev) => [added, ...prev.filter((s) => s.id !== added.id)]);
     saveToFirestore('bk_students', added, currentSchoolId);
     showToast(`✅ Data siswa "${added.name}" berhasil disimpan!`, 'success');
+  };
+
+  const handleStudentsImported = (importedList: Student[]) => {
+    if (!Array.isArray(importedList) || importedList.length === 0) return;
+    setStudents((prev) => {
+      const existingIds = new Set(prev.map((s) => s.id));
+      const newItems = importedList.filter((s) => s && s.id && !existingIds.has(s.id));
+      return [...newItems, ...prev];
+    });
   };
 
   // State trigger: Update student profile
@@ -2788,6 +2801,7 @@ function AuthenticatedBkApp() {
             onUpdateAchievement={handleUpdateAchievement}
             activeCounselor={activeCounselor}
             onAddStudent={handleAddStudent}
+            onStudentsImported={handleStudentsImported}
             onUpdateStudent={handleUpdateStudent}
             onDeleteStudent={(id) => handleDeleteStudent(id, true)}
             onClearAllStudents={handleClearAllStudents}

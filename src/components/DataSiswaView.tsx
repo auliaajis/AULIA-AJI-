@@ -28,7 +28,9 @@ import {
   Calendar,
   BookOpen,
   SlidersHorizontal,
-  History
+  History,
+  Upload,
+  FileSpreadsheet
 } from 'lucide-react';
 import { downloadViolationPDF, downloadServicePDF, downloadStudentRecapPDF, getSchoolConfig, finalizeAndSavePdf } from '../utils/pdfGenerator';
 import { APPRECIATION_TEMPLATES, AppreciationCategory, AppreciationOption } from '../data/appreciationTemplates';
@@ -46,6 +48,15 @@ import { showToast } from '../utils/toast';
 import { isValidDeleteId } from '../utils/safeDelete';
 import { formatCardDateTime, formatCardDate, formatCardTime } from '../utils/dateFormatter';
 import { getCloudCollectionData, subscribeCloudCollection } from '../utils/firestoreSync';
+import { auth } from '../firebase';
+import {
+  parseStudentCsvContent,
+  importParsedStudentRowsToFirestore,
+  downloadStudentCsvTemplate,
+  CsvParseResult,
+  CsvImportResult,
+  NOT_LOGGED_IN_BK_MESSAGE,
+} from '../utils/studentCsvImport';
 
 interface DataSiswaViewProps {
   students: Student[];
@@ -61,6 +72,7 @@ interface DataSiswaViewProps {
   onUpdateAchievement?: (updated: any) => void;
   activeCounselor: Counselor;
   onAddStudent: (student: Omit<Student, 'id' | 'initials'>) => void;
+  onStudentsImported?: (importedStudents: Student[]) => void;
   onUpdateStudent?: (student: Student) => void;
   onDeleteStudent: (id: string) => void;
   onClearAllStudents?: () => void;
@@ -85,6 +97,7 @@ export default function DataSiswaView({
   onUpdateAchievement,
   activeCounselor,
   onAddStudent,
+  onStudentsImported,
   onUpdateStudent,
   onDeleteStudent,
   onClearAllStudents,
@@ -103,8 +116,109 @@ export default function DataSiswaView({
 
   // Modals state
   const [showAddModal, setShowAddModal] = useState(false);
+  const [showImportCsvModal, setShowImportCsvModal] = useState(false);
+  const [csvFileName, setCsvFileName] = useState('');
+  const [csvParsed, setCsvParsed] = useState<CsvParseResult | null>(null);
+  const [csvError, setCsvError] = useState<string | null>(null);
+  const [isImportingCsv, setIsImportingCsv] = useState(false);
+  const [csvProgress, setCsvProgress] = useState<{ processed: number; total: number }>({ processed: 0, total: 0 });
+  const [csvImportResult, setCsvImportResult] = useState<CsvImportResult | null>(null);
+  const [showFailedCsvModal, setShowFailedCsvModal] = useState(false);
   const [selectedDetailStudent, setSelectedDetailStudent] = useState<Student | null>(null);
   const [confirmDeleteStudentId, setConfirmDeleteStudentId] = useState<string | null>(null);
+
+  const resetCsvImportState = () => {
+    setCsvFileName('');
+    setCsvParsed(null);
+    setCsvError(null);
+    setIsImportingCsv(false);
+    setCsvProgress({ processed: 0, total: 0 });
+    setCsvImportResult(null);
+    setShowFailedCsvModal(false);
+  };
+
+  const handleCsvFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setCsvFileName(file.name);
+    setCsvError(null);
+    setCsvImportResult(null);
+    setShowFailedCsvModal(false);
+
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const content = String(ev.target?.result || '');
+      const parsed = parseStudentCsvContent(content);
+      if (!parsed.ok) {
+        setCsvParsed(null);
+        setCsvError(parsed.error || 'Header CSV tidak dikenali, pakai: nama,kelas,nis');
+        showToast(parsed.error || 'Header CSV tidak dikenali, pakai: nama,kelas,nis', 'error');
+        return;
+      }
+      if (parsed.rows.length === 0) {
+        setCsvParsed(null);
+        setCsvError('File CSV tidak berisi baris data siswa.');
+        showToast('File CSV tidak berisi baris data siswa.', 'error');
+        return;
+      }
+      setCsvParsed(parsed);
+    };
+    reader.onerror = () => {
+      setCsvParsed(null);
+      setCsvError('Gagal membaca file CSV.');
+      showToast('Gagal membaca file CSV.', 'error');
+    };
+    reader.readAsText(file);
+  };
+
+  const handleStartCsvImport = async () => {
+    if (!auth.currentUser) {
+      setCsvError(NOT_LOGGED_IN_BK_MESSAGE);
+      showToast(NOT_LOGGED_IN_BK_MESSAGE, 'error');
+      return;
+    }
+    if (!csvParsed || !csvParsed.ok || csvParsed.rows.length === 0) {
+      setCsvError('Pilih file CSV siswa yang valid terlebih dahulu.');
+      return;
+    }
+
+    setCsvError(null);
+    setCsvImportResult(null);
+    setShowFailedCsvModal(false);
+    setIsImportingCsv(true);
+    setCsvProgress({ processed: 0, total: csvParsed.rows.length });
+
+    try {
+      const res = await importParsedStudentRowsToFirestore({
+        rows: csvParsed.rows,
+        schoolId: activeCounselor?.schoolId,
+        schoolName: activeCounselor?.schoolName,
+        onProgress: (processed, total) => setCsvProgress({ processed, total }),
+      });
+
+      if (res.abortedReason) {
+        setCsvError(res.abortedReason);
+        showToast(res.abortedReason, 'error');
+        return;
+      }
+
+      setCsvImportResult(res);
+      if (res.importedStudents.length > 0 && onStudentsImported) {
+        onStudentsImported(res.importedStudents);
+      }
+
+      const summary = `Berhasil: ${res.successCount}, Gagal: ${res.failCount}`;
+      showToast(summary, res.failCount > 0 ? 'warning' : 'success');
+    } catch (err: any) {
+      const msg = err?.message || 'Gagal mengimpor data CSV.';
+      setCsvError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setIsImportingCsv(false);
+    }
+  };
 
   const handleDownloadCSV = () => {
     const csvRows: string[][] = [];
@@ -2068,6 +2182,18 @@ export default function DataSiswaView({
             <UserPlus className="w-3.5 h-3.5" />
             <span>Tambah Siswa</span>
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              resetCsvImportState();
+              setShowImportCsvModal(true);
+            }}
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-extrabold transition-all shadow-2xs cursor-pointer"
+            title="Import banyak siswa sekaligus dari file CSV"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span>Import CSV</span>
+          </button>
           {onNavigateToTab && (
             <button
               type="button"
@@ -3438,6 +3564,175 @@ export default function DataSiswaView({
                 className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
               >
                 Ya, Hapus 1 Ini Saja
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Import CSV Siswa */}
+      {showImportCsvModal && (
+        <div className="fixed inset-0 z-[115] bg-[#0b1c30]/60 backdrop-blur-[2px] flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-lg border border-[#bcc9c6]/50 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="p-5 border-b border-gray-100 flex items-center justify-between bg-[#f8faf9]">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[#e6f4f1] text-[#00685f] flex items-center justify-center">
+                  <FileSpreadsheet className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-[#0b1c30]">Import Siswa dari CSV</h3>
+                  <p className="text-[11px] font-semibold text-[#3d4947]">
+                    Simpan langsung ke database Firebase sekolah aktif
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isImportingCsv}
+                onClick={() => setShowImportCsvModal(false)}
+                className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-xl cursor-pointer disabled:opacity-40"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 overflow-y-auto text-xs">
+              <div className="p-3.5 rounded-xl bg-[#f8faf9] border border-[#bcc9c6]/50 flex items-center justify-between gap-3">
+                <div>
+                  <p className="font-bold text-[#0b1c30]">Format Kolom Header Wajib:</p>
+                  <p className="text-[11px] font-mono text-[#00685f] font-bold mt-0.5">nama,kelas,nis</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={downloadStudentCsvTemplate}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#bcc9c6]/70 hover:bg-gray-50 text-[#00685f] font-bold text-[11px] cursor-pointer shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Unduh Template</span>
+                </button>
+              </div>
+
+              <label className="flex flex-col items-center justify-center gap-2 p-5 border-2 border-dashed border-[#bcc9c6] hover:border-[#00685f] rounded-2xl bg-[#f8faf9] cursor-pointer transition-colors">
+                <Upload className="w-6 h-6 text-[#00685f]" />
+                <span className="font-bold text-[#0b1c30]">
+                  {csvFileName ? `File dipilih: ${csvFileName}` : 'Pilih File CSV Siswa (.csv)'}
+                </span>
+                <span className="text-[11px] text-[#3d4947]">
+                  Mendukung header: nama / Nama / NAMA, kelas / Kelas, nis / NIS
+                </span>
+                <input
+                  type="file"
+                  accept=".csv,text/csv"
+                  disabled={isImportingCsv}
+                  onChange={handleCsvFileChange}
+                  className="hidden"
+                />
+              </label>
+
+              {csvError && (
+                <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-800 font-semibold flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                  <span>{csvError}</span>
+                </div>
+              )}
+
+              {csvParsed && csvParsed.ok && !csvImportResult && (
+                <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 space-y-1.5">
+                  <div className="flex items-center justify-between font-bold">
+                    <span>Siap diimpor: {csvParsed.rows.length} baris siswa</span>
+                    <span className="text-[11px] font-mono text-emerald-700">
+                      Header: {csvParsed.headers.join(', ')}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-emerald-800">
+                    Preview 3 baris pertama:{' '}
+                    {csvParsed.rows
+                      .slice(0, 3)
+                      .map((r) => `${r.nama || '(kosong)'} (${r.kelas || '-'})`)
+                      .join(', ')}
+                  </p>
+                </div>
+              )}
+
+              {isImportingCsv && (
+                <div className="p-3.5 rounded-xl bg-teal-50 border border-teal-200 space-y-2">
+                  <div className="flex items-center justify-between font-bold text-[#00685f]">
+                    <span>Menyimpan ke Firestore...</span>
+                    <span>
+                      {csvProgress.processed} / {csvProgress.total}
+                    </span>
+                  </div>
+                  <div className="w-full h-2 bg-teal-100 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-[#00685f] transition-all duration-150"
+                      style={{
+                        width: `${csvProgress.total > 0 ? Math.round((csvProgress.processed / csvProgress.total) * 100) : 0}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {csvImportResult && (
+                <div
+                  className={`p-4 rounded-xl border space-y-3 ${
+                    csvImportResult.failCount > 0
+                      ? 'bg-amber-50 border-amber-200 text-amber-950'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 font-extrabold text-sm">
+                      <CheckCircle2
+                        className={`w-4 h-4 ${csvImportResult.failCount > 0 ? 'text-amber-600' : 'text-emerald-600'}`}
+                      />
+                      <span>
+                        Berhasil: {csvImportResult.successCount}, Gagal: {csvImportResult.failCount}
+                      </span>
+                    </div>
+                    {csvImportResult.failCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowFailedCsvModal((prev) => !prev)}
+                        className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] cursor-pointer"
+                      >
+                        Lihat yang gagal
+                      </button>
+                    )}
+                  </div>
+
+                  {showFailedCsvModal && csvImportResult.failedRows.length > 0 && (
+                    <div className="bg-white rounded-xl border border-amber-200 max-h-48 overflow-y-auto divide-y divide-gray-100">
+                      {csvImportResult.failedRows.map((f, idx) => (
+                        <div key={`${f.rowNumber}-${idx}`} className="p-2.5 text-[11px] space-y-0.5">
+                          <div className="font-bold text-[#0b1c30]">
+                            Baris {f.rowNumber}: {f.nama} ({f.kelas}) • NIS: {f.nis}
+                          </div>
+                          <div className="text-red-600 font-semibold">{f.error}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="p-4 border-t border-gray-100 bg-[#f8faf9] flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={isImportingCsv}
+                onClick={() => setShowImportCsvModal(false)}
+                className="px-4 py-2 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-[#0b1c30] font-bold text-xs cursor-pointer disabled:opacity-50"
+              >
+                Tutup
+              </button>
+              <button
+                type="button"
+                disabled={isImportingCsv || !csvParsed || !csvParsed.ok}
+                onClick={handleStartCsvImport}
+                className="px-4 py-2 rounded-xl bg-[#00685f] hover:bg-[#005049] disabled:opacity-40 text-white font-bold text-xs cursor-pointer"
+              >
+                {isImportingCsv ? 'Mengimpor...' : 'Mulai Import'}
               </button>
             </div>
           </div>

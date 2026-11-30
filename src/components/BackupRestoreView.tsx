@@ -77,6 +77,13 @@ import {
 } from '../utils/schoolIdentityMigration';
 import { getDeletedIds } from '../utils/deletionTracker';
 import { isDummyStudent, purgeDummyStudents } from '../utils/purgeDummyData';
+import { auth } from '../firebase';
+import {
+  parseStudentCsvContent,
+  importParsedStudentRowsToFirestore,
+  CsvImportResult,
+  NOT_LOGGED_IN_BK_MESSAGE,
+} from '../utils/studentCsvImport';
 
 interface BackupRestoreViewProps {
   activeCounselor?: Counselor | null;
@@ -141,6 +148,11 @@ export default function BackupRestoreView({
   const [showWipeConfirmBox, setShowWipeConfirmBox] = useState(false);
   const [confirmWipeInput, setConfirmWipeInput] = useState('');
   const [importText, setImportText] = useState('');
+  const [importHeaderError, setImportHeaderError] = useState<string | null>(null);
+  const [isImportingStudents, setIsImportingStudents] = useState(false);
+  const [importStudentsProgress, setImportStudentsProgress] = useState<{ processed: number; total: number }>({ processed: 0, total: 0 });
+  const [importStudentsResult, setImportStudentsResult] = useState<CsvImportResult | null>(null);
+  const [showFailedImportRows, setShowFailedImportRows] = useState(false);
 
   // Browser Cache Scanner & Trash
   const [backupScanResults, setBackupScanResults] = useState<
@@ -716,19 +728,41 @@ export default function BackupRestoreView({
 
   const parsedImportStudents = useMemo(() => {
     if (!importText.trim()) return [];
-    const lines = importText.split(/\r?\n/);
-    const result: Array<{ nis: string; name: string; class: string; gender: 'L' | 'P'; error?: string }> = [];
-    let autoNisCounter = 26000001 + Math.floor(Math.random() * 10000);
+    const cleaned = importText.replace(/^\uFEFF/, '');
+    const lines = cleaned.split(/\r?\n/);
 
+    // Cek apakah baris pertama adalah header CSV standar `nama,kelas,nis` atau header tidak dikenal
+    const firstNonEmpty = lines.find((l) => l.trim().length > 0)?.trim() || '';
+    const firstCols = firstNonEmpty
+      .split(firstNonEmpty.includes(';') ? ';' : firstNonEmpty.includes('\t') ? '\t' : ',')
+      .map((c) => c.trim().toLowerCase())
+      .filter((c, idx, arr) => !(idx === arr.length - 1 && c === ''));
+
+    const looksLikeStandardHeader =
+      firstCols.some((c) => c === 'nama' || c === 'kelas' || c === 'nis');
+
+    if (looksLikeStandardHeader) {
+      const parsedCsv = parseStudentCsvContent(cleaned);
+      if (!parsedCsv.ok) {
+        return [{ rowNumber: 1, rawLine: firstNonEmpty, nis: '', name: '', class: '', gender: 'L' as const, headerError: parsedCsv.error || 'Header CSV tidak dikenali, pakai: nama,kelas,nis' }];
+      }
+      return parsedCsv.rows.map((r) => ({
+        rowNumber: r.rowNumber,
+        rawLine: r.rawLine,
+        nis: r.nis,
+        name: r.nama,
+        class: r.kelas,
+        gender: 'L' as const,
+        error: r.parseError,
+      }));
+    }
+
+    const result: Array<{ rowNumber: number; rawLine: string; nis: string; name: string; class: string; gender: 'L' | 'P'; error?: string; headerError?: string }> = [];
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i].trim();
       if (!line) continue;
       const lineLower = line.toLowerCase();
-      if (
-        (lineLower.includes('nis') && lineLower.includes('nama')) ||
-        lineLower.includes('nama siswa') ||
-        lineLower.includes('nama,kelas')
-      ) {
+      if (lineLower.includes('nis') && (lineLower.includes('nama') || lineLower.includes('siswa'))) {
         continue;
       }
 
@@ -743,16 +777,15 @@ export default function BackupRestoreView({
 
       let nis = '';
       let name = '';
-      let rawClass = '7A';
+      let rawClass = '';
       let rawGender = 'L';
 
       if (cols.length === 1) {
         name = cols[0];
-        nis = String(autoNisCounter++);
       } else {
         const isFirstColNis = /^\d+$/.test(cols[0]) && cols[0].length >= 3;
         const rest = isFirstColNis ? cols.slice(1) : [...cols];
-        nis = isFirstColNis ? cols[0] : String(autoNisCounter++);
+        nis = isFirstColNis ? cols[0] : '';
 
         const lastToken = rest[rest.length - 1]?.toUpperCase() || '';
         if (lastToken === 'L' || lastToken === 'P' || lastToken.includes('PEREMPUAN') || lastToken.includes('LAKI')) {
@@ -767,18 +800,26 @@ export default function BackupRestoreView({
         name = rest.join(' ');
       }
 
-      const cleanClass = rawClass.trim() || '7A';
-      if (!name.trim()) {
-        result.push({ nis, name: '', class: cleanClass, gender: 'L', error: 'Nama kosong' });
-        continue;
-      }
+      const cleanClass = rawClass.trim().toUpperCase();
+      let rowError: string | undefined;
+      if (!name.trim()) rowError = 'Nama kosong';
+      else if (!cleanClass) rowError = 'Kelas kosong';
+
       const gLower = rawGender.toLowerCase();
       const gender: 'L' | 'P' =
         gLower === 'p' || gLower.includes('perempuan') || gLower.includes('female') || gLower === 'w' || gLower === 'wanita'
           ? 'P'
           : 'L';
 
-      result.push({ nis, name: name.trim(), class: cleanClass, gender });
+      result.push({
+        rowNumber: i + 1,
+        rawLine: line,
+        nis,
+        name: name.trim(),
+        class: cleanClass,
+        gender,
+        error: rowError,
+      });
     }
     return result;
   }, [importText]);
@@ -800,31 +841,72 @@ export default function BackupRestoreView({
     if (onDataRestored) onDataRestored();
   };
 
-  const handleEmergencyImportSubmit = (e: React.FormEvent) => {
+  const handleEmergencyImportSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!onAddStudent) {
-      showToast('Fitur tambah siswa belum terhubung.', 'error');
+    setImportHeaderError(null);
+    setImportStudentsResult(null);
+    setShowFailedImportRows(false);
+
+    if (!auth.currentUser) {
+      setImportHeaderError(NOT_LOGGED_IN_BK_MESSAGE);
+      showToast(NOT_LOGGED_IN_BK_MESSAGE, 'error');
       return;
     }
-    const valid = parsedImportStudents.filter((s) => !s.error);
-    if (valid.length === 0) {
-      showToast('Tidak ada data siswa valid untuk diimpor.', 'error');
+
+    const headerErrItem = parsedImportStudents.find((s: any) => s.headerError);
+    if (headerErrItem) {
+      const errTxt = (headerErrItem as any).headerError || 'Header CSV tidak dikenali, pakai: nama,kelas,nis';
+      setImportHeaderError(errTxt);
+      showToast(errTxt, 'error');
       return;
     }
-    valid.forEach((st) => {
-      onAddStudent({
-        nis: st.nis,
-        name: st.name,
-        class: st.class,
-        gender: st.gender,
-        violationPoints: 0,
-        bkServicesCount: 0,
+
+    if (parsedImportStudents.length === 0) {
+      showToast('Tidak ada data siswa untuk diimpor.', 'error');
+      return;
+    }
+
+    setIsImportingStudents(true);
+    setImportStudentsProgress({ processed: 0, total: parsedImportStudents.length });
+    try {
+      const res = await importParsedStudentRowsToFirestore({
+        rows: parsedImportStudents.map((s) => ({
+          rowNumber: s.rowNumber,
+          rawLine: s.rawLine,
+          nama: s.name,
+          kelas: s.class,
+          nis: s.nis,
+          gender: s.gender,
+          parseError: s.error,
+        })),
+        schoolId: activeCounselor?.schoolId || schoolId,
+        schoolName: activeCounselor?.schoolName || schoolConfig.schoolName,
+        onProgress: (processed, total) => setImportStudentsProgress({ processed, total }),
       });
-    });
-    const msg = `Berhasil mengimpor ${valid.length} siswa ke database.`;
-    setRepairStatusMsg(msg);
-    showToast(msg, 'success');
-    setImportText('');
+
+      if (res.abortedReason) {
+        setImportHeaderError(res.abortedReason);
+        showToast(res.abortedReason, 'error');
+        return;
+      }
+
+      setImportStudentsResult(res);
+      const msg = `Berhasil: ${res.successCount}, Gagal: ${res.failCount}`;
+      setRepairStatusMsg(msg);
+      showToast(msg, res.failCount > 0 ? 'warning' : 'success');
+      if (res.failCount === 0) {
+        setImportText('');
+      }
+      if (res.importedStudents.length > 0 && onDataRestored) {
+        onDataRestored();
+      }
+    } catch (err: any) {
+      const msg = err?.message || 'Gagal mengimpor siswa ke Firestore.';
+      setImportHeaderError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setIsImportingStudents(false);
+    }
   };
 
   // --- TAB 3 HANDLERS (AUDIT IDENTITAS SEKOLAH) ---
@@ -1817,7 +1899,7 @@ export default function BackupRestoreView({
                 <FileSpreadsheet className="w-5 h-5 text-[#00685f]" />
                 <div>
                   <h3 className="text-sm font-extrabold text-[#0b1c30]">Impor Siswa (Excel / CSV)</h3>
-                  <p className="text-[11px] text-[#3d4947]">Format: NISN, Nama Siswa, Kelas, Gender (L/P)</p>
+                  <p className="text-[11px] text-[#3d4947]">Header CSV: nama,kelas,nis (atau NISN, Nama, Kelas, L/P)</p>
                 </div>
               </div>
 
@@ -1827,14 +1909,25 @@ export default function BackupRestoreView({
                 <input
                   type="file"
                   accept=".csv,.txt"
+                  disabled={isImportingStudents}
                   className="hidden"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
+                    e.target.value = '';
                     if (!file) return;
+                    setImportHeaderError(null);
+                    setImportStudentsResult(null);
+                    setShowFailedImportRows(false);
                     const reader = new FileReader();
                     reader.onload = (ev) => {
-                      const txt = ev.target?.result as string;
-                      if (txt) setImportText(txt);
+                      const txt = String(ev.target?.result || '');
+                      setImportText(txt);
+                      if (file.name.toLowerCase().endsWith('.csv')) {
+                        const parsed = parseStudentCsvContent(txt);
+                        if (!parsed.ok) {
+                          setImportHeaderError(parsed.error || 'Header CSV tidak dikenali, pakai: nama,kelas,nis');
+                        }
+                      }
                     };
                     reader.readAsText(file);
                   }}
@@ -1843,25 +1936,69 @@ export default function BackupRestoreView({
 
               <textarea
                 value={importText}
-                onChange={(e) => setImportText(e.target.value)}
+                onChange={(e) => {
+                  setImportText(e.target.value);
+                  setImportHeaderError(null);
+                }}
                 rows={4}
-                placeholder="Tempel baris Excel / ketik: 21221001, Ahmad Fauzi, 7A, L"
+                placeholder={'nama,kelas,nis\nAhmad Fauzi,7A,21221001'}
                 className="w-full bg-[#f8faf9] border border-gray-200 rounded-xl p-3 text-xs font-mono text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/20"
               />
 
-              {parsedImportStudents.length > 0 && (
+              {importHeaderError && (
+                <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700">
+                  {importHeaderError}
+                </div>
+              )}
+
+              {parsedImportStudents.length > 0 && !importHeaderError && !(parsedImportStudents[0] as any)?.headerError && (
                 <p className="text-xs font-bold text-[#00685f]">
                   Terbaca {parsedImportStudents.filter((s) => !s.error).length} data valid dari {parsedImportStudents.length} baris.
                 </p>
               )}
 
+              {isImportingStudents && (
+                <p className="text-xs font-bold text-[#00685f]">
+                  Menyimpan ke Firestore... ({importStudentsProgress.processed}/{importStudentsProgress.total})
+                </p>
+              )}
+
+              {importStudentsResult && (
+                <div className={`p-3 rounded-xl border text-xs space-y-2 ${importStudentsResult.failCount > 0 ? 'bg-amber-50 border-amber-200 text-amber-950' : 'bg-emerald-50 border-emerald-200 text-emerald-950'}`}>
+                  <div className="flex items-center justify-between gap-2 font-extrabold">
+                    <span>Berhasil: {importStudentsResult.successCount}, Gagal: {importStudentsResult.failCount}</span>
+                    {importStudentsResult.failCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowFailedImportRows((prev) => !prev)}
+                        className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold cursor-pointer"
+                      >
+                        Lihat yang gagal
+                      </button>
+                    )}
+                  </div>
+                  {showFailedImportRows && importStudentsResult.failedRows.length > 0 && (
+                    <div className="bg-white rounded-lg border border-amber-200 max-h-36 overflow-y-auto divide-y divide-gray-100">
+                      {importStudentsResult.failedRows.map((f, idx) => (
+                        <div key={`${f.rowNumber}-${idx}`} className="p-2 text-[11px]">
+                          <p className="font-bold text-[#0b1c30]">Baris {f.rowNumber}: {f.nama} ({f.kelas})</p>
+                          <p className="text-red-600 font-semibold">{f.error}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="flex justify-end">
                 <button
                   type="submit"
-                  disabled={parsedImportStudents.filter((s) => !s.error).length === 0}
+                  disabled={isImportingStudents || parsedImportStudents.length === 0}
                   className="px-4 py-2 rounded-xl bg-[#00685f] hover:bg-[#005049] disabled:opacity-40 text-white text-xs font-extrabold cursor-pointer"
                 >
-                  Impor ({parsedImportStudents.filter((s) => !s.error).length} Siswa)
+                  {isImportingStudents
+                    ? `Mengimpor (${importStudentsProgress.processed}/${importStudentsProgress.total})...`
+                    : `Impor (${parsedImportStudents.filter((s) => !s.error).length} Siswa)`}
                 </button>
               </div>
             </form>
