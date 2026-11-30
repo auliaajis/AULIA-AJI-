@@ -72,8 +72,8 @@ export function isDummyStudent(item: any): boolean {
   }
 
   // Non-SMP classes in SMP Negeri 2 Susukan (e.g. leftover 10A, 11B from old SMA templates)
-  const cls = String(item.class || '').replace(/kelas\s*/i, '').trim().toUpperCase();
-  if (!id.startsWith('s-') && /^(10|11|12|X|XI|XII)/i.test(cls)) {
+  const cls = String(item.class || item.kelas || '').replace(/kelas\s*/i, '').trim().toUpperCase();
+  if (!id.startsWith('s-') && !item.createdAt && /^(10|11|12|X|XI|XII)/i.test(cls)) {
     return true;
   }
 

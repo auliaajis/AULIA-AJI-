@@ -153,8 +153,8 @@ export default function DataSiswaView({
       const parsed = parseStudentCsvContent(content);
       if (!parsed.ok) {
         setCsvParsed(null);
-        setCsvError(parsed.error || 'Header CSV tidak dikenali, pakai: nama,kelas,nis');
-        showToast(parsed.error || 'Header CSV tidak dikenali, pakai: nama,kelas,nis', 'error');
+        setCsvError(parsed.error || 'Header CSV tidak dikenali, pakai: nama,kelas,nis,jenis_kelamin');
+        showToast(parsed.error || 'Header CSV tidak dikenali, pakai: nama,kelas,nis,jenis_kelamin', 'error');
         return;
       }
       if (parsed.rows.length === 0) {
@@ -251,12 +251,14 @@ export default function DataSiswaView({
       const totalAchievementPoints = studentAchievements.reduce((sum, a) => sum + a.pointsReward, 0);
 
       if (studentViolations.length === 0) {
+        const gCode = String((student as any).gender || (student as any).jenis_kelamin || '').trim().toUpperCase();
+        const gLabel = gCode === 'L' ? 'Laki-laki' : gCode === 'P' ? 'Perempuan' : '-';
         csvRows.push([
           String(counter++),
           student.nis,
           student.name,
           student.class,
-          student.gender === 'L' ? 'Laki-laki' : 'Perempuan',
+          gLabel,
           String(student.violationPoints),
           String(totalAchievementPoints),
           String(student.bkServicesCount),
@@ -270,13 +272,15 @@ export default function DataSiswaView({
           '-'
         ]);
       } else {
+        const gCode = String((student as any).gender || (student as any).jenis_kelamin || '').trim().toUpperCase();
+        const gLabel = gCode === 'L' ? 'Laki-laki' : gCode === 'P' ? 'Perempuan' : '-';
         studentViolations.forEach((v) => {
           csvRows.push([
             String(counter++),
             student.nis,
             student.name,
             student.class,
-            student.gender === 'L' ? 'Laki-laki' : 'Perempuan',
+            gLabel,
             String(student.violationPoints),
             String(totalAchievementPoints),
             String(student.bkServicesCount),
@@ -670,6 +674,13 @@ export default function DataSiswaView({
     return map;
   }, [students]);
 
+  const getStudentGenderCode = (s: Student): 'L' | 'P' | '' => {
+    const raw = String((s as any)?.gender || (s as any)?.jenis_kelamin || '').trim().toUpperCase();
+    if (raw === 'P' || raw.startsWith('PEREMPUAN')) return 'P';
+    if (raw === 'L' || raw.startsWith('LAKI')) return 'L';
+    return '';
+  };
+
   // Top Summary Statistics (1 compact line)
   const studentStats = useMemo(() => {
     let totalL = 0;
@@ -679,8 +690,9 @@ export default function DataSiswaView({
     let kritisCount = 0;
 
     students.forEach((s) => {
-      if (s.gender === 'L') totalL++;
-      if (s.gender === 'P') totalP++;
+      const g = getStudentGenderCode(s);
+      if (g === 'L') totalL++;
+      if (g === 'P') totalP++;
 
       const rewardPoints = s.achievementPoints || 0;
       const netPoints = Math.max(0, s.violationPoints - rewardPoints);
@@ -734,7 +746,7 @@ export default function DataSiswaView({
           }
         }
 
-        const matchGender = filterGender === 'Semua' || student.gender === filterGender;
+        const matchGender = filterGender === 'Semua' || getStudentGenderCode(student) === filterGender;
 
         const rewardPoints = student.achievementPoints || 0;
         const netPoints = Math.max(0, student.violationPoints - rewardPoints);
@@ -981,7 +993,7 @@ export default function DataSiswaView({
                   NISN: {currentStudent.nis} | Kelas: {currentStudent.class}
                 </p>
                 <p className="text-[10px] bg-[#eff4ff] text-[#00685f] font-bold px-2 py-0.5 rounded-full inline-block mt-1">
-                  Gender: {currentStudent.gender === 'L' ? 'Laki-laki' : 'Perempuan'}
+                  Gender: {getStudentGenderCode(currentStudent) === 'L' ? 'Laki-laki' : getStudentGenderCode(currentStudent) === 'P' ? 'Perempuan' : '-'}
                 </p>
                 <div className="flex flex-wrap gap-1.5 mt-2">
                   <button
@@ -2265,9 +2277,30 @@ export default function DataSiswaView({
           </button>
         </div>
 
-        {/* Ringkasan Filter Mini (Saat Dilipat & Tanpa Badge Jumlah Besar) */}
-        <div className="flex items-center justify-between gap-2 px-0.5 text-[11px] font-semibold text-[#3d4947]">
-          <span className="truncate">{filterSummaryText}</span>
+        {/* Baris Filter Cepat Jenis Kelamin [Semua] [L] [P] + Ringkasan */}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 text-[11px] font-semibold text-[#3d4947]">
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-extrabold text-[#3d4947] uppercase tracking-wider">
+              JK:
+            </span>
+            <div className="inline-flex bg-[#f8faf9] border border-[#bcc9c6]/50 rounded-xl p-0.5">
+              {(['Semua', 'L', 'P'] as const).map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => setFilterGender(g)}
+                  className={`px-2.5 py-1 text-[11px] font-bold rounded-lg transition-all cursor-pointer ${
+                    filterGender === g
+                      ? 'bg-[#00685f] text-white shadow-2xs'
+                      : 'text-[#3d4947] hover:text-[#00685f]'
+                  }`}
+                >
+                  {g}
+                </button>
+              ))}
+            </div>
+            <span className="hidden sm:inline truncate text-[#3d4947]/80">{filterSummaryText}</span>
+          </div>
           {hasActiveFilter && (
             <button
               type="button"
@@ -2420,6 +2453,13 @@ export default function DataSiswaView({
                       {section.students.map((student) => {
                         const netPoints = Math.max(0, student.violationPoints - (student.achievementPoints || 0));
                         const absenNo = absenNumberMap.get(student.id) || '-';
+                        const genderCode = getStudentGenderCode(student);
+                        const genderBadgeClass =
+                          genderCode === 'L'
+                            ? 'bg-sky-50 text-sky-700 border-sky-200'
+                            : genderCode === 'P'
+                              ? 'bg-pink-50 text-pink-700 border-pink-200'
+                              : 'bg-gray-50 text-gray-500 border-gray-200';
                         const badgeClass =
                           netPoints >= 50
                             ? 'bg-rose-50 text-rose-700 border-rose-200'
@@ -2461,6 +2501,12 @@ export default function DataSiswaView({
                             </div>
 
                             <div className="flex items-center gap-2 shrink-0">
+                              <span
+                                className={`w-7 h-7 inline-flex items-center justify-center rounded-lg text-[11px] font-extrabold border ${genderBadgeClass}`}
+                                title={genderCode === 'L' ? 'Laki-laki' : genderCode === 'P' ? 'Perempuan' : 'Belum diisi'}
+                              >
+                                {genderCode || '-'}
+                              </span>
                               <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${badgeClass}`}>
                                 {netPoints} Poin
                               </span>
@@ -2474,6 +2520,13 @@ export default function DataSiswaView({
                 ))
               : filteredStudents.map((student, index) => {
                   const netPoints = Math.max(0, student.violationPoints - (student.achievementPoints || 0));
+                  const genderCode = getStudentGenderCode(student);
+                  const genderBadgeClass =
+                    genderCode === 'L'
+                      ? 'bg-sky-50 text-sky-700 border-sky-200'
+                      : genderCode === 'P'
+                        ? 'bg-pink-50 text-pink-700 border-pink-200'
+                        : 'bg-gray-50 text-gray-500 border-gray-200';
                   const badgeClass =
                     netPoints >= 50
                       ? 'bg-rose-50 text-rose-700 border-rose-200'
@@ -2515,6 +2568,12 @@ export default function DataSiswaView({
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
+                        <span
+                          className={`w-7 h-7 inline-flex items-center justify-center rounded-lg text-[11px] font-extrabold border ${genderBadgeClass}`}
+                          title={genderCode === 'L' ? 'Laki-laki' : genderCode === 'P' ? 'Perempuan' : 'Belum diisi'}
+                        >
+                          {genderCode || '-'}
+                        </span>
                         <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${badgeClass}`}>
                           {netPoints} Poin
                         </span>
@@ -3599,8 +3658,8 @@ export default function DataSiswaView({
             <div className="p-5 space-y-4 overflow-y-auto text-xs">
               <div className="p-3.5 rounded-xl bg-[#f8faf9] border border-[#bcc9c6]/50 flex items-center justify-between gap-3">
                 <div>
-                  <p className="font-bold text-[#0b1c30]">Format Kolom Header Wajib:</p>
-                  <p className="text-[11px] font-mono text-[#00685f] font-bold mt-0.5">nama,kelas,nis</p>
+                  <p className="font-bold text-[#0b1c30]">Format Kolom Header:</p>
+                  <p className="text-[11px] font-mono text-[#00685f] font-bold mt-0.5">nama,kelas,nis,jenis_kelamin</p>
                 </div>
                 <button
                   type="button"
@@ -3617,8 +3676,8 @@ export default function DataSiswaView({
                 <span className="font-bold text-[#0b1c30]">
                   {csvFileName ? `File dipilih: ${csvFileName}` : 'Pilih File CSV Siswa (.csv)'}
                 </span>
-                <span className="text-[11px] text-[#3d4947]">
-                  Mendukung header: nama / Nama / NAMA, kelas / Kelas, nis / NIS
+                <span className="text-[11px] text-[#3d4947] text-center">
+                  Terima variasi: nama / Nama Siswa, kelas, nis / NISN, jenis_kelamin / JK / L/P / Gender
                 </span>
                 <input
                   type="file"
@@ -3648,7 +3707,7 @@ export default function DataSiswaView({
                     Preview 3 baris pertama:{' '}
                     {csvParsed.rows
                       .slice(0, 3)
-                      .map((r) => `${r.nama || '(kosong)'} (${r.kelas || '-'})`)
+                      .map((r) => `${r.nama || '(kosong)'} (${r.kelas || '-'}, ${r.jenis_kelamin || '-'})`)
                       .join(', ')}
                   </p>
                 </div>

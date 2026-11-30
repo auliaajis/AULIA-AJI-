@@ -3,8 +3,11 @@ export interface Student {
   nis: string;
   nisn?: string;
   name: string;
+  nama?: string;
   class: string;
-  gender: 'L' | 'P';
+  kelas?: string;
+  gender: 'L' | 'P' | '';
+  jenis_kelamin?: 'L' | 'P' | '';
   violationPoints: number;
   bkServicesCount: number;
   achievementPoints?: number; // Bobot penghargaan / apresiasi yang diperoleh siswa

@@ -15,6 +15,8 @@ export interface ParsedCsvStudentRow {
   nama: string;
   kelas: string;
   nis: string;
+  jenis_kelamin: 'L' | 'P' | '';
+  gender: 'L' | 'P' | '';
   parseError?: string;
 }
 
@@ -30,6 +32,7 @@ export interface CsvImportFailedRow {
   nama: string;
   kelas: string;
   nis: string;
+  jenis_kelamin: string;
   rawLine: string;
   error: string;
 }
@@ -43,8 +46,24 @@ export interface CsvImportResult {
   failedRows: CsvImportFailedRow[];
 }
 
-const ALLOWED_HEADER_KEYS = new Set(['nama', 'kelas', 'nis']);
-export const INVALID_CSV_HEADER_MESSAGE = 'Header CSV tidak dikenali, pakai: nama,kelas,nis';
+type CanonicalHeaderKey = 'nama' | 'kelas' | 'nis' | 'jenis_kelamin';
+
+const HEADER_ALIAS_MAP: Record<string, CanonicalHeaderKey> = {
+  nama: 'nama',
+  'nama siswa': 'nama',
+  nama_siswa: 'nama',
+  kelas: 'kelas',
+  nis: 'nis',
+  nisn: 'nis',
+  jenis_kelamin: 'jenis_kelamin',
+  'jenis kelamin': 'jenis_kelamin',
+  jk: 'jenis_kelamin',
+  'l/p': 'jenis_kelamin',
+  gender: 'jenis_kelamin',
+};
+
+export const INVALID_CSV_HEADER_MESSAGE =
+  'Header CSV tidak dikenali, pakai: nama,kelas,nis,jenis_kelamin';
 export const NOT_LOGGED_IN_BK_MESSAGE = 'Silakan login dulu sebagai BK';
 
 function detectDelimiter(headerLine: string): ',' | ';' | '\t' {
@@ -81,24 +100,41 @@ export function splitCsvLine(line: string, delimiter: string): string[] {
   return result;
 }
 
+export function normalizeStudentGenderValue(rawValue: unknown): 'L' | 'P' | '' {
+  const norm = String(rawValue ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+  if (!norm) return '';
+  if (norm === 'l' || norm === 'laki-laki' || norm === 'laki laki' || norm === 'lakilaki') {
+    return 'L';
+  }
+  if (norm === 'p' || norm === 'perempuan') {
+    return 'P';
+  }
+  return '';
+}
+
 export function computeStudentInitials(name: string): string {
   const parts = name
     .trim()
     .split(/\s+/)
     .filter(Boolean);
   if (parts.length === 0) return 'S';
-  return parts
-    .slice(0, 2)
-    .map((p) => p[0] || '')
-    .join('')
-    .toUpperCase() || 'S';
+  return (
+    parts
+      .slice(0, 2)
+      .map((p) => p[0] || '')
+      .join('')
+      .toUpperCase() || 'S'
+  );
 }
 
-function stripUndefinedAndNull<T extends Record<string, any>>(obj: T): Record<string, any> {
+function stripUndefined<T extends Record<string, any>>(obj: T): Record<string, any> {
   const clean: Record<string, any> = {};
   Object.keys(obj).forEach((key) => {
     const val = obj[key];
-    if (val !== undefined && val !== null) {
+    if (val !== undefined) {
       clean[key] = val;
     }
   });
@@ -107,7 +143,11 @@ function stripUndefinedAndNull<T extends Record<string, any>>(obj: T): Record<st
 
 /**
  * Validasi header & parsing CSV siswa.
- * Header yang diterima: nama / Nama / NAMA, kelas / Kelas, nis / NIS (case-insensitive, trim spasi).
+ * Header yang diterima (case-insensitive, trim spasi):
+ * - nama / Nama Siswa / NAMA
+ * - kelas / Kelas
+ * - nis / NIS / NISN
+ * - jenis_kelamin / Jenis Kelamin / JK / L/P / Gender
  */
 export function parseStudentCsvContent(csvText: string): CsvParseResult {
   const cleanedText = String(csvText || '').replace(/^\uFEFF/, '');
@@ -147,9 +187,11 @@ export function parseStudentCsvContent(csvText: string): CsvParseResult {
     };
   }
 
-  const seenHeaders = new Set<string>();
-  for (const h of rawHeaders) {
-    if (!ALLOWED_HEADER_KEYS.has(h) || seenHeaders.has(h)) {
+  const canonicalIndexMap: Partial<Record<CanonicalHeaderKey, number>> = {};
+  for (let idx = 0; idx < rawHeaders.length; idx++) {
+    const rawH = rawHeaders[idx];
+    const canonical = HEADER_ALIAS_MAP[rawH];
+    if (!canonical || canonicalIndexMap[canonical] !== undefined) {
       return {
         ok: false,
         error: INVALID_CSV_HEADER_MESSAGE,
@@ -157,10 +199,10 @@ export function parseStudentCsvContent(csvText: string): CsvParseResult {
         rows: [],
       };
     }
-    seenHeaders.add(h);
+    canonicalIndexMap[canonical] = idx;
   }
 
-  if (!seenHeaders.has('nama') || !seenHeaders.has('kelas')) {
+  if (canonicalIndexMap.nama === undefined || canonicalIndexMap.kelas === undefined) {
     return {
       ok: false,
       error: INVALID_CSV_HEADER_MESSAGE,
@@ -169,9 +211,10 @@ export function parseStudentCsvContent(csvText: string): CsvParseResult {
     };
   }
 
-  const namaIdx = rawHeaders.indexOf('nama');
-  const kelasIdx = rawHeaders.indexOf('kelas');
-  const nisIdx = rawHeaders.indexOf('nis');
+  const namaIdx = canonicalIndexMap.nama;
+  const kelasIdx = canonicalIndexMap.kelas;
+  const nisIdx = canonicalIndexMap.nis;
+  const jkIdx = canonicalIndexMap.jenis_kelamin;
 
   const rows: ParsedCsvStudentRow[] = [];
   for (let i = 1; i < nonEmptyLines.length; i++) {
@@ -179,7 +222,9 @@ export function parseStudentCsvContent(csvText: string): CsvParseResult {
     const cols = splitCsvLine(entry.text, delimiter);
     const nama = (cols[namaIdx] ?? '').trim();
     const kelas = (cols[kelasIdx] ?? '').trim().toUpperCase();
-    const nis = nisIdx >= 0 ? (cols[nisIdx] ?? '').trim() : '';
+    const nis = nisIdx !== undefined ? String(cols[nisIdx] ?? '').trim() : '';
+    const rawJk = jkIdx !== undefined ? cols[jkIdx] ?? '' : '';
+    const normalizedJk = normalizeStudentGenderValue(rawJk);
 
     let parseError: string | undefined;
     if (!nama) {
@@ -194,6 +239,8 @@ export function parseStudentCsvContent(csvText: string): CsvParseResult {
       nama,
       kelas,
       nis,
+      jenis_kelamin: normalizedJk,
+      gender: normalizedJk,
       parseError,
     });
   }
@@ -212,14 +259,14 @@ export async function importParsedStudentRowsToFirestore(params: {
     nama: string;
     kelas: string;
     nis: string;
-    gender?: 'L' | 'P';
+    jenis_kelamin?: unknown;
+    gender?: unknown;
     parseError?: string;
   }>;
   schoolId?: string;
   schoolName?: string;
   onProgress?: (processed: number, total: number) => void;
 }): Promise<CsvImportResult> {
-  // 1. Wajib cek auth.currentUser sebelum memulai import
   if (!auth.currentUser) {
     return {
       abortedReason: NOT_LOGGED_IN_BK_MESSAGE,
@@ -255,10 +302,14 @@ export async function importParsedStudentRowsToFirestore(params: {
 
   for (let i = 0; i < total; i++) {
     const row = params.rows[i];
-    const cleanNama = String(row.nama || '').trim();
-    const cleanKelas = String(row.kelas || '').trim().toUpperCase();
-    const cleanNis = String(row.nis || '').trim();
-    const cleanGender: 'L' | 'P' = row.gender === 'P' ? 'P' : 'L';
+    const cleanNama = String(row.nama ?? '').trim();
+    const cleanKelas = String(row.kelas ?? '').trim().toUpperCase();
+    const cleanNis = String(row.nis ?? '').trim();
+    const rawJkInput =
+      row.jenis_kelamin !== undefined && row.jenis_kelamin !== null && String(row.jenis_kelamin).trim() !== ''
+        ? row.jenis_kelamin
+        : row.gender;
+    const normalizedJk = normalizeStudentGenderValue(rawJkInput);
 
     try {
       if (row.parseError) {
@@ -274,35 +325,29 @@ export async function importParsedStudentRowsToFirestore(params: {
         throw new Error(NOT_LOGGED_IN_BK_MESSAGE);
       }
 
-      const initials = computeStudentInitials(cleanNama);
-      const rawPayload = {
+      // Kirim hanya field wajib: nama, kelas, nis, jenis_kelamin, gender, schoolId, createdAt (tanpa undefined)
+      const firestorePayload = stripUndefined({
         nama: cleanNama,
-        name: cleanNama,
         kelas: cleanKelas,
-        class: cleanKelas,
         nis: cleanNis,
-        gender: cleanGender,
-        initials,
-        violationPoints: 0,
-        bkServicesCount: 0,
+        jenis_kelamin: normalizedJk,
+        gender: normalizedJk,
         schoolId: activeSchoolId,
-        schoolName: activeSchoolName,
-        source: 'csv_import',
-        isDeleted: false,
         createdAt: serverTimestamp(),
-      };
+      });
 
-      const cleanPayload = stripUndefinedAndNull(rawPayload);
-      const docRef = await addDoc(collection(db, 'students'), cleanPayload);
+      const docRef = await addDoc(collection(db, 'students'), firestorePayload);
 
-      const createdStudent: Student & { nama?: string; kelas?: string } = {
+      const initials = computeStudentInitials(cleanNama);
+      const createdStudent: Student = {
         id: docRef.id,
         nis: cleanNis,
         name: cleanNama,
         nama: cleanNama,
         class: cleanKelas,
         kelas: cleanKelas,
-        gender: cleanGender,
+        gender: normalizedJk,
+        jenis_kelamin: normalizedJk,
         violationPoints: 0,
         bkServicesCount: 0,
         initials,
@@ -320,6 +365,7 @@ export async function importParsedStudentRowsToFirestore(params: {
         nama: cleanNama || '-',
         kelas: cleanKelas || '-',
         nis: cleanNis || '-',
+        jenis_kelamin: normalizedJk || '-',
         rawLine: row.rawLine,
         error: errMsg,
       });
@@ -355,10 +401,10 @@ export async function importParsedStudentRowsToFirestore(params: {
 
 export function downloadStudentCsvTemplate(): void {
   const sample = [
-    'nama,kelas,nis',
-    'Ahmad Fauzi,7A,2425001',
-    'Siti Aisyah,7A,2425002',
-    'Budi Santoso,8B,2324015',
+    'nama,kelas,nis,jenis_kelamin',
+    'Ahmad Fauzi,7A,2425001,L',
+    'Siti Aisyah,7A,2425002,P',
+    'Budi Santoso,8B,2324015,Laki-laki',
   ].join('\n');
   const blob = new Blob(['\uFEFF' + sample], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);

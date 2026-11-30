@@ -59,6 +59,7 @@
         "class": { "type": "string" },
         "kelas": { "type": "string" },
         "gender": { "type": "string" },
+        "jenis_kelamin": { "type": "string" },
         "violationPoints": { "type": "number" },
         "schoolId": { "type": "string" },
         "schoolName": { "type": "string" },

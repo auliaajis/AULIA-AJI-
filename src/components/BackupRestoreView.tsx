@@ -739,12 +739,26 @@ export default function BackupRestoreView({
       .filter((c, idx, arr) => !(idx === arr.length - 1 && c === ''));
 
     const looksLikeStandardHeader =
-      firstCols.some((c) => c === 'nama' || c === 'kelas' || c === 'nis');
+      firstCols.some((c) =>
+        [
+          'nama',
+          'nama siswa',
+          'nama_siswa',
+          'kelas',
+          'nis',
+          'nisn',
+          'jenis_kelamin',
+          'jenis kelamin',
+          'jk',
+          'l/p',
+          'gender',
+        ].includes(c)
+      );
 
     if (looksLikeStandardHeader) {
       const parsedCsv = parseStudentCsvContent(cleaned);
       if (!parsedCsv.ok) {
-        return [{ rowNumber: 1, rawLine: firstNonEmpty, nis: '', name: '', class: '', gender: 'L' as const, headerError: parsedCsv.error || 'Header CSV tidak dikenali, pakai: nama,kelas,nis' }];
+        return [{ rowNumber: 1, rawLine: firstNonEmpty, nis: '', name: '', class: '', gender: '' as const, jenis_kelamin: '' as const, headerError: parsedCsv.error || 'Header CSV tidak dikenali, pakai: nama,kelas,nis,jenis_kelamin' }];
       }
       return parsedCsv.rows.map((r) => ({
         rowNumber: r.rowNumber,
@@ -752,12 +766,13 @@ export default function BackupRestoreView({
         nis: r.nis,
         name: r.nama,
         class: r.kelas,
-        gender: 'L' as const,
+        gender: r.gender,
+        jenis_kelamin: r.jenis_kelamin,
         error: r.parseError,
       }));
     }
 
-    const result: Array<{ rowNumber: number; rawLine: string; nis: string; name: string; class: string; gender: 'L' | 'P'; error?: string; headerError?: string }> = [];
+    const result: Array<{ rowNumber: number; rawLine: string; nis: string; name: string; class: string; gender: 'L' | 'P' | ''; jenis_kelamin: 'L' | 'P' | ''; error?: string; headerError?: string }> = [];
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i].trim();
       if (!line) continue;
@@ -778,7 +793,7 @@ export default function BackupRestoreView({
       let nis = '';
       let name = '';
       let rawClass = '';
-      let rawGender = 'L';
+      let rawGender = '';
 
       if (cols.length === 1) {
         name = cols[0];
@@ -806,10 +821,12 @@ export default function BackupRestoreView({
       else if (!cleanClass) rowError = 'Kelas kosong';
 
       const gLower = rawGender.toLowerCase();
-      const gender: 'L' | 'P' =
-        gLower === 'p' || gLower.includes('perempuan') || gLower.includes('female') || gLower === 'w' || gLower === 'wanita'
+      const gender: 'L' | 'P' | '' =
+        gLower === 'p' || gLower.includes('perempuan')
           ? 'P'
-          : 'L';
+          : gLower === 'l' || gLower.includes('laki')
+            ? 'L'
+            : '';
 
       result.push({
         rowNumber: i + 1,
@@ -818,6 +835,7 @@ export default function BackupRestoreView({
         name: name.trim(),
         class: cleanClass,
         gender,
+        jenis_kelamin: gender,
         error: rowError,
       });
     }
@@ -855,7 +873,7 @@ export default function BackupRestoreView({
 
     const headerErrItem = parsedImportStudents.find((s: any) => s.headerError);
     if (headerErrItem) {
-      const errTxt = (headerErrItem as any).headerError || 'Header CSV tidak dikenali, pakai: nama,kelas,nis';
+      const errTxt = (headerErrItem as any).headerError || 'Header CSV tidak dikenali, pakai: nama,kelas,nis,jenis_kelamin';
       setImportHeaderError(errTxt);
       showToast(errTxt, 'error');
       return;
@@ -876,6 +894,7 @@ export default function BackupRestoreView({
           nama: s.name,
           kelas: s.class,
           nis: s.nis,
+          jenis_kelamin: s.jenis_kelamin,
           gender: s.gender,
           parseError: s.error,
         })),
@@ -1899,7 +1918,7 @@ export default function BackupRestoreView({
                 <FileSpreadsheet className="w-5 h-5 text-[#00685f]" />
                 <div>
                   <h3 className="text-sm font-extrabold text-[#0b1c30]">Impor Siswa (Excel / CSV)</h3>
-                  <p className="text-[11px] text-[#3d4947]">Header CSV: nama,kelas,nis (atau NISN, Nama, Kelas, L/P)</p>
+                  <p className="text-[11px] text-[#3d4947]">Header CSV: nama,kelas,nis,jenis_kelamin</p>
                 </div>
               </div>
 
@@ -1925,7 +1944,7 @@ export default function BackupRestoreView({
                       if (file.name.toLowerCase().endsWith('.csv')) {
                         const parsed = parseStudentCsvContent(txt);
                         if (!parsed.ok) {
-                          setImportHeaderError(parsed.error || 'Header CSV tidak dikenali, pakai: nama,kelas,nis');
+                          setImportHeaderError(parsed.error || 'Header CSV tidak dikenali, pakai: nama,kelas,nis,jenis_kelamin');
                         }
                       }
                     };
@@ -1941,7 +1960,7 @@ export default function BackupRestoreView({
                   setImportHeaderError(null);
                 }}
                 rows={4}
-                placeholder={'nama,kelas,nis\nAhmad Fauzi,7A,21221001'}
+                placeholder={'nama,kelas,nis,jenis_kelamin\nAhmad Fauzi,7A,21221001,L'}
                 className="w-full bg-[#f8faf9] border border-gray-200 rounded-xl p-3 text-xs font-mono text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/20"
               />
 

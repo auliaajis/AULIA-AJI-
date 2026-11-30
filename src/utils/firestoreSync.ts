@@ -3031,6 +3031,11 @@ export async function initRealtimeFirestoreSync(): Promise<void> {
             if (colName === 'students') {
               const resolvedName = String(normalizedItem.name || normalizedItem.nama || '').trim();
               const resolvedClass = String(normalizedItem.class || normalizedItem.kelas || '').trim();
+              const rawJk = String(normalizedItem.gender || normalizedItem.jenis_kelamin || '').trim().toUpperCase();
+              const resolvedGender: 'L' | 'P' | '' =
+                rawJk === 'P' || rawJk.startsWith('PEREMPUAN') ? 'P'
+                : rawJk === 'L' || rawJk.startsWith('LAKI') ? 'L'
+                : '';
               const initials =
                 normalizedItem.initials ||
                 (resolvedName
@@ -3045,7 +3050,8 @@ export async function initRealtimeFirestoreSync(): Promise<void> {
                 name: resolvedName,
                 class: resolvedClass,
                 nis: String(normalizedItem.nis ?? '').trim(),
-                gender: normalizedItem.gender === 'P' ? 'P' : 'L',
+                gender: resolvedGender,
+                jenis_kelamin: String(normalizedItem.jenis_kelamin ?? resolvedGender),
                 violationPoints: Number(normalizedItem.violationPoints) || 0,
                 bkServicesCount: Number(normalizedItem.bkServicesCount) || 0,
                 initials,
@@ -3475,6 +3481,11 @@ export async function forceFullCloudSync(): Promise<void> {
               if (colName === 'students') {
                 const resolvedName = String(normalizedItem.name || normalizedItem.nama || '').trim();
                 const resolvedClass = String(normalizedItem.class || normalizedItem.kelas || '').trim();
+                const rawJk = String(normalizedItem.gender || normalizedItem.jenis_kelamin || '').trim().toUpperCase();
+                const resolvedGender: 'L' | 'P' | '' =
+                  rawJk === 'P' || rawJk.startsWith('PEREMPUAN') ? 'P'
+                  : rawJk === 'L' || rawJk.startsWith('LAKI') ? 'L'
+                  : '';
                 const initials =
                   normalizedItem.initials ||
                   (resolvedName
@@ -3489,7 +3500,8 @@ export async function forceFullCloudSync(): Promise<void> {
                   name: resolvedName,
                   class: resolvedClass,
                   nis: String(normalizedItem.nis ?? '').trim(),
-                  gender: normalizedItem.gender === 'P' ? 'P' : 'L',
+                  gender: resolvedGender,
+                  jenis_kelamin: String(normalizedItem.jenis_kelamin ?? resolvedGender),
                   violationPoints: Number(normalizedItem.violationPoints) || 0,
                   bkServicesCount: Number(normalizedItem.bkServicesCount) || 0,
                   initials,
@@ -3662,6 +3674,11 @@ export async function clearLocalCacheAndReloadFromCloud(): Promise<{
               if (colName === 'students') {
                 const resolvedName = String(normalizedItem.name || normalizedItem.nama || '').trim();
                 const resolvedClass = String(normalizedItem.class || normalizedItem.kelas || '').trim();
+                const rawJk = String(normalizedItem.gender || normalizedItem.jenis_kelamin || '').trim().toUpperCase();
+                const resolvedGender: 'L' | 'P' | '' =
+                  rawJk === 'P' || rawJk.startsWith('PEREMPUAN') ? 'P'
+                  : rawJk === 'L' || rawJk.startsWith('LAKI') ? 'L'
+                  : '';
                 const initials =
                   normalizedItem.initials ||
                   (resolvedName
@@ -3676,7 +3693,8 @@ export async function clearLocalCacheAndReloadFromCloud(): Promise<{
                   name: resolvedName,
                   class: resolvedClass,
                   nis: String(normalizedItem.nis ?? '').trim(),
-                  gender: normalizedItem.gender === 'P' ? 'P' : 'L',
+                  gender: resolvedGender,
+                  jenis_kelamin: String(normalizedItem.jenis_kelamin ?? resolvedGender),
                   violationPoints: Number(normalizedItem.violationPoints) || 0,
                   bkServicesCount: Number(normalizedItem.bkServicesCount) || 0,
                   initials,
