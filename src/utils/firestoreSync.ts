@@ -3045,11 +3045,13 @@ export async function initRealtimeFirestoreSync(): Promise<void> {
                   .map((w: string) => w[0])
                   .join('')
                   .toUpperCase() || 'S');
+              const resolvedNisn = String(normalizedItem.nisn ?? normalizedItem.nis ?? '').trim();
               normalizedItem = {
                 ...normalizedItem,
                 name: resolvedName,
                 class: resolvedClass,
-                nis: String(normalizedItem.nis ?? '').trim(),
+                nisn: resolvedNisn,
+                nis: String(normalizedItem.nis ?? resolvedNisn).trim(),
                 gender: resolvedGender,
                 jenis_kelamin: String(normalizedItem.jenis_kelamin ?? resolvedGender),
                 violationPoints: Number(normalizedItem.violationPoints) || 0,
@@ -3495,11 +3497,13 @@ export async function forceFullCloudSync(): Promise<void> {
                     .map((w: string) => w[0])
                     .join('')
                     .toUpperCase() || 'S');
+                const resolvedNisn = String(normalizedItem.nisn ?? normalizedItem.nis ?? '').trim();
                 normalizedItem = {
                   ...normalizedItem,
                   name: resolvedName,
                   class: resolvedClass,
-                  nis: String(normalizedItem.nis ?? '').trim(),
+                  nisn: resolvedNisn,
+                  nis: String(normalizedItem.nis ?? resolvedNisn).trim(),
                   gender: resolvedGender,
                   jenis_kelamin: String(normalizedItem.jenis_kelamin ?? resolvedGender),
                   violationPoints: Number(normalizedItem.violationPoints) || 0,
@@ -3688,11 +3692,13 @@ export async function clearLocalCacheAndReloadFromCloud(): Promise<{
                     .map((w: string) => w[0])
                     .join('')
                     .toUpperCase() || 'S');
+                const resolvedNisn = String(normalizedItem.nisn ?? normalizedItem.nis ?? '').trim();
                 normalizedItem = {
                   ...normalizedItem,
                   name: resolvedName,
                   class: resolvedClass,
-                  nis: String(normalizedItem.nis ?? '').trim(),
+                  nisn: resolvedNisn,
+                  nis: String(normalizedItem.nis ?? resolvedNisn).trim(),
                   gender: resolvedGender,
                   jenis_kelamin: String(normalizedItem.jenis_kelamin ?? resolvedGender),
                   violationPoints: Number(normalizedItem.violationPoints) || 0,

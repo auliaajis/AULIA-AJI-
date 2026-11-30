@@ -734,8 +734,9 @@ export default function BackupRestoreView({
     // Cek apakah baris pertama adalah header CSV standar `nama,kelas,nis` atau header tidak dikenal
     const firstNonEmpty = lines.find((l) => l.trim().length > 0)?.trim() || '';
     const firstCols = firstNonEmpty
-      .split(firstNonEmpty.includes(';') ? ';' : firstNonEmpty.includes('\t') ? '\t' : ',')
-      .map((c) => c.trim().toLowerCase())
+      .replace(/^"+|"+$/g, '')
+      .split(firstNonEmpty.includes(';') && !firstNonEmpty.includes(',') ? ';' : firstNonEmpty.includes('\t') ? '\t' : ',')
+      .map((c) => c.trim().replace(/^"+|"+$/g, '').toLowerCase())
       .filter((c, idx, arr) => !(idx === arr.length - 1 && c === ''));
 
     const looksLikeStandardHeader =
@@ -744,6 +745,7 @@ export default function BackupRestoreView({
           'nama',
           'nama siswa',
           'nama_siswa',
+          'nama lengkap',
           'kelas',
           'nis',
           'nisn',
@@ -755,15 +757,18 @@ export default function BackupRestoreView({
         ].includes(c)
       );
 
-    if (looksLikeStandardHeader) {
+    const looksLikeHeaderlessCsv =
+      /^\s*["']?\d/.test(firstNonEmpty) && (firstNonEmpty.match(/,/g) || []).length >= 3;
+
+    if (looksLikeStandardHeader || looksLikeHeaderlessCsv) {
       const parsedCsv = parseStudentCsvContent(cleaned);
       if (!parsedCsv.ok) {
-        return [{ rowNumber: 1, rawLine: firstNonEmpty, nis: '', name: '', class: '', gender: '' as const, jenis_kelamin: '' as const, headerError: parsedCsv.error || 'Header CSV tidak dikenali, pakai: nama,kelas,nis,jenis_kelamin' }];
+        return [{ rowNumber: 1, rawLine: firstNonEmpty, nisn: '', name: '', class: '', gender: '' as const, jenis_kelamin: '' as const, headerError: parsedCsv.error || 'Header CSV tidak dikenali, pakai: nisn,nama,kelas,jenis_kelamin' }];
       }
       return parsedCsv.rows.map((r) => ({
         rowNumber: r.rowNumber,
         rawLine: r.rawLine,
-        nis: r.nis,
+        nisn: r.nisn,
         name: r.nama,
         class: r.kelas,
         gender: r.gender,
@@ -772,7 +777,7 @@ export default function BackupRestoreView({
       }));
     }
 
-    const result: Array<{ rowNumber: number; rawLine: string; nis: string; name: string; class: string; gender: 'L' | 'P' | ''; jenis_kelamin: 'L' | 'P' | ''; error?: string; headerError?: string }> = [];
+    const result: Array<{ rowNumber: number; rawLine: string; nisn: string; name: string; class: string; gender: 'L' | 'P' | ''; jenis_kelamin: 'L' | 'P' | ''; error?: string; headerError?: string }> = [];
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i].trim();
       if (!line) continue;
@@ -831,7 +836,7 @@ export default function BackupRestoreView({
       result.push({
         rowNumber: i + 1,
         rawLine: line,
-        nis,
+        nisn: nis,
         name: name.trim(),
         class: cleanClass,
         gender,
@@ -873,7 +878,7 @@ export default function BackupRestoreView({
 
     const headerErrItem = parsedImportStudents.find((s: any) => s.headerError);
     if (headerErrItem) {
-      const errTxt = (headerErrItem as any).headerError || 'Header CSV tidak dikenali, pakai: nama,kelas,nis,jenis_kelamin';
+      const errTxt = (headerErrItem as any).headerError || 'Header CSV tidak dikenali, pakai: nisn,nama,kelas,jenis_kelamin';
       setImportHeaderError(errTxt);
       showToast(errTxt, 'error');
       return;
@@ -893,7 +898,8 @@ export default function BackupRestoreView({
           rawLine: s.rawLine,
           nama: s.name,
           kelas: s.class,
-          nis: s.nis,
+          nisn: s.nisn,
+          nis: s.nisn,
           jenis_kelamin: s.jenis_kelamin,
           gender: s.gender,
           parseError: s.error,
@@ -1918,7 +1924,7 @@ export default function BackupRestoreView({
                 <FileSpreadsheet className="w-5 h-5 text-[#00685f]" />
                 <div>
                   <h3 className="text-sm font-extrabold text-[#0b1c30]">Impor Siswa (Excel / CSV)</h3>
-                  <p className="text-[11px] text-[#3d4947]">Header CSV: nama,kelas,nis,jenis_kelamin</p>
+                  <p className="text-[11px] text-[#3d4947]">Format: nisn,nama,kelas,jenis_kelamin (mendukung tanpa header / 1 kolom)</p>
                 </div>
               </div>
 
@@ -1944,7 +1950,7 @@ export default function BackupRestoreView({
                       if (file.name.toLowerCase().endsWith('.csv')) {
                         const parsed = parseStudentCsvContent(txt);
                         if (!parsed.ok) {
-                          setImportHeaderError(parsed.error || 'Header CSV tidak dikenali, pakai: nama,kelas,nis,jenis_kelamin');
+                          setImportHeaderError(parsed.error || 'Header CSV tidak dikenali, pakai: nisn,nama,kelas,jenis_kelamin');
                         }
                       }
                     };
@@ -1960,7 +1966,7 @@ export default function BackupRestoreView({
                   setImportHeaderError(null);
                 }}
                 rows={4}
-                placeholder={'nama,kelas,nis,jenis_kelamin\nAhmad Fauzi,7A,21221001,L'}
+                placeholder={'0118019827,ALISA RAMADHANI,9A,P\n0116224309,ALVIS HYLMI SETIYAWAN,9A,L'}
                 className="w-full bg-[#f8faf9] border border-gray-200 rounded-xl p-3 text-xs font-mono text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/20"
               />
 
@@ -2000,7 +2006,7 @@ export default function BackupRestoreView({
                     <div className="bg-white rounded-lg border border-amber-200 max-h-36 overflow-y-auto divide-y divide-gray-100">
                       {importStudentsResult.failedRows.map((f, idx) => (
                         <div key={`${f.rowNumber}-${idx}`} className="p-2 text-[11px]">
-                          <p className="font-bold text-[#0b1c30]">Baris {f.rowNumber}: {f.nama} ({f.kelas})</p>
+                          <p className="font-bold text-[#0b1c30]">Baris {f.rowNumber}: {f.nisn ? `${f.nisn} - ` : ''}{f.nama} ({f.kelas})</p>
                           <p className="text-red-600 font-semibold">{f.error}</p>
                         </div>
                       ))}

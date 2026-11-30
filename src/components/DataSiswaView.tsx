@@ -726,7 +726,7 @@ export default function DataSiswaView({
         if (!student) return false;
 
         const sName = String(student.name || '').toLowerCase();
-        const sNis = String(student.nis || '').toLowerCase();
+        const sNis = String(student.nisn || student.nis || '').toLowerCase();
         const sClass = String(student.class || '').toLowerCase();
         const sClassKey = getNormalizedClassKey(student.class);
 
@@ -2439,6 +2439,16 @@ export default function DataSiswaView({
           </div>
         ) : (
           <div className="max-h-[calc(100vh-250px)] min-h-[420px] overflow-y-auto divide-y divide-gray-100">
+            {/* Header Kolom Tabel Siswa: NISN - Nama - Kelas - Jenis Kelamin */}
+            <div className="hidden sm:grid sm:grid-cols-[44px_120px_minmax(0,1.6fr)_84px_64px_96px_20px] items-center gap-2 px-4 py-2 bg-[#f8faf9] border-b border-gray-200 text-[10px] font-extrabold uppercase tracking-wider text-[#3d4947]">
+              <span className="text-center">No</span>
+              <span>NISN</span>
+              <span>Nama Siswa</span>
+              <span>Kelas</span>
+              <span className="text-center">JK</span>
+              <span className="text-right">Poin</span>
+              <span />
+            </div>
             {sortBy === 'class-name-asc'
               ? groupedStudentSections.map((section) => (
                   <div key={section.classKey}>
@@ -2453,6 +2463,8 @@ export default function DataSiswaView({
                       {section.students.map((student) => {
                         const netPoints = Math.max(0, student.violationPoints - (student.achievementPoints || 0));
                         const absenNo = absenNumberMap.get(student.id) || '-';
+                        const nisnDisplay = String(student.nisn || student.nis || '').trim() || '-';
+                        const classDisplay = formatShortClassLabel(student.class) || student.class || '-';
                         const genderCode = getStudentGenderCode(student);
                         const genderBadgeClass =
                           genderCode === 'L'
@@ -2472,13 +2484,14 @@ export default function DataSiswaView({
                             key={student.id}
                             type="button"
                             onClick={() => setSelectedDetailStudent(student)}
-                            className="w-full min-h-[72px] px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-3 bg-white hover:bg-[#f8faf9] transition-colors text-left cursor-pointer"
+                            className="w-full min-h-[64px] px-3.5 sm:px-4 py-2.5 flex sm:grid sm:grid-cols-[44px_120px_minmax(0,1.6fr)_84px_64px_96px_20px] items-center justify-between gap-2 sm:gap-2 bg-white hover:bg-[#f8faf9] transition-colors text-left cursor-pointer"
                           >
-                            <div className="flex items-center gap-3 min-w-0">
+                            {/* Mobile layout */}
+                            <div className="flex sm:hidden items-center gap-3 min-w-0 flex-1">
                               <span className="w-6 text-center text-xs font-extrabold text-[#3d4947] shrink-0">
                                 {absenNo}
                               </span>
-                              <div className="w-10 h-10 rounded-full bg-[#D6EFE9] text-[#1A5C4A] flex items-center justify-center font-extrabold text-xs shrink-0 overflow-hidden">
+                              <div className="w-9 h-9 rounded-full bg-[#D6EFE9] text-[#1A5C4A] flex items-center justify-center font-extrabold text-xs shrink-0 overflow-hidden">
                                 {student.avatarUrl ? (
                                   <img
                                     src={student.avatarUrl}
@@ -2490,24 +2503,68 @@ export default function DataSiswaView({
                                   <span>{student.initials}</span>
                                 )}
                               </div>
-                              <div className="min-w-0">
+                              <div className="min-w-0 flex-1">
                                 <p className="text-sm font-extrabold text-[#0b1c30] truncate leading-snug">
                                   {student.name}
                                 </p>
-                                <p className="text-xs text-[#3d4947] font-semibold truncate mt-0.5">
-                                  NIS: {student.nis || '-'} &bull; {formatShortClassLabel(student.class)}
+                                <p className="text-[11px] text-[#3d4947] font-semibold truncate mt-0.5 font-mono">
+                                  {nisnDisplay} &bull; {classDisplay} &bull; JK: {genderCode || '-'}
                                 </p>
                               </div>
                             </div>
 
-                            <div className="flex items-center gap-2 shrink-0">
+                            {/* Desktop/Tablet 4-column layout: NISN - Nama - Kelas - Jenis Kelamin */}
+                            <span className="hidden sm:inline text-center text-xs font-extrabold text-[#3d4947]">
+                              {absenNo}
+                            </span>
+                            <span className="hidden sm:inline text-xs font-mono font-bold text-[#3d4947] truncate">
+                              {nisnDisplay}
+                            </span>
+                            <div className="hidden sm:flex items-center gap-2.5 min-w-0">
+                              <div className="w-8 h-8 rounded-full bg-[#D6EFE9] text-[#1A5C4A] flex items-center justify-center font-extrabold text-[11px] shrink-0 overflow-hidden">
+                                {student.avatarUrl ? (
+                                  <img
+                                    src={student.avatarUrl}
+                                    alt={student.name}
+                                    className="w-full h-full object-cover"
+                                    referrerPolicy="no-referrer"
+                                  />
+                                ) : (
+                                  <span>{student.initials}</span>
+                                )}
+                              </div>
+                              <span className="text-sm font-extrabold text-[#0b1c30] truncate">
+                                {student.name}
+                              </span>
+                            </div>
+                            <span className="hidden sm:inline text-xs font-extrabold text-[#0b1c30] truncate">
+                              {classDisplay}
+                            </span>
+
+                            <div className="hidden sm:flex justify-center">
                               <span
                                 className={`w-7 h-7 inline-flex items-center justify-center rounded-lg text-[11px] font-extrabold border ${genderBadgeClass}`}
                                 title={genderCode === 'L' ? 'Laki-laki' : genderCode === 'P' ? 'Perempuan' : 'Belum diisi'}
                               >
                                 {genderCode || '-'}
                               </span>
+                            </div>
+                            <div className="hidden sm:flex justify-end">
                               <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${badgeClass}`}>
+                                {netPoints} Poin
+                              </span>
+                            </div>
+                            <ChevronRight className="hidden sm:block w-4 h-4 text-gray-400 justify-self-end" />
+
+                            {/* Mobile right badges */}
+                            <div className="flex sm:hidden items-center gap-1.5 shrink-0">
+                              <span
+                                className={`w-7 h-7 inline-flex items-center justify-center rounded-lg text-[11px] font-extrabold border ${genderBadgeClass}`}
+                                title={genderCode === 'L' ? 'Laki-laki' : genderCode === 'P' ? 'Perempuan' : 'Belum diisi'}
+                              >
+                                {genderCode || '-'}
+                              </span>
+                              <span className={`px-2 py-1 rounded-full text-[11px] font-bold border ${badgeClass}`}>
                                 {netPoints} Poin
                               </span>
                               <ChevronRight className="w-4 h-4 text-gray-400" />
@@ -2520,6 +2577,8 @@ export default function DataSiswaView({
                 ))
               : filteredStudents.map((student, index) => {
                   const netPoints = Math.max(0, student.violationPoints - (student.achievementPoints || 0));
+                  const nisnDisplay = String(student.nisn || student.nis || '').trim() || '-';
+                  const classDisplay = formatShortClassLabel(student.class) || student.class || '-';
                   const genderCode = getStudentGenderCode(student);
                   const genderBadgeClass =
                     genderCode === 'L'
@@ -2539,13 +2598,13 @@ export default function DataSiswaView({
                       key={student.id}
                       type="button"
                       onClick={() => setSelectedDetailStudent(student)}
-                      className="w-full min-h-[72px] px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-3 bg-white hover:bg-[#f8faf9] transition-colors text-left cursor-pointer"
+                      className="w-full min-h-[64px] px-3.5 sm:px-4 py-2.5 flex sm:grid sm:grid-cols-[44px_120px_minmax(0,1.6fr)_84px_64px_96px_20px] items-center justify-between gap-2 sm:gap-2 bg-white hover:bg-[#f8faf9] transition-colors text-left cursor-pointer"
                     >
-                      <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex sm:hidden items-center gap-3 min-w-0 flex-1">
                         <span className="w-6 text-center text-xs font-extrabold text-[#3d4947] shrink-0">
                           {index + 1}
                         </span>
-                        <div className="w-10 h-10 rounded-full bg-[#D6EFE9] text-[#1A5C4A] flex items-center justify-center font-extrabold text-xs shrink-0 overflow-hidden">
+                        <div className="w-9 h-9 rounded-full bg-[#D6EFE9] text-[#1A5C4A] flex items-center justify-center font-extrabold text-xs shrink-0 overflow-hidden">
                           {student.avatarUrl ? (
                             <img
                               src={student.avatarUrl}
@@ -2557,24 +2616,66 @@ export default function DataSiswaView({
                             <span>{student.initials}</span>
                           )}
                         </div>
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <p className="text-sm font-extrabold text-[#0b1c30] truncate leading-snug">
                             {student.name}
                           </p>
-                          <p className="text-xs text-[#3d4947] font-semibold truncate mt-0.5">
-                            NIS: {student.nis || '-'} &bull; {formatShortClassLabel(student.class)}
+                          <p className="text-[11px] text-[#3d4947] font-semibold truncate mt-0.5 font-mono">
+                            {nisnDisplay} &bull; {classDisplay} &bull; JK: {genderCode || '-'}
                           </p>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
+                      <span className="hidden sm:inline text-center text-xs font-extrabold text-[#3d4947]">
+                        {index + 1}
+                      </span>
+                      <span className="hidden sm:inline text-xs font-mono font-bold text-[#3d4947] truncate">
+                        {nisnDisplay}
+                      </span>
+                      <div className="hidden sm:flex items-center gap-2.5 min-w-0">
+                        <div className="w-8 h-8 rounded-full bg-[#D6EFE9] text-[#1A5C4A] flex items-center justify-center font-extrabold text-[11px] shrink-0 overflow-hidden">
+                          {student.avatarUrl ? (
+                            <img
+                              src={student.avatarUrl}
+                              alt={student.name}
+                              className="w-full h-full object-cover"
+                              referrerPolicy="no-referrer"
+                            />
+                          ) : (
+                            <span>{student.initials}</span>
+                          )}
+                        </div>
+                        <span className="text-sm font-extrabold text-[#0b1c30] truncate">
+                          {student.name}
+                        </span>
+                      </div>
+                      <span className="hidden sm:inline text-xs font-extrabold text-[#0b1c30] truncate">
+                        {classDisplay}
+                      </span>
+
+                      <div className="hidden sm:flex justify-center">
                         <span
                           className={`w-7 h-7 inline-flex items-center justify-center rounded-lg text-[11px] font-extrabold border ${genderBadgeClass}`}
                           title={genderCode === 'L' ? 'Laki-laki' : genderCode === 'P' ? 'Perempuan' : 'Belum diisi'}
                         >
                           {genderCode || '-'}
                         </span>
+                      </div>
+                      <div className="hidden sm:flex justify-end">
                         <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${badgeClass}`}>
+                          {netPoints} Poin
+                        </span>
+                      </div>
+                      <ChevronRight className="hidden sm:block w-4 h-4 text-gray-400 justify-self-end" />
+
+                      <div className="flex sm:hidden items-center gap-1.5 shrink-0">
+                        <span
+                          className={`w-7 h-7 inline-flex items-center justify-center rounded-lg text-[11px] font-extrabold border ${genderBadgeClass}`}
+                          title={genderCode === 'L' ? 'Laki-laki' : genderCode === 'P' ? 'Perempuan' : 'Belum diisi'}
+                        >
+                          {genderCode || '-'}
+                        </span>
+                        <span className={`px-2 py-1 rounded-full text-[11px] font-bold border ${badgeClass}`}>
                           {netPoints} Poin
                         </span>
                         <ChevronRight className="w-4 h-4 text-gray-400" />
@@ -3658,8 +3759,13 @@ export default function DataSiswaView({
             <div className="p-5 space-y-4 overflow-y-auto text-xs">
               <div className="p-3.5 rounded-xl bg-[#f8faf9] border border-[#bcc9c6]/50 flex items-center justify-between gap-3">
                 <div>
-                  <p className="font-bold text-[#0b1c30]">Format Kolom Header:</p>
-                  <p className="text-[11px] font-mono text-[#00685f] font-bold mt-0.5">nama,kelas,nis,jenis_kelamin</p>
+                  <p className="font-bold text-[#0b1c30]">Format CSV yang Didukung:</p>
+                  <p className="text-[11px] font-mono text-[#00685f] font-bold mt-0.5">
+                    0118019827,ALISA RAMADHANI,9A,P
+                  </p>
+                  <p className="text-[10px] text-[#3d4947] mt-0.5">
+                    Mendukung tanpa header (langsung data / 1 kolom Excel) atau dengan header: nisn,nama,kelas,jenis_kelamin
+                  </p>
                 </div>
                 <button
                   type="button"
@@ -3677,7 +3783,7 @@ export default function DataSiswaView({
                   {csvFileName ? `File dipilih: ${csvFileName}` : 'Pilih File CSV Siswa (.csv)'}
                 </span>
                 <span className="text-[11px] text-[#3d4947] text-center">
-                  Terima variasi: nama / Nama Siswa, kelas, nis / NISN, jenis_kelamin / JK / L/P / Gender
+                  Urutan tanpa header: nisn,nama,kelas,jenis_kelamin &bull; Awalan 0 pada NISN tetap terjaga
                 </span>
                 <input
                   type="file"
@@ -3700,14 +3806,14 @@ export default function DataSiswaView({
                   <div className="flex items-center justify-between font-bold">
                     <span>Siap diimpor: {csvParsed.rows.length} baris siswa</span>
                     <span className="text-[11px] font-mono text-emerald-700">
-                      Header: {csvParsed.headers.join(', ')}
+                      {csvParsed.mode === 'headerless' ? 'Mode: Tanpa Header (1 kolom / koma)' : `Header: ${csvParsed.headers.join(', ')}`}
                     </span>
                   </div>
                   <p className="text-[11px] text-emerald-800">
                     Preview 3 baris pertama:{' '}
                     {csvParsed.rows
                       .slice(0, 3)
-                      .map((r) => `${r.nama || '(kosong)'} (${r.kelas || '-'}, ${r.jenis_kelamin || '-'})`)
+                      .map((r) => `${r.nisn || '-'} - ${r.nama || '(kosong)'} (${r.kelas || '-'}, ${r.jenis_kelamin || '-'})`)
                       .join(', ')}
                   </p>
                 </div>
@@ -3765,7 +3871,7 @@ export default function DataSiswaView({
                       {csvImportResult.failedRows.map((f, idx) => (
                         <div key={`${f.rowNumber}-${idx}`} className="p-2.5 text-[11px] space-y-0.5">
                           <div className="font-bold text-[#0b1c30]">
-                            Baris {f.rowNumber}: {f.nama} ({f.kelas}) • NIS: {f.nis}
+                            Baris {f.rowNumber}: {f.nama} ({f.kelas}) • NISN: {f.nisn}
                           </div>
                           <div className="text-red-600 font-semibold">{f.error}</div>
                         </div>
