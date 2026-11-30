@@ -849,10 +849,10 @@ export default function Header({
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-extrabold text-[#0b1c30] group-hover:text-amber-900">Rujukan dari Piket</span>
+                        <span className="text-xs font-extrabold text-[#0b1c30] group-hover:text-amber-900">Rujukan dari Catatan Kedisiplinan</span>
                         <span className="text-[9px] text-amber-800 font-bold bg-amber-50 px-1.5 py-0.5 rounded">Tindak Lanjut</span>
                       </div>
-                      <p className="text-[10px] text-gray-500 leading-tight mt-0.5">Lihat rujukan masuk dari Guru Piket &amp; isi pembinaan</p>
+                      <p className="text-[10px] text-gray-500 leading-tight mt-0.5">Lihat rujukan masuk dari Guru Pencatat &amp; isi pembinaan</p>
                     </div>
                   </button>
 

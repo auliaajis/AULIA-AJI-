@@ -291,7 +291,7 @@ export default function DashboardView({
               <>
                 Ada{' '}
                 <span className="font-bold text-[#0b1c30] tabular-nums">
-                  {rujukanBaruPiketCount} rujukan baru dari Piket
+                  {rujukanBaruPiketCount} rujukan baru dari Catatan Kedisiplinan
                 </span>{' '}
                 yang perlu ditindaklanjuti
               </>
@@ -299,12 +299,12 @@ export default function DashboardView({
               <>
                 Ada{' '}
                 <span className="font-bold text-[#0b1c30] tabular-nums">
-                  {unfinishedPiketCount} rujukan Piket
+                  {unfinishedPiketCount} rujukan Catatan Kedisiplinan
                 </span>{' '}
                 yang masih dalam proses pembinaan
               </>
             ) : (
-              'Semua rujukan Piket hari ini sudah tertangani'
+              'Semua rujukan Catatan Kedisiplinan hari ini sudah tertangani'
             )}
           </p>
         </div>
@@ -354,7 +354,7 @@ export default function DashboardView({
           </div>
           <div className="mt-2">
             <p className="text-[12px] sm:text-[13px] font-extrabold text-[#0b1c30] leading-snug">
-              Rujukan Baru Piket:{' '}
+              Rujukan Catatan Kedisiplinan:{' '}
               <span className="text-lg sm:text-xl font-black text-rose-700 tabular-nums">
                 {rujukanBaruPiketCount}
               </span>
@@ -432,7 +432,7 @@ export default function DashboardView({
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-[#e6f4f1] text-[#0b1c30] hover:text-[#00685f] border border-[#bcc9c6]/50 text-xs font-extrabold transition-colors cursor-pointer shadow-2xs"
         >
           <UserCheck className="w-3.5 h-3.5 text-[#00685f]" />
-          <span>Kelola Guru Piket</span>
+          <span>Kelola Guru Pencatat</span>
         </button>
         {isAdmin && (
           <button
@@ -476,7 +476,7 @@ export default function DashboardView({
         {todayCompactReferrals.length === 0 ? (
           <div className="px-4 py-6 text-center space-y-3 bg-emerald-50/30">
             <p className="text-sm font-semibold text-emerald-950">
-              Belum ada rujukan baru dari Link Piket hari ini.
+              Belum ada rujukan baru dari Link Catatan Kedisiplinan hari ini.
             </p>
             <button
               type="button"

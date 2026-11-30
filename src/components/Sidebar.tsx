@@ -393,9 +393,9 @@ export default function Sidebar({
                   <div className="flex items-center gap-2.5 min-w-0">
                     <UserPlus className="w-4 h-4 shrink-0" />
                     <div className="min-w-0">
-                      <span className="text-xs font-bold block leading-tight">Kelola Guru Piket</span>
+                      <span className="text-xs font-bold block leading-tight">Kelola Guru Pencatat</span>
                       <span className={`text-[10px] block leading-tight truncate ${currentView === 'kelola-guru-piket' ? 'text-teal-100 font-medium' : 'text-gray-400'}`}>
-                        Upload CSV &amp; Daftar Piket
+                        Upload CSV &amp; Daftar Guru
                       </span>
                     </div>
                   </div>

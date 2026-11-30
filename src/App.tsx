@@ -111,7 +111,7 @@ function isPiketPublicPath(): boolean {
     path.startsWith('/piket/') ||
     hash === '#/piket' ||
     hash.startsWith('#/piket/') ||
-        path === '/catatan' ||
+    path === '/catatan' ||
     path.startsWith('/catatan/') ||
     hash === '#/catatan' ||
     hash.startsWith('#/catatan/')
@@ -635,7 +635,7 @@ function AuthenticatedBkApp() {
         } catch {
           // ignore history error
         }
-        showToast('Menu Catat Pelanggaran kini dialihkan ke Rujukan dari Piket.', 'info');
+        showToast('Menu Catat Pelanggaran kini dialihkan ke Rujukan dari Catatan Kedisiplinan.', 'info');
       }
     };
     checkAndRedirectOldCatatRoute();
@@ -1131,7 +1131,7 @@ function AuthenticatedBkApp() {
       setRujukanInitialSearch(searchQueryOrClass || '');
       setCurrentView('rujukan-piket');
       if (tab.startsWith('catat')) {
-        showToast('Menu Catat Pelanggaran dialihkan ke Rujukan dari Piket.', 'info');
+        showToast('Menu Catat Pelanggaran dialihkan ke Rujukan dari Catatan Kedisiplinan.', 'info');
       }
     } else if (
       tab === 'pelanggaran' ||
@@ -1216,7 +1216,7 @@ function AuthenticatedBkApp() {
     ) {
       setCurrentView('rujukan-piket');
       if (form.startsWith('catat')) {
-        showToast('Menu Catat Pelanggaran dialihkan ke Rujukan dari Piket.', 'info');
+        showToast('Menu Catat Pelanggaran dialihkan ke Rujukan dari Catatan Kedisiplinan.', 'info');
       }
     } else if (form === 'pelanggaran' || form === 'arsip-pembinaan') {
       setViolationInitialTab('arsip');
@@ -2814,6 +2814,7 @@ function AuthenticatedBkApp() {
         return (
           <RujukanPiketView
             violations={filteredViolations}
+            activeSchoolId={activeCounselor?.schoolId}
             initialSearch={rujukanInitialSearch}
             onTindakLanjuti={(v) => setPembinaanTargetViolation(v)}
             onNavigateToProfile={handleNavigateToProfile}
@@ -3527,7 +3528,7 @@ function AuthenticatedBkApp() {
         return searchQuery ? `Data Siswa (Pencarian: "${searchQuery}")` : 'Data Siswa Sekolah';
       case 'kelola-guru-piket':
       case 'guru-piket':
-        return 'Kelola Guru Piket';
+        return 'Kelola Guru Pencatat';
       case 'absensi':
         return selectedAbsensiClass ? `Presensi Kelas ${selectedAbsensiClass}` : 'Absen Siswa Hari Ini';
       case 'rujukan-piket':
@@ -3535,7 +3536,7 @@ function AuthenticatedBkApp() {
       case 'catat':
       case 'catat-pelanggaran':
       case 'catat-kasus':
-        return 'Rujukan dari Piket';
+        return 'Rujukan dari Catatan Kedisiplinan';
       case 'arsip-pembinaan':
       case 'arsip-pelanggaran':
       case 'arsip-restitusi':

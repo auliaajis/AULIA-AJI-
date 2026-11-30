@@ -4,6 +4,7 @@ import {
   isAttendanceViolation,
   isPiketReferralViolation,
 } from '../components/CatatPelanggaranForm';
+import { getActiveSchoolId, getSchoolConfig, sanitizeSchoolId } from './schoolConfig';
 
 export const RUJUKAN_CATEGORIES = [
   'Perundungan',
@@ -155,7 +156,7 @@ export function getRujukanSpecificBehaviors(v: ViolationRecord): string[] {
 
 export function getRujukanReporterName(v: ViolationRecord): string {
   const raw = String(v.reportedBy || '').trim();
-  if (!raw) return isPiketReferralViolation(v) ? 'Guru Piket' : 'Guru BK / Wali Kelas';
+  if (!raw) return isPiketReferralViolation(v) ? 'Guru Pencatat' : 'Guru BK / Wali Kelas';
   return raw;
 }
 
@@ -208,9 +209,27 @@ export function sortRujukanList(list: ViolationRecord[]): ViolationRecord[] {
     });
 }
 
-export function getPiketLinkUrl(): string {
-  if (typeof window !== 'undefined' && window.location?.origin) {
-    return `${window.location.origin}/piket`;
+export function getSchoolSlugForCatatan(schoolId?: string): string {
+  const resolvedId = sanitizeSchoolId(schoolId || getActiveSchoolId());
+  if (resolvedId === 'sch_20320124') return 'smpn-1-susukan';
+  if (resolvedId === 'sch_20320123') return 'smpn-2-susukan';
+
+  const cfg = getSchoolConfig(resolvedId);
+  const nameLower = String(cfg?.schoolName || cfg?.namaSekolah || '').toLowerCase();
+  if (
+    nameLower.includes('smp n 1 susukan') ||
+    nameLower.includes('smpn 1 susukan') ||
+    nameLower.includes('smp negeri 1 susukan')
+  ) {
+    return 'smpn-1-susukan';
   }
-  return 'https://bk-gridasus.vercel.app/piket';
+  return 'smpn-2-susukan';
+}
+
+export function getPiketLinkUrl(schoolId?: string): string {
+  const slug = getSchoolSlugForCatatan(schoolId);
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return `${window.location.origin}/catatan/${slug}`;
+  }
+  return `https://bk-gridasus.vercel.app/catatan/${slug}`;
 }

@@ -370,7 +370,7 @@ export const PRESET_MODUL_AJAR_LIST: ModulAjarRpl[] = [
       tipsPraktis: [
         'Tetap tenang dan tunukkan rasa percaya diri (postur tubuh tegak).',
         'Katakan "HENTIKAN!" dengan tegas dan langsung tinggalkan lokasi.',
-        'Segera laporkan kejadian ke Guru BK atau Guru Piket tanpa rasa takut.'
+        'Segera laporkan kejadian ke Guru BK atau Guru Pencatat tanpa rasa takut.'
       ]
     },
     lkpd: {

@@ -33,6 +33,7 @@ import { showToast } from '../utils/toast';
 
 interface RujukanPiketViewProps {
   violations: ViolationRecord[];
+  activeSchoolId?: string;
   initialSearch?: string;
   onTindakLanjuti: (violation: ViolationRecord) => void;
   onNavigateToProfile?: (studentIdOrName: string) => void;
@@ -57,6 +58,7 @@ interface StudentReferralGroup {
 
 export default function RujukanPiketView({
   violations = [],
+  activeSchoolId,
   initialSearch = '',
   onTindakLanjuti,
   onNavigateToProfile,
@@ -251,11 +253,11 @@ export default function RujukanPiketView({
   };
 
   const handleCopyLinkPiket = async () => {
-    const url = getPiketLinkUrl();
+    const url = getPiketLinkUrl(activeSchoolId);
     try {
       await navigator.clipboard.writeText(url);
       setCopiedLink(true);
-      showToast('Link Piket berhasil disalin ke clipboard!', 'success');
+      showToast('Link Catatan Kedisiplinan berhasil disalin ke clipboard!', 'success');
       setTimeout(() => setCopiedLink(false), 2500);
     } catch {
       const el = document.createElement('textarea');
@@ -265,7 +267,7 @@ export default function RujukanPiketView({
       document.execCommand('copy');
       document.body.removeChild(el);
       setCopiedLink(true);
-      showToast('Link Piket berhasil disalin!', 'success');
+      showToast('Link Catatan Kedisiplinan berhasil disalin!', 'success');
       setTimeout(() => setCopiedLink(false), 2500);
     }
   };
@@ -301,10 +303,10 @@ export default function RujukanPiketView({
             )}
           </div>
           <h2 className="text-xl sm:text-2xl font-black text-[#0b1c30] tracking-tight">
-            Rujukan dari Piket
+            Rujukan dari Catatan Kedisiplinan
           </h2>
           <p className="text-xs sm:text-sm text-[#3d4947]">
-            Daftar rujukan perilaku dari Guru Piket yang dikelompokkan per siswa. Data lama &amp; absensi dipisahkan di filter Data Lama.
+            Daftar rujukan perilaku dari Guru Pencatat / Guru yang Bertugas yang dikelompokkan per siswa. Data lama &amp; absensi dipisahkan di filter Data Lama.
           </p>
         </div>
 
@@ -315,7 +317,7 @@ export default function RujukanPiketView({
             className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#e6f4f1] hover:bg-[#00685f] text-[#00685f] hover:text-white border border-[#00685f]/25 text-xs font-extrabold transition-all cursor-pointer shadow-2xs"
           >
             {copiedLink ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-            <span>{copiedLink ? 'Link Tersalin' : 'Salin Link Piket'}</span>
+            <span>{copiedLink ? 'Link Tersalin' : 'Salin Link Catatan Kedisiplinan'}</span>
           </button>
           {onOpenArsip && (
             <button
@@ -337,7 +339,7 @@ export default function RujukanPiketView({
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="🔍 Cari Nama Siswa, Kelas, Kategori, Perilaku Spesifik, atau Nama Guru Piket..."
+            placeholder="🔍 Cari Nama Siswa, Kelas, Kategori, Perilaku Spesifik, atau Nama Guru Pencatat..."
             className="w-full bg-[#f8faf9] border border-[#bcc9c6]/60 focus:border-[#00685f] focus:bg-white rounded-xl pl-10 pr-20 py-2.5 text-sm font-semibold text-[#0b1c30] focus:outline-none transition-colors"
           />
           {searchTerm && (
@@ -396,8 +398,8 @@ export default function RujukanPiketView({
                   }`}
                 >
                   {onlyPiketSource
-                    ? 'Khusus Link Piket (Aktif)'
-                    : `Khusus Link Piket (${piketOnlyCount})`}
+                    ? 'Khusus Link Catatan Kedisiplinan (Aktif)'
+                    : `Khusus Link Catatan Kedisiplinan (${piketOnlyCount})`}
                 </button>
               )}
 
@@ -589,7 +591,7 @@ export default function RujukanPiketView({
               ? `Tidak ditemukan rujukan dengan kata kunci "${searchTerm}".`
               : statusFilter === 'Data Lama'
               ? 'Belum ada data pelanggaran lama yang tersimpan.'
-              : 'Belum ada rujukan aktif pada status ini. Bagikan Link Piket ke Guru Piket atau buka tab Data Lama untuk melihat riwayat lama.'}
+              : 'Belum ada rujukan aktif pada status ini. Bagikan Link Catatan Kedisiplinan ke Guru Pencatat atau buka tab Data Lama untuk melihat riwayat lama.'}
           </p>
           {(searchTerm || statusFilter !== 'Semua' || onlyPiketSource) && (
             <button
@@ -611,7 +613,7 @@ export default function RujukanPiketView({
       <div className="bg-[#f8faf9] border border-[#bcc9c6]/40 rounded-2xl p-3.5 flex items-start gap-2 text-xs text-[#3d4947]">
         <ShieldCheck className="w-4 h-4 text-[#00685f] shrink-0 mt-0.5" />
         <p>
-          Sesuai Permendikbudristek 46/2023, BK tidak memberikan sanksi. BK melakukan pembinaan, konseling, dan restitusi atas rujukan dari Piket / Kesiswaan.
+          Sesuai Permendikbudristek 46/2023, BK tidak memberikan sanksi. BK melakukan pembinaan, konseling, dan restitusi atas rujukan Catatan Kedisiplinan / Kesiswaan.
         </p>
       </div>
     </div>

@@ -557,7 +557,7 @@ export function generateUserManualPDF() {
   drawBullet('Buka Form Pelanggaran', 'Klik tombol "Catat Pelanggaran" pada sidebar atau header.');
   drawBullet('Pilih Siswa', 'Ketik nama atau NISN siswa pada kotak pencarian siswa.');
   drawBullet('Pilih Jenis Pelanggaran', 'Pilih dari daftar tata tertib standar sekolah atau ketikkan uraian pelanggaran khusus. Poin akan terisi otomatis sesuai bobot.');
-  drawBullet('Identitas Guru Pelapor', 'Isikan nama guru piket atau guru mapel yang pertama kali mendapati kejadian.');
+  drawBullet('Identitas Guru Pelapor', 'Isikan nama guru pencatat atau guru mapel yang pertama kali mendapati kejadian.');
   drawBullet('Rencana Tindakan Restitusi', 'Tuliskan kesepakatan sanksi edukatif yang bermakna (misal: membaca buku di perpustakaan dan membuat resume, merawat taman sekolah, meminta maaf kepada pihak terkait).');
   drawBullet('Simpan Pelanggaran', 'Tiket kasus akan diterbitkan otomatis dengan nomor unik (Contoh: PLG-2026-8412).');
 

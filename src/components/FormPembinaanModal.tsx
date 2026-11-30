@@ -193,7 +193,7 @@ export default function FormPembinaanModal({
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
                 <Lock className="w-3.5 h-3.5 text-slate-500" />
-                <span>Data Rujukan Piket (Read-Only / Tidak Dapat Diedit)</span>
+                <span>Data Rujukan Catatan Kedisiplinan (Read-Only / Tidak Dapat Diedit)</span>
               </span>
               <span className="text-[10px] font-bold text-slate-500 bg-white px-2 py-0.5 rounded-lg border border-slate-200">
                 Terkunci
@@ -213,7 +213,7 @@ export default function FormPembinaanModal({
               <span className="text-slate-500">Perilaku:</span>{' '}
               <strong>{behaviorChips.join(', ')}</strong>{' '}
               <span className="text-slate-400">-</span>{' '}
-              <span className="text-slate-500">Catatan Piket:</span>{' '}
+              <span className="text-slate-500">Catatan Pelapor:</span>{' '}
               <strong className="text-slate-800">{piketNotes}</strong>
             </p>
           </div>
@@ -500,7 +500,7 @@ export default function FormPembinaanModal({
           <div className="pt-3 border-t border-gray-100 flex items-start gap-2 text-[11px] text-[#3d4947] leading-relaxed">
             <ShieldCheck className="w-4 h-4 text-[#00685f] shrink-0 mt-0.5" />
             <p>
-              Sesuai Permendikbudristek 46/2023, BK tidak memberikan sanksi. BK melakukan pembinaan, konseling, dan restitusi atas rujukan dari Piket / Kesiswaan.
+              Sesuai Permendikbudristek 46/2023, BK tidak memberikan sanksi. BK melakukan pembinaan, konseling, dan restitusi atas rujukan Catatan Kedisiplinan / Kesiswaan.
             </p>
           </div>
         </form>

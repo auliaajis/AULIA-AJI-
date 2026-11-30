@@ -1900,14 +1900,16 @@ function resolveViolationOriginLabel(v: any): { originText: string; reportedViaT
   const reportedByRaw = String(v.reportedBy || '').trim();
   const isPiket =
     reportedViaRaw.toLowerCase().includes('piket') ||
+    reportedViaRaw.toLowerCase().includes('catatan kedisiplinan') ||
     sourceRaw === 'link_piket' ||
     sourceRaw === 'piket' ||
-    reportedByRaw.toLowerCase().includes('piket');
+    reportedByRaw.toLowerCase().includes('piket') ||
+    reportedByRaw.toLowerCase().includes('pencatat');
 
   if (isPiket) {
     return {
-      originText: reportedByRaw || 'Guru Piket',
-      reportedViaText: reportedViaRaw || 'Link Piket',
+      originText: reportedByRaw || 'Guru Pencatat',
+      reportedViaText: reportedViaRaw || 'Link Catatan Kedisiplinan',
       isLegacy: false,
     };
   }
@@ -1957,7 +1959,7 @@ export function exportArchiveViolationsAndServicesExcel(
           StatusRestitusi: v.restitutionStatus || v.status || 'Baru Dicatat',
           DilaporkanOleh: origin.originText,
           ReportedVia: origin.reportedViaText,
-          StatusData: origin.isLegacy ? 'Data Lama' : 'Rujukan Piket Baru',
+          StatusData: origin.isLegacy ? 'Data Lama' : 'Rujukan Catatan Kedisiplinan Baru',
           MigratedAt: v.migratedAt ?? 'null',
           Catatan: v.notes || v.description || '',
           KesepakatanRestitusi: v.restitutionAgreement || v.handlingProgress || '',
@@ -2054,7 +2056,7 @@ export function exportArchiveViolationsAndServicesCSV(
         v.restitutionStatus || v.status || 'Baru Dicatat',
         origin.originText,
         origin.reportedViaText,
-        origin.isLegacy ? 'Data Lama' : 'Rujukan Piket',
+        origin.isLegacy ? 'Data Lama' : 'Rujukan Catatan Kedisiplinan',
         v.notes || v.description || '',
         v.restitutionAgreement || v.handlingProgress || '',
       ]

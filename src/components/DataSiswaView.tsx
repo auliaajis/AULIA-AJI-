@@ -2075,7 +2075,7 @@ export default function DataSiswaView({
               className="flex items-center gap-1.5 px-3 py-2 border border-[#00685f]/30 bg-[#e6f4f1] hover:bg-[#00685f] text-[#00685f] hover:text-white rounded-xl text-xs font-extrabold transition-all cursor-pointer"
             >
               <Users className="w-3.5 h-3.5" />
-              <span>Kelola Guru Piket</span>
+              <span>Kelola Guru Pencatat</span>
             </button>
           )}
           <button

@@ -44,6 +44,7 @@ export function isPiketReferralViolation(v: ViolationRecord | any): boolean {
   const rep = String(v.reportedBy || '').toLowerCase().trim();
   return (
     via.includes('piket') ||
+    via.includes('catatan kedisiplinan') ||
     via.includes('tatib') ||
     via.includes('tata tertib') ||
     src === 'link_piket' ||
@@ -51,6 +52,7 @@ export function isPiketReferralViolation(v: ViolationRecord | any): boolean {
     src === 'tatib' ||
     src === 'link_tatib' ||
     rep.includes('piket') ||
+    rep.includes('pencatat') ||
     rep.includes('tata tertib')
   );
 }
@@ -69,8 +71,8 @@ export function getViolationOriginDisplay(v: ViolationRecord | any): {
     const isTatib = src === 'tatib' || src === 'link_tatib' || rawVia.toLowerCase().includes('tatib');
     return {
       isPiket: true,
-      reporterLabel: rawRep || (isTatib ? 'Guru Tata Tertib' : 'Guru Piket'),
-      reportedViaLabel: rawVia || (isTatib ? 'Link Tata Tertib' : 'Link Piket'),
+      reporterLabel: rawRep || (isTatib ? 'Guru Tata Tertib' : 'Guru Pencatat'),
+      reportedViaLabel: rawVia || (isTatib ? 'Link Tata Tertib' : 'Link Catatan Kedisiplinan'),
     };
   }
   return {
@@ -732,12 +734,12 @@ export default function CatatPelanggaranForm({
             Arsip Pembinaan &amp; Riwayat Pelanggaran
           </h2>
           <p className="text-sm text-[#3d4947]/70 font-semibold mt-1">
-            Pantau rujukan baru dari Link Piket dan seluruh riwayat data lama sebelum sistem baru. Semua data lama tetap terjaga utuh dan dapat ditindaklanjuti.
+            Pantau rujukan baru dari Link Catatan Kedisiplinan dan seluruh riwayat data lama sebelum sistem baru. Semua data lama tetap terjaga utuh dan dapat ditindaklanjuti.
           </p>
         </div>
       </div>
 
-      {/* 2 Tabs Utama di Arsip: Rujukan Baru dari Piket | Riwayat Lama (Tanpa tombol Catat Pelanggaran Guru BK) */}
+      {/* 2 Tabs Utama di Arsip: Rujukan Baru dari Catatan Kedisiplinan | Riwayat Lama */}
       <div className="flex flex-wrap border-b border-gray-200 gap-2">
         <button
           type="button"
@@ -748,7 +750,7 @@ export default function CatatPelanggaranForm({
               : 'border-transparent text-gray-500 hover:text-gray-700'
           }`}
         >
-          <span>Rujukan Baru dari Piket</span>
+          <span>Rujukan Baru dari Catatan Kedisiplinan</span>
           <span
             className={`text-[11px] font-black px-2 py-0.5 rounded-full ${
               archiveOriginTab === 'rujukan'
@@ -972,12 +974,12 @@ export default function CatatPelanggaranForm({
                   <div>
                     <h3 className="text-base font-extrabold text-[#0b1c30]">
                       {archiveOriginTab === 'rujukan'
-                        ? 'Rujukan Baru dari Piket'
+                        ? 'Rujukan Baru dari Catatan Kedisiplinan'
                         : 'Riwayat Lama (Data Pelanggaran Sebelum Sistem Baru)'}
                     </h3>
                     <p className="text-xs text-[#3d4947]/80 font-medium">
                       {archiveOriginTab === 'rujukan'
-                        ? 'Laporan masuk dari Link Piket yang belum maupun sudah ditindaklanjuti.'
+                        ? 'Laporan masuk dari Link Catatan Kedisiplinan yang belum maupun sudah ditindaklanjuti.'
                         : 'Seluruh data pelanggaran lama tetap aman, diberi label Data Lama, dan tetap dapat dibuka atau ditindaklanjuti.'}
                     </p>
                   </div>
@@ -1273,7 +1275,7 @@ export default function CatatPelanggaranForm({
                               </span>
                             ) : (
                               <span className="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-300 text-[10px] font-extrabold">
-                                Link Piket
+                                Link Catatan Kedisiplinan
                               </span>
                             )}
                             <span className="px-2 py-0.5 rounded-lg bg-red-50 text-red-700 font-black text-[11px]">

@@ -260,7 +260,7 @@ export const PRESET_SEDERHANA: ViolationCategory[] = [
   {
     id: 'kategori_ringan',
     name: 'Pelanggaran Ringan (1 - 10 Poin)',
-    description: 'Pelanggaran tingkat ringan yang dapat dibina langsung oleh Guru Piket atau Wali Kelas.',
+    description: 'Pelanggaran tingkat ringan yang dapat dibina langsung oleh Guru Pencatat atau Wali Kelas.',
     color: 'emerald',
     options: [
       { id: 'ringan_1', label: 'Terlambat masuk sekolah / kelas', points: 5 },

@@ -236,7 +236,7 @@ export default function StudioPdfMakerView({
       case 'register-kasus':
         customDocTitle = 'BUKU REGISTER PELANGGARAN & PENANGANAN DISIPLIN SISWA';
         customDocSubtitle = 'Rekapitulasi Catatan Ketertiban & Rekam Jejak Pembinaan Disiplin Siswa';
-        customEvaluationNotes = `1. Kasus pelanggaran tata tertib didominasi oleh kedisiplinan waktu kehadiran dan kelengkapan atribut sekolah.\n2. Pembinaan preventif dan konseling individual telah diberikan secara kolaboratif bersama Wali Kelas dan Guru Piket.`;
+        customEvaluationNotes = `1. Kasus pelanggaran tata tertib didominasi oleh kedisiplinan waktu kehadiran dan kelengkapan atribut sekolah.\n2. Pembinaan preventif dan konseling individual telah diberikan secara kolaboratif bersama Wali Kelas dan Guru Pencatat.`;
         orientation = 'landscape';
         break;
       case 'rekap-homevisit-panggilan':
@@ -1270,7 +1270,7 @@ export default function StudioPdfMakerView({
                           <td className="border border-gray-300 p-1 text-center">{v.studentClass}</td>
                           <td className="border border-gray-300 p-1 font-medium text-rose-700">{v.category}</td>
                           <td className="border border-gray-300 p-1 text-center font-bold text-rose-600">+{v.pointsAdded}</td>
-                          <td className="border border-gray-300 p-1 text-gray-700">{v.reportedBy || 'Guru Piket'}</td>
+                          <td className="border border-gray-300 p-1 text-gray-700">{v.reportedBy || 'Guru Pencatat'}</td>
                           <td className="border border-gray-300 p-1 text-gray-700 truncate max-w-[110px]">{v.handlingProgress || v.notes || 'Pembinaan BK'}</td>
                           <td className="border border-gray-300 p-1 text-center font-semibold text-emerald-700">
                             {v.handledBy !== 'Belum Ditangani' ? 'Ditangani' : 'Menunggu'}

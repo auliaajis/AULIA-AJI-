@@ -508,7 +508,7 @@ function getMetaAiRecommendation(serviceType: string, topic: string, rawText: st
 
   if (serviceType.includes('Konseling') || serviceType.includes('Perorangan')) {
     if (t.includes('disiplin') || t.includes('telat') || text.includes('telat') || text.includes('bolos')) {
-      return 'Saran Meta AI: Untuk kasus Disiplin & Telat, coba tanyakan pola tidur siswa di malam hari, berikan kontrak perilaku 1 minggu, dan koordinasikan pantauan absen pagi bersama guru piket.';
+      return 'Saran Meta AI: Untuk kasus Disiplin & Telat, coba tanyakan pola tidur siswa di malam hari, berikan kontrak perilaku 1 minggu, dan koordinasikan pantauan absen pagi bersama guru pencatat.';
     }
     if (t.includes('game') || t.includes('gadget') || text.includes('game') || text.includes('hp')) {
       return 'Saran Meta AI: Sarankan pembatasan gadget maksimal 1 jam pada malam hari, libatkan orang tua dalam pengawasan jam tidur, dan jadwalkan sesi konseling lanjutan minggu depan.';

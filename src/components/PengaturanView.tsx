@@ -3233,7 +3233,7 @@ export default function PengaturanView({
             )}
 
             <p className="text-[11px] text-[#3d4947]/75">
-              Tombol <strong>Ekspor Arsip ke Excel / CSV</strong> mengekspor seluruh catatan <strong>violations</strong> (riwayat lama &amp; rujukan piket) beserta <strong>services</strong> (layanan BK) untuk arsip sekolah.
+              Tombol <strong>Ekspor Arsip ke Excel / CSV</strong> mengekspor seluruh catatan <strong>violations</strong> (riwayat lama &amp; rujukan catatan kedisiplinan) beserta <strong>services</strong> (layanan BK) untuk arsip sekolah.
             </p>
           </div>
 

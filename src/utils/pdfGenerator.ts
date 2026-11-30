@@ -4387,7 +4387,7 @@ export function downloadRekapPelanggaranPDF(options: RekapPelanggaranOptions) {
   doc.setTextColor(61, 73, 71);
   const classLabel = selectedClass === 'semua' ? 'Semua Kelas' : `Kelas ${selectedClass}`;
   doc.text(
-    `Periode: ${formatIndonesianDate(startDate)} s.d. ${formatIndonesianDate(endDate)}   |   Lingkup Sasaran: ${classLabel}   |   Petugas BK / Piket: ${activeCounselor.name}`,
+    `Periode: ${formatIndonesianDate(startDate)} s.d. ${formatIndonesianDate(endDate)}   |   Lingkup Sasaran: ${classLabel}   |   Petugas BK / Pencatat: ${activeCounselor.name}`,
     148.5,
     currentY + 12.5,
     { align: 'center' }
@@ -4453,7 +4453,7 @@ export function downloadRekapPelanggaranPDF(options: RekapPelanggaranOptions) {
       const cat = (v as any).violationType || 'Kedisiplinan';
       const points = `+${v.pointsAdded || 0}`;
       const action = v.handlingProgress || v.notes || 'Pembinaan Wali Kelas & BK';
-      const reporter = `${v.reportedBy || 'Piket'} (${v.handledBy || 'Diproses'})`;
+      const reporter = `${v.reportedBy || 'Guru Pencatat'} (${v.handledBy || 'Diproses'})`;
 
       const splitName = doc.splitTextToSize(studentName, 34);
       const splitViolation = doc.splitTextToSize(violationName, 53);

@@ -150,7 +150,10 @@ export default function KelolaGuruPiketView({
           const data = docSnap.data() as any;
           if (!data || data.isDeleted === true) return;
           const docSchool = data.schoolId ? sanitizeSchoolId(data.schoolId) : '';
-          if (docSchool && docSchool !== schoolId) return;
+          const docSchoolIds = Array.isArray(data.schoolIds)
+            ? data.schoolIds.map((id: any) => sanitizeSchoolId(String(id || '')))
+            : [];
+          if ((docSchool || docSchoolIds.length > 0) && docSchool !== schoolId && !docSchoolIds.includes(schoolId)) return;
           const name = String(
             data.name || data.nama || data.fullName || data.displayName || ''
           ).trim();
@@ -213,8 +216,8 @@ export default function KelolaGuruPiketView({
   }, [csvParsedRows]);
 
   const handleDownloadTemplate = () => {
-    downloadCsvFile('template_guru_piket.csv', TEMPLATE_CSV_CONTENT);
-    showToast('Template CSV guru piket berhasil diunduh.', 'success');
+    downloadCsvFile('template_guru_pencatat.csv', TEMPLATE_CSV_CONTENT);
+    showToast('Template CSV guru pencatat berhasil diunduh.', 'success');
   };
 
   const handleExportCsv = () => {
@@ -233,8 +236,8 @@ export default function KelolaGuruPiketView({
         ].join(',')
       ),
     ];
-    downloadCsvFile('guru_piket_backup.csv', rows.join('\r\n'));
-    showToast(`Berhasil mengekspor ${teachers.length} guru piket ke CSV.`, 'success');
+    downloadCsvFile('guru_pencatat_backup.csv', rows.join('\r\n'));
+    showToast(`Berhasil mengekspor ${teachers.length} guru pencatat ke CSV.`, 'success');
   };
 
   const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -422,8 +425,8 @@ export default function KelolaGuruPiketView({
       );
       showToast(
         !teacher.isActive
-          ? `${teacher.name} diaktifkan kembali untuk dropdown Piket.`
-          : `${teacher.name} dinonaktifkan (disembunyikan dari dropdown Piket).`,
+          ? `${teacher.name} diaktifkan kembali untuk dropdown Catatan Kedisiplinan.`
+          : `${teacher.name} dinonaktifkan (disembunyikan dari dropdown Catatan Kedisiplinan).`,
         'info'
       );
     } catch (err: any) {
@@ -436,7 +439,7 @@ export default function KelolaGuruPiketView({
       await ensureFirebaseAuth();
       await deleteDoc(doc(db, 'teachers', teacher.id));
       setConfirmDeleteId(null);
-      showToast(`${teacher.name} dihapus dari daftar guru piket.`, 'success');
+      showToast(`${teacher.name} dihapus dari daftar guru pencatat.`, 'success');
     } catch (err: any) {
       showToast(`Gagal menghapus guru: ${err?.message || err}`, 'error');
     }
@@ -457,7 +460,7 @@ export default function KelolaGuruPiketView({
         await batch.commit();
       }
       setConfirmDeleteAll(false);
-      showToast('Semua data guru piket berhasil dihapus.', 'success');
+      showToast('Semua data guru pencatat berhasil dihapus.', 'success');
     } catch (err: any) {
       showToast(`Gagal menghapus semua data guru: ${err?.message || err}`, 'error');
     } finally {
@@ -496,13 +499,13 @@ export default function KelolaGuruPiketView({
           <div>
             <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-[#00685f] bg-[#e6f4f1] px-2.5 py-0.5 rounded-lg border border-[#00685f]/20">
               <FileSpreadsheet className="w-3.5 h-3.5" />
-              <span>Direktori Guru Piket</span>
+              <span>Direktori Guru Pencatat</span>
             </span>
             <h1 className="text-xl sm:text-2xl font-black text-[#0b1c30] mt-1 tracking-tight">
-              Kelola Guru Piket
+              Kelola Guru Pencatat
             </h1>
             <p className="text-xs sm:text-sm text-[#3d4947] mt-0.5">
-              Unggah daftar guru sekaligus via CSV agar dropdown di halaman <span className="font-bold text-[#00685f]">/piket</span> otomatis terisi dan bebas salah ketik.
+              Unggah daftar guru sekaligus via CSV agar dropdown di halaman <span className="font-bold text-[#00685f]">Catatan Kedisiplinan</span> otomatis terisi dan bebas salah ketik.
             </p>
           </div>
 
@@ -697,7 +700,7 @@ export default function KelolaGuruPiketView({
           className="bg-white rounded-2xl border border-[#bcc9c6]/50 p-5 shadow-2xs space-y-3.5"
         >
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-black text-[#0b1c30]">Tambah Guru Piket Manual</h2>
+            <h2 className="text-sm font-black text-[#0b1c30]">Tambah Guru Pencatat Manual</h2>
             <button
               type="button"
               onClick={() => setShowManualForm(false)}
@@ -852,12 +855,12 @@ export default function KelolaGuruPiketView({
 
         {loading ? (
           <div className="p-8 text-center text-xs font-semibold text-[#3d4947]">
-            Memuat daftar guru piket...
+            Memuat daftar guru pencatat...
           </div>
         ) : filteredTeachers.length === 0 ? (
           <div className="p-8 text-center space-y-2">
             <p className="text-sm font-extrabold text-[#0b1c30]">
-              {searchTerm ? 'Guru tidak ditemukan' : 'Belum ada data guru piket'}
+              {searchTerm ? 'Guru tidak ditemukan' : 'Belum ada data guru pencatat'}
             </p>
             <p className="text-xs text-[#3d4947]">
               {searchTerm
@@ -899,7 +902,7 @@ export default function KelolaGuruPiketView({
                             ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-amber-50 hover:text-amber-800 hover:border-amber-200'
                             : 'bg-gray-100 text-gray-700 border-gray-300 hover:bg-emerald-50 hover:text-emerald-800 hover:border-emerald-200'
                         }`}
-                        title={t.isActive ? 'Klik untuk nonaktifkan dari dropdown Piket' : 'Klik untuk aktifkan kembali'}
+                        title={t.isActive ? 'Klik untuk nonaktifkan dari dropdown Catatan Kedisiplinan' : 'Klik untuk aktifkan kembali'}
                       >
                         {t.isActive ? (
                           <>

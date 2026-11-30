@@ -866,16 +866,18 @@ export default function ProfilSiswaView({
                         const repRaw = String(vr.reportedBy || item.reporter || '').trim();
                         const isFromPiket =
                           viaRaw.toLowerCase().includes('piket') ||
+                          viaRaw.toLowerCase().includes('catatan kedisiplinan') ||
                           srcRaw === 'link_piket' ||
                           srcRaw === 'piket' ||
-                          repRaw.toLowerCase().includes('piket');
+                          repRaw.toLowerCase().includes('piket') ||
+                          repRaw.toLowerCase().includes('pencatat');
                         const reporterLabel = isFromPiket
-                          ? repRaw || 'Guru Piket'
+                          ? repRaw || 'Guru Pencatat'
                           : repRaw
                           ? `${repRaw} (BK - Data Lama)`
                           : 'BK - Data Lama';
                         const reportedViaLabel = isFromPiket
-                          ? viaRaw || 'Link Piket'
+                          ? viaRaw || 'Link Catatan Kedisiplinan'
                           : viaRaw || 'Input BK Lama';
 
                         return (
@@ -892,7 +894,7 @@ export default function ProfilSiswaView({
                             <div className="flex items-center gap-1.5">
                               {isFromPiket ? (
                                 <span className="px-2 py-0.5 rounded-md bg-teal-50 text-[#00685f] border border-teal-200 text-[10px] font-extrabold">
-                                  Link Piket
+                                  Link Catatan Kedisiplinan
                                 </span>
                               ) : (
                                 <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-extrabold">

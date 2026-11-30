@@ -71,13 +71,16 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
     return () => unsub();
   }, [activeCounselor?.schoolId]);
 
-  const piketUrl = useMemo(() => getPiketLinkUrl(), []);
+  const piketUrl = useMemo(
+    () => getPiketLinkUrl(activeCounselor?.schoolId),
+    [activeCounselor?.schoolId]
+  );
 
   const handleCopyLinkPiket = async () => {
     try {
       await navigator.clipboard.writeText(piketUrl);
       setCopiedPiketLink(true);
-      showToast('Link Piket berhasil disalin! Bagikan ke Guru Piket.', 'success');
+      showToast('Link Catatan Kedisiplinan berhasil disalin! Bagikan ke Guru Pencatat.', 'success');
       setTimeout(() => setCopiedPiketLink(false), 3000);
     } catch {
       const textarea = document.createElement('textarea');
@@ -87,7 +90,7 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
       document.execCommand('copy');
       document.body.removeChild(textarea);
       setCopiedPiketLink(true);
-      showToast('Link Piket berhasil disalin!', 'success');
+      showToast('Link Catatan Kedisiplinan berhasil disalin!', 'success');
       setTimeout(() => setCopiedPiketLink(false), 3000);
     }
   };
@@ -101,7 +104,7 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
       if (!cleanName) return;
       map.set(cleanName.toLowerCase(), {
         name: cleanName,
-        role: t.role || 'Guru / Guru Piket',
+        role: t.role || 'Guru / Guru Pencatat',
         source: 'Cloud Teachers',
       });
     });
@@ -260,24 +263,24 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
     },
     {
       id: 'kelola-guru-piket',
-      title: 'Kelola Guru Piket (Upload CSV)',
-      desc: `Tambah & kelola daftar guru piket via CSV (${teachersList.length} guru di cloud)`,
+      title: 'Kelola Guru Pencatat (Upload CSV)',
+      desc: `Tambah & kelola daftar guru pencatat via CSV (${teachersList.length} guru di cloud)`,
       icon: <Users className="w-5 h-5 text-[#00685f]" />,
-      tag: `${teachersList.length} Piket`,
+      tag: `${teachersList.length} Guru`,
       action: () => onNavigate('kelola-guru-piket'),
     },
     {
       id: 'daftar-guru',
       title: 'Daftar Guru Lengkap',
-      desc: `Direktori gabungan Guru Piket, Wali Kelas, & Guru BK (${combinedTeachers.length} guru)`,
+      desc: `Direktori gabungan Guru Pencatat, Wali Kelas, & Guru BK (${combinedTeachers.length} guru)`,
       icon: <Users className="w-5 h-5 text-slate-600" />,
       tag: `${combinedTeachers.length} Guru`,
       action: () => setShowDaftarGuruModal(true),
     },
     {
       id: 'salin-link-piket',
-      title: copiedPiketLink ? 'Link Piket Tersalin ✓' : 'Salin Link Piket',
-      desc: `Salin tautan form rujukan untuk Guru Piket: ${piketUrl}`,
+      title: copiedPiketLink ? 'Link Catatan Kedisiplinan Tersalin ✓' : 'Salin Link Catatan Kedisiplinan',
+      desc: `Salin tautan form rujukan untuk Guru Pencatat: ${piketUrl}`,
       icon: copiedPiketLink ? <Check className="w-5 h-5 text-emerald-600" /> : <Link2 className="w-5 h-5 text-[#00685f]" />,
       tag: copiedPiketLink ? 'Tersalin' : 'Salin URL',
       action: handleCopyLinkPiket,
@@ -352,7 +355,7 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
             Menu Lainnya
           </h1>
           <p className="text-xs sm:text-sm text-[#3d4947] mt-1 font-medium">
-            Program tahunan, instrumen sosiometri, RPL, backup &amp; keamanan data, daftar guru, serta salin link piket.
+            Program tahunan, instrumen sosiometri, RPL, backup &amp; keamanan data, daftar guru, serta salin link catatan kedisiplinan.
           </p>
         </div>
 
@@ -378,8 +381,8 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
       {/* 3. ALAT BANTU & REFERENSI */}
       {renderSection('Alat Bantu & Referensi', 'bg-blue-600', alatBantuItems, 'grid-cols-1 md:grid-cols-2')}
 
-      {/* 4. PENGATURAN, DAFTAR GURU & LINK PIKET */}
-      {renderSection('Pengaturan, Daftar Guru & Link Piket', 'bg-slate-600', pengaturanItems, 'grid-cols-1 md:grid-cols-2')}
+      {/* 4. PENGATURAN, DAFTAR GURU & LINK CATATAN KEDISIPLINAN */}
+      {renderSection('Pengaturan, Daftar Guru & Link Catatan Kedisiplinan', 'bg-slate-600', pengaturanItems, 'grid-cols-1 md:grid-cols-2')}
 
       {/* Tombol Keluar / Ganti Akun */}
       {onLogout && (
@@ -421,7 +424,7 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
                   <Users className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-black text-[#0b1c30]">Daftar Guru &amp; Tim Piket</h3>
+                  <h3 className="text-base font-black text-[#0b1c30]">Daftar Guru &amp; Tim Pencatat</h3>
                   <p className="text-xs text-gray-500">
                     Total {combinedTeachers.length} guru (Cloud Teachers, Guru BK, &amp; Wali Kelas)
                   </p>
@@ -481,7 +484,7 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#e6f4f1] hover:bg-[#00685f] text-[#00685f] hover:text-white rounded-xl text-xs font-extrabold transition-colors cursor-pointer"
               >
                 {copiedPiketLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedPiketLink ? 'Link Piket Tersalin' : 'Salin Link Piket'}</span>
+                <span>{copiedPiketLink ? 'Link Catatan Kedisiplinan Tersalin' : 'Salin Link Catatan Kedisiplinan'}</span>
               </button>
               <button
                 type="button"

@@ -915,7 +915,7 @@ function renderRegisterKasusTable(
       
       doc.setFont('Helvetica', 'normal');
       doc.setTextColor(11, 28, 48);
-      doc.text(v.reportedBy || 'Guru Piket', curX + 2, currentY + 3.8);
+      doc.text(v.reportedBy || 'Guru Pencatat', curX + 2, currentY + 3.8);
       curX += headers[6].width;
       
       doc.text(splitHandling, curX + 2, currentY + 3.8);

@@ -3304,11 +3304,11 @@ export async function promoteFrequentGuestTeachers(
       if (!v || v.isDeleted === true) return;
       const via = String(v.reportedVia || '').toLowerCase();
       const src = String(v.source || '').toLowerCase();
-      if (!via.includes('piket') && src !== 'link_piket') return;
+      if (!via.includes('piket') && !via.includes('catatan kedisiplinan') && src !== 'link_piket') return;
       const rawRep = String(v.reportedBy || '').trim();
       if (!rawRep) return;
       const key = rawRep.toLowerCase();
-      if (key === 'guru piket' || key.includes('absensi')) return;
+      if (key === 'guru piket' || key === 'guru pencatat' || key.includes('absensi')) return;
       const prev = counts.get(key);
       counts.set(key, {
         displayName: prev?.displayName || rawRep,
@@ -3343,7 +3343,7 @@ export async function promoteFrequentGuestTeachers(
         id: docId,
         name: info.displayName,
         nip: '',
-        subject: 'Guru Piket',
+        subject: 'Guru Pencatat',
         phone: '',
         isActive: true,
         source: 'auto_guest_3x',
