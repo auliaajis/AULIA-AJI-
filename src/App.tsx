@@ -110,7 +110,11 @@ function isPiketPublicPath(): boolean {
     path === '/piket' ||
     path.startsWith('/piket/') ||
     hash === '#/piket' ||
-    hash.startsWith('#/piket/')
+    hash.startsWith('#/piket/') ||
+        path === '/catatan' ||
+    path.startsWith('/catatan/') ||
+    hash === '#/catatan' ||
+    hash.startsWith('#/catatan/')
   );
 }
 
