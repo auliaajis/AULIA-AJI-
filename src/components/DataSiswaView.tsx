@@ -48,11 +48,11 @@ import { showToast } from '../utils/toast';
 import { isValidDeleteId } from '../utils/safeDelete';
 import { formatCardDateTime, formatCardDate, formatCardTime } from '../utils/dateFormatter';
 import { getCloudCollectionData, subscribeCloudCollection } from '../utils/firestoreSync';
-import { auth } from '../firebase';
 import {
   parseStudentCsvContent,
   importParsedStudentRowsToFirestore,
   downloadStudentCsvTemplate,
+  hasActiveBkSession,
   CsvParseResult,
   CsvImportResult,
   NOT_LOGGED_IN_BK_MESSAGE,
@@ -174,7 +174,7 @@ export default function DataSiswaView({
   };
 
   const handleStartCsvImport = async () => {
-    if (!auth.currentUser) {
+    if (!hasActiveBkSession(activeCounselor)) {
       setCsvError(NOT_LOGGED_IN_BK_MESSAGE);
       showToast(NOT_LOGGED_IN_BK_MESSAGE, 'error');
       return;
@@ -195,6 +195,7 @@ export default function DataSiswaView({
         rows: csvParsed.rows,
         schoolId: activeCounselor?.schoolId,
         schoolName: activeCounselor?.schoolName,
+        activeCounselor,
         onProgress: (processed, total) => setCsvProgress({ processed, total }),
       });
 

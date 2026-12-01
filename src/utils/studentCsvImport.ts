@@ -1,11 +1,13 @@
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
-import { auth, db } from '../firebase';
-import { Student } from '../types';
+import { db } from '../firebase';
+import { Counselor, Student } from '../types';
 import {
   getCloudCollectionData,
   setCloudCollectionData,
   broadcastRealtimeChange,
-  getCurrentUserSchoolIdSync
+  getCurrentUserSchoolIdSync,
+  getCurrentAuthCounselorProfile,
+  ensureFirebaseAuth,
 } from './firestoreSync';
 import { getActiveSchoolId, getSchoolConfig, sanitizeSchoolId } from './schoolConfig';
 
@@ -67,6 +69,50 @@ const HEADER_ALIAS_MAP: Record<string, CanonicalHeaderKey> = {
 export const INVALID_CSV_HEADER_MESSAGE =
   'Header CSV tidak dikenali, pakai: nisn,nama,kelas,jenis_kelamin (atau langsung data tanpa header)';
 export const NOT_LOGGED_IN_BK_MESSAGE = 'Silakan login dulu sebagai BK';
+
+/**
+ * Cek sesi login BK menggunakan state/sesi lokal aplikasi (bukan auth.currentUser Firebase Auth),
+ * sehingga tetap berfungsi meski login memakai sesi lokal / username-password Firestore.
+ */
+export function hasActiveBkSession(
+  counselorOverride?: Partial<Counselor> | null,
+  schoolIdOverride?: string
+): boolean {
+  if (
+    counselorOverride &&
+    (counselorOverride.id || counselorOverride.uid || counselorOverride.schoolId || counselorOverride.name)
+  ) {
+    return true;
+  }
+
+  const profile = getCurrentAuthCounselorProfile();
+  if (profile && (profile.id || profile.uid || profile.schoolId || profile.name)) {
+    return true;
+  }
+
+  if (typeof sessionStorage !== 'undefined') {
+    if (
+      sessionStorage.getItem('bk_active_tab_uid') ||
+      sessionStorage.getItem('bk_session_logged_in') ||
+      sessionStorage.getItem('user')
+    ) {
+      return true;
+    }
+  }
+
+  if (typeof localStorage !== 'undefined') {
+    if (
+      localStorage.getItem('user') ||
+      localStorage.getItem('bk_active_counselor') ||
+      localStorage.getItem('bk_active_counselor_id') ||
+      localStorage.getItem('bk_active_school_id')
+    ) {
+      return true;
+    }
+  }
+
+  return Boolean(schoolIdOverride || getActiveSchoolId());
+}
 
 function detectDelimiter(line: string): ',' | ';' | '\t' {
   const commaCount = (line.match(/,/g) || []).length;
@@ -380,9 +426,10 @@ export async function importParsedStudentRowsToFirestore(params: {
   }>;
   schoolId?: string;
   schoolName?: string;
+  activeCounselor?: Partial<Counselor> | null;
   onProgress?: (processed: number, total: number) => void;
 }): Promise<CsvImportResult> {
-  if (!auth.currentUser) {
+  if (!hasActiveBkSession(params.activeCounselor, params.schoolId)) {
     return {
       abortedReason: NOT_LOGGED_IN_BK_MESSAGE,
       totalRows: params.rows.length,
@@ -393,8 +440,14 @@ export async function importParsedStudentRowsToFirestore(params: {
     };
   }
 
+  // Pastikan koneksi auth anonim tersedia bila diaktifkan di Firebase Console (non-blocking)
+  await ensureFirebaseAuth();
+
   const activeSchoolId = sanitizeSchoolId(
-    params.schoolId || getCurrentUserSchoolIdSync() || getActiveSchoolId()
+    params.schoolId ||
+      params.activeCounselor?.schoolId ||
+      getCurrentUserSchoolIdSync() ||
+      getActiveSchoolId()
   );
   if (!activeSchoolId) {
     return {
@@ -408,7 +461,10 @@ export async function importParsedStudentRowsToFirestore(params: {
   }
 
   const activeSchoolName = String(
-    params.schoolName || getSchoolConfig(activeSchoolId).schoolName || 'Sekolah'
+    params.schoolName ||
+      params.activeCounselor?.schoolName ||
+      getSchoolConfig(activeSchoolId).schoolName ||
+      'Sekolah'
   ).trim();
 
   const importedStudents: Student[] = [];
@@ -435,9 +491,6 @@ export async function importParsedStudentRowsToFirestore(params: {
       }
       if (!cleanKelas) {
         throw new Error('Kelas siswa wajib diisi');
-      }
-      if (!auth.currentUser) {
-        throw new Error(NOT_LOGGED_IN_BK_MESSAGE);
       }
 
       // Simpan ke `students`: nisn (string, jaga 0 di depan), nama, kelas (uppercase), jenis_kelamin, gender, schoolId, createdAt

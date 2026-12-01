@@ -77,10 +77,10 @@ import {
 } from '../utils/schoolIdentityMigration';
 import { getDeletedIds } from '../utils/deletionTracker';
 import { isDummyStudent, purgeDummyStudents } from '../utils/purgeDummyData';
-import { auth } from '../firebase';
 import {
   parseStudentCsvContent,
   importParsedStudentRowsToFirestore,
+  hasActiveBkSession,
   CsvImportResult,
   NOT_LOGGED_IN_BK_MESSAGE,
 } from '../utils/studentCsvImport';
@@ -870,7 +870,7 @@ export default function BackupRestoreView({
     setImportStudentsResult(null);
     setShowFailedImportRows(false);
 
-    if (!auth.currentUser) {
+    if (!hasActiveBkSession(activeCounselor, schoolId)) {
       setImportHeaderError(NOT_LOGGED_IN_BK_MESSAGE);
       showToast(NOT_LOGGED_IN_BK_MESSAGE, 'error');
       return;
@@ -906,6 +906,7 @@ export default function BackupRestoreView({
         })),
         schoolId: activeCounselor?.schoolId || schoolId,
         schoolName: activeCounselor?.schoolName || schoolConfig.schoolName,
+        activeCounselor,
         onProgress: (processed, total) => setImportStudentsProgress({ processed, total }),
       });
 
