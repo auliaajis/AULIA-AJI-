@@ -1,5 +1,5 @@
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
-import { db } from '../firebase';
+import { db, waitForAnonymousAuth } from '../firebase';
 import { Counselor, Student } from '../types';
 import {
   getCloudCollectionData,
@@ -7,7 +7,6 @@ import {
   broadcastRealtimeChange,
   getCurrentUserSchoolIdSync,
   getCurrentAuthCounselorProfile,
-  ensureFirebaseAuth,
 } from './firestoreSync';
 import { getActiveSchoolId, getSchoolConfig, sanitizeSchoolId } from './schoolConfig';
 
@@ -440,8 +439,23 @@ export async function importParsedStudentRowsToFirestore(params: {
     };
   }
 
-  // Pastikan koneksi auth anonim tersedia bila diaktifkan di Firebase Console (non-blocking)
-  await ensureFirebaseAuth();
+  // Tunggu Anonymous Auth siap (maks 2 detik) sebelum menulis ke Firestore
+  const anonAuth = await waitForAnonymousAuth(2000);
+  if (!anonAuth.user) {
+    const isAnonDisabled =
+      anonAuth.errorCode === 'auth/operation-not-allowed' ||
+      anonAuth.errorCode === 'auth/admin-restricted-operation';
+    return {
+      abortedReason: isAnonDisabled
+        ? 'Anonymous Auth belum diaktifkan di Firebase Console (Authentication > Sign-in method > Anonymous > Enable).'
+        : `Anonymous Auth Firebase belum siap (${anonAuth.errorMessage || 'coba muat ulang halaman'}).`,
+      totalRows: params.rows.length,
+      successCount: 0,
+      failCount: 0,
+      importedStudents: [],
+      failedRows: [],
+    };
+  }
 
   const activeSchoolId = sanitizeSchoolId(
     params.schoolId ||

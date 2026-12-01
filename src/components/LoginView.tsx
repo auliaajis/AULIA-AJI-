@@ -567,7 +567,9 @@ export default function LoginView({
         return;
       }
 
-      await signOut(auth).catch(() => {});
+      if (auth.currentUser && !auth.currentUser.isAnonymous) {
+        await signOut(auth).catch(() => {});
+      }
       setSuccessNotice('Pendaftaran berhasil! Akun kamu masih menunggu persetujuan Admin. Hubungi Koordinator BK.');
     } catch (err: any) {
       showToast(err?.message || 'Gagal mendaftarkan akun baru.', 'error');

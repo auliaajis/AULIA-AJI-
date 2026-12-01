@@ -19,7 +19,7 @@ import {
 } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { signInAnonymously } from 'firebase/auth';
-import { app, db, auth, firebaseConfig, testConnection, FIRESTORE_DATABASE_ID } from '../firebase';
+import { app, db, auth, firebaseConfig, testConnection, FIRESTORE_DATABASE_ID, waitForAnonymousAuth } from '../firebase';
 import {
   hashPassword,
   normalizeUsername,
@@ -1032,11 +1032,11 @@ export async function resetQuotaState(): Promise<void> {
   }
 }
 
-// Ensure Firebase Auth session when possible (falls back silently if Anonymous Auth is disabled in Console)
+// Ensure Firebase Anonymous Auth session is ready (waits up to 2s if needed)
 export async function ensureFirebaseAuth(): Promise<void> {
   try {
     if (!auth.currentUser) {
-      await signInAnonymously(auth);
+      await waitForAnonymousAuth(2000);
     }
   } catch {
     // Ignore if Anonymous Auth provider is disabled on the project

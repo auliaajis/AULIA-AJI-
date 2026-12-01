@@ -778,9 +778,6 @@ function AuthenticatedBkApp() {
         const restored = await tryRestoreTabSession();
         if (restored) return;
 
-        if (fbUser?.isAnonymous) {
-          await signOut(auth).catch(() => {});
-        }
         activeSessionUidRef.current = null;
         stopRealtimeFirestoreSync();
         setCurrentAuthCounselorProfile(null);
@@ -3454,7 +3451,9 @@ function AuthenticatedBkApp() {
     setCurrentAuthCounselorProfile(null);
     clearExpiredGoogleToken();
     try {
-      await signOut(auth);
+      if (auth.currentUser && !auth.currentUser.isAnonymous) {
+        await signOut(auth);
+      }
     } catch {}
     try {
       sessionStorage.removeItem('bk_active_tab_uid');

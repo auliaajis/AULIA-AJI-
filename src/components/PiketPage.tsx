@@ -6,7 +6,7 @@ import {
   onSnapshot,
   setDoc,
 } from 'firebase/firestore';
-import { auth, db } from '../firebase';
+import { auth, db, waitForAnonymousAuth } from '../firebase';
 import { PRESET_KURIKULUM_MERDEKA_PPKSP, ViolationCategory } from '../utils/violationRulesConfig';
 import {
   AlertTriangle,
@@ -490,6 +490,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
           });
         };
 
+        await waitForAnonymousAuth(2000);
         const rootSnap = await getDocs(collection(db, 'students'));
         ingestSnapshot(rootSnap);
 

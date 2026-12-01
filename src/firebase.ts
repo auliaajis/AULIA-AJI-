@@ -8,7 +8,13 @@ import {
   Firestore,
   setLogLevel,
 } from 'firebase/firestore';
-import { getAuth, Auth } from 'firebase/auth';
+import {
+  getAuth,
+  onAuthStateChanged,
+  signInAnonymously,
+  Auth,
+  User,
+} from 'firebase/auth';
 import { getStorage, FirebaseStorage } from 'firebase/storage';
 import rawFirebaseConfig from '../firebase-applet-config.json';
 
@@ -40,6 +46,80 @@ export const db: Firestore = env.VITE_FIREBASE_DATABASE_ID
 export const auth: Auth = getAuth(app);
 export const storage: FirebaseStorage = getStorage(app);
 
+// Jalankan Anonymous Auth otomatis saat aplikasi dibuka (tanpa mengganggu login BK lokal)
+if (typeof window !== 'undefined') {
+  onAuthStateChanged(auth, (user) => {
+    if (!user) {
+      signInAnonymously(auth).catch(() => {});
+    }
+  });
+}
+
+let pendingAnonymousSignIn: Promise<{ user: User | null; errorCode?: string; errorMessage?: string }> | null = null;
+
+/**
+ * Menunggu Anonymous Auth selesai / siap (hingga timeoutMs ms) sebelum operasi Firestore.
+ */
+export async function waitForAnonymousAuth(
+  timeoutMs = 2000
+): Promise<{ user: User | null; errorCode?: string; errorMessage?: string }> {
+  if (auth.currentUser) {
+    return { user: auth.currentUser };
+  }
+
+  if (!pendingAnonymousSignIn) {
+    pendingAnonymousSignIn = (async () => {
+      let lastErrCode: string | undefined;
+      let lastErrMsg: string | undefined;
+
+      try {
+        const cred = await signInAnonymously(auth);
+        if (cred?.user) {
+          return { user: cred.user };
+        }
+      } catch (err: any) {
+        lastErrCode = err?.code ? String(err.code) : undefined;
+        lastErrMsg = err?.message ? String(err.message) : String(err);
+      }
+
+      if (auth.currentUser) {
+        return { user: auth.currentUser };
+      }
+
+      // Jika signInAnonymously sedang diproses di listener lain, tunggu onAuthStateChanged hingga timeoutMs
+      const resolvedUser = await new Promise<User | null>((resolve) => {
+        let settled = false;
+        let timerId: ReturnType<typeof setTimeout> | null = null;
+        const unsubscribe = onAuthStateChanged(auth, (u) => {
+          if (u && !settled) {
+            settled = true;
+            if (timerId) clearTimeout(timerId);
+            unsubscribe();
+            resolve(u);
+          }
+        });
+        timerId = setTimeout(() => {
+          if (!settled) {
+            settled = true;
+            unsubscribe();
+            resolve(auth.currentUser || null);
+          }
+        }, Math.max(500, timeoutMs));
+      });
+
+      return {
+        user: resolvedUser,
+        errorCode: lastErrCode,
+        errorMessage: lastErrMsg,
+      };
+    })().finally(() => {
+      pendingAnonymousSignIn = null;
+    });
+  }
+
+  return pendingAnonymousSignIn;
+}
+
 // Only log real Firestore errors (never swallow permission/write errors silently)
 try {
   setLogLevel('error');
@@ -49,6 +129,7 @@ try {
 
 export async function testConnection(): Promise<{ ok: boolean; error?: string }> {
   try {
+    await waitForAnonymousAuth(2000);
     await getDocsFromServer(query(collection(db, 'students'), limit(1)));
     return { ok: true };
   } catch (error: any) {

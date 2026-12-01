@@ -8,7 +8,7 @@ import {
   setDoc,
   where,
 } from 'firebase/firestore';
-import { db } from '../firebase';
+import { db, waitForAnonymousAuth } from '../firebase';
 import { PRESET_KURIKULUM_MERDEKA_PPKSP, PRESET_SMP_MTS } from '../utils/violationRulesConfig';
 import { deriveSchoolCode, normalizeSchoolCode, sanitizeSchoolId } from '../utils/schoolConfig';
 import { AlertCircle, CheckCircle2, ClipboardList, Send } from 'lucide-react';
@@ -302,6 +302,7 @@ export default function TatibPage({ schoolCode }: TatibPageProps) {
           });
         };
 
+        await waitForAnonymousAuth(2000);
         // Query root `students` strictly filtered by `schoolId`
         if (candidateKeys.length > 0) {
           try {
