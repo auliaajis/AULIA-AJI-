@@ -1,10 +1,41 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isApprovedNonPendingUser() {
+      return request.auth != null && (
+        !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+        (
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status != 'pending'
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.approvalStatus != 'pending'
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status != 'rejected'
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isApproved == true
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isActive != false
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isBlocked != true
+        )
+      );
+    }
+
     function isValidSchoolDoc(data) {
       return data.schoolName is string
         && data.schoolName.size() > 0
         && data.schoolName.size() <= 160;
+    }
+
+    function isValidSchoolRequestCreate(data) {
+      return request.auth != null
+        && data.status == 'pending_school'
+        && data.schoolName is string
+        && data.schoolName.size() > 0
+        && data.schoolName.size() <= 160
+        && data.npsn is string
+        && data.npsn.size() >= 4
+        && data.npsn.size() <= 32
+        && data.applicantName is string
+        && data.applicantName.size() > 0
+        && data.applicantName.size() <= 160
+        && data.applicantUsername is string
+        && data.applicantUsername.size() > 0
+        && data.applicantUsername.size() <= 100;
     }
 
     function isValidViolationCreate(data) {
@@ -27,7 +58,7 @@ service cloud.firestore {
         && data.username is string
         && data.username.size() > 0
         && data.username.size() <= 100
-        && data.role in ['guru', 'admin', 'koordinator_bk']
+        && data.role in ['guru', 'guru_bk', 'admin', 'koordinator_bk', 'SUPER_ADMIN']
         && (!('password' in data))
         && data.schoolId is string
         && data.schoolId.size() > 0
@@ -37,61 +68,79 @@ service cloud.firestore {
     // PIKET PUBLIK: boleh baca daftar guru untuk dropdown /piket
     match /teachers/{docId} {
       allow read: if true;
-      allow create, update, delete: if true;
+      allow create, update, delete: if isApprovedNonPendingUser();
     }
 
-    // PIKET, TATA TERTIB, & IMPORT SISWA: cukup request.auth != null (anonymous auth / login)
+    // PIKET, TATA TERTIB, & IMPORT SISWA: wajib autentikasi & bukan akun pending
     match /students/{docId} {
-      allow read, create, update, delete: if request.auth != null;
+      allow read, create, update, delete: if isApprovedNonPendingUser();
     }
 
     match /siswa/{docId} {
-      allow read: if true;
-      allow create, update, delete: if true;
+      allow read: if isApprovedNonPendingUser();
+      allow create, update, delete: if isApprovedNonPendingUser();
     }
 
-    // LAPORAN PIKET & TATA TERTIB: create tervalidasi wajib schoolId, studentName, category
+    // LAPORAN PIKET & TATA TERTIB: create publik tervalidasi, read/update/delete hanya pengguna aktif
     match /violations/{docId} {
       allow create: if isValidViolationCreate(request.resource.data);
-      allow read, update, delete: if true;
+      allow read, update, delete: if isApprovedNonPendingUser();
     }
 
-    // SEKOLAH & REGISTRI: boleh baca & daftar sekolah untuk login dan /tatib/[KODE_SEKOLAH]
+    // PENDAFTARAN SEKOLAH BARU: wajib disetujui Super Admin sebelum masuk koleksi schools aktif
+    match /school_requests/{requestId} {
+      allow read: if isApprovedNonPendingUser();
+      allow create: if isValidSchoolRequestCreate(request.resource.data);
+      allow update, delete: if isApprovedNonPendingUser();
+    }
+
+    // SEKOLAH & REGISTRI: boleh baca daftar sekolah aktif untuk login & /tatib/[KODE_SEKOLAH]
     match /schools/{docId} {
       allow read: if true;
-      allow create, update: if isValidSchoolDoc(request.resource.data);
-      allow delete: if true;
+      allow create, update: if isApprovedNonPendingUser() && isValidSchoolDoc(request.resource.data);
+      allow delete: if isApprovedNonPendingUser();
 
       match /{subCol}/{subDocId} {
-        allow read, write: if true;
+        allow read, write: if isApprovedNonPendingUser();
       }
     }
 
     match /schools_registry/{docId} {
       allow read: if true;
-      allow create, update: if isValidSchoolDoc(request.resource.data);
-      allow delete: if true;
+      allow create, update: if isApprovedNonPendingUser() && isValidSchoolDoc(request.resource.data);
+      allow delete: if isApprovedNonPendingUser();
     }
 
     match /pengaturan/{docId} {
-      allow read, write: if true;
+      allow read, write: if isApprovedNonPendingUser();
     }
 
-    // AKUN PENGGUNA: dukung login username+password (passwordHash SHA-256, dilarang plaintext password)
+    // AKUN PENGGUNA: dilarang plaintext password; akun pending tidak bisa mengaktifkan diri sendiri
     match /users/{userId} {
       allow read: if true;
       allow create: if isValidUserCreate(request.resource.data);
-      allow update: if !('password' in request.resource.data);
-      allow delete: if true;
+      allow update: if isApprovedNonPendingUser()
+        && !('password' in request.resource.data)
+        && (
+          request.auth.uid != userId ||
+          (
+            (!('isApproved' in request.resource.data) || request.resource.data.isApproved == resource.data.isApproved)
+            && (!('isActive' in request.resource.data) || request.resource.data.isActive == resource.data.isActive)
+            && (!('status' in request.resource.data) || request.resource.data.status == resource.data.status)
+            && (!('approvalStatus' in request.resource.data) || request.resource.data.approvalStatus == resource.data.approvalStatus)
+            && (!('role' in request.resource.data) || request.resource.data.role == resource.data.role)
+          )
+        );
+      allow delete: if isApprovedNonPendingUser();
     }
 
     // KOLEKSI KONSELOR & OPERASIONAL BK LAINNYA
     match /counselors/{docId} {
-      allow read, write: if true;
+      allow read, write: if isApprovedNonPendingUser();
     }
 
     match /{document=**} {
-      allow read, write: if true;
+      allow read, write: if isApprovedNonPendingUser();
     }
   }
 }

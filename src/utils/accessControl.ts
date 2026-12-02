@@ -107,22 +107,30 @@ export function isClassAllowed(studentClass: string, allowedClasses: string[] | 
 }
 
 /**
- * Determines whether a counselor has full Administrator / Koordinator privileges.
+ * Determines whether a counselor has full Administrator / Koordinator / Super Admin privileges.
  */
 export function isAdministrator(counselor?: Counselor): boolean {
   if (!counselor) return false;
   if (counselor.isBlocked === true) return false;
+  if (counselor.isActive === false) return false;
   if (counselor.isApproved === false) return false;
   if (counselor.status === 'pending' || counselor.status === 'rejected') return false;
   if (counselor.approvalStatus === 'pending' || counselor.approvalStatus === 'rejected') return false;
 
   const role = (counselor.role || '').toLowerCase().trim();
   const jabatan = (counselor.jabatan || '').toLowerCase().trim();
+
+  if (role === 'guru_bk' || role === 'guru') {
+    return false;
+  }
+
   const combined = `${role} ${jabatan}`;
 
   return (
+    role === 'super_admin' ||
     role === 'admin' ||
     role === 'koordinator_bk' ||
+    combined.includes('super_admin') ||
     combined.includes('admin') ||
     combined.includes('administrator') ||
     combined.includes('koordinator')

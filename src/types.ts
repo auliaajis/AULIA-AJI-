@@ -434,6 +434,7 @@ export interface Counselor {
   username?: string;
   password?: string;
   isApproved?: boolean;
+  isActive?: boolean;
   status?: 'pending' | 'active' | 'rejected';
   isBlocked?: boolean;
   approvalStatus?: 'approved' | 'pending' | 'rejected';
@@ -441,9 +442,32 @@ export interface Counselor {
   approvedAt?: string;
   approvedBy?: string;
   rejectionReason?: string;
+  pendingSchoolRequestId?: string;
   schoolId?: string;
   schoolNpsn?: string;
   schoolName?: string;
+}
+
+export interface SchoolRequestDoc {
+  id: string;
+  schoolId: string;
+  schoolCode?: string;
+  schoolName: string;
+  npsn: string;
+  schoolAddress?: string;
+  principalName?: string;
+  principalNip?: string;
+  status: 'pending_school' | 'approved' | 'rejected';
+  requesterUid: string;
+  requesterName: string;
+  requesterNip?: string;
+  requesterUsername: string;
+  requesterEmail?: string;
+  requesterJabatan?: string;
+  rejectionReason?: string;
+  createdAt?: any;
+  reviewedAt?: any;
+  reviewedBy?: string;
 }
 
 export type UserRecord = Counselor;

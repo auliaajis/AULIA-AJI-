@@ -22,6 +22,7 @@ import { getAutoJournalSettings, saveAutoJournalSettings, AutoJournalSettings } 
 import { purgeDummyData } from '../utils/purgeDummyData';
 import { restoreOriginalUserData } from '../utils/multiSchoolMigration';
 import { isAdministrator } from '../utils/accessControl';
+import { isSuperAdmin } from '../utils/superAdminConfig';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { auth } from '../firebase';
 import {
@@ -212,7 +213,7 @@ export default function PengaturanView({
   const [addUserName, setAddUserName] = useState('');
   const [addUserUsername, setAddUserUsername] = useState('');
   const [addUserPassword, setAddUserPassword] = useState('');
-  const [addUserRole, setAddUserRole] = useState<'guru' | 'admin'>('guru');
+  const [addUserRole, setAddUserRole] = useState<'guru_bk' | 'guru' | 'admin'>('guru_bk');
   const [addUserJabatan, setAddUserJabatan] = useState('Guru Pembimbing BK');
   const [addUserNip, setAddUserNip] = useState('');
   const [addUserClasses, setAddUserClasses] = useState('');
@@ -416,9 +417,9 @@ export default function PengaturanView({
       if (!c) return;
       const cSchoolId = c.schoolId ? sanitizeSchoolId(c.schoolId) : '';
       const cNpsn = c.schoolNpsn ? String(c.schoolNpsn).replace(/[^0-9a-zA-Z]/g, '') : '';
-      if (cSchoolId && cSchoolId !== curSchoolId) return;
-      if (cNpsn && curNpsn && cNpsn !== curNpsn) return;
-      if (!cSchoolId && !cNpsn && curSchoolId !== 'sch_20320123') return;
+      if (cSchoolId !== curSchoolId && !(cNpsn && curNpsn && cNpsn === curNpsn)) {
+        if (!(!cSchoolId && !cNpsn && curSchoolId === 'sch_20320123')) return;
+      }
       map.set(c.uid || c.id, c);
     });
 
@@ -539,7 +540,7 @@ export default function PengaturanView({
   const [editingCounselorId, setEditingCounselorId] = useState<string | null>(null);
   const [editCName, setEditCName] = useState('');
   const [editCNip, setEditCNip] = useState('');
-  const [editCRole, setEditCRole] = useState<'guru' | 'admin'>('guru');
+  const [editCRole, setEditCRole] = useState<'guru_bk' | 'guru' | 'admin'>('guru_bk');
   const [editCJabatan, setEditCJabatan] = useState('');
   const [editCEmail, setEditCEmail] = useState('');
   const [editCClasses, setEditCClasses] = useState('');
@@ -596,12 +597,18 @@ export default function PengaturanView({
       showToast('Akses Ditolak: Hanya Administrator BK yang dapat mengubah role.', 'error');
       return;
     }
+    const curSchoolId = config.schoolId ? sanitizeSchoolId(config.schoolId) : getActiveSchoolId();
+    const targetSchoolId = c.schoolId ? sanitizeSchoolId(c.schoolId) : '';
+    if (!isSuperAdmin(activeCounselor) && targetSchoolId && targetSchoolId !== curSchoolId) {
+      showToast('Akses Ditolak: Anda hanya dapat mengelola guru dari sekolah Anda sendiri.', 'error');
+      return;
+    }
     const uid = c.uid || c.id;
     if (uid === activeCounselor?.id) {
       showToast('Anda tidak dapat menurunkan role akun Anda sendiri.', 'error');
       return;
     }
-    const nextRole = c.role === 'admin' ? 'guru' : 'admin';
+    const nextRole = c.role === 'admin' ? 'guru_bk' : 'admin';
     try {
       await updateUserDocInFirestore(uid, { role: nextRole });
       if (onUpdateCounselor) {
@@ -654,6 +661,11 @@ export default function PengaturanView({
     }
     const uid = c.uid || c.id;
     const curSchoolId = config.schoolId ? sanitizeSchoolId(config.schoolId) : getActiveSchoolId();
+    const targetSchoolId = c.schoolId ? sanitizeSchoolId(c.schoolId) : '';
+    if (!isSuperAdmin(activeCounselor) && targetSchoolId && targetSchoolId !== curSchoolId) {
+      showToast('Akses Ditolak: Guru ini terdaftar di sekolah lain dan hanya dapat disetujui Admin sekolah tersebut.', 'error');
+      return;
+    }
 
     try {
       await approveUserViaCloudFunction(uid, curSchoolId, activeCounselor?.id);
@@ -663,13 +675,14 @@ export default function PengaturanView({
         uid,
         name: c.name || c.displayName || 'Guru BK',
         allowedClasses: Array.isArray(c.allowedClasses) ? c.allowedClasses : [],
-        role: c.role || 'guru',
+        role: c.role || 'guru_bk',
         jabatan: c.jabatan || 'Guru Pembimbing BK',
         nip: c.nip || '-',
         email: c.email || '',
         username: c.username || '',
         avatar: c.avatar || '',
         isApproved: true,
+        isActive: true,
         status: 'active',
         approvalStatus: 'approved',
         approvedAt: new Date().toISOString(),
@@ -695,6 +708,12 @@ export default function PengaturanView({
       showToast('Akses Ditolak: Hanya Administrator BK yang berhak menolak pendaftaran akun.', 'error');
       return;
     }
+    const curSchoolId = config.schoolId ? sanitizeSchoolId(config.schoolId) : getActiveSchoolId();
+    const targetSchoolId = c.schoolId ? sanitizeSchoolId(c.schoolId) : '';
+    if (!isSuperAdmin(activeCounselor) && targetSchoolId && targetSchoolId !== curSchoolId) {
+      showToast('Akses Ditolak: Anda hanya dapat mengelola guru dari sekolah Anda sendiri.', 'error');
+      return;
+    }
     setRejectReasonInput('Data pendaftaran belum lengkap / belum diverifikasi');
     setPendingRejectUser(c);
   };
@@ -715,11 +734,12 @@ export default function PengaturanView({
         uid,
         name: c.name || c.displayName || 'Guru BK',
         allowedClasses: Array.isArray(c.allowedClasses) ? c.allowedClasses : [],
-        role: c.role || 'guru',
+        role: c.role || 'guru_bk',
         jabatan: c.jabatan || 'Guru Pembimbing BK',
         nip: c.nip || '-',
         avatar: c.avatar || '',
         isApproved: false,
+        isActive: false,
         status: 'rejected',
         approvalStatus: 'rejected',
         rejectionReason: reason,
@@ -741,6 +761,13 @@ export default function PengaturanView({
     if (!pendingPermanentDeleteUser) return;
     const target = pendingPermanentDeleteUser;
     const uid = target.uid || target.id;
+    const curSchoolId = config.schoolId ? sanitizeSchoolId(config.schoolId) : getActiveSchoolId();
+    const targetSchoolId = target.schoolId ? sanitizeSchoolId(target.schoolId) : '';
+    if (!isSuperAdmin(activeCounselor) && targetSchoolId && targetSchoolId !== curSchoolId) {
+      setPendingPermanentDeleteUser(null);
+      showToast('Akses Ditolak: Anda hanya dapat menghapus akun guru dari sekolah Anda sendiri.', 'error');
+      return;
+    }
     setPendingPermanentDeleteUser(null);
     try {
       await deleteUserInFirestore(uid);
@@ -3414,10 +3441,11 @@ export default function PengaturanView({
                   <label className="text-[11px] font-bold text-gray-700 uppercase tracking-wider block">Role Akses Sistem</label>
                   <select
                     value={editCRole}
-                    onChange={(e) => setEditCRole(e.target.value as 'guru' | 'admin')}
+                    onChange={(e) => setEditCRole(e.target.value as 'guru_bk' | 'guru' | 'admin')}
                     disabled={!isUserAdmin || editingCounselorId === activeCounselor?.id}
                     className="w-full text-xs p-2.5 border border-gray-300 rounded-xl bg-white disabled:opacity-60"
                   >
+                    <option value="guru_bk">Guru Pembimbing BK (guru_bk)</option>
                     <option value="guru">Guru Pembimbing BK (guru)</option>
                     <option value="admin">Koordinator / Administrator BK (admin)</option>
                   </select>
@@ -3483,14 +3511,14 @@ export default function PengaturanView({
                   </div>
                   <div>
                     <div className="flex items-center gap-2">
-                      <h4 className="font-extrabold text-sm text-[#0b1c30]">Persetujuan Akun Guru BK</h4>
+                      <h4 className="font-extrabold text-sm text-[#0b1c30]">Persetujuan Guru</h4>
                       <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 text-[10px] font-bold rounded-md border border-emerald-200 flex items-center gap-1">
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
                         Realtime Firebase
                       </span>
                     </div>
                     <p className="text-[11px] text-gray-500 font-medium">
-                      Kelola permintaan pendaftaran dari koleksi <code className="text-[#00685f] font-mono">users</code> Firestore.
+                      Kelola permintaan guru yang mendaftar untuk <strong>{config.schoolName}</strong> (NPSN: {config.npsn || '-'}).
                     </p>
                   </div>
                 </div>
@@ -3805,7 +3833,7 @@ export default function PengaturanView({
                       setAddUserName('');
                       setAddUserUsername('');
                       setAddUserPassword('');
-                      setAddUserRole('guru');
+                      setAddUserRole('guru_bk');
                       setAddUserJabatan('Guru Pembimbing BK');
                       setAddUserNip('');
                       setAddUserClasses('');
@@ -3968,7 +3996,7 @@ export default function PengaturanView({
                                   setEditingCounselorId(uid);
                                   setEditCName(c.name);
                                   setEditCNip(c.nip || '-');
-                                  setEditCRole(isRoleAdmin ? 'admin' : 'guru');
+                                  setEditCRole(isRoleAdmin ? 'admin' : 'guru_bk');
                                   setEditCJabatan(c.jabatan || 'Guru Pembimbing BK');
                                   setEditCEmail(c.email || '');
                                   setEditCClasses(cClasses.join(', '));
@@ -4632,10 +4660,10 @@ export default function PengaturanView({
                   <label className="text-[11px] font-bold text-gray-700 block">Role</label>
                   <select
                     value={addUserRole}
-                    onChange={(e) => setAddUserRole(e.target.value as 'guru' | 'admin')}
+                    onChange={(e) => setAddUserRole(e.target.value as 'guru_bk' | 'guru' | 'admin')}
                     className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl"
                   >
-                    <option value="guru">Guru BK</option>
+                    <option value="guru_bk">Guru BK</option>
                     <option value="admin">Admin / Koordinator BK</option>
                   </select>
                 </div>

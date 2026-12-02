@@ -428,6 +428,46 @@ export function saveSchoolData<T>(baseKey: string, data: T, schoolId?: string): 
   safeRemoveItem(baseKey);
 }
 
+export function isBlockedTestSchool(school?: Partial<SchoolConfig> | null): boolean {
+  if (!school) return false;
+  const cleanNpsn = String(school.npsn || '').replace(/[^0-9a-zA-Z]/g, '').toLowerCase();
+  const cleanId = String(school.schoolId || '').trim().toLowerCase();
+  const cleanName = String(school.schoolName || school.namaSekolah || '').trim().toLowerCase();
+  if (cleanNpsn === '1234' || cleanId === 'sch_1234' || cleanId === '1234') return true;
+  if (cleanName.includes('hihuu') || cleanName.includes('hihihu')) return true;
+  return false;
+}
+
+export function removeSchoolFromLocalStorage(schoolId: string): void {
+  if (typeof localStorage === 'undefined' || !schoolId) return;
+  const cleanId = sanitizeSchoolId(schoolId);
+  try {
+    const raw = localStorage.getItem('bk_registered_schools');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        const filtered = parsed.filter((s: any) => {
+          const sid = sanitizeSchoolId(s?.schoolId || s?.npsn || s?.schoolName || '');
+          return sid !== cleanId && !isBlockedTestSchool(s);
+        });
+        safeSetItem('bk_registered_schools', JSON.stringify(filtered));
+      }
+    }
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k) continue;
+      if (k.includes(cleanId) || k.includes('sch_1234')) {
+        keysToRemove.push(k);
+      }
+    }
+    keysToRemove.forEach((k) => safeRemoveItem(k));
+    if (localStorage.getItem('bk_active_school_id') === cleanId) {
+      safeSetItem('bk_active_school_id', 'sch_20320123');
+    }
+  } catch {}
+}
+
 export function getRegisteredSchools(): SchoolConfig[] {
   if (typeof localStorage === 'undefined') return [DEFAULT_SCHOOL_CONFIG];
   const saved = localStorage.getItem('bk_registered_schools');
@@ -457,9 +497,10 @@ export function getRegisteredSchools(): SchoolConfig[] {
 
   list.forEach(s => {
     if (!s || !s.schoolName) return;
+    if (isBlockedTestSchool(s)) return;
     const cleanNpsn = (s.npsn || '').replace(/[^0-9]/g, '');
     const cleanId = sanitizeSchoolId(s.schoolId || s.npsn || s.schoolName);
-    
+
     // Ignore duplicate entries for SMP N 2 Susukan
     if (cleanNpsn === '20320123' || cleanId === 'sch_20320123' || cleanId === 'sch_uptd_spf_smp_negeri_2_susuka') {
       return;
@@ -480,6 +521,7 @@ export function saveRegisteredSchools(list: SchoolConfig[]): void {
     const seenIds = new Set<string>();
     const cleanList: SchoolConfig[] = [];
     list.forEach(s => {
+      if (!s || isBlockedTestSchool(s)) return;
       const cleanId = sanitizeSchoolId(s.schoolId || s.npsn || s.schoolName);
       if (s.schoolId === 'sch_uptd_spf_smp_negeri_2_susuka') return;
       if (!seenIds.has(cleanId)) {

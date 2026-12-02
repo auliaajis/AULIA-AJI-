@@ -35,7 +35,8 @@ import {
   EyeOff,
   Phone,
   Lock,
-  BookOpen
+  BookOpen,
+  Building2
 } from 'lucide-react';
 import SchoolLogo from './SchoolLogo';
 import UserManualModal from './UserManualModal';
@@ -43,7 +44,8 @@ import PanduanBskap2022Modal from './PanduanBskap2022Modal';
 import { Counselor } from '../types';
 import { getSchoolConfig } from '../utils/schoolConfig';
 import { isAdministrator } from '../utils/accessControl';
-import { listenToAccountRequests } from '../utils/firestoreSync';
+import { isSuperAdmin } from '../utils/superAdminConfig';
+import { listenToAccountRequests, listenToSchoolRequests } from '../utils/firestoreSync';
 
 interface SidebarProps {
   currentView: string;
@@ -81,6 +83,7 @@ export default function Sidebar({
   homeVisits = [],
 }: SidebarProps) {
   const isUserAdmin = isAdministrator(activeCounselor);
+  const isUserSuperAdmin = isSuperAdmin(activeCounselor);
 
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
   const [isBskapModalOpen, setIsBskapModalOpen] = useState(false);
@@ -103,6 +106,7 @@ export default function Sidebar({
 
   // Dynamic Counter Calculations
   const [cloudPendingRequests, setCloudPendingRequests] = useState<Counselor[]>([]);
+  const [pendingSchoolReqCount, setPendingSchoolReqCount] = useState(0);
 
   useEffect(() => {
     if (!isUserAdmin) return;
@@ -111,6 +115,17 @@ export default function Sidebar({
     });
     return () => unsub();
   }, [isUserAdmin]);
+
+  useEffect(() => {
+    if (!isUserSuperAdmin) {
+      setPendingSchoolReqCount(0);
+      return;
+    }
+    const unsub = listenToSchoolRequests((reqs) => {
+      setPendingSchoolReqCount(reqs.filter((r) => r.status === 'pending_school').length);
+    });
+    return () => unsub();
+  }, [isUserSuperAdmin]);
 
   const totalStudentsCount = students.length;
   const unhandledViolationsCount = violations.filter(v => !v.handledBy || v.handledBy === 'Belum Ditangani').length;
@@ -172,7 +187,7 @@ export default function Sidebar({
       setOpenGroups((prev) => ({ ...prev, dataUtama: true }));
     } else if (['pelanggaran', 'pembinaan-pendisiplinan', 'apresiasi', 'layanan-bk', 'tambah-layanan', 'home-visit', 'panggilan-ortu', 'asesmen-bk'].includes(currentView)) {
       setOpenGroups((prev) => ({ ...prev, layanan: true }));
-    } else if (['laporan-rekap', 'laporan', 'studio-pdf', 'pdf-maker', 'google-sync', 'pengaturan'].includes(currentView)) {
+    } else if (['laporan-rekap', 'laporan', 'studio-pdf', 'pdf-maker', 'google-sync', 'pengaturan', 'persetujuan-sekolah'].includes(currentView)) {
       setOpenGroups((prev) => ({ ...prev, pengaturan: true }));
     }
   }, [currentView]);
@@ -635,6 +650,39 @@ export default function Sidebar({
                   </div>
                 </button>
 
+                {/* 4.2b Persetujuan Sekolah Baru (Hanya SUPER_ADMIN) */}
+                {isUserSuperAdmin && (
+                  <button
+                    onClick={() => onNavigate('persetujuan-sekolah')}
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-left transition-all cursor-pointer ${
+                      currentView === 'persetujuan-sekolah'
+                        ? 'bg-[#00685f] text-white shadow-2xs font-extrabold'
+                        : 'text-[#3d4947] hover:bg-gray-100/80 hover:text-[#0b1c30]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Building2 className="w-4 h-4 shrink-0" />
+                      <div className="min-w-0">
+                        <span className="text-xs font-bold block leading-tight">Persetujuan Sekolah Baru</span>
+                        <span className={`text-[10px] block leading-tight truncate ${currentView === 'persetujuan-sekolah' ? 'text-teal-100 font-medium' : 'text-gray-400'}`}>
+                          Verifikasi &amp; Kelola Sekolah
+                        </span>
+                      </div>
+                    </div>
+                    {pendingSchoolReqCount > 0 ? (
+                      <span className="text-[9px] font-black px-1.5 py-0.5 rounded-full bg-amber-500 text-white animate-pulse shrink-0 ml-1">
+                        {pendingSchoolReqCount}
+                      </span>
+                    ) : (
+                      <span className={`text-[8px] font-black px-1.5 py-0.5 rounded-full uppercase shrink-0 ml-1 ${
+                        currentView === 'persetujuan-sekolah' ? 'bg-white/20 text-white' : 'bg-teal-100 text-teal-800'
+                      }`}>
+                        Super
+                      </span>
+                    )}
+                  </button>
+                )}
+
                 {/* 4.3 Pengaturan Akun & Profil */}
                 <button
                   onClick={() => onNavigate('pengaturan')}
@@ -649,7 +697,7 @@ export default function Sidebar({
                     <div className="min-w-0">
                       <span className="text-xs font-bold block leading-tight">{isUserAdmin ? 'Sistem & Hak Akses' : 'Pengaturan Profil'}</span>
                       <span className={`text-[10px] block leading-tight truncate ${currentView === 'pengaturan' ? 'text-teal-100 font-medium' : 'text-gray-400'}`}>
-                        {isUserAdmin ? 'Kelola Akun & Rombel' : 'Data & Kata Sandi Akun'}
+                        {isUserAdmin ? (pendingAccountsCount > 0 ? 'Persetujuan Guru & Hak Akses' : 'Kelola Akun & Rombel') : 'Data & Kata Sandi Akun'}
                       </span>
                     </div>
                   </div>

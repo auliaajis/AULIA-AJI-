@@ -85,6 +85,7 @@ import {
   isAuthRegistrationInProgress,
   updateUserDocInFirestore,
   ensureFirebaseAuth,
+  purgeTestHihuuData,
   UserAccountDoc
 } from './utils/firestoreSync';
 import { firebaseConfig, auth } from './firebase';
@@ -92,6 +93,8 @@ import { googleSignIn, clearExpiredGoogleToken } from './utils/firebaseAuth';
 import PiketPage from './components/PiketPage';
 import TatibPage from './components/TatibPage';
 import KelolaGuruPiketView from './components/KelolaGuruPiketView';
+import SuperAdminSchoolsView from './components/SuperAdminSchoolsView';
+import { isSuperAdmin } from './utils/superAdminConfig';
 import { getActiveSchoolId, setActiveSchoolId, getSchoolConfig, loadSchoolData, saveSchoolData, sanitizeSchoolId, switchSchoolWorkspace, getRegisteredSchools, getValidatedSchoolIdentity, buildSchoolStamp, enforceCanonicalSchoolCacheRepair } from './utils/schoolConfig';
 import { runStartupStorageCheck } from './utils/storageQuota';
 import { purgeDummyData, purgeDummyStudents, isDummyStudent, deduplicateAndPurgeAllData, isRealNonDummyViolation } from './utils/purgeDummyData';
@@ -212,6 +215,7 @@ function AuthenticatedBkApp() {
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
   const [authBlockedMessage, setAuthBlockedMessage] = useState<string | null>(null);
   const activeSessionUidRef = useRef<string | null>(null);
+  const purgedTestDataRef = useRef<boolean>(false);
 
   const [allCounselors, setAllCounselors] = useState<Counselor[]>(() => {
     enforceCanonicalSchoolCacheRepair();
@@ -314,6 +318,11 @@ function AuthenticatedBkApp() {
       await initRealtimeFirestoreSync();
       await forceFullCloudSync();
       await flushPendingCloudQueue();
+
+      if (isSuperAdmin(finalizedCounselor) && !purgedTestDataRef.current) {
+        purgedTestDataRef.current = true;
+        purgeTestHihuuData().catch(() => {});
+      }
     } catch (syncErr: any) {
       setFirebaseConnectionError(syncErr?.message || String(syncErr));
     }
@@ -726,6 +735,7 @@ function AuthenticatedBkApp() {
         if (
           userDoc &&
           userDoc.isApproved === true &&
+          userDoc.isActive !== false &&
           userDoc.status !== 'pending' &&
           userDoc.status !== 'rejected' &&
           userDoc.approvalStatus !== 'pending' &&
@@ -796,13 +806,23 @@ function AuthenticatedBkApp() {
       try {
         const userDoc: UserAccountDoc | null = await getUserDocFromFirestore(fbUser.uid);
 
-        if (!userDoc || userDoc.isApproved !== true || userDoc.status === 'pending' || userDoc.approvalStatus === 'pending') {
+        if (
+          !userDoc ||
+          userDoc.isApproved !== true ||
+          userDoc.isActive === false ||
+          userDoc.status === 'pending' ||
+          userDoc.approvalStatus === 'pending'
+        ) {
           await signOut(auth).catch(() => {});
           activeSessionUidRef.current = null;
           setCurrentAuthCounselorProfile(null);
           setActiveCounselor(null);
           setIsLoggedIn(false);
-          setAuthBlockedMessage('Akun kamu masih menunggu persetujuan Admin. Hubungi Koordinator BK.');
+          setAuthBlockedMessage(
+            userDoc?.pendingSchoolRequestId
+              ? 'Pendaftaran sekolah Anda sedang menunggu verifikasi Admin Utama. Anda akan bisa login setelah disetujui.'
+              : 'Akun kamu masih menunggu persetujuan Admin. Hubungi Koordinator BK.'
+          );
           setAuthChecked(true);
           return;
         }
@@ -3242,6 +3262,35 @@ function AuthenticatedBkApp() {
             onNavigateToTab={(tab) => setCurrentView(tab)}
           />
         );
+      case 'persetujuan-sekolah':
+        return isSuperAdmin(activeCounselor) ? (
+          <SuperAdminSchoolsView activeCounselor={activeCounselor} />
+        ) : (
+          <DashboardView
+            students={filteredStudents}
+            violations={filteredViolations}
+            services={filteredServices}
+            logs={filteredLogs}
+            achievements={filteredAchievements}
+            serviceEvaluations={serviceEvaluations}
+            activeCounselor={activeCounselor}
+            onNavigateToTab={handleNavigateToTab}
+            onNavigateToForm={handleNavigateToForm}
+            onTindakLanjuti={(v) => setPembinaanTargetViolation(v)}
+            onOpenViolationDetail={(v) => {
+              setViolationInitialTab('arsip');
+              setViolationInitialSearch(v.ticketId || v.studentName || '');
+              setViolationInitialOpenId(v.id);
+              setCurrentView('arsip-pembinaan');
+            }}
+            onUpdateViolationStatus={handleUpdateViolationStatus}
+            onUpdateServiceStatus={handleUpdateServiceStatus}
+            onEditService={(srv) => setEditingService(srv)}
+            onEvaluateService={(srv) => setGlobalEvalServiceTarget(srv)}
+            onSaveServiceEvaluation={handleSaveServiceEvaluation}
+            onLogout={handleLogout}
+          />
+        );
       case 'pengaturan':
         return (
           <PengaturanView
@@ -3573,6 +3622,8 @@ function AuthenticatedBkApp() {
       case 'jurnal-harian':
       case 'jurnal':
         return 'Jurnal Harian Guru BK';
+      case 'persetujuan-sekolah':
+        return 'Persetujuan Sekolah Baru (Super Admin)';
       case 'pengaturan':
         return 'Pengaturan Profil Guru BK';
       case 'google-sync':

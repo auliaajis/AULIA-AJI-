@@ -39,13 +39,39 @@
         "allowedClasses": { "type": "array" },
         "status": { "type": "string" },
         "isApproved": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
         "isBlocked": { "type": "boolean" },
+        "pendingSchoolRequestId": { "type": "string" },
         "schoolId": { "type": "string" },
         "schoolName": { "type": "string" },
         "createdAt": { "type": "string" },
         "approvedAt": { "type": "string" }
       },
       "required": ["uid", "username", "role", "status", "isApproved", "schoolId", "schoolName"]
+    },
+    "school_requests": {
+      "title": "Permintaan Pendaftaran Sekolah Baru",
+      "description": "Antrean verifikasi sekolah baru yang wajib disetujui Super Admin sebelum aktif",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "schoolId": { "type": "string" },
+        "schoolCode": { "type": "string" },
+        "schoolName": { "type": "string" },
+        "npsn": { "type": "string" },
+        "applicantUid": { "type": "string" },
+        "applicantName": { "type": "string" },
+        "applicantNip": { "type": "string" },
+        "applicantUsername": { "type": "string" },
+        "applicantEmail": { "type": "string" },
+        "status": { "type": "string" },
+        "rejectionReason": { "type": "string" },
+        "approvedBy": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "approvedAt": { "type": "string" },
+        "rejectedAt": { "type": "string" }
+      },
+      "required": ["id", "schoolId", "schoolName", "npsn", "applicantUid", "applicantName", "applicantUsername", "status"]
     },
     "students": {
       "title": "Data Siswa",
@@ -243,6 +269,10 @@
     "/users/{userId}": {
       "schema": "users",
       "description": "Koleksi akun pengguna guru BK"
+    },
+    "/school_requests/{requestId}": {
+      "schema": "school_requests",
+      "description": "Koleksi permintaan pendaftaran sekolah baru menunggu persetujuan Super Admin"
     },
     "/teachers/{teacherId}": {
       "schema": "teachers",

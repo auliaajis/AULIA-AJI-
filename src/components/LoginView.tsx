@@ -31,15 +31,14 @@ import KabupatenLogo from './KabupatenLogo';
 import {
   fetchSchoolsCollection,
   listenToSchoolsCollection,
-  registerSchoolToFirestore,
+  submitNewSchoolRegistrationInFirestore,
   createUserRegistrationInFirestore,
   registerUsernameAccountInFirestore,
   verifyUsernamePasswordInFirestore,
   findUserAccountByUsernameOrEmail,
-  hasActiveAdminInSchool,
-  ensureFirebaseAuth,
   getUserDocFromFirestore,
   setAuthRegistrationInProgress,
+  ensureFirebaseAuth,
   UserAccountDoc
 } from '../utils/firestoreSync';
 import { normalizeUsername, usernameToSyntheticEmail } from '../utils/passwordAuth';
@@ -131,13 +130,8 @@ export default function LoginView({
   const [showSchoolModal, setShowSchoolModal] = useState(false);
   const [schoolSearch, setSchoolSearch] = useState('');
 
-  // Form registrasi sekolah baru
-  const [isRegisteringSchool, setIsRegisteringSchool] = useState(false);
-  const [newSchoolName, setNewSchoolName] = useState('');
-  const [newSchoolNpsn, setNewSchoolNpsn] = useState('');
-  const [newSchoolAddress, setNewSchoolAddress] = useState('');
-  const [newPrincipalName, setNewPrincipalName] = useState('');
-  const [newPrincipalNip, setNewPrincipalNip] = useState('');
+  // State modal registrasi akun (mode: existing school vs new school)
+  const [regMode, setRegMode] = useState<'existing' | 'new_school'>('existing');
 
   // State login: selalu kosong saat pertama dibuka (zero autofill)
   const [username, setUsername] = useState('');
@@ -153,13 +147,15 @@ export default function LoginView({
   const [isSendingReset, setIsSendingReset] = useState(false);
   const [showRegisterModal, setShowRegisterModal] = useState(false);
   const [showRegPassword, setShowRegPassword] = useState(false);
-  const [schoolHasAdmin, setSchoolHasAdmin] = useState<boolean>(true);
 
-  // Form registrasi akun guru baru (kosong saat dibuka)
+  // Form registrasi akun guru / sekolah baru (kosong saat dibuka)
   const [regSchoolId, setRegSchoolId] = useState<string>(() => currentSchool.schoolId || 'sch_20320123');
   const [regSchoolNpsn, setRegSchoolNpsn] = useState<string>(() => currentSchool.npsn || '20320123');
   const [regSchoolName, setRegSchoolName] = useState<string>(() => currentSchool.schoolName || 'SMP N 2 Susukan');
-  const [regSchoolAddress, setRegSchoolAddress] = useState<string>(() => currentSchool.schoolAddress || '');
+  const [newSchoolNameInput, setNewSchoolNameInput] = useState('');
+  const [newSchoolNpsnInput, setNewSchoolNpsnInput] = useState('');
+  const [newSchoolAddressInput, setNewSchoolAddressInput] = useState('');
+  const [newPrincipalNameInput, setNewPrincipalNameInput] = useState('');
   const [regName, setRegName] = useState('');
   const [regNip, setRegNip] = useState('');
   const [regJabatan, setRegJabatan] = useState('Guru Pembimbing BK');
@@ -169,29 +165,11 @@ export default function LoginView({
   const [regClasses, setRegClasses] = useState('');
   const [isSubmittingReg, setIsSubmittingReg] = useState(false);
 
-  // Sub-modal Daftarkan Sekolah Baru dari form registrasi akun
-  const [showNewSchoolSubModal, setShowNewSchoolSubModal] = useState(false);
-  const [subNewSchoolName, setSubNewSchoolName] = useState('');
-  const [subNewSchoolNpsn, setSubNewSchoolNpsn] = useState('');
-  const [subNewSchoolAddress, setSubNewSchoolAddress] = useState('');
-  const [isRegisteringSubSchool, setIsRegisteringSubSchool] = useState(false);
-
   useEffect(() => {
     if (externalAuthMessage) {
       setError(externalAuthMessage);
     }
   }, [externalAuthMessage]);
-
-  useEffect(() => {
-    if (!showRegisterModal) return;
-    let cancelled = false;
-    hasActiveAdminInSchool(regSchoolId).then((hasAdm) => {
-      if (!cancelled) setSchoolHasAdmin(hasAdm);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [showRegisterModal, regSchoolId]);
 
   useEffect(() => {
     const handleSchoolUpdated = () => {
@@ -231,35 +209,24 @@ export default function LoginView({
     setSuccessNotice(`Sekolah aktif diatur ke ${switched.schoolName} (NPSN: ${switched.npsn || '-'}).`);
   };
 
-  const handleSaveNewSchool = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newSchoolName.trim() || !newSchoolNpsn.trim()) {
-      showToast('Nama Sekolah dan NPSN wajib diisi.', 'error');
-      return;
-    }
-    const cleanNpsn = newSchoolNpsn.trim().replace(/[^0-9a-zA-Z]/g, '');
-    const newSchool: SchoolConfig = {
-      schoolName: newSchoolName.trim(),
-      npsn: cleanNpsn,
-      schoolAddress: newSchoolAddress.trim() || 'Alamat Sekolah',
-      principalName: newPrincipalName.trim() || 'Kepala Sekolah',
-      principalNip: newPrincipalNip.trim() || '-',
-      governmentName: 'PEMERINTAH KABUPATEN / KOTA',
-      departmentName: 'DINAS PENDIDIKAN'
-    };
-    const created = await registerSchoolToFirestore(newSchool);
-    const switched = switchSchoolWorkspace(created);
-    setCurrentSchool(switched);
-    setRegisteredSchools(getRegisteredSchools());
-    setIsRegisteringSchool(false);
+  const openRegisterModal = (mode: 'existing' | 'new_school' = 'existing') => {
+    setRegMode(mode);
+    setRegName('');
+    setRegNip('');
+    setRegJabatan(mode === 'new_school' ? 'Koordinator BK & Administrator Sekolah' : 'Guru Pembimbing BK');
+    setRegUsername('');
+    setRegEmail('');
+    setRegPassword('');
+    setRegClasses('');
+    setNewSchoolNameInput('');
+    setNewSchoolNpsnInput('');
+    setNewSchoolAddressInput('');
+    setNewPrincipalNameInput('');
+    setRegSchoolId(currentSchool.schoolId || 'sch_20320123');
+    setRegSchoolNpsn(currentSchool.npsn || '20320123');
+    setRegSchoolName(currentSchool.schoolName || 'SMP N 2 Susukan');
     setShowSchoolModal(false);
-
-    setNewSchoolName('');
-    setNewSchoolNpsn('');
-    setNewSchoolAddress('');
-    setNewPrincipalName('');
-    setNewPrincipalNip('');
-    setSuccessNotice(`Sekolah "${switched.schoolName}" berhasil didaftarkan.`);
+    setShowRegisterModal(true);
   };
 
   const proceedWithUserDoc = (uid: string, userDoc: UserAccountDoc, userEmail?: string | null, displayName?: string | null) => {
@@ -285,7 +252,11 @@ export default function LoginView({
 
     if (userDoc.status === 'rejected' || userDoc.approvalStatus === 'rejected') {
       await signOut(auth).catch(() => {});
-      setError('Pendaftaran akun Anda ditolak oleh Admin. Hubungi Koordinator BK.');
+      setError(
+        userDoc.rejectionReason
+          ? `Pendaftaran Anda ditolak: ${userDoc.rejectionReason}`
+          : 'Pendaftaran akun Anda ditolak oleh Admin. Hubungi Koordinator BK.'
+      );
       return;
     }
 
@@ -295,9 +266,18 @@ export default function LoginView({
       return;
     }
 
-    if (userDoc.isApproved !== true || userDoc.status === 'pending' || userDoc.approvalStatus === 'pending') {
+    if (
+      userDoc.isActive === false ||
+      userDoc.isApproved !== true ||
+      userDoc.status === 'pending' ||
+      userDoc.approvalStatus === 'pending'
+    ) {
       await signOut(auth).catch(() => {});
-      setError('Akun kamu masih menunggu persetujuan Admin. Hubungi Koordinator BK.');
+      setError(
+        userDoc.pendingSchoolRequestId
+          ? 'Pendaftaran sekolah Anda sedang menunggu verifikasi Admin Utama. Anda akan bisa login setelah disetujui.'
+          : 'Akun kamu masih menunggu persetujuan Admin Sekolah. Hubungi Koordinator BK.'
+      );
       return;
     }
 
@@ -413,25 +393,20 @@ export default function LoginView({
       const existingDoc = await getUserDocFromFirestore(fbUser.uid);
       if (!existingDoc) {
         const targetSchoolId = sanitizeSchoolId(currentSchool.schoolId || currentSchool.npsn || 'sch_20320123');
-        const { isFirstAdmin } = await createUserRegistrationInFirestore({
+        await createUserRegistrationInFirestore({
           uid: fbUser.uid,
           name: fbUser.displayName || fbUser.email?.split('@')[0] || 'Guru BK',
           email: fbUser.email || '',
           jabatan: 'Guru Pembimbing BK',
-          role: 'guru',
+          role: 'guru_bk',
           allowedClasses: [],
           schoolId: targetSchoolId,
           schoolName: currentSchool.schoolName || 'SMP N 2 Susukan',
           schoolNpsn: currentSchool.npsn || '20320123'
         });
 
-        if (isFirstAdmin) {
-          await verifyUserDocAndProceed(fbUser.uid, fbUser.email, fbUser.displayName);
-          return;
-        }
-
         await signOut(auth);
-        setSuccessNotice('Pendaftaran berhasil! Akun kamu masih menunggu persetujuan Admin. Hubungi Koordinator BK.');
+        setSuccessNotice('Pendaftaran berhasil! Akun guru Anda menunggu persetujuan Admin Sekolah.');
         return;
       }
 
@@ -444,38 +419,7 @@ export default function LoginView({
     }
   };
 
-  // Daftarkan Sekolah Baru langsung dari modal registrasi akun
-  const handleRegisterSubSchool = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!subNewSchoolName.trim() || !subNewSchoolNpsn.trim()) {
-      showToast('Nama Sekolah dan NPSN wajib diisi.', 'error');
-      return;
-    }
-    setIsRegisteringSubSchool(true);
-    try {
-      const cleanNpsn = subNewSchoolNpsn.trim().replace(/[^0-9a-zA-Z]/g, '');
-      const created = await registerSchoolToFirestore({
-        schoolName: subNewSchoolName.trim(),
-        npsn: cleanNpsn,
-        schoolAddress: subNewSchoolAddress.trim() || 'Alamat Sekolah Terdaftar'
-      });
-      setRegSchoolId(created.schoolId || cleanNpsn);
-      setRegSchoolName(created.schoolName);
-      setRegSchoolNpsn(created.npsn || '');
-      setRegSchoolAddress(created.schoolAddress || '');
-      setShowNewSchoolSubModal(false);
-      setSubNewSchoolName('');
-      setSubNewSchoolNpsn('');
-      setSubNewSchoolAddress('');
-      showToast(`Sekolah "${created.schoolName}" berhasil didaftarkan.`, 'success');
-    } catch (err: any) {
-      showToast('Gagal mendaftarkan sekolah: ' + (err?.message || err), 'error');
-    } finally {
-      setIsRegisteringSubSchool(false);
-    }
-  };
-
-  // Submit Registrasi Akun Baru dengan Username + Kata Sandi
+  // Submit Registrasi Akun Baru (Sekolah Terdaftar ATAU Pengajuan Sekolah Baru)
   const handleSaveNewAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -485,7 +429,6 @@ export default function LoginView({
     const cleanUsername = normalizeUsername(regUsername);
     const cleanEmail = regEmail.trim().toLowerCase();
     const cleanPassword = regPassword;
-    const cleanNpsn = regSchoolNpsn.trim().replace(/[^0-9a-zA-Z]/g, '');
 
     if (!cleanName || !cleanUsername || !cleanPassword) {
       showToast('Nama Lengkap, Username, dan Kata Sandi wajib diisi.', 'error');
@@ -499,23 +442,12 @@ export default function LoginView({
       showToast('Kata Sandi minimal 6 karakter.', 'error');
       return;
     }
-    if (!cleanNpsn && !regSchoolId) {
-      showToast('Sekolah / NPSN wajib dipilih.', 'error');
-      return;
-    }
 
     setIsSubmittingReg(true);
     setAuthRegistrationInProgress(true);
     try {
-      const targetSchoolId = sanitizeSchoolId(regSchoolId || cleanNpsn);
-      const targetSchoolName = regSchoolName.trim() || currentSchool.schoolName || 'Sekolah Terdaftar';
-      const parsedClasses = regClasses
-        .split(',')
-        .map((c) => c.trim().toUpperCase())
-        .filter(Boolean);
-
-      const existingUser = await findUserAccountByUsernameOrEmail(cleanUsername, targetSchoolId);
-      if (existingUser && normalizeUsername(existingUser.username || '') === cleanUsername) {
+      const existingGlobalUser = await findUserAccountByUsernameOrEmail(cleanUsername);
+      if (existingGlobalUser && normalizeUsername(existingGlobalUser.username || '') === cleanUsername) {
         showToast('Username ini sudah terdaftar. Silakan gunakan username lain.', 'error');
         return;
       }
@@ -528,14 +460,61 @@ export default function LoginView({
         await updateProfile(cred.user, { displayName: cleanName }).catch(() => {});
         createdUid = cred.user.uid;
       } catch (fbRegErr: any) {
-        // Jika Email/Password Auth di Firebase Console belum diaktifkan, lanjut simpan dengan hash aman di Firestore
         const code = String(fbRegErr?.code || '').toLowerCase();
         if (code !== 'auth/operation-not-allowed' && code !== 'auth/email-already-in-use') {
           console.warn('[Register] Firebase Auth optional create note:', fbRegErr?.message || fbRegErr);
         }
       }
 
-      const { userDoc, autoActivatedAsFirstAdmin } = await registerUsernameAccountInFirestore({
+      if (regMode === 'new_school') {
+        const cleanNewNpsn = newSchoolNpsnInput.trim().replace(/[^0-9a-zA-Z]/g, '');
+        if (!newSchoolNameInput.trim() || cleanNewNpsn.length < 4) {
+          showToast('Nama Sekolah dan NPSN (minimal 4 karakter) wajib diisi.', 'error');
+          return;
+        }
+
+        await submitNewSchoolRegistrationInFirestore({
+          requesterUid: createdUid,
+          schoolName: newSchoolNameInput.trim(),
+          npsn: cleanNewNpsn,
+          schoolAddress: newSchoolAddressInput.trim(),
+          principalName: newPrincipalNameInput.trim(),
+          requesterName: cleanName,
+          requesterNip: regNip.trim(),
+          requesterJabatan: regJabatan.trim() || 'Koordinator BK & Administrator Sekolah',
+          username: cleanUsername,
+          email: cleanEmail,
+          authEmail: authEmailForFirebase,
+          password: cleanPassword
+        });
+
+        setUsername('');
+        setPassword('');
+        setShowRegisterModal(false);
+        if (auth.currentUser && !auth.currentUser.isAnonymous) {
+          await signOut(auth).catch(() => {});
+        }
+        setSuccessNotice(
+          'Pendaftaran sekolah Anda sedang menunggu verifikasi Admin Utama. Anda akan bisa login setelah disetujui.'
+        );
+        return;
+      }
+
+      // Mode: Bergabung ke sekolah yang sudah aktif terdaftar
+      const cleanNpsn = regSchoolNpsn.trim().replace(/[^0-9a-zA-Z]/g, '');
+      if (!cleanNpsn && !regSchoolId) {
+        showToast('Sekolah / NPSN wajib dipilih.', 'error');
+        return;
+      }
+
+      const targetSchoolId = sanitizeSchoolId(regSchoolId || cleanNpsn);
+      const targetSchoolName = regSchoolName.trim() || currentSchool.schoolName || 'Sekolah Terdaftar';
+      const parsedClasses = regClasses
+        .split(',')
+        .map((c) => c.trim().toUpperCase())
+        .filter(Boolean);
+
+      await registerUsernameAccountInFirestore({
         uid: createdUid,
         name: cleanName,
         username: cleanUsername,
@@ -543,7 +522,7 @@ export default function LoginView({
         email: cleanEmail,
         authEmail: authEmailForFirebase,
         nip: regNip.trim() || '-',
-        jabatan: regJabatan.trim() || (schoolHasAdmin ? 'Guru Pembimbing BK' : 'Koordinator BK & Administrator Sekolah'),
+        jabatan: regJabatan.trim() || 'Guru Pembimbing BK',
         allowedClasses: parsedClasses,
         schoolId: targetSchoolId,
         schoolName: targetSchoolName,
@@ -553,24 +532,10 @@ export default function LoginView({
       setUsername('');
       setPassword('');
       setShowRegisterModal(false);
-      setRegName('');
-      setRegNip('');
-      setRegUsername('');
-      setRegEmail('');
-      setRegPassword('');
-      setRegClasses('');
-
-      if (autoActivatedAsFirstAdmin) {
-        await ensureFirebaseAuth();
-        showToast('Akun Administrator pertama berhasil dibuat dan langsung aktif!', 'success');
-        proceedWithUserDoc(userDoc.uid || userDoc.id || '', userDoc, userDoc.email, userDoc.name);
-        return;
-      }
-
       if (auth.currentUser && !auth.currentUser.isAnonymous) {
         await signOut(auth).catch(() => {});
       }
-      setSuccessNotice('Pendaftaran berhasil! Akun kamu masih menunggu persetujuan Admin. Hubungi Koordinator BK.');
+      setSuccessNotice('Pendaftaran berhasil! Akun guru Anda menunggu persetujuan Admin Sekolah.');
     } catch (err: any) {
       showToast(err?.message || 'Gagal mendaftarkan akun baru.', 'error');
     } finally {
@@ -773,19 +738,11 @@ export default function LoginView({
             <span className="text-gray-500 text-[11px]">Belum memiliki akun?</span>
             <button
               type="button"
-              onClick={() => {
-                setRegName('');
-                setRegNip('');
-                setRegUsername('');
-                setRegEmail('');
-                setRegPassword('');
-                setRegClasses('');
-                setShowRegisterModal(true);
-              }}
+              onClick={() => openRegisterModal('existing')}
               className="inline-flex items-center gap-1 font-bold text-[#00685f] hover:underline cursor-pointer text-xs"
             >
               <UserPlus className="w-3.5 h-3.5" />
-              <span>Daftar Guru BK</span>
+              <span>Daftar Guru / Sekolah Baru</span>
             </button>
           </div>
 
@@ -854,7 +811,7 @@ export default function LoginView({
         </div>
       )}
 
-      {/* Modal Switch / Daftarkan Sekolah */}
+      {/* Modal Switch Sekolah */}
       {showSchoolModal && (
         <div className="fixed inset-0 bg-black/40 backdrop-blur-2xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-150">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-[#bcc9c6]/40 space-y-4 max-h-[85vh] overflow-y-auto">
@@ -865,7 +822,7 @@ export default function LoginView({
                 </div>
                 <div>
                   <h3 className="font-bold text-sm text-[#0b1c30]">Pilih Sekolah</h3>
-                  <p className="text-[10px] text-gray-400">Database siswa dan layanan tersimpan terpisah</p>
+                  <p className="text-[10px] text-gray-400">Hanya sekolah yang telah diverifikasi Admin Utama</p>
                 </div>
               </div>
               <button
@@ -877,172 +834,85 @@ export default function LoginView({
               </button>
             </div>
 
-            {!isRegisteringSchool ? (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-gray-700">Pangkalan Data Terdaftar</span>
-                  <button
-                    type="button"
-                    onClick={() => setIsRegisteringSchool(true)}
-                    className="inline-flex items-center gap-1 text-xs font-bold text-[#00685f] hover:underline cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Tambah Sekolah Baru</span>
-                  </button>
-                </div>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-gray-700">Sekolah Terdaftar Aktif</span>
+                <button
+                  type="button"
+                  onClick={() => openRegisterModal('new_school')}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-[#00685f] hover:underline cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Daftarkan Sekolah Baru</span>
+                </button>
+              </div>
 
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 absolute left-3 top-3 text-gray-400" />
-                  <input
-                    type="text"
-                    placeholder="Cari nama sekolah atau NPSN..."
-                    value={schoolSearch}
-                    onChange={(e) => setSchoolSearch(e.target.value)}
-                    className="w-full pl-9 pr-3 py-2 text-xs bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
-                  />
-                </div>
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 absolute left-3 top-3 text-gray-400" />
+                <input
+                  type="text"
+                  placeholder="Cari nama sekolah atau NPSN..."
+                  value={schoolSearch}
+                  onChange={(e) => setSchoolSearch(e.target.value)}
+                  className="w-full pl-9 pr-3 py-2 text-xs bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
+                />
+              </div>
 
-                <div className="max-h-60 overflow-y-auto space-y-1.5 pr-1 divide-y divide-gray-100">
-                  {filteredSchools.map((s) => {
-                    const isCurrent = (s.schoolId || s.npsn) === (currentSchool.schoolId || currentSchool.npsn);
-                    return (
-                      <div
-                        key={s.schoolId || s.npsn || s.schoolName}
-                        className={`pt-2 first:pt-0 p-2.5 rounded-xl border transition-all flex items-center justify-between gap-3 ${
-                          isCurrent ? 'bg-[#e6f4f1] border-[#00685f]/30' : 'hover:bg-gray-50 border-gray-100'
+              <div className="max-h-60 overflow-y-auto space-y-1.5 pr-1 divide-y divide-gray-100">
+                {filteredSchools.map((s) => {
+                  const isCurrent = (s.schoolId || s.npsn) === (currentSchool.schoolId || currentSchool.npsn);
+                  return (
+                    <div
+                      key={s.schoolId || s.npsn || s.schoolName}
+                      className={`pt-2 first:pt-0 p-2.5 rounded-xl border transition-all flex items-center justify-between gap-3 ${
+                        isCurrent ? 'bg-[#e6f4f1] border-[#00685f]/30' : 'hover:bg-gray-50 border-gray-100'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-[#0b1c30] truncate">{s.schoolName}</p>
+                        <p className="text-[10px] text-gray-500 truncate">
+                          NPSN: {s.npsn || '-'}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleSelectSchool(s)}
+                        disabled={isCurrent}
+                        className={`px-3 py-1.5 text-xs font-bold rounded-xl transition-all ${
+                          isCurrent
+                            ? 'bg-teal-100 text-[#00685f] cursor-default'
+                            : 'bg-[#00685f] hover:bg-[#005049] text-white cursor-pointer shadow-2xs'
                         }`}
                       >
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-[#0b1c30] truncate">{s.schoolName}</p>
-                          <p className="text-[10px] text-gray-500 truncate">
-                            NPSN: {s.npsn || '-'}
-                          </p>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => handleSelectSchool(s)}
-                          disabled={isCurrent}
-                          className={`px-3 py-1.5 text-xs font-bold rounded-xl transition-all ${
-                            isCurrent
-                              ? 'bg-teal-100 text-[#00685f] cursor-default'
-                              : 'bg-[#00685f] hover:bg-[#005049] text-white cursor-pointer shadow-2xs'
-                          }`}
-                        >
-                          {isCurrent ? 'Aktif' : 'Pilih'}
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
+                        {isCurrent ? 'Aktif' : 'Pilih'}
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
-            ) : (
-              <form onSubmit={handleSaveNewSchool} className="space-y-3">
-                <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-gray-700 block">
-                    Nama Sekolah <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={newSchoolName}
-                    onChange={(e) => setNewSchoolName(e.target.value)}
-                    placeholder="Contoh: SMP Negeri 1 Bawang"
-                    className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-gray-700 block">
-                    NPSN (Nomor Pokok Sekolah Nasional) <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={newSchoolNpsn}
-                    onChange={(e) => setNewSchoolNpsn(e.target.value)}
-                    placeholder="Contoh: 20320456"
-                    className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] font-mono font-bold"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-gray-700 block">
-                    Alamat Sekolah
-                  </label>
-                  <input
-                    type="text"
-                    value={newSchoolAddress}
-                    onChange={(e) => setNewSchoolAddress(e.target.value)}
-                    placeholder="Jl. Raya Utama No. 12"
-                    className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-gray-700 block">
-                      Nama Kepala Sekolah
-                    </label>
-                    <input
-                      type="text"
-                      value={newPrincipalName}
-                      onChange={(e) => setNewPrincipalName(e.target.value)}
-                      placeholder="Nama Kepala Sekolah"
-                      className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-gray-700 block">
-                      NIP Kepala Sekolah
-                    </label>
-                    <input
-                      type="text"
-                      value={newPrincipalNip}
-                      onChange={(e) => setNewPrincipalNip(e.target.value)}
-                      placeholder="NIP"
-                      className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
-                  <button
-                    type="button"
-                    onClick={() => setIsRegisteringSchool(false)}
-                    className="px-4 py-2 border border-gray-300 text-gray-600 hover:bg-gray-50 rounded-xl text-xs font-bold cursor-pointer"
-                  >
-                    Batal
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer"
-                  >
-                    Simpan Sekolah Baru
-                  </button>
-                </div>
-              </form>
-            )}
+            </div>
           </div>
         </div>
       )}
 
-      {/* Modal Registrasi Akun Guru Baru */}
+      {/* Modal Registrasi Akun Guru / Sekolah Baru */}
       {showRegisterModal && (
         <div className="fixed inset-0 bg-black/40 backdrop-blur-2xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-[#bcc9c6]/40 space-y-4 max-h-[85vh] overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-[#bcc9c6]/40 space-y-4 max-h-[88vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
               <div className="flex items-center gap-2">
                 <div className="p-1.5 bg-teal-50 text-[#00685f] rounded-xl">
                   <UserPlus className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-sm text-[#0b1c30]">Daftar Akun Guru BK Baru</h3>
-                  <p className="text-[10px] text-gray-400">
-                    {schoolHasAdmin
-                      ? 'Memerlukan persetujuan Admin sebelum dapat login'
-                      : 'Admin pertama untuk sekolah ini langsung aktif'}
+                  <h3 className="font-bold text-sm text-[#0b1c30]">
+                    {regMode === 'new_school' ? 'Daftarkan Sekolah Baru' : 'Daftar Akun Guru BK Baru'}
+                  </h3>
+                  <p className="text-[10px] text-gray-500">
+                    {regMode === 'new_school'
+                      ? 'Wajib diverifikasi Admin Utama sebelum sekolah aktif & bisa login'
+                      : 'Akun menunggu persetujuan Admin Sekolah sebelum dapat login'}
                   </p>
                 </div>
               </div>
@@ -1055,13 +925,132 @@ export default function LoginView({
               </button>
             </div>
 
-            {!schoolHasAdmin && (
-              <div className="p-3 bg-[#e6f4f1] border border-[#00685f]/25 rounded-xl text-[11px] text-[#005049] font-semibold">
-                Belum ada Admin aktif di sekolah ini. Pendaftar pertama otomatis aktif sebagai Admin / Koordinator BK.
-              </div>
-            )}
+            {/* Segmented Mode Switcher */}
+            <div className="grid grid-cols-2 gap-1.5 bg-gray-100 p-1 rounded-xl">
+              <button
+                type="button"
+                onClick={() => {
+                  setRegMode('existing');
+                  if (regJabatan === 'Koordinator BK & Administrator Sekolah') {
+                    setRegJabatan('Guru Pembimbing BK');
+                  }
+                }}
+                className={`py-2 px-2.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                  regMode === 'existing'
+                    ? 'bg-[#00685f] text-white shadow-2xs'
+                    : 'text-gray-600 hover:text-[#0b1c30]'
+                }`}
+              >
+                Sekolah Sudah Ada
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setRegMode('new_school');
+                  setRegJabatan('Koordinator BK & Administrator Sekolah');
+                }}
+                className={`py-2 px-2.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                  regMode === 'new_school'
+                    ? 'bg-[#00685f] text-white shadow-2xs'
+                    : 'text-gray-600 hover:text-[#0b1c30]'
+                }`}
+              >
+                Daftarkan Sekolah Baru
+              </button>
+            </div>
 
             <form onSubmit={handleSaveNewAccount} className="space-y-3" autoComplete="off">
+              {regMode === 'existing' ? (
+                <div className="space-y-1.5 p-3 bg-teal-50/50 rounded-xl border border-teal-200/60">
+                  <label className="text-[11px] font-bold text-gray-800 block">
+                    Pilih Sekolah Aktif <span className="text-red-500">*</span>
+                  </label>
+                  <select
+                    required
+                    value={regSchoolId}
+                    onChange={(e) => {
+                      const chosen = e.target.value;
+                      setRegSchoolId(chosen);
+                      const matched = registeredSchools.find((s) => (s.schoolId || s.npsn) === chosen);
+                      if (matched) {
+                        setRegSchoolName(matched.schoolName);
+                        setRegSchoolNpsn(matched.npsn || '');
+                      }
+                    }}
+                    className="w-full text-xs p-2.5 bg-white border border-[#bcc9c6]/70 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] font-semibold text-[#0b1c30]"
+                  >
+                    <option value="" disabled>-- Pilih Sekolah --</option>
+                    {registeredSchools.map((s) => (
+                      <option key={s.schoolId || s.npsn} value={s.schoolId || s.npsn}>
+                        {s.schoolName} {s.npsn ? `(NPSN: ${s.npsn})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="flex items-center justify-between text-[10px] text-gray-500 px-0.5">
+                    <span>Nama: <strong className="text-[#00685f]">{regSchoolName}</strong></span>
+                    <span>NPSN: <strong className="font-mono text-gray-700">{regSchoolNpsn || '-'}</strong></span>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2.5 p-3 bg-amber-50/60 rounded-xl border border-amber-200/80">
+                  <p className="text-[11px] text-amber-900 font-semibold leading-snug">
+                    Pengajuan sekolah baru akan diperiksa terlebih dahulu oleh Admin Utama sebelum sekolah dan akun Admin Anda diaktifkan.
+                  </p>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-gray-700 block">
+                      Nama Sekolah <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={newSchoolNameInput}
+                      onChange={(e) => setNewSchoolNameInput(e.target.value)}
+                      placeholder="Contoh: SMP Negeri 1 Bawang"
+                      className="w-full text-xs p-2.5 bg-white border border-[#bcc9c6]/70 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-gray-700 block">
+                        NPSN <span className="text-red-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={newSchoolNpsnInput}
+                        onChange={(e) => setNewSchoolNpsnInput(e.target.value)}
+                        placeholder="Contoh: 20320456"
+                        className="w-full text-xs p-2.5 bg-white border border-[#bcc9c6]/70 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] font-mono font-bold text-[#00685f]"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-gray-700 block">
+                        Kepala Sekolah
+                      </label>
+                      <input
+                        type="text"
+                        value={newPrincipalNameInput}
+                        onChange={(e) => setNewPrincipalNameInput(e.target.value)}
+                        placeholder="Opsional"
+                        className="w-full text-xs p-2.5 bg-white border border-[#bcc9c6]/70 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-gray-700 block">
+                      Alamat Sekolah
+                    </label>
+                    <input
+                      type="text"
+                      value={newSchoolAddressInput}
+                      onChange={(e) => setNewSchoolAddressInput(e.target.value)}
+                      placeholder="Jl. Raya Utama No. 12"
+                      className="w-full text-xs p-2.5 bg-white border border-[#bcc9c6]/70 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
+                    />
+                  </div>
+                </div>
+              )}
+
               <div className="space-y-1">
                 <label className="text-[11px] font-bold text-gray-700 block">
                   Nama Lengkap &amp; Gelar <span className="text-red-500">*</span>
@@ -1074,48 +1063,6 @@ export default function LoginView({
                   placeholder="Contoh: Dra. Siti Rahayu, M.Pd."
                   className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
                 />
-              </div>
-
-              <div className="space-y-1.5 p-3 bg-teal-50/50 rounded-xl border border-teal-200/60">
-                <div className="flex items-center justify-between">
-                  <label className="text-[11px] font-bold text-gray-800 block">
-                    Pilih Sekolah <span className="text-red-500">*</span>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setShowNewSchoolSubModal(true)}
-                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#00685f] hover:underline cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Daftarkan Sekolah Baru</span>
-                  </button>
-                </div>
-                <select
-                  required
-                  value={regSchoolId}
-                  onChange={(e) => {
-                    const chosen = e.target.value;
-                    setRegSchoolId(chosen);
-                    const matched = registeredSchools.find((s) => (s.schoolId || s.npsn) === chosen);
-                    if (matched) {
-                      setRegSchoolName(matched.schoolName);
-                      setRegSchoolNpsn(matched.npsn || '');
-                      setRegSchoolAddress(matched.schoolAddress || '');
-                    }
-                  }}
-                  className="w-full text-xs p-2.5 bg-white border border-[#bcc9c6]/70 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] font-semibold text-[#0b1c30]"
-                >
-                  <option value="" disabled>-- Pilih Sekolah --</option>
-                  {registeredSchools.map((s) => (
-                    <option key={s.schoolId || s.npsn} value={s.schoolId || s.npsn}>
-                      {s.schoolName} {s.npsn ? `(NPSN: ${s.npsn})` : ''}
-                    </option>
-                  ))}
-                </select>
-                <div className="flex items-center justify-between text-[10px] text-gray-500 px-0.5">
-                  <span>Nama: <strong className="text-[#00685f]">{regSchoolName}</strong></span>
-                  <span>NPSN: <strong className="font-mono text-gray-700">{regSchoolNpsn || '-'}</strong></span>
-                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -1140,7 +1087,7 @@ export default function LoginView({
                     type="text"
                     value={regJabatan}
                     onChange={(e) => setRegJabatan(e.target.value)}
-                    placeholder="Guru Pembimbing BK"
+                    placeholder={regMode === 'new_school' ? 'Koordinator BK Sekolah' : 'Guru Pembimbing BK'}
                     className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
                   />
                 </div>
@@ -1208,18 +1155,20 @@ export default function LoginView({
                 </div>
               </div>
 
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-gray-700 block">
-                  Kelas Bimbingan (Opsional)
-                </label>
-                <input
-                  type="text"
-                  value={regClasses}
-                  onChange={(e) => setRegClasses(e.target.value)}
-                  placeholder="Contoh: 7A, 7B, 7C (kosongkan jika semua kelas)"
-                  className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
-                />
-              </div>
+              {regMode === 'existing' && (
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-gray-700 block">
+                    Kelas Bimbingan (Opsional)
+                  </label>
+                  <input
+                    type="text"
+                    value={regClasses}
+                    onChange={(e) => setRegClasses(e.target.value)}
+                    placeholder="Contoh: 7A, 7B, 7C (kosongkan jika semua kelas)"
+                    className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
+                  />
+                </div>
+              )}
 
               <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
                 <button
@@ -1238,104 +1187,10 @@ export default function LoginView({
                   {isSubmittingReg ? (
                     <>
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      <span>Mendaftarkan...</span>
+                      <span>Mengirim...</span>
                     </>
                   ) : (
-                    <span>Ajukan Pendaftaran</span>
-                  )}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Daftarkan Sekolah Baru (dari dropdown daftar akun baru) */}
-      {showNewSchoolSubModal && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-2xs flex items-center justify-center p-4 z-60 animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-gray-200 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
-              <div className="flex items-center gap-2">
-                <div className="p-2 bg-teal-50 text-[#00685f] rounded-xl border border-teal-200">
-                  <Building2 className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-sm text-[#0b1c30]">Daftarkan Sekolah Baru</h3>
-                  <p className="text-[10px] text-gray-500">Tambahkan sekolah baru ke daftar sekolah</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowNewSchoolSubModal(false)}
-                className="text-gray-400 hover:text-gray-600 p-1 rounded-lg cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleRegisterSubSchool} className="space-y-3">
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-gray-700 block">
-                  Nama Sekolah <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={subNewSchoolName}
-                  onChange={(e) => setSubNewSchoolName(e.target.value)}
-                  placeholder="Contoh: SMP Negeri 1 Bawang"
-                  className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-gray-700 block">
-                  NPSN (Nomor Pokok Sekolah Nasional) <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={subNewSchoolNpsn}
-                  onChange={(e) => setSubNewSchoolNpsn(e.target.value)}
-                  placeholder="Contoh: 20320456"
-                  className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] font-mono font-bold text-[#00685f]"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-gray-700 block">
-                  Alamat Sekolah
-                </label>
-                <input
-                  type="text"
-                  value={subNewSchoolAddress}
-                  onChange={(e) => setSubNewSchoolAddress(e.target.value)}
-                  placeholder="Jl. Raya Utama No. 12"
-                  className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
-                <button
-                  type="button"
-                  onClick={() => setShowNewSchoolSubModal(false)}
-                  disabled={isRegisteringSubSchool}
-                  className="px-4 py-2 border border-gray-300 text-gray-600 hover:bg-gray-50 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={isRegisteringSubSchool}
-                  className="px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
-                >
-                  {isRegisteringSubSchool ? (
-                    <>
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      <span>Menyimpan...</span>
-                    </>
-                  ) : (
-                    <span>Simpan &amp; Pilih Sekolah</span>
+                    <span>{regMode === 'new_school' ? 'Ajukan Sekolah Baru' : 'Ajukan Pendaftaran'}</span>
                   )}
                 </button>
               </div>
