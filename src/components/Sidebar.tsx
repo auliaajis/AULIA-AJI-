@@ -43,7 +43,7 @@ import UserManualModal from './UserManualModal';
 import PanduanBskap2022Modal from './PanduanBskap2022Modal';
 import { Counselor } from '../types';
 import { getSchoolConfig } from '../utils/schoolConfig';
-import { isAdministrator } from '../utils/accessControl';
+import { isAdministrator, getRoleDisplayLabel } from '../utils/accessControl';
 import { isSuperAdmin } from '../utils/superAdminConfig';
 import { listenToAccountRequests, listenToSchoolRequests } from '../utils/firestoreSync';
 
@@ -84,6 +84,7 @@ export default function Sidebar({
 }: SidebarProps) {
   const isUserAdmin = isAdministrator(activeCounselor);
   const isUserSuperAdmin = isSuperAdmin(activeCounselor);
+  const roleDisplayLabel = getRoleDisplayLabel(activeCounselor);
 
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
   const [isBskapModalOpen, setIsBskapModalOpen] = useState(false);
@@ -98,6 +99,7 @@ export default function Sidebar({
   const [showPassword, setShowPassword] = useState(false);
   const [allowedClassesStr, setAllowedClassesStr] = useState(activeCounselor.allowedClasses.join(', '));
   const resolveSchoolName = () => {
+    if (isUserSuperAdmin) return 'Global Platform (Super Admin)';
     const config = getSchoolConfig(activeCounselor?.schoolId);
     return activeCounselor?.schoolName || config.schoolName || 'SMP N 2 Susukan';
   };
@@ -268,25 +270,73 @@ export default function Sidebar({
           <div className="p-2.5 bg-gradient-to-r from-[#f8faf9] to-[#e6f4f1]/50 border border-[#bcc9c6]/40 rounded-xl flex items-center justify-between">
             <div className="min-w-0 flex-1 mr-2">
               <span className="text-[9px] font-extrabold text-[#3d4947]/70 uppercase tracking-wider block">
-                Hak Akses Bimbingan
+                {isUserSuperAdmin ? 'Cakupan Akses Global' : 'Hak Akses Bimbingan'}
               </span>
-              <p className="text-[11px] font-extrabold text-[#00685f] truncate" title={activeCounselor.allowedClasses.join(', ')}>
-                {activeCounselor.allowedClasses.length === 0 
-                  ? 'Seluruh Rombel (Admin)' 
+              <p className="text-[11px] font-extrabold text-[#00685f] truncate" title={isUserSuperAdmin ? 'Semua Sekolah' : activeCounselor.allowedClasses.join(', ')}>
+                {isUserSuperAdmin
+                  ? 'Semua Sekolah (Platform)'
+                  : activeCounselor.allowedClasses.length === 0
+                  ? 'Seluruh Rombel (Admin Sekolah)'
                   : activeCounselor.allowedClasses.length > 5
                   ? `Semua Rombel (${activeCounselor.allowedClasses[0]} - ${activeCounselor.allowedClasses[activeCounselor.allowedClasses.length - 1]})`
                   : `Kelas: ${activeCounselor.allowedClasses.join(', ')}`}
               </p>
             </div>
             <span className="text-[9px] font-extrabold bg-[#00685f]/10 text-[#00685f] px-2 py-0.5 rounded-full shrink-0">
-              {activeCounselor.allowedClasses.length === 0 ? 'Full' : `${activeCounselor.allowedClasses.length} Kelas`}
+              {isUserSuperAdmin ? 'Global' : activeCounselor.allowedClasses.length === 0 ? 'Full' : `${activeCounselor.allowedClasses.length} Kelas`}
             </span>
           </div>
         </div>
 
-        {/* Collapsible Grouped Navigation - Sederhana, Konsisten & Mudah Dipelajari */}
+        {/* Collapsible Grouped Navigation */}
         <nav className="flex-1 flex flex-col gap-3 px-1">
-          
+          {isUserSuperAdmin ? (
+            <div className="space-y-1.5">
+              <button
+                onClick={() => onNavigate('persetujuan-sekolah')}
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left transition-all cursor-pointer ${
+                  currentView === 'persetujuan-sekolah' || currentView === 'dashboard'
+                    ? 'bg-[#00685f] text-white shadow-2xs font-extrabold'
+                    : 'text-[#3d4947] hover:bg-gray-100/80 hover:text-[#0b1c30]'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Building2 className="w-4 h-4 shrink-0" />
+                  <div className="min-w-0">
+                    <span className="text-xs font-bold block leading-tight">Dashboard Super Admin</span>
+                    <span className={`text-[10px] block leading-tight truncate ${currentView === 'persetujuan-sekolah' ? 'text-teal-100 font-medium' : 'text-gray-400'}`}>
+                      Sekolah, Admin &amp; Persetujuan
+                    </span>
+                  </div>
+                </div>
+                {pendingSchoolReqCount > 0 && (
+                  <span className="text-[9px] font-black px-1.5 py-0.5 rounded-full bg-amber-500 text-white shrink-0 ml-1">
+                    {pendingSchoolReqCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                onClick={() => onNavigate('pengaturan')}
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left transition-all cursor-pointer ${
+                  currentView === 'pengaturan'
+                    ? 'bg-[#00685f] text-white shadow-2xs font-extrabold'
+                    : 'text-[#3d4947] hover:bg-gray-100/80 hover:text-[#0b1c30]'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <User className="w-4 h-4 shrink-0" />
+                  <div className="min-w-0">
+                    <span className="text-xs font-bold block leading-tight">Profil Saya</span>
+                    <span className={`text-[10px] block leading-tight truncate ${currentView === 'pengaturan' ? 'text-teal-100 font-medium' : 'text-gray-400'}`}>
+                      Data &amp; Kata Sandi Super Admin
+                    </span>
+                  </div>
+                </div>
+              </button>
+            </div>
+          ) : (
+            <>
           {/* GROUP 1: Beranda & Jurnal Harian */}
           <div className="space-y-1">
             <button
@@ -702,20 +752,20 @@ export default function Sidebar({
                     </div>
                   </div>
                   {pendingAccountsCount > 0 ? (
-                    <span className="text-[9px] font-black px-1.5 py-0.5 rounded-full bg-amber-500 text-white animate-pulse shrink-0 ml-1">
+                    <span className="text-[9px] font-black px-1.5 py-0.5 rounded-full bg-amber-500 text-white shrink-0 ml-1">
                       {pendingAccountsCount} ACC
                     </span>
                   ) : isUserAdmin ? (
                     <span className={`text-[8px] font-black px-1.5 py-0.5 rounded-full uppercase shrink-0 ml-1 ${
                       currentView === 'pengaturan' ? 'bg-white/20 text-white' : 'bg-purple-100 text-purple-800'
                     }`}>
-                      Admin
+                      {roleDisplayLabel}
                     </span>
                   ) : (
                     <span className={`text-[8px] font-black px-1.5 py-0.5 rounded-full uppercase shrink-0 ml-1 ${
                       currentView === 'pengaturan' ? 'bg-white/20 text-white' : 'bg-teal-100 text-teal-800'
                     }`}>
-                      User
+                      {roleDisplayLabel}
                     </span>
                   )}
                 </button>
@@ -755,26 +805,32 @@ export default function Sidebar({
               </div>
             )}
           </div>
+            </>
+          )}
         </nav>
 
         {/* Action Area & Profiles */}
         <div className="border-t border-[#bcc9c6]/20 pt-3.5 flex flex-col gap-1.5 px-1 mt-auto">
-          <button
-            onClick={() => setIsManualModalOpen(true)}
-            className="w-full flex items-center justify-center gap-2 py-2 px-3 bg-[#e6f4f1] hover:bg-[#d0ece6] text-[#00685f] border border-[#00685f]/30 rounded-xl text-xs font-extrabold transition-all cursor-pointer active:scale-98 shadow-2xs"
-            title="Buka panduan lengkap dan unduh PDF dokumentasi fitur"
-          >
-            <BookOpen className="w-3.5 h-3.5" />
-            <span>Panduan Aplikasi (PDF)</span>
-          </button>
+          {!isUserSuperAdmin && (
+            <>
+              <button
+                onClick={() => setIsManualModalOpen(true)}
+                className="w-full flex items-center justify-center gap-2 py-2 px-3 bg-[#e6f4f1] hover:bg-[#d0ece6] text-[#00685f] border border-[#00685f]/30 rounded-xl text-xs font-extrabold transition-all cursor-pointer active:scale-98 shadow-2xs"
+                title="Buka panduan lengkap dan unduh PDF dokumentasi fitur"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>Panduan Aplikasi (PDF)</span>
+              </button>
 
-          <button
-            onClick={() => onNavigate('tambah-layanan')}
-            className="w-full flex items-center justify-center gap-2 py-2.5 px-3 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-black transition-all shadow-2xs hover:shadow cursor-pointer active:scale-98"
-          >
-            <PlusCircle className="w-4 h-4" />
-            <span>+ Tambah Sesi Konseling</span>
-          </button>
+              <button
+                onClick={() => onNavigate('tambah-layanan')}
+                className="w-full flex items-center justify-center gap-2 py-2.5 px-3 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-black transition-all shadow-2xs hover:shadow cursor-pointer active:scale-98"
+              >
+                <PlusCircle className="w-4 h-4" />
+                <span>+ Tambah Sesi Konseling</span>
+              </button>
+            </>
+          )}
 
           {/* Selected Counselor display */}
           <button
@@ -801,18 +857,18 @@ export default function Sidebar({
                 <p className="text-[11px] font-bold text-[#0b1c30] truncate">
                   {activeCounselor.name}
                 </p>
-                {isUserAdmin ? (
-                  <span className="text-[8px] bg-purple-100 text-purple-700 font-extrabold px-1 rounded uppercase shrink-0">
-                    Admin
-                  </span>
-                ) : (
-                  <span className="text-[8px] bg-teal-100 text-teal-800 font-extrabold px-1 rounded uppercase shrink-0">
-                    Guru BK
-                  </span>
-                )}
+                <span className={`text-[8px] font-extrabold px-1.5 py-0.2 rounded uppercase shrink-0 ${
+                  isUserSuperAdmin
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : isUserAdmin
+                    ? 'bg-purple-100 text-purple-700'
+                    : 'bg-teal-100 text-teal-800'
+                }`}>
+                  {roleDisplayLabel}
+                </span>
               </div>
               <p className="text-[9px] text-[#3d4947] truncate uppercase font-semibold opacity-70">
-                {activeCounselor.role}
+                {activeCounselor.jabatan || roleDisplayLabel}
               </p>
             </div>
           </button>
@@ -850,12 +906,12 @@ export default function Sidebar({
                     )}
                   </div>
                   <div className="absolute -bottom-1 -right-1 bg-teal-500 text-white px-1.5 py-0.5 rounded-full text-[8px] border border-white font-extrabold uppercase">
-                    {isUserAdmin ? 'Admin' : 'BK'}
+                    {roleDisplayLabel}
                   </div>
                 </div>
                 <div className="min-w-0">
                   <h3 className="text-base font-extrabold tracking-tight truncate max-w-[240px]">{name || 'Nama Belum Diisi'}</h3>
-                  <p className="text-xs text-teal-100 font-semibold uppercase tracking-wider truncate max-w-[240px]">{role || 'Guru BK'}</p>
+                  <p className="text-xs text-teal-100 font-semibold uppercase tracking-wider truncate max-w-[240px]">{roleDisplayLabel}</p>
                   <p className="text-[10px] text-teal-200/80 font-mono mt-0.5 truncate">{activeCounselor.email || activeCounselor.username}</p>
                 </div>
               </div>
@@ -869,28 +925,35 @@ export default function Sidebar({
                   <span className="text-[10px] font-black uppercase tracking-wider text-gray-500">
                     Tipe Akun Pengguna
                   </span>
-                  {isUserAdmin ? (
+                  {isUserSuperAdmin ? (
+                    <span className="inline-flex items-center gap-1 text-[9px] font-black bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full uppercase border border-amber-300">
+                      <ShieldCheck className="w-3 h-3" />
+                      <span>SUPER ADMIN</span>
+                    </span>
+                  ) : isUserAdmin ? (
                     <span className="inline-flex items-center gap-1 text-[9px] font-black bg-purple-100 text-purple-800 px-2 py-0.5 rounded-full uppercase border border-purple-200">
                       <ShieldCheck className="w-3 h-3" />
-                      <span>Full Administrator</span>
+                      <span>ADMIN SEKOLAH</span>
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 text-[9px] font-black bg-teal-100 text-teal-800 px-2 py-0.5 rounded-full uppercase border border-teal-200">
                       <ShieldAlert className="w-3 h-3" />
-                      <span>Guru Pembimbing Kelas</span>
+                      <span>GURU BK</span>
                     </span>
                   )}
                 </div>
                 <p className="text-xs font-bold text-[#0b1c30]">
-                  {isUserAdmin 
-                    ? 'Akses Penuh Seluruh Kelas (7, 8, dan 9)' 
-                    : activeCounselor.allowedClasses.length > 0 
-                      ? `Kelas Bimbingan: ${activeCounselor.allowedClasses.join(', ')}` 
-                      : 'Seluruh Kelas'}
+                  {isUserSuperAdmin
+                    ? 'Akses Global Pengelolaan Sekolah & Admin Sekolah (Tanpa Data Konseling Siswa)'
+                    : isUserAdmin
+                      ? 'Akses Penuh Seluruh Kelas di Sekolah Aktif'
+                      : activeCounselor.allowedClasses.length > 0
+                        ? `Kelas Bimbingan: ${activeCounselor.allowedClasses.join(', ')}`
+                        : 'Seluruh Kelas'}
                 </p>
-                {!isUserAdmin && (
+                {!isUserAdmin && !isUserSuperAdmin && (
                   <p className="text-[10px] text-gray-500 font-medium">
-                    Hak akses kelas bimbingan diatur secara aman oleh Administrator Utama.
+                    Hak akses kelas bimbingan diatur secara aman oleh Admin Sekolah.
                   </p>
                 )}
               </div>
@@ -976,7 +1039,8 @@ export default function Sidebar({
                   </div>
                 </div>
 
-                {/* Class Configuration (Kelas Bimbingan / Binaan) */}
+                {/* Class Configuration (Kelas Bimbingan / Binaan) - disembunyikan untuk SUPER_ADMIN */}
+                {!isUserSuperAdmin && (
                 <div className="pt-3 border-t border-gray-100">
                   <div className="flex items-center justify-between mb-1">
                     <label className="block text-[10px] font-black uppercase tracking-wider text-[#3d4947]">
@@ -1025,10 +1089,25 @@ export default function Sidebar({
                     Hanya siswa dari kelas binaan ini yang ditampilkan di layanan bimbingan & rekap Anda. Kosongkan untuk akses semua kelas.
                   </p>
                 </div>
+                )}
               </div>
 
-              {/* Admin Panel Quick Link */}
-              {isUserAdmin && (
+              {/* Super Admin / School Admin Panel Quick Link */}
+              {isUserSuperAdmin ? (
+                <div className="pt-2 border-t border-gray-100">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsProfileModalOpen(false);
+                      onNavigate('persetujuan-sekolah');
+                    }}
+                    className="w-full flex items-center justify-center gap-2 py-2.5 px-3 bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 rounded-xl text-xs font-extrabold transition-all cursor-pointer"
+                  >
+                    <Building2 className="w-4 h-4 text-amber-700" />
+                    <span>Buka Dashboard Super Admin</span>
+                  </button>
+                </div>
+              ) : isUserAdmin ? (
                 <div className="pt-2 border-t border-gray-100">
                   <button
                     type="button"
@@ -1042,7 +1121,7 @@ export default function Sidebar({
                     <span>Buka Panel Manajemen Hak Akses Pengguna</span>
                   </button>
                 </div>
-              )}
+              ) : null}
             </div>
 
             {/* Action Footer */}

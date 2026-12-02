@@ -86,6 +86,7 @@ import {
   updateUserDocInFirestore,
   ensureFirebaseAuth,
   purgeTestHihuuData,
+  ensureDefaultSuperAdminDoc,
   UserAccountDoc
 } from './utils/firestoreSync';
 import { firebaseConfig, auth } from './firebase';
@@ -94,7 +95,7 @@ import PiketPage from './components/PiketPage';
 import TatibPage from './components/TatibPage';
 import KelolaGuruPiketView from './components/KelolaGuruPiketView';
 import SuperAdminSchoolsView from './components/SuperAdminSchoolsView';
-import { isSuperAdmin } from './utils/superAdminConfig';
+import { isSuperAdmin, isSuperAdminIdentity } from './utils/superAdminConfig';
 import { getActiveSchoolId, setActiveSchoolId, getSchoolConfig, loadSchoolData, saveSchoolData, sanitizeSchoolId, switchSchoolWorkspace, getRegisteredSchools, getValidatedSchoolIdentity, buildSchoolStamp, enforceCanonicalSchoolCacheRepair } from './utils/schoolConfig';
 import { runStartupStorageCheck } from './utils/storageQuota';
 import { purgeDummyData, purgeDummyStudents, isDummyStudent, deduplicateAndPurgeAllData, isRealNonDummyViolation } from './utils/purgeDummyData';
@@ -234,10 +235,71 @@ function AuthenticatedBkApp() {
   });
 
   const [activeCounselor, setActiveCounselor] = useState<Counselor | null>(null);
+  const activeCounselorRef = useRef<Counselor | null>(null);
+  useEffect(() => {
+    activeCounselorRef.current = activeCounselor;
+  }, [activeCounselor]);
 
   const activateAuthenticatedSession = async (counselor: Counselor) => {
     const uid = counselor.uid || counselor.id;
     activeSessionUidRef.current = uid;
+
+    const superAdminMode = isSuperAdmin(counselor) || isSuperAdminIdentity(counselor);
+    if (superAdminMode) {
+      const { password: _ignored, ...safeCounselor } = counselor as any;
+      const finalizedSuperAdmin: Counselor = {
+        ...safeCounselor,
+        id: uid,
+        uid,
+        role: 'SUPER_ADMIN',
+        jabatan: safeCounselor.jabatan || 'Super Admin Global Aplikasi',
+        schoolId: null,
+        schoolNpsn: '',
+        schoolName: 'Global Platform (Super Admin)',
+        allowedClasses: [],
+        isApproved: true,
+        isActive: true,
+        status: 'active',
+        approvalStatus: 'approved',
+        isBlocked: false
+      };
+
+      activeCounselorRef.current = finalizedSuperAdmin;
+      setCurrentAuthCounselorProfile(finalizedSuperAdmin);
+      try {
+        sessionStorage.setItem('bk_active_tab_uid', uid);
+      } catch {}
+
+      stopRealtimeFirestoreSync();
+      setStudents([]);
+      setViolations([]);
+      setServices([]);
+      setLogs([]);
+      setHomeVisits([]);
+      setAchievements([]);
+      setProgramEvaluations([]);
+      setServiceEvaluations([]);
+      setAllCounselors([]);
+
+      setActiveCounselor(finalizedSuperAdmin);
+      setAuthBlockedMessage(null);
+      setIsLoggedIn(true);
+      setAuthChecked(true);
+      setCurrentView((prev) => (prev === 'pengaturan' ? 'pengaturan' : 'persetujuan-sekolah'));
+
+      try {
+        if (!auth.currentUser) {
+          await ensureFirebaseAuth();
+        }
+        if (!purgedTestDataRef.current) {
+          purgedTestDataRef.current = true;
+          purgeTestHihuuData().catch(() => {});
+        }
+      } catch (err: any) {
+        setFirebaseConnectionError(err?.message || String(err));
+      }
+      return;
+    }
 
     const cleanNpsn = counselor.schoolNpsn ? String(counselor.schoolNpsn).replace(/[^0-9a-zA-Z]/g, '') : '';
     const hasCounselorSchool = Boolean(cleanNpsn || counselor.schoolId || counselor.schoolName);
@@ -280,6 +342,7 @@ function AuthenticatedBkApp() {
       allowedClasses: Array.isArray(counselor.allowedClasses) ? counselor.allowedClasses : []
     };
 
+    activeCounselorRef.current = finalizedCounselor;
     setCurrentAuthCounselorProfile(finalizedCounselor);
     try {
       sessionStorage.setItem('bk_active_tab_uid', uid);
@@ -318,11 +381,6 @@ function AuthenticatedBkApp() {
       await initRealtimeFirestoreSync();
       await forceFullCloudSync();
       await flushPendingCloudQueue();
-
-      if (isSuperAdmin(finalizedCounselor) && !purgedTestDataRef.current) {
-        purgedTestDataRef.current = true;
-        purgeTestHihuuData().catch(() => {});
-      }
     } catch (syncErr: any) {
       setFirebaseConnectionError(syncErr?.message || String(syncErr));
     }
@@ -330,6 +388,43 @@ function AuthenticatedBkApp() {
 
   const handleUpdateCounselor = (updatedRaw: Counselor) => {
     const { password: _ignored, ...cleanRaw } = updatedRaw as any;
+    const isSuper = isSuperAdmin(cleanRaw) || isSuperAdminIdentity(cleanRaw);
+    if (isSuper) {
+      const uid = cleanRaw.uid || cleanRaw.id;
+      const updatedSuper: Counselor = {
+        ...cleanRaw,
+        id: uid,
+        uid,
+        role: 'SUPER_ADMIN',
+        jabatan: cleanRaw.jabatan || 'Super Admin Global Aplikasi',
+        schoolId: null,
+        schoolNpsn: '',
+        schoolName: 'Global Platform (Super Admin)',
+        allowedClasses: [],
+        nip: cleanRaw.nip || '-',
+        avatar: cleanRaw.avatar || ''
+      };
+      if (activeCounselor?.id === updatedSuper.id) {
+        setActiveCounselor(updatedSuper);
+        activeCounselorRef.current = updatedSuper;
+        setCurrentAuthCounselorProfile(updatedSuper);
+      }
+      updateUserDocInFirestore(uid, {
+        name: updatedSuper.name,
+        username: updatedSuper.username,
+        nip: updatedSuper.nip,
+        role: 'SUPER_ADMIN',
+        jabatan: updatedSuper.jabatan,
+        email: updatedSuper.email,
+        phone: updatedSuper.phone,
+        allowedClasses: [],
+        schoolId: null,
+        schoolName: 'Global Platform (Super Admin)',
+        schoolNpsn: ''
+      }).catch(console.warn);
+      return;
+    }
+
     const cleanNpsn = cleanRaw.schoolNpsn ? String(cleanRaw.schoolNpsn).replace(/[^0-9a-zA-Z]/g, '') : '';
     const currentSchoolId = getActiveSchoolId();
     const targetSchoolId = (cleanNpsn ? sanitizeSchoolId(cleanNpsn) : '') ||
@@ -340,7 +435,7 @@ function AuthenticatedBkApp() {
       schoolId: targetSchoolId,
       schoolNpsn: cleanNpsn || cleanRaw.schoolNpsn,
       allowedClasses: Array.isArray(cleanRaw.allowedClasses) ? cleanRaw.allowedClasses : [],
-      role: cleanRaw.role || 'guru',
+      role: cleanRaw.role || 'GURU_BK',
       nip: cleanRaw.nip || '-',
       avatar: cleanRaw.avatar || ''
     };
@@ -353,6 +448,7 @@ function AuthenticatedBkApp() {
       setAllCounselors(newList);
       if (activeCounselor?.id === updated.id) {
         setActiveCounselor(updated);
+        activeCounselorRef.current = updated;
         setCurrentAuthCounselorProfile(updated);
       }
       saveSchoolData('bk_counselors', newList, targetSchoolId);
@@ -662,7 +758,7 @@ function AuthenticatedBkApp() {
 
   // Sync Si Becik FAB preference from Firestore userSettings & compute real >14 day overdue follow-ups
   useEffect(() => {
-    if (!isLoggedIn) return;
+    if (!isLoggedIn || isSuperAdmin(activeCounselor)) return;
     let cancelled = false;
     const schoolId = activeCounselor?.schoolId || getActiveSchoolId();
 
@@ -681,7 +777,7 @@ function AuthenticatedBkApp() {
     return () => {
       cancelled = true;
     };
-  }, [isLoggedIn, activeCounselor?.id, activeCounselor?.schoolId, serviceEvaluations]);
+  }, [isLoggedIn, activeCounselor, serviceEvaluations]);
 
   // Initialize Firebase Auth Gate, Realtime Firestore Synchronization, Theme & Connection Health on mount
   useEffect(() => {
@@ -731,7 +827,45 @@ function AuthenticatedBkApp() {
         return true;
       }
       try {
-        const userDoc = await getUserDocFromFirestore(tabUid);
+        let userDoc = await getUserDocFromFirestore(tabUid);
+        const isConfigSuper = isSuperAdminIdentity({
+          uid: tabUid,
+          email: userDoc?.email || (auth.currentUser?.uid === tabUid ? auth.currentUser?.email || '' : ''),
+          username: userDoc?.username || ''
+        });
+        if (isConfigSuper) {
+          if (!userDoc || userDoc.role !== 'SUPER_ADMIN' || userDoc.schoolId !== null) {
+            userDoc = await ensureDefaultSuperAdminDoc(
+              tabUid,
+              userDoc?.email || (auth.currentUser?.uid === tabUid ? auth.currentUser?.email || '' : ''),
+              userDoc?.name || userDoc?.displayName,
+              userDoc?.username
+            ).catch(() => userDoc);
+          }
+          if (userDoc?.isBlocked === true) return false;
+          await activateAuthenticatedSession({
+            id: tabUid,
+            uid: tabUid,
+            name: userDoc?.name || userDoc?.displayName || 'Aulia Sasongko (Super Admin)',
+            role: 'SUPER_ADMIN',
+            jabatan: userDoc?.jabatan || 'Super Admin Global Aplikasi',
+            nip: userDoc?.nip || '-',
+            avatar: userDoc?.avatar || '',
+            allowedClasses: [],
+            email: userDoc?.email || '',
+            phone: userDoc?.phone || '',
+            username: userDoc?.username || 'auliasasongko12',
+            isApproved: true,
+            isActive: true,
+            status: 'active',
+            approvalStatus: 'approved',
+            isBlocked: false,
+            schoolId: null,
+            schoolNpsn: '',
+            schoolName: 'Global Platform (Super Admin)'
+          });
+          return true;
+        }
         if (
           userDoc &&
           userDoc.isApproved === true &&
@@ -750,8 +884,8 @@ function AuthenticatedBkApp() {
             id: tabUid,
             uid: tabUid,
             name: userDoc.name || userDoc.displayName || 'Guru Pembimbing BK',
-            role: userDoc.role || 'guru',
-            jabatan: userDoc.jabatan || (userDoc.role === 'admin' ? 'Koordinator BK & Administrator Sekolah' : 'Guru Pembimbing BK'),
+            role: userDoc.role || 'GURU_BK',
+            jabatan: userDoc.jabatan || ((userDoc.role === 'admin' || userDoc.role === 'ADMIN_SEKOLAH') ? 'Admin Sekolah / Koordinator BK' : 'Guru Pembimbing BK'),
             nip: userDoc.nip || '-',
             avatar: userDoc.avatar || '',
             allowedClasses: Array.isArray(userDoc.allowedClasses) ? userDoc.allowedClasses : [],
@@ -804,7 +938,68 @@ function AuthenticatedBkApp() {
       }
 
       try {
-        const userDoc: UserAccountDoc | null = await getUserDocFromFirestore(fbUser.uid);
+        let userDoc: UserAccountDoc | null = await getUserDocFromFirestore(fbUser.uid);
+        const isConfigSuper = isSuperAdminIdentity({
+          uid: fbUser.uid,
+          email: fbUser.email || userDoc?.email || '',
+          username: userDoc?.username || ''
+        });
+
+        if (isConfigSuper) {
+          if (
+            !userDoc ||
+            userDoc.role !== 'SUPER_ADMIN' ||
+            userDoc.schoolId !== null ||
+            userDoc.isApproved !== true ||
+            userDoc.isActive === false
+          ) {
+            userDoc = await ensureDefaultSuperAdminDoc(
+              fbUser.uid,
+              fbUser.email || userDoc?.email || '',
+              userDoc?.name || userDoc?.displayName || fbUser.displayName || '',
+              userDoc?.username
+            );
+          }
+
+          if (userDoc?.isBlocked === true) {
+            await signOut(auth).catch(() => {});
+            activeSessionUidRef.current = null;
+            setCurrentAuthCounselorProfile(null);
+            setActiveCounselor(null);
+            setIsLoggedIn(false);
+            setAuthBlockedMessage('Akun Super Admin dinonaktifkan.');
+            setAuthChecked(true);
+            return;
+          }
+
+          if (activeSessionUidRef.current === fbUser.uid) {
+            setAuthChecked(true);
+            return;
+          }
+
+          await activateAuthenticatedSession({
+            id: fbUser.uid,
+            uid: fbUser.uid,
+            name: userDoc?.name || userDoc?.displayName || fbUser.displayName || 'Aulia Sasongko (Super Admin)',
+            role: 'SUPER_ADMIN',
+            jabatan: userDoc?.jabatan || 'Super Admin Global Aplikasi',
+            nip: userDoc?.nip || '-',
+            avatar: userDoc?.avatar || fbUser.photoURL || '',
+            allowedClasses: [],
+            email: userDoc?.email || fbUser.email || '',
+            phone: userDoc?.phone || '',
+            username: userDoc?.username || 'auliasasongko12',
+            isApproved: true,
+            isActive: true,
+            status: 'active',
+            approvalStatus: 'approved',
+            isBlocked: false,
+            schoolId: null,
+            schoolNpsn: '',
+            schoolName: 'Global Platform (Super Admin)'
+          });
+          return;
+        }
 
         if (
           !userDoc ||
@@ -820,8 +1015,8 @@ function AuthenticatedBkApp() {
           setIsLoggedIn(false);
           setAuthBlockedMessage(
             userDoc?.pendingSchoolRequestId
-              ? 'Pendaftaran sekolah Anda sedang menunggu verifikasi Admin Utama. Anda akan bisa login setelah disetujui.'
-              : 'Akun kamu masih menunggu persetujuan Admin. Hubungi Koordinator BK.'
+              ? 'Pendaftaran sekolah Anda sedang menunggu verifikasi Super Admin. Anda akan bisa login setelah disetujui.'
+              : 'Akun kamu masih menunggu persetujuan Admin Sekolah.'
           );
           setAuthChecked(true);
           return;
@@ -833,7 +1028,7 @@ function AuthenticatedBkApp() {
           setCurrentAuthCounselorProfile(null);
           setActiveCounselor(null);
           setIsLoggedIn(false);
-          setAuthBlockedMessage('Pendaftaran akun Anda ditolak oleh Admin. Hubungi Koordinator BK.');
+          setAuthBlockedMessage('Pendaftaran akun Anda ditolak oleh Admin.');
           setAuthChecked(true);
           return;
         }
@@ -844,7 +1039,7 @@ function AuthenticatedBkApp() {
           setCurrentAuthCounselorProfile(null);
           setActiveCounselor(null);
           setIsLoggedIn(false);
-          setAuthBlockedMessage('Akun Anda dinonaktifkan oleh Admin. Hubungi Koordinator BK.');
+          setAuthBlockedMessage('Akun Anda dinonaktifkan oleh Admin.');
           setAuthChecked(true);
           return;
         }
@@ -863,8 +1058,8 @@ function AuthenticatedBkApp() {
           id: fbUser.uid,
           uid: fbUser.uid,
           name: userDoc.name || userDoc.displayName || fbUser.displayName || 'Guru Pembimbing BK',
-          role: userDoc.role || 'guru',
-          jabatan: userDoc.jabatan || (userDoc.role === 'admin' ? 'Koordinator BK & Administrator Sekolah' : 'Guru Pembimbing BK'),
+          role: userDoc.role || 'GURU_BK',
+          jabatan: userDoc.jabatan || ((userDoc.role === 'admin' || userDoc.role === 'ADMIN_SEKOLAH') ? 'Admin Sekolah / Koordinator BK' : 'Guru Pembimbing BK'),
           nip: userDoc.nip || '-',
           avatar: userDoc.avatar || fbUser.photoURL || '',
           allowedClasses: Array.isArray(userDoc.allowedClasses) ? userDoc.allowedClasses : [],
@@ -889,7 +1084,7 @@ function AuthenticatedBkApp() {
         setIsLoggedIn(false);
         setAuthBlockedMessage(
           authCheckErr?.code === 'permission-denied'
-            ? 'Akun kamu belum terverifikasi atau belum disetujui Admin. Hubungi Koordinator BK.'
+            ? 'Akun kamu belum terverifikasi atau belum disetujui Admin Sekolah.'
             : (authCheckErr?.message || 'Gagal memverifikasi status akun.')
         );
         setAuthChecked(true);
@@ -897,12 +1092,16 @@ function AuthenticatedBkApp() {
     });
 
     const handleGoogleSessionRestored = (e: any) => {
+      if (isSuperAdmin(activeCounselorRef.current) || isSuperAdminIdentity(activeCounselorRef.current)) return;
       const tok = e?.detail?.token;
       ensureDriveFolderStructure(tok, true).catch(console.warn);
     };
     window.addEventListener('bk_google_session_restored', handleGoogleSessionRestored as EventListener);
 
     const handleRealtimeSync = (e: any) => {
+      if (isSuperAdmin(activeCounselorRef.current) || isSuperAdminIdentity(activeCounselorRef.current)) {
+        return;
+      }
       const eventType = e.detail?.type;
       const key = e.detail?.key;
       const data = e.detail?.data;
@@ -994,6 +1193,7 @@ function AuthenticatedBkApp() {
     };
 
     const handleAccountRequestsUpdated = (e: any) => {
+      if (isSuperAdmin(activeCounselorRef.current) || isSuperAdminIdentity(activeCounselorRef.current)) return;
       const requests = e.detail?.requests;
       if (Array.isArray(requests)) {
         const curSchoolId = getActiveSchoolId();
@@ -1027,6 +1227,7 @@ function AuthenticatedBkApp() {
     };
 
     const handleSchoolChanged = (e: any) => {
+      if (isSuperAdmin(activeCounselorRef.current) || isSuperAdminIdentity(activeCounselorRef.current)) return;
       const newSchoolId = e.detail?.schoolId || getActiveSchoolId();
       setStudents(getCloudCollectionData<Student>('bk_students', newSchoolId));
       setViolations(getCloudCollectionData<ViolationRecord>('bk_violations', newSchoolId));
@@ -1058,8 +1259,9 @@ function AuthenticatedBkApp() {
   }, []);
 
   useEffect(() => {
+    if (isSuperAdmin(activeCounselor) || isSuperAdminIdentity(activeCounselor)) return;
     saveSchoolData('bk_counselors', allCounselors);
-  }, [allCounselors]);
+  }, [allCounselors, activeCounselor]);
 
   // Background Auto-Sync Trigger when core data changes (debounced to avoid network spikes)
   const isInitialMount = useRef(true);
@@ -2748,9 +2950,9 @@ function AuthenticatedBkApp() {
 
   // Otomatis masukkan guru tamu (+ Nama Lain) ke koleksi `teachers` jika sudah dipakai >= 3x di laporan Piket
   useEffect(() => {
-    if (!isLoggedIn || filteredViolations.length === 0) return;
+    if (!isLoggedIn || isSuperAdmin(activeCounselor) || filteredViolations.length === 0) return;
     void promoteFrequentGuestTeachers(filteredViolations, activeCounselor?.schoolId);
-  }, [isLoggedIn, filteredViolations, activeCounselor?.schoolId]);
+  }, [isLoggedIn, filteredViolations, activeCounselor]);
 
   const unseenOverdueCount = useMemo(
     () => overdueFollowUpIds.filter((id) => !seenOverdueIds.includes(id)).length,
@@ -2761,6 +2963,20 @@ function AuthenticatedBkApp() {
 
   // Render individual view layout switch
   const renderMainView = () => {
+    if (isSuperAdmin(activeCounselor)) {
+      if (currentView === 'pengaturan') {
+        return (
+          <PengaturanView
+            activeCounselor={activeCounselor}
+            allCounselors={[]}
+            students={[]}
+            onUpdateCounselor={handleUpdateCounselor}
+          />
+        );
+      }
+      return <SuperAdminSchoolsView activeCounselor={activeCounselor} />;
+    }
+
     switch (currentView) {
       case 'dashboard':
         return (
@@ -3623,9 +3839,9 @@ function AuthenticatedBkApp() {
       case 'jurnal':
         return 'Jurnal Harian Guru BK';
       case 'persetujuan-sekolah':
-        return 'Persetujuan Sekolah Baru (Super Admin)';
+        return 'Dashboard Super Admin';
       case 'pengaturan':
-        return 'Pengaturan Profil Guru BK';
+        return isSuperAdmin(activeCounselor) ? 'Profil Super Admin' : 'Pengaturan Profil Guru BK';
       case 'google-sync':
         return 'Cadangan Data & Sinkronisasi Drive';
       case 'backup-restore':
@@ -3689,8 +3905,11 @@ function AuthenticatedBkApp() {
     globalEvalServiceTarget !== null ||
     pembinaanTargetViolation !== null;
 
+  const isUserSuperAdmin = isSuperAdmin(activeCounselor);
+
   const showFab =
     isLoggedIn &&
+    !isUserSuperAdmin &&
     !isSiBecikOpen &&
     siBecikFabEnabled &&
     !isKeyboardOpen &&
@@ -3727,11 +3946,19 @@ function AuthenticatedBkApp() {
               : 'bg-[#e6f4f1] text-[#005049] border-[#00685f]/20'
           }`}>
             <div className="flex items-center gap-2">
-              <span className={`w-2 h-2 rounded-full shrink-0 ${firebaseConnectionError ? 'bg-red-600' : 'bg-emerald-600 animate-pulse'}`} />
-              <span>Cloud: {firebaseConfig.projectId} - students: {students.length} data</span>
+              <span className={`w-2 h-2 rounded-full shrink-0 ${firebaseConnectionError ? 'bg-red-600' : 'bg-emerald-600'}`} />
+              <span>
+                {isUserSuperAdmin
+                  ? `Mode Super Admin Global (${firebaseConfig.projectId}) • Isolasi Data Siswa Aktif`
+                  : `Cloud: ${firebaseConfig.projectId} - students: ${students.length} data`}
+              </span>
             </div>
             <span className="text-[11px] opacity-80 font-mono">
-              {firebaseConnectionError ? `Error: ${firebaseConnectionError}` : 'TERHUBUNG'} • projectId: {firebaseConfig.projectId} • violations: {violations.length} • services: {services.length}
+              {firebaseConnectionError
+                ? `Error: ${firebaseConnectionError}`
+                : isUserSuperAdmin
+                  ? `TERHUBUNG • projectId: ${firebaseConfig.projectId} • Akses Lintas Sekolah`
+                  : `TERHUBUNG • projectId: ${firebaseConfig.projectId} • violations: ${violations.length} • services: ${services.length}`}
             </span>
           </div>
           {firebaseConnectionError && (
@@ -3748,10 +3975,12 @@ function AuthenticatedBkApp() {
                       try {
                         await googleSignIn();
                         setFirebaseConnectionError(null);
-                        stopRealtimeFirestoreSync();
-                        await initRealtimeFirestoreSync();
-                        await forceFullCloudSync();
-                        showToast('Sesi Cloud Firebase BK terverifikasi.', 'success');
+                        if (!isUserSuperAdmin) {
+                          stopRealtimeFirestoreSync();
+                          await initRealtimeFirestoreSync();
+                          await forceFullCloudSync();
+                        }
+                        showToast('Sesi Cloud Firebase terverifikasi.', 'success');
                       } catch (err: any) {
                         setFirebaseConnectionError(err?.message || String(err));
                       }
@@ -3765,9 +3994,11 @@ function AuthenticatedBkApp() {
                   type="button"
                   onClick={() => {
                     setFirebaseConnectionError(null);
-                    stopRealtimeFirestoreSync();
-                    initRealtimeFirestoreSync();
-                    forceFullCloudSync().catch((err: any) => setFirebaseConnectionError(err?.message || String(err)));
+                    if (!isUserSuperAdmin) {
+                      stopRealtimeFirestoreSync();
+                      initRealtimeFirestoreSync();
+                      forceFullCloudSync().catch((err: any) => setFirebaseConnectionError(err?.message || String(err)));
+                    }
                   }}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white text-red-700 text-xs font-extrabold hover:bg-red-50 cursor-pointer shrink-0"
                 >
@@ -3778,15 +4009,15 @@ function AuthenticatedBkApp() {
             </div>
           )}
           <div className="max-w-7xl mx-auto app-content-container">
-            {/* Tombol Kembali yang Jelas & Judul Halaman Besar di Atas (Setiap Halaman selain Beranda, Lainnya, dan Form Layanan Wizard) */}
-            {currentView !== 'dashboard' && currentView !== 'lainnya' && currentView !== 'tambah-layanan' && currentView !== 'input-konseling' && currentView !== 'layanan-konseling' && currentView !== 'konseling' && currentView !== 'form-layanan' && (
+            {/* Tombol Kembali yang Jelas & Judul Halaman Besar di Atas */}
+            {currentView !== 'dashboard' && currentView !== 'persetujuan-sekolah' && currentView !== 'lainnya' && currentView !== 'tambah-layanan' && currentView !== 'input-konseling' && currentView !== 'layanan-konseling' && currentView !== 'konseling' && currentView !== 'form-layanan' && (
               <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 sm:p-5 rounded-2xl border border-[#bcc9c6]/40 shadow-2xs animate-in fade-in duration-200">
                 <div className="flex items-center gap-3.5 min-w-0">
                   <button
                     type="button"
-                    onClick={() => setCurrentView('dashboard')}
+                    onClick={() => setCurrentView(isUserSuperAdmin ? 'persetujuan-sekolah' : 'dashboard')}
                     className="inline-flex items-center gap-2 px-3.5 py-2 bg-gray-50 hover:bg-[#e6f4f1] text-[#00685f] border border-[#bcc9c6]/50 rounded-xl text-xs sm:text-sm font-extrabold transition-all cursor-pointer active:scale-95 group shadow-2xs shrink-0"
-                    title="Kembali ke Beranda"
+                    title={isUserSuperAdmin ? 'Kembali ke Dashboard Super Admin' : 'Kembali ke Beranda'}
                   >
                     <ArrowLeft className="w-4 h-4 transition-transform group-hover:-translate-x-1" />
                     <span>Kembali</span>
@@ -3804,10 +4035,10 @@ function AuthenticatedBkApp() {
 
                 <button
                   type="button"
-                  onClick={() => setCurrentView('dashboard')}
+                  onClick={() => setCurrentView(isUserSuperAdmin ? 'persetujuan-sekolah' : 'dashboard')}
                   className="self-end sm:self-auto text-xs font-bold text-gray-500 hover:text-gray-900 cursor-pointer px-2 py-1"
                 >
-                  Ke Beranda ↗
+                  {isUserSuperAdmin ? 'Ke Dashboard Super Admin ↗' : 'Ke Beranda ↗'}
                 </button>
               </div>
             )}
@@ -3832,13 +4063,14 @@ function AuthenticatedBkApp() {
 
       {/* 
         Bottom Navigation Bar - ALWAYS VISIBLE on BOTH Mobile and Laptop
-        [Beranda] [Siswa] [Layanan] [Rujukan] [Arsip] [Lainnya]
       */}
       <BottomNavBar
         currentView={currentView}
         onNavigate={handleNavigateToTab}
         studentCount={filteredStudents.length}
         rujukanBaruCount={rujukanBaruCount}
+        isSuperAdmin={isUserSuperAdmin}
+        onLogout={handleLogout}
       />
 
       {/* Modal Form Pembinaan 3 Langkah (Tindak Lanjut Rujukan Piket & Riwayat Lama) */}

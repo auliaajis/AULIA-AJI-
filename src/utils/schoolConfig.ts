@@ -204,9 +204,9 @@ export function isLegacyUnassignedRecord(item: any): boolean {
 export function matchesSchoolOrLegacy(item: any, targetSchoolId?: string): boolean {
   if (!item || typeof item !== 'object') return false;
   const raw = extractRecordSchoolId(item);
-  // 2 syarat: tampilkan jika schoolId kosong/null/tidak ada (data lama) ATAU sama dengan schoolId / schoolCode user
-  if (!raw) return true;
   const currentId = sanitizeSchoolId(targetSchoolId || getActiveSchoolId());
+  // Data lama tanpa schoolId hanya berlaku untuk sekolah utama (sch_20320123), jangan bocor ke sekolah lain
+  if (!raw) return currentId === 'sch_20320123';
   if (sanitizeSchoolId(raw) === currentId) return true;
 
   const canonicalRaw = item.canonicalSchoolId ? sanitizeSchoolId(String(item.canonicalSchoolId)) : '';
@@ -230,7 +230,7 @@ export function belongsToOtherSchool(item: any, targetSchoolId?: string): boolea
   return !matchesSchoolOrLegacy(item, targetSchoolId);
 }
 
-export function hasConfiguredSchool(counselor?: { schoolId?: string; schoolName?: string; namaSekolah?: string; sekolahId?: string } | null): boolean {
+export function hasConfiguredSchool(counselor?: { schoolId?: string | null; schoolName?: string; namaSekolah?: string; sekolahId?: string } | null): boolean {
   if (typeof localStorage === 'undefined') return true;
   const activeId = (localStorage.getItem('bk_active_school_id') || '').trim();
   const cSchoolId = String(counselor?.schoolId || counselor?.sekolahId || '').trim();
@@ -258,7 +258,7 @@ export interface ValidatedSchoolIdentity {
 }
 
 export function getValidatedSchoolIdentity(
-  counselor?: { schoolId?: string; schoolName?: string; namaSekolah?: string; sekolahId?: string; schoolNpsn?: string } | null
+  counselor?: { schoolId?: string | null; schoolName?: string; namaSekolah?: string; sekolahId?: string; schoolNpsn?: string } | null
 ): ValidatedSchoolIdentity {
   if (!hasConfiguredSchool(counselor)) {
     return {

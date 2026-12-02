@@ -8,25 +8,36 @@ import {
   ShieldCheck,
   Trash2,
   User,
+  UserCheck,
+  UserCog,
+  Users,
   X,
   XCircle,
   Search,
   RefreshCw,
   MapPin,
-  Hash
+  GraduationCap,
+  Lock
 } from 'lucide-react';
 import { deleteDoc, doc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { Counselor, SchoolRequestDoc } from '../types';
 import { isSuperAdmin } from '../utils/superAdminConfig';
+import { getNormalizedRole, getRoleDisplayLabel } from '../utils/accessControl';
 import {
   approveSchoolRequest,
   deleteSchoolPermanently,
+  fetchSchoolStudentCounts,
   formatTanggalPengajuan,
+  GlobalSchoolRecord,
+  listenToActiveSchoolsDetailed,
+  listenToAllUsersGlobal,
   listenToSchoolRequests,
-  listenToSchoolsCollection,
   purgeTestHihuuData,
-  rejectSchoolRequest
+  rejectSchoolRequest,
+  replaceSchoolAdmin,
+  toggleSchoolUserActive,
+  UserAccountDoc
 } from '../utils/firestoreSync';
 import { SchoolConfig, sanitizeSchoolId } from '../utils/schoolConfig';
 import { showToast } from '../utils/toast';
@@ -35,12 +46,32 @@ interface SuperAdminSchoolsViewProps {
   activeCounselor: Counselor;
 }
 
+type SuperAdminTab = 'all' | 'pending' | 'admins' | 'rejected';
+
+interface UnifiedSchoolRow {
+  rowKey: string;
+  schoolId: string;
+  schoolName: string;
+  npsn: string;
+  studentCount: number | null;
+  adminName: string;
+  adminUsername?: string;
+  status: 'active' | 'pending' | 'rejected';
+  registeredAt: any;
+  schoolConfig?: GlobalSchoolRecord;
+  requestDoc?: SchoolRequestDoc;
+}
+
 export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSchoolsViewProps) {
   const canAccess = isSuperAdmin(activeCounselor);
 
-  const [activeTab, setActiveTab] = useState<'pending' | 'active' | 'rejected'>('pending');
+  const [activeTab, setActiveTab] = useState<SuperAdminTab>('all');
   const [schoolRequests, setSchoolRequests] = useState<SchoolRequestDoc[]>([]);
-  const [activeSchools, setActiveSchools] = useState<SchoolConfig[]>([]);
+  const [activeSchools, setActiveSchools] = useState<GlobalSchoolRecord[]>([]);
+  const [globalUsers, setGlobalUsers] = useState<UserAccountDoc[]>([]);
+  const [studentCounts, setStudentCounts] = useState<Record<string, number>>({});
+  const [loadingCounts, setLoadingCounts] = useState(false);
+
   const [searchQuery, setSearchQuery] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [isPurgingTest, setIsPurgingTest] = useState(false);
@@ -49,13 +80,20 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
   const [rejectTarget, setRejectTarget] = useState<SchoolRequestDoc | null>(null);
   const [rejectReason, setRejectReason] = useState('Data sekolah / NPSN tidak valid atau belum terverifikasi');
 
-  // Modal Konfirmasi Hapus Sekolah Permanen
+  // Modal Konfirmasi 2-Langkah Hapus Sekolah Permanen
   const [deleteTargetSchool, setDeleteTargetSchool] = useState<SchoolConfig | null>(null);
+  const [deleteStep, setDeleteStep] = useState<1 | 2>(1);
+  const [deleteConfirmName, setDeleteConfirmName] = useState('');
+
+  // Modal Ganti Admin Sekolah
+  const [replaceAdminSchool, setReplaceAdminSchool] = useState<GlobalSchoolRecord | null>(null);
+  const [selectedNewAdminUid, setSelectedNewAdminUid] = useState('');
+  const [oldAdminAction, setOldAdminAction] = useState<'demote' | 'deactivate'>('demote');
+  const [isReplacingAdmin, setIsReplacingAdmin] = useState(false);
 
   useEffect(() => {
     if (!canAccess) return;
 
-    // Bersihkan otomatis sisa data uji coba `Smp hihuu` (NPSN 1234 / hihuhihu) jika masih ada di Firestore
     purgeTestHihuuData()
       .then((res) => {
         if (res.removedCount > 0) {
@@ -67,18 +105,41 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
     const unsubReqs = listenToSchoolRequests((list) => {
       setSchoolRequests(list);
     });
-    const unsubSchools = listenToSchoolsCollection((list) => {
+    const unsubSchools = listenToActiveSchoolsDetailed((list) => {
       setActiveSchools(list);
+    });
+    const unsubUsers = listenToAllUsersGlobal((list) => {
+      setGlobalUsers(list);
     });
 
     return () => {
       unsubReqs();
       unsubSchools();
+      unsubUsers();
     };
   }, [canAccess]);
 
+  // Ambil hanya AGREGAT jumlah siswa per sekolah aktif (tanpa membaca detail profil/konseling siswa)
+  useEffect(() => {
+    if (!canAccess || activeSchools.length === 0) return;
+    let cancelled = false;
+    setLoadingCounts(true);
+    const ids = activeSchools.map((s) => sanitizeSchoolId(s.schoolId || s.npsn || s.schoolName));
+    fetchSchoolStudentCounts(ids)
+      .then((counts) => {
+        if (!cancelled) setStudentCounts(counts);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingCounts(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canAccess, activeSchools]);
+
   const pendingRequests = useMemo(
-    () => schoolRequests.filter((r) => r.status === 'pending_school'),
+    () => schoolRequests.filter((r) => r.status === 'pending_school' || r.status === 'pending'),
     [schoolRequests]
   );
 
@@ -86,6 +147,121 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
     () => schoolRequests.filter((r) => r.status === 'rejected'),
     [schoolRequests]
   );
+
+  // Kelompokkan user per sekolah (Admin Sekolah & Guru BK)
+  const usersBySchool = useMemo(() => {
+    const map: Record<string, { admins: UserAccountDoc[]; teachers: UserAccountDoc[]; all: UserAccountDoc[] }> = {};
+    globalUsers.forEach((u) => {
+      const sid = u.schoolId ? sanitizeSchoolId(u.schoolId) : '';
+      if (!sid) return;
+      if (!map[sid]) map[sid] = { admins: [], teachers: [], all: [] };
+      const st = String(u.status || u.approvalStatus || '').toLowerCase();
+      if (st === 'rejected') return;
+
+      map[sid].all.push(u);
+      const norm = getNormalizedRole(u as any);
+      if (norm === 'ADMIN_SEKOLAH') {
+        map[sid].admins.push(u);
+      } else if (u.isApproved === true && st !== 'pending') {
+        map[sid].teachers.push(u);
+      }
+    });
+    return map;
+  }, [globalUsers]);
+
+  // Statistik Global
+  const totalStudentsGlobal = useMemo(
+    () => Object.values(studentCounts).reduce((sum, n) => sum + (Number(n) || 0), 0),
+    [studentCounts]
+  );
+
+  const totalGuruBkGlobal = useMemo(() => {
+    return globalUsers.filter((u) => {
+      const st = String(u.status || u.approvalStatus || '').toLowerCase();
+      return (
+        u.isApproved === true &&
+        u.isActive !== false &&
+        u.isBlocked !== true &&
+        st !== 'pending' &&
+        st !== 'rejected'
+      );
+    }).length;
+  }, [globalUsers]);
+
+  // Gabungan Daftar Semua Sekolah (Aktif + Menunggu + Ditolak)
+  const unifiedSchools = useMemo<UnifiedSchoolRow[]>(() => {
+    const rows: UnifiedSchoolRow[] = [];
+    const activeIds = new Set<string>();
+
+    activeSchools.forEach((s) => {
+      const sid = sanitizeSchoolId(s.schoolId || s.npsn || s.schoolName);
+      activeIds.add(sid);
+      const schoolUsers = usersBySchool[sid];
+      const activeAdmin =
+        schoolUsers?.admins.find((a) => a.isActive !== false && a.isBlocked !== true) ||
+        schoolUsers?.admins[0];
+
+      rows.push({
+        rowKey: `active_${sid}`,
+        schoolId: sid,
+        schoolName: s.schoolName,
+        npsn: s.npsn || '-',
+        studentCount: studentCounts[sid] ?? 0,
+        adminName: activeAdmin?.name || activeAdmin?.displayName || s.koordinatorBkName || 'Belum Ada Admin',
+        adminUsername: activeAdmin?.username,
+        status: 'active',
+        registeredAt: s.createdAt || s.approvedAt,
+        schoolConfig: s
+      });
+    });
+
+    pendingRequests.forEach((req) => {
+      const sid = sanitizeSchoolId(req.schoolId || req.npsn || req.schoolName);
+      rows.push({
+        rowKey: `pending_${req.id}`,
+        schoolId: sid,
+        schoolName: req.schoolName,
+        npsn: req.npsn || '-',
+        studentCount: null,
+        adminName: req.requesterName || '-',
+        adminUsername: req.requesterUsername,
+        status: 'pending',
+        registeredAt: req.createdAt,
+        requestDoc: req
+      });
+    });
+
+    rejectedRequests.forEach((req) => {
+      const sid = sanitizeSchoolId(req.schoolId || req.npsn || req.schoolName);
+      if (activeIds.has(sid)) return;
+      rows.push({
+        rowKey: `rejected_${req.id}`,
+        schoolId: sid,
+        schoolName: req.schoolName,
+        npsn: req.npsn || '-',
+        studentCount: null,
+        adminName: req.requesterName || '-',
+        adminUsername: req.requesterUsername,
+        status: 'rejected',
+        registeredAt: req.createdAt,
+        requestDoc: req
+      });
+    });
+
+    return rows;
+  }, [activeSchools, pendingRequests, rejectedRequests, usersBySchool, studentCounts]);
+
+  const filteredUnifiedSchools = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return unifiedSchools;
+    return unifiedSchools.filter(
+      (r) =>
+        r.schoolName.toLowerCase().includes(q) ||
+        r.npsn.toLowerCase().includes(q) ||
+        r.adminName.toLowerCase().includes(q) ||
+        r.schoolId.toLowerCase().includes(q)
+    );
+  }, [unifiedSchools, searchQuery]);
 
   const filteredPending = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -129,7 +305,7 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
         </div>
         <h3 className="text-base font-extrabold text-[#0b1c30]">Akses Ditolak</h3>
         <p className="text-xs text-[#3d4947] leading-relaxed">
-          Halaman Persetujuan Sekolah Baru hanya dapat diakses oleh Super Admin (Pemilik Utama Aplikasi).
+          Dashboard Super Admin hanya dapat diakses oleh pemilik utama aplikasi yang terdaftar di konfigurasi sistem.
         </p>
       </div>
     );
@@ -140,7 +316,7 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
     try {
       await approveSchoolRequest(req, activeCounselor.uid || activeCounselor.id, activeCounselor.name);
       showToast(
-        `Sekolah "${req.schoolName}" disetujui dan akun admin @${req.requesterUsername} telah diaktifkan.`,
+        `Sekolah "${req.schoolName}" disetujui dan pendaftar @${req.requesterUsername} aktif sebagai ADMIN SEKOLAH.`,
         'success'
       );
     } catch (err: any) {
@@ -153,12 +329,12 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
   const handleConfirmReject = async () => {
     if (!rejectTarget) return;
     const target = rejectTarget;
-    const reason = rejectReason.trim() || 'Ditolak oleh Admin Utama';
+    const reason = rejectReason.trim() || 'Ditolak oleh Super Admin';
     setRejectTarget(null);
     setBusyId(target.id);
     try {
       await rejectSchoolRequest(target, reason, activeCounselor.name);
-      showToast(`Pengajuan sekolah "${target.schoolName}" telah ditolak.`, 'info');
+      showToast(`Pengajuan sekolah "${target.schoolName}" ditolak dan akun tidak dapat login.`, 'info');
     } catch (err: any) {
       showToast('Gagal menolak pengajuan: ' + (err?.message || err), 'error');
     } finally {
@@ -181,17 +357,84 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
     }
   };
 
+  const openDeleteModal = (school: SchoolConfig) => {
+    setDeleteTargetSchool(school);
+    setDeleteStep(1);
+    setDeleteConfirmName('');
+  };
+
   const handleConfirmDeleteSchool = async () => {
     if (!deleteTargetSchool) return;
+    if (deleteConfirmName.trim() !== deleteTargetSchool.schoolName.trim()) {
+      showToast('Ketik nama sekolah persis seperti yang ditampilkan untuk mengonfirmasi penghapusan.', 'error');
+      return;
+    }
     const target = deleteTargetSchool;
     const sid = sanitizeSchoolId(target.schoolId || target.npsn || target.schoolName);
     setDeleteTargetSchool(null);
+    setDeleteStep(1);
+    setDeleteConfirmName('');
     setBusyId(sid);
     try {
-      await deleteSchoolPermanently(sid);
-      showToast(`Sekolah "${target.schoolName}" beserta seluruh akun dan datanya berhasil dihapus permanen.`, 'success');
+      const res = await deleteSchoolPermanently(sid);
+      showToast(
+        `Sekolah "${target.schoolName}" beserta seluruh akun dan datanya dihapus permanen (${res.deletedDocs} dokumen).`,
+        'success'
+      );
     } catch (err: any) {
       showToast(err?.message || 'Gagal menghapus sekolah.', 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const openReplaceAdminModal = (school: GlobalSchoolRecord) => {
+    const sid = sanitizeSchoolId(school.schoolId || school.npsn || school.schoolName);
+    const group = usersBySchool[sid];
+    const firstTeacher = group?.teachers.find((t) => t.isActive !== false && t.isBlocked !== true) || group?.teachers[0];
+    setReplaceAdminSchool(school);
+    setSelectedNewAdminUid(firstTeacher?.uid || firstTeacher?.id || '');
+    setOldAdminAction('demote');
+  };
+
+  const handleConfirmReplaceAdmin = async () => {
+    if (!replaceAdminSchool || !selectedNewAdminUid) {
+      showToast('Pilih guru BK yang akan dijadikan Admin Sekolah baru.', 'error');
+      return;
+    }
+    const sid = sanitizeSchoolId(replaceAdminSchool.schoolId || replaceAdminSchool.npsn || replaceAdminSchool.schoolName);
+    setIsReplacingAdmin(true);
+    try {
+      await replaceSchoolAdmin({
+        schoolId: sid,
+        newAdminUid: selectedNewAdminUid,
+        oldAdminAction,
+        actorUid: activeCounselor.uid || activeCounselor.id
+      });
+      showToast(`Admin Sekolah untuk "${replaceAdminSchool.schoolName}" berhasil diperbarui.`, 'success');
+      setReplaceAdminSchool(null);
+    } catch (err: any) {
+      showToast('Gagal mengganti Admin Sekolah: ' + (err?.message || err), 'error');
+    } finally {
+      setIsReplacingAdmin(false);
+    }
+  };
+
+  const handleToggleAdminStatus = async (userDoc: UserAccountDoc, sid: string) => {
+    const uid = userDoc.uid || userDoc.id || '';
+    if (!uid) return;
+    const currentlyActive = userDoc.isActive !== false && userDoc.isBlocked !== true;
+    setBusyId(uid);
+    try {
+      await toggleSchoolUserActive({ uid, schoolId: sid, makeActive: !currentlyActive });
+      showToast(
+        currentlyActive
+          ? `Akun ${userDoc.name || userDoc.username} dinonaktifkan.`
+          : `Akun ${userDoc.name || userDoc.username} diaktifkan kembali.`,
+        'success'
+      );
+    } catch (err: any) {
+      showToast('Gagal memperbarui status akun: ' + (err?.message || err), 'error');
     } finally {
       setBusyId(null);
     }
@@ -214,26 +457,66 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
     }
   };
 
+  const renderStatusBadge = (status: 'active' | 'pending' | 'rejected') => {
+    if (status === 'active') {
+      return (
+        <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700">
+          <CheckCircle2 className="w-3.5 h-3.5" />
+          <span>Aktif</span>
+        </span>
+      );
+    }
+    if (status === 'pending') {
+      return (
+        <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-700">
+          <Clock className="w-3.5 h-3.5" />
+          <span>Menunggu</span>
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-700">
+        <XCircle className="w-3.5 h-3.5" />
+        <span>Ditolak</span>
+      </span>
+    );
+  };
+
+  const replaceCandidates = useMemo(() => {
+    if (!replaceAdminSchool) return [];
+    const sid = sanitizeSchoolId(replaceAdminSchool.schoolId || replaceAdminSchool.npsn || replaceAdminSchool.schoolName);
+    const group = usersBySchool[sid];
+    return (group?.all || []).filter((u) => {
+      const norm = getNormalizedRole(u as any);
+      return norm === 'GURU_BK';
+    });
+  }, [replaceAdminSchool, usersBySchool]);
+
   return (
     <div className="space-y-6 pb-10">
       {/* Header Banner */}
-      <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 p-5 sm:p-6 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="bg-white rounded-2xl border border-[#bcc9c6]/50 p-5 sm:p-6 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-start gap-3.5">
-          <div className="w-12 h-12 rounded-2xl bg-[#e6f4f1] border border-[#00685f]/25 text-[#00685f] flex items-center justify-center shrink-0">
+          <div className="w-12 h-12 rounded-2xl bg-[#e6f4f1] border border-[#00685f]/20 text-[#00685f] flex items-center justify-center shrink-0">
             <ShieldCheck className="w-6 h-6" />
           </div>
           <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-lg font-extrabold text-[#0b1c30] tracking-tight">
-                Persetujuan Sekolah Baru
-              </h2>
-              <span className="px-2.5 py-0.5 bg-[#00685f] text-white text-[10px] font-black rounded-full uppercase">
-                Super Admin
+            <h2 className="text-lg font-extrabold text-[#0b1c30] tracking-tight">
+              Dashboard Super Admin
+            </h2>
+            <p className="text-xs text-[#3d4947] mt-1 leading-relaxed">
+              Kelola seluruh sekolah terdaftar, persetujuan sekolah baru, dan penunjukan Admin Sekolah secara global. Data konseling siswa tetap terisolasi per sekolah.
+            </p>
+            <div className="mt-1.5 flex items-center gap-2 text-xs text-[#3d4947]">
+              <span className="font-bold text-[#00685f]">{getRoleDisplayLabel(activeCounselor)}</span>
+              <span aria-hidden="true">·</span>
+              <span>Akses Lintas Sekolah</span>
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1">
+                <Lock className="w-3 h-3 text-[#00685f]" />
+                Hanya Statistik Agregat Siswa
               </span>
             </div>
-            <p className="text-xs text-[#3d4947] mt-1 leading-relaxed">
-              Verifikasi pengajuan sekolah baru sebelum aktif di aplikasi dan kelola daftar sekolah aktif secara terpusat.
-            </p>
           </div>
         </div>
 
@@ -241,133 +524,270 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
           type="button"
           onClick={handleManualPurgeTest}
           disabled={isPurgingTest}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold transition-all cursor-pointer self-start lg:self-center disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 px-4 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold transition-all cursor-pointer self-start lg:self-center whitespace-nowrap shrink-0 disabled:opacity-50"
         >
           {isPurgingTest ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
           <span>Bersihkan Data Uji (1234 / Hihuu)</span>
         </button>
       </div>
 
-      {/* KPI Summary */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white rounded-2xl border border-amber-200/80 p-4 shadow-2xs flex items-center justify-between">
+      {/* Statistik Global */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white rounded-2xl border border-[#bcc9c6]/50 p-4 shadow-2xs flex items-center justify-between">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-amber-800/80">Menunggu Verifikasi</p>
-            <p className="text-2xl font-black text-[#0b1c30] mt-1">{pendingRequests.length}</p>
+            <p className="text-xs font-semibold text-[#3d4947]">Total Sekolah Aktif</p>
+            <p className="text-2xl font-extrabold text-[#0b1c30] mt-1 tabular-nums">{activeSchools.length}</p>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center">
-            <Clock className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 p-4 shadow-2xs flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[#00685f]">Sekolah Aktif</p>
-            <p className="text-2xl font-black text-[#0b1c30] mt-1">{activeSchools.length}</p>
-          </div>
-          <div className="w-10 h-10 rounded-xl bg-[#e6f4f1] border border-[#00685f]/20 text-[#00685f] flex items-center justify-center">
+          <div className="w-10 h-10 rounded-xl bg-[#e6f4f1] border border-[#00685f]/20 text-[#00685f] flex items-center justify-center shrink-0">
             <Building2 className="w-5 h-5" />
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-rose-200/60 p-4 shadow-2xs flex items-center justify-between">
+        <div className="bg-white rounded-2xl border border-[#bcc9c6]/50 p-4 shadow-2xs flex items-center justify-between">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-rose-700">Ditolak</p>
-            <p className="text-2xl font-black text-[#0b1c30] mt-1">{rejectedRequests.length}</p>
+            <p className="text-xs font-semibold text-[#3d4947]">Total Siswa Semua Sekolah</p>
+            <p className="text-2xl font-extrabold text-[#0b1c30] mt-1 tabular-nums">
+              {loadingCounts && totalStudentsGlobal === 0 ? '...' : totalStudentsGlobal.toLocaleString('id-ID')}
+            </p>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center">
-            <XCircle className="w-5 h-5" />
+          <div className="w-10 h-10 rounded-xl bg-[#e6f4f1] border border-[#00685f]/20 text-[#00685f] flex items-center justify-center shrink-0">
+            <GraduationCap className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-[#bcc9c6]/50 p-4 shadow-2xs flex items-center justify-between">
+          <div>
+            <p className="text-xs font-semibold text-[#3d4947]">Total Guru BK</p>
+            <p className="text-2xl font-extrabold text-[#0b1c30] mt-1 tabular-nums">
+              {totalGuruBkGlobal.toLocaleString('id-ID')}
+            </p>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-[#e6f4f1] border border-[#00685f]/20 text-[#00685f] flex items-center justify-center shrink-0">
+            <Users className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-amber-200 p-4 shadow-2xs flex items-center justify-between">
+          <div>
+            <p className="text-xs font-semibold text-amber-800">Menunggu Persetujuan</p>
+            <p className="text-2xl font-extrabold text-[#0b1c30] mt-1 tabular-nums">{pendingRequests.length}</p>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center shrink-0">
+            <Clock className="w-5 h-5" />
           </div>
         </div>
       </div>
 
-      {/* Tabs & Search */}
-      <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 p-5 shadow-xs space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+      {/* Main Content Container */}
+      <div className="bg-white rounded-2xl border border-[#bcc9c6]/50 p-5 shadow-xs space-y-4">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
           <div className="flex items-center bg-gray-100 p-1.5 rounded-2xl self-start flex-wrap gap-1">
             <button
               type="button"
+              onClick={() => setActiveTab('all')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                activeTab === 'all'
+                  ? 'bg-[#00685f] text-white shadow-2xs'
+                  : 'text-[#3d4947] hover:text-[#0b1c30]'
+              }`}
+            >
+              <span>Daftar Semua Sekolah</span>
+              <span className="tabular-nums opacity-85">({unifiedSchools.length})</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setActiveTab('pending')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
                 activeTab === 'pending'
                   ? 'bg-[#00685f] text-white shadow-2xs'
                   : 'text-[#3d4947] hover:text-[#0b1c30]'
               }`}
             >
-              <span>Menunggu Persetujuan</span>
-              <span
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
-                  activeTab === 'pending'
-                    ? 'bg-amber-400 text-amber-950'
-                    : 'bg-amber-100 text-amber-900'
-                }`}
-              >
-                {pendingRequests.length}
-              </span>
+              <span>Persetujuan Sekolah Baru</span>
+              <span className="tabular-nums opacity-85">({pendingRequests.length})</span>
             </button>
 
             <button
               type="button"
-              onClick={() => setActiveTab('active')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                activeTab === 'active'
+              onClick={() => setActiveTab('admins')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                activeTab === 'admins'
                   ? 'bg-[#00685f] text-white shadow-2xs'
                   : 'text-[#3d4947] hover:text-[#0b1c30]'
               }`}
             >
-              <span>Sekolah Aktif</span>
-              <span
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
-                  activeTab === 'active' ? 'bg-white/25 text-white' : 'bg-[#e6f4f1] text-[#00685f]'
-                }`}
-              >
-                {activeSchools.length}
-              </span>
+              <span>Kelola Admin Sekolah</span>
+              <span className="tabular-nums opacity-85">({activeSchools.length})</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab('rejected')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
                 activeTab === 'rejected'
                   ? 'bg-[#00685f] text-white shadow-2xs'
                   : 'text-[#3d4947] hover:text-[#0b1c30]'
               }`}
             >
               <span>Ditolak</span>
-              <span
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
-                  activeTab === 'rejected' ? 'bg-white/25 text-white' : 'bg-rose-100 text-rose-800'
-                }`}
-              >
-                {rejectedRequests.length}
-              </span>
+              <span className="tabular-nums opacity-85">({rejectedRequests.length})</span>
             </button>
           </div>
 
-          <div className="relative w-full md:w-72">
+          <div className="relative w-full xl:w-80">
             <Search className="w-4 h-4 absolute left-3 top-2.5 text-gray-400" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari nama sekolah, NPSN, atau pendaftar..."
+              placeholder="Cari nama sekolah, NPSN, atau admin..."
               className="w-full pl-9 pr-3 py-2 text-xs bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
             />
           </div>
         </div>
 
-        {/* TAB 1: MENUNGGU PERSETUJUAN */}
+        {/* TAB 1: DAFTAR SEMUA SEKOLAH */}
+        {activeTab === 'all' && (
+          <div className="overflow-x-auto border border-[#bcc9c6]/40 rounded-2xl">
+            {filteredUnifiedSchools.length === 0 ? (
+              <div className="p-8 text-center bg-[#f8faf9]">
+                <p className="text-xs font-bold text-[#3d4947]">Tidak ada sekolah yang cocok dengan pencarian.</p>
+              </div>
+            ) : (
+              <table className="w-full text-left border-collapse min-w-[820px]">
+                <thead>
+                  <tr className="bg-[#f8faf9] border-b border-[#bcc9c6]/40 text-[11px] font-bold text-[#3d4947]">
+                    <th className="py-3 px-4">Nama Sekolah</th>
+                    <th className="py-3 px-4">NPSN</th>
+                    <th className="py-3 px-4 text-right">Jumlah Siswa</th>
+                    <th className="py-3 px-4">Nama Admin Sekolah</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4">Tanggal Daftar</th>
+                    <th className="py-3 px-4 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100 text-xs">
+                  {filteredUnifiedSchools.map((row) => {
+                    const isPrimarySchool = row.schoolId === 'sch_20320123';
+                    const isBusy = busyId === row.schoolId || (row.requestDoc && busyId === row.requestDoc.id);
+                    return (
+                      <tr key={row.rowKey} className="hover:bg-[#f8faf9]/80 transition-colors">
+                        <td className="py-3 px-4">
+                          <div className="font-bold text-[#0b1c30]">{row.schoolName}</div>
+                          <div className="text-[11px] text-[#3d4947] mt-0.5 font-mono">
+                            {row.schoolId}
+                            {isPrimarySchool ? ' · Sekolah Utama' : ''}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 font-mono font-semibold text-[#0b1c30] tabular-nums">
+                          {row.npsn}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono font-bold text-[#0b1c30] tabular-nums">
+                          {row.studentCount === null
+                            ? '-'
+                            : loadingCounts && row.studentCount === 0
+                              ? '...'
+                              : row.studentCount.toLocaleString('id-ID')}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-semibold text-[#0b1c30]">{row.adminName}</div>
+                          {row.adminUsername && (
+                            <div className="text-[11px] font-mono text-[#00685f]">@{row.adminUsername}</div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4">{renderStatusBadge(row.status)}</td>
+                        <td className="py-3 px-4 text-[#3d4947] tabular-nums">
+                          {formatTanggalPengajuan(row.registeredAt)}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            {row.status === 'active' && row.schoolConfig && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openReplaceAdminModal(row.schoolConfig!)}
+                                  className="px-2.5 py-1.5 bg-[#e6f4f1] hover:bg-[#d2ebe5] text-[#00685f] rounded-xl text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap"
+                                >
+                                  Kelola Admin
+                                </button>
+                                {!isPrimarySchool && (
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(isBusy)}
+                                    onClick={() => openDeleteModal(row.schoolConfig!)}
+                                    className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
+                                  >
+                                    Hapus Sekolah
+                                  </button>
+                                )}
+                              </>
+                            )}
+                            {row.status === 'pending' && row.requestDoc && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={Boolean(isBusy)}
+                                  onClick={() => handleApprove(row.requestDoc!)}
+                                  className="px-2.5 py-1.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
+                                >
+                                  Setujui
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={Boolean(isBusy)}
+                                  onClick={() => {
+                                    setRejectReason('Data sekolah / NPSN tidak valid atau belum terverifikasi');
+                                    setRejectTarget(row.requestDoc!);
+                                  }}
+                                  className="px-2.5 py-1.5 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 rounded-xl text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
+                                >
+                                  Tolak
+                                </button>
+                              </>
+                            )}
+                            {row.status === 'rejected' && row.requestDoc && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={Boolean(isBusy)}
+                                  onClick={() => handleApprove(row.requestDoc!)}
+                                  className="px-2.5 py-1.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
+                                >
+                                  Setujui
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={Boolean(isBusy)}
+                                  onClick={() => handleDeleteRejectedRequest(row.requestDoc!)}
+                                  className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
+                                >
+                                  Hapus
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
+        )}
+
+        {/* TAB 2: PERSETUJUAN SEKOLAH BARU */}
         {activeTab === 'pending' && (
           <div className="space-y-3">
             {filteredPending.length === 0 ? (
               <div className="p-8 text-center bg-[#f8faf9] border border-dashed border-[#bcc9c6] rounded-2xl space-y-1.5">
                 <CheckCircle2 className="w-7 h-7 text-emerald-600 mx-auto" />
                 <p className="text-xs font-extrabold text-[#0b1c30]">
-                  Tidak ada pengajuan sekolah baru yang menunggu verifikasi
+                  Tidak ada pengajuan sekolah baru yang menunggu persetujuan
                 </p>
                 <p className="text-[11px] text-[#3d4947]">
-                  Semua pengajuan pendaftaran sekolah dari halaman registrasi akan muncul otomatis di sini.
+                  Pengajuan sekolah baru dari halaman pendaftaran akan tampil otomatis di sini untuk diverifikasi Super Admin.
                 </p>
               </div>
             ) : (
@@ -377,25 +797,24 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
                   return (
                     <div
                       key={req.id}
-                      className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-amber-50/25 transition-colors"
+                      className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-amber-50/20 transition-colors"
                     >
                       <div className="space-y-2 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           <h4 className="text-sm font-extrabold text-[#0b1c30]">{req.schoolName}</h4>
-                          <span className="px-2 py-0.5 bg-amber-100 text-amber-900 border border-amber-200 rounded-full text-[10px] font-black">
-                            pending_school
+                          <span className="text-xs text-[#3d4947]">·</span>
+                          <span className="text-xs font-mono font-bold text-[#00685f] tabular-nums">
+                            NPSN {req.npsn}
                           </span>
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#e6f4f1] text-[#00685f] rounded-lg text-[10px] font-mono font-bold">
-                            <Hash className="w-3 h-3" />
-                            NPSN: {req.npsn}
-                          </span>
+                          <span className="text-xs text-[#3d4947]">·</span>
+                          {renderStatusBadge('pending')}
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-xs text-[#3d4947]">
                           <div className="flex items-center gap-1.5">
                             <User className="w-3.5 h-3.5 text-[#00685f] shrink-0" />
                             <span>
-                              Pendaftar: <strong className="text-[#0b1c30]">{req.requesterName}</strong>
+                              Calon Admin Sekolah: <strong className="text-[#0b1c30]">{req.requesterName}</strong>
                             </span>
                           </div>
                           <div>
@@ -403,10 +822,10 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
                           </div>
                           <div>
                             Username: <strong className="font-mono text-[#00685f]">@{req.requesterUsername}</strong>
-                            {req.requesterEmail ? ` • ${req.requesterEmail}` : ''}
+                            {req.requesterEmail ? ` · ${req.requesterEmail}` : ''}
                           </div>
                           <div>
-                            Tanggal Daftar: <strong className="text-[#0b1c30]">{formatTanggalPengajuan(req.createdAt)}</strong>
+                            Tanggal Daftar: <strong className="text-[#0b1c30] tabular-nums">{formatTanggalPengajuan(req.createdAt)}</strong>
                           </div>
                         </div>
 
@@ -449,56 +868,138 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
           </div>
         )}
 
-        {/* TAB 2: SEKOLAH AKTIF */}
-        {activeTab === 'active' && (
-          <div className="divide-y divide-gray-100 border border-[#bcc9c6]/40 rounded-2xl overflow-hidden">
-            {filteredActiveSchools.map((s) => {
-              const sid = sanitizeSchoolId(s.schoolId || s.npsn || s.schoolName);
-              const isPrimaryOwnerSchool = sid === 'sch_20320123';
-              const isBusy = busyId === sid;
-              return (
-                <div
-                  key={sid}
-                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-gray-50/70 transition-colors"
-                >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h4 className="text-xs sm:text-sm font-extrabold text-[#0b1c30]">{s.schoolName}</h4>
-                      <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-full text-[10px] font-bold">
-                        Aktif
-                      </span>
-                      {isPrimaryOwnerSchool && (
-                        <span className="px-2 py-0.5 bg-purple-100 text-purple-800 border border-purple-200 rounded-full text-[10px] font-bold">
-                          Sekolah Utama
-                        </span>
+        {/* TAB 3: KELOLA ADMIN SEKOLAH */}
+        {activeTab === 'admins' && (
+          <div className="space-y-4">
+            <div className="p-3.5 bg-[#f8faf9] border border-[#bcc9c6]/50 rounded-xl text-xs text-[#3d4947]">
+              Setiap sekolah memiliki tepat <strong className="text-[#0b1c30]">1 Admin Sekolah aktif</strong>. Anda dapat mengganti Admin Sekolah dari daftar Guru BK aktif di sekolah tersebut atau menonaktifkan Admin lama.
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {filteredActiveSchools.map((school) => {
+                const sid = sanitizeSchoolId(school.schoolId || school.npsn || school.schoolName);
+                const group = usersBySchool[sid] || { admins: [], teachers: [], all: [] };
+                const activeAdmins = group.admins;
+                const teachers = group.teachers;
+                const isPrimaryOwnerSchool = sid === 'sch_20320123';
+
+                return (
+                  <div
+                    key={sid}
+                    className="rounded-2xl border border-[#bcc9c6]/50 p-4 sm:p-5 bg-white space-y-4"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <h4 className="text-sm font-extrabold text-[#0b1c30] truncate">{school.schoolName}</h4>
+                        <p className="text-[11px] text-[#3d4947] font-mono mt-0.5 tabular-nums">
+                          NPSN: {school.npsn || '-'} · {(studentCounts[sid] ?? 0).toLocaleString('id-ID')} siswa
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openReplaceAdminModal(school)}
+                          className="px-3 py-1.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-[11px] font-bold transition-colors cursor-pointer flex items-center gap-1 whitespace-nowrap"
+                        >
+                          <UserCog className="w-3.5 h-3.5" />
+                          <span>Ganti Admin</span>
+                        </button>
+                        {!isPrimaryOwnerSchool && (
+                          <button
+                            type="button"
+                            onClick={() => openDeleteModal(school)}
+                            className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl cursor-pointer"
+                            title="Hapus Sekolah"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Daftar Admin Sekolah Saat Ini */}
+                    <div className="space-y-2 pt-2 border-t border-gray-100">
+                      <p className="text-[11px] font-bold text-[#3d4947]">Admin Sekolah Saat Ini</p>
+                      {activeAdmins.length === 0 ? (
+                        <p className="text-xs text-amber-700 font-semibold">
+                          Belum ada akun ADMIN SEKOLAH terdaftar untuk sekolah ini.
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {activeAdmins.map((adm) => {
+                            const admUid = adm.uid || adm.id || '';
+                            const isAdmActive = adm.isActive !== false && adm.isBlocked !== true;
+                            const isRowBusy = busyId === admUid;
+                            return (
+                              <div
+                                key={admUid}
+                                className="flex items-center justify-between gap-2 py-2 px-3 rounded-xl bg-[#f8faf9] border border-[#bcc9c6]/40"
+                              >
+                                <div className="min-w-0">
+                                  <p className="text-xs font-bold text-[#0b1c30] truncate">
+                                    {adm.name || adm.displayName || adm.username}
+                                  </p>
+                                  <p className="text-[11px] text-[#3d4947] font-mono truncate">
+                                    @{adm.username || '-'} · ADMIN SEKOLAH · {isAdmActive ? 'Aktif' : 'Nonaktif'}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={isRowBusy}
+                                  onClick={() => handleToggleAdminStatus(adm, sid)}
+                                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50 ${
+                                    isAdmActive
+                                      ? 'bg-white hover:bg-rose-50 text-rose-700 border-rose-200'
+                                      : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                                  }`}
+                                >
+                                  {isAdmActive ? 'Nonaktifkan' : 'Aktifkan'}
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
                       )}
                     </div>
-                    <p className="text-[11px] text-[#3d4947] font-mono">
-                      NPSN: {s.npsn || '-'} • ID: {sid} • Kode: {s.schoolCode || '-'}
-                    </p>
-                    {s.schoolAddress && (
-                      <p className="text-[11px] text-gray-500 truncate">{s.schoolAddress}</p>
-                    )}
-                  </div>
 
-                  {!isPrimaryOwnerSchool && (
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => setDeleteTargetSchool(s)}
-                      className="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 self-end sm:self-center shrink-0 disabled:opacity-50"
-                    >
-                      {isBusy ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
-                      <span>Hapus Sekolah</span>
-                    </button>
-                  )}
-                </div>
-              );
-            })}
+                    {/* Daftar Guru BK di Sekolah */}
+                    <div className="space-y-1.5 pt-2 border-t border-gray-100">
+                      <p className="text-[11px] font-bold text-[#3d4947]">
+                        Guru BK Terdaftar ({teachers.length})
+                      </p>
+                      {teachers.length === 0 ? (
+                        <p className="text-[11px] text-gray-500">Belum ada Guru BK lain di sekolah ini.</p>
+                      ) : (
+                        <div className="space-y-1 max-h-36 overflow-y-auto pr-1">
+                          {teachers.map((t) => {
+                            const tUid = t.uid || t.id || '';
+                            const isTActive = t.isActive !== false && t.isBlocked !== true;
+                            return (
+                              <div
+                                key={tUid}
+                                className="flex items-center justify-between gap-2 text-xs py-1 px-2 rounded-lg hover:bg-gray-50"
+                              >
+                                <span className="truncate font-medium text-[#0b1c30]">
+                                  {t.name || t.displayName}{' '}
+                                  <span className="text-[#3d4947] font-mono text-[11px]">(@{t.username || '-'})</span>
+                                </span>
+                                <span className={`text-[11px] font-semibold shrink-0 ${isTActive ? 'text-emerald-700' : 'text-rose-600'}`}>
+                                  {isTActive ? 'GURU BK' : 'Nonaktif'}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
 
-        {/* TAB 3: RIWAYAT DITOLAK */}
+        {/* TAB 4: RIWAYAT DITOLAK */}
         {activeTab === 'rejected' && (
           <div className="space-y-3">
             {filteredRejected.length === 0 ? (
@@ -517,16 +1018,16 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
                       <div className="space-y-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           <h4 className="text-xs sm:text-sm font-extrabold text-[#0b1c30]">{req.schoolName}</h4>
-                          <span className="px-2 py-0.5 bg-rose-100 text-rose-800 rounded-full text-[10px] font-bold">
-                            Ditolak
-                          </span>
-                          <span className="text-[11px] font-mono text-gray-600">NPSN: {req.npsn}</span>
+                          <span className="text-xs text-[#3d4947]">·</span>
+                          <span className="text-[11px] font-mono text-gray-600 tabular-nums">NPSN: {req.npsn}</span>
+                          <span className="text-xs text-[#3d4947]">·</span>
+                          {renderStatusBadge('rejected')}
                         </div>
                         <p className="text-[11px] text-[#3d4947]">
                           Pendaftar: <strong>{req.requesterName}</strong> (@{req.requesterUsername})
                         </p>
                         <p className="text-[11px] text-rose-700 font-medium">
-                          Alasan: {req.rejectionReason || 'Ditolak oleh Admin Utama'}
+                          Alasan: {req.rejectionReason || 'Ditolak oleh Super Admin'}
                         </p>
                       </div>
 
@@ -574,7 +1075,7 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
               </button>
             </div>
             <p className="text-xs text-[#3d4947]">
-              Anda akan menolak pendaftaran sekolah <strong>{rejectTarget.schoolName}</strong> (NPSN: {rejectTarget.npsn}) atas nama <strong>{rejectTarget.requesterName}</strong>.
+              Anda akan menolak pendaftaran sekolah <strong>{rejectTarget.schoolName}</strong> (NPSN: {rejectTarget.npsn}) atas nama <strong>{rejectTarget.requesterName}</strong>. Akun pendaftar tidak akan dapat login.
             </p>
             <div className="space-y-1">
               <label className="text-[11px] font-bold text-gray-700 block">Alasan Penolakan</label>
@@ -605,39 +1106,197 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
         </div>
       )}
 
-      {/* Modal Konfirmasi Hapus Sekolah Permanen */}
-      {deleteTargetSchool && (
+      {/* Modal Ganti Admin Sekolah */}
+      {replaceAdminSchool && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-2xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-rose-200 space-y-4">
-            <div className="flex items-center gap-2.5 text-rose-700">
-              <div className="p-2 bg-rose-50 rounded-xl border border-rose-200">
-                <ShieldAlert className="w-5 h-5" />
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-[#bcc9c6]/40 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+              <div className="flex items-center gap-2">
+                <div className="p-1.5 bg-[#e6f4f1] text-[#00685f] rounded-xl">
+                  <UserCheck className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-sm text-[#0b1c30]">Ganti Admin Sekolah</h3>
+                  <p className="text-[11px] text-[#3d4947]">{replaceAdminSchool.schoolName}</p>
+                </div>
               </div>
-              <div>
-                <h3 className="font-extrabold text-sm text-[#0b1c30]">Hapus Sekolah Permanen?</h3>
-                <p className="text-[11px] text-rose-700 font-semibold">Tindakan ini tidak dapat dibatalkan</p>
-              </div>
+              <button
+                type="button"
+                onClick={() => setReplaceAdminSchool(null)}
+                className="text-gray-400 hover:text-gray-600 p-1 rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            <p className="text-xs text-[#3d4947] leading-relaxed">
-              Sekolah <strong>{deleteTargetSchool.schoolName}</strong> (NPSN: {deleteTargetSchool.npsn || '-'}) beserta seluruh akun guru, data siswa, dan catatan pelanggaran di dalamnya akan dihapus permanen dari Firestore.
-            </p>
+
+            {replaceCandidates.length === 0 ? (
+              <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900">
+                Belum ada akun <strong>GURU BK</strong> lain yang aktif di sekolah ini untuk dijadikan Admin Sekolah baru.
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-[#0b1c30] block">
+                    Pilih Guru BK Pengganti (jadi ADMIN SEKOLAH)
+                  </label>
+                  <select
+                    value={selectedNewAdminUid}
+                    onChange={(e) => setSelectedNewAdminUid(e.target.value)}
+                    className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/70 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] font-semibold text-[#0b1c30]"
+                  >
+                    {replaceCandidates.map((cand) => {
+                      const uid = cand.uid || cand.id || '';
+                      return (
+                        <option key={uid} value={uid}>
+                          {cand.name || cand.displayName} (@{cand.username || '-'})
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-[#0b1c30] block">
+                    Tindakan untuk Admin Sekolah Lama
+                  </label>
+                  <label className="flex items-start gap-2.5 p-2.5 rounded-xl border border-[#bcc9c6]/50 cursor-pointer hover:bg-gray-50">
+                    <input
+                      type="radio"
+                      name="oldAdminAction"
+                      checked={oldAdminAction === 'demote'}
+                      onChange={() => setOldAdminAction('demote')}
+                      className="mt-0.5 accent-[#00685f]"
+                    />
+                    <span className="text-xs text-[#3d4947]">
+                      <strong className="text-[#0b1c30] block">Ubah menjadi GURU BK biasa</strong>
+                      Admin lama tetap dapat masuk ke sekolahnya sebagai Guru BK.
+                    </span>
+                  </label>
+                  <label className="flex items-start gap-2.5 p-2.5 rounded-xl border border-[#bcc9c6]/50 cursor-pointer hover:bg-gray-50">
+                    <input
+                      type="radio"
+                      name="oldAdminAction"
+                      checked={oldAdminAction === 'deactivate'}
+                      onChange={() => setOldAdminAction('deactivate')}
+                      className="mt-0.5 accent-rose-600"
+                    />
+                    <span className="text-xs text-[#3d4947]">
+                      <strong className="text-rose-700 block">Nonaktifkan Admin lama</strong>
+                      Admin lama diblokir dan tidak dapat masuk lagi.
+                    </span>
+                  </label>
+                </div>
+              </div>
+            )}
+
             <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
               <button
                 type="button"
-                onClick={() => setDeleteTargetSchool(null)}
+                onClick={() => setReplaceAdminSchool(null)}
                 className="px-4 py-2 border border-gray-200 text-gray-600 hover:bg-gray-50 rounded-xl text-xs font-bold cursor-pointer"
               >
-                Batal
+                Tutup
               </button>
+              {replaceCandidates.length > 0 && (
+                <button
+                  type="button"
+                  disabled={isReplacingAdmin || !selectedNewAdminUid}
+                  onClick={handleConfirmReplaceAdmin}
+                  className="px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {isReplacingAdmin ? 'Menyimpan...' : 'Simpan Admin Baru'}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Konfirmasi 2x Hapus Sekolah Permanen */}
+      {deleteTargetSchool && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-2xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-rose-200 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5 text-rose-700">
+                <div className="p-2 bg-rose-50 rounded-xl border border-rose-200">
+                  <ShieldAlert className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-sm text-[#0b1c30]">
+                    {deleteStep === 1 ? 'Konfirmasi 1/2: Hapus Sekolah?' : 'Konfirmasi 2/2: Ketik Nama Sekolah'}
+                  </h3>
+                  <p className="text-[11px] text-rose-700 font-semibold">Penghapusan permanen seluruh data sekolah</p>
+                </div>
+              </div>
               <button
                 type="button"
-                onClick={handleConfirmDeleteSchool}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold cursor-pointer flex items-center gap-1.5"
+                onClick={() => setDeleteTargetSchool(null)}
+                className="text-gray-400 hover:text-gray-600 p-1 rounded-lg cursor-pointer"
               >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Ya, Hapus Permanen</span>
+                <X className="w-4 h-4" />
               </button>
             </div>
+
+            {deleteStep === 1 ? (
+              <>
+                <p className="text-xs text-[#3d4947] leading-relaxed">
+                  Sekolah <strong>{deleteTargetSchool.schoolName}</strong> (NPSN: {deleteTargetSchool.npsn || '-'}) beserta seluruh Admin Sekolah, Guru BK, data siswa, dan catatan pelanggaran di dalamnya akan dihapus permanen.
+                </p>
+                <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTargetSchool(null)}
+                    className="px-4 py-2 border border-gray-200 text-gray-600 hover:bg-gray-50 rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteStep(2)}
+                    className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    Lanjutkan Konfirmasi
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="space-y-2">
+                  <p className="text-xs text-[#3d4947] leading-relaxed">
+                    Untuk melanjutkan penghapusan permanen, ketik persis nama sekolah di bawah ini:
+                  </p>
+                  <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-xs font-extrabold text-rose-900 select-all">
+                    {deleteTargetSchool.schoolName}
+                  </div>
+                  <input
+                    type="text"
+                    value={deleteConfirmName}
+                    onChange={(e) => setDeleteConfirmName(e.target.value)}
+                    placeholder={`Ketik "${deleteTargetSchool.schoolName}"`}
+                    className="w-full text-xs p-2.5 bg-[#f8faf9] border border-rose-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 font-semibold text-[#0b1c30]"
+                    autoFocus
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
+                  <button
+                    type="button"
+                    onClick={() => setDeleteStep(1)}
+                    className="px-4 py-2 border border-gray-200 text-gray-600 hover:bg-gray-50 rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    Kembali
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deleteConfirmName.trim() !== deleteTargetSchool.schoolName.trim()}
+                    onClick={handleConfirmDeleteSchool}
+                    className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold cursor-pointer flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Hapus Sekolah Permanen</span>
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

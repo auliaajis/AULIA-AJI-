@@ -1,13 +1,82 @@
 import { Student, ViolationRecord, CounselingService, ActivityLog, Counselor, StudentAchievement } from '../types';
 import { sanitizeSchoolId, getActiveSchoolId, isSmpSchool, matchesSchoolOrLegacy } from './schoolConfig';
-import { isDummyStudent } from './purgeDummyData';
 import { getDeletedIds } from './deletionTracker';
+import { isSuperAdmin, isSuperAdminIdentity } from './superAdminConfig';
+
+export type NormalizedRole = 'SUPER_ADMIN' | 'ADMIN_SEKOLAH' | 'GURU_BK' | 'PENDING';
 
 function isRecordActive(item: any, deletedSet: Set<string>): boolean {
   if (!item || typeof item !== 'object') return false;
   if (item.isDeleted === true) return false;
   if (item.id && deletedSet.has(String(item.id).trim())) return false;
   return true;
+}
+
+/**
+ * Mengembalikan role ternormalisasi: SUPER_ADMIN, ADMIN_SEKOLAH, GURU_BK, atau PENDING.
+ */
+export function getNormalizedRole(counselor?: Partial<Counselor> | null): NormalizedRole {
+  if (!counselor) return 'GURU_BK';
+
+  if (isSuperAdmin(counselor) || isSuperAdminIdentity(counselor)) {
+    const st = String(counselor.status || '').toLowerCase().trim();
+    const ap = String(counselor.approvalStatus || '').toLowerCase().trim();
+    if (
+      counselor.isBlocked !== true &&
+      counselor.isActive !== false &&
+      st !== 'rejected' &&
+      ap !== 'rejected'
+    ) {
+      return 'SUPER_ADMIN';
+    }
+  }
+
+  const st = String(counselor.status || '').toLowerCase().trim();
+  const ap = String(counselor.approvalStatus || '').toLowerCase().trim();
+  if (
+    counselor.isApproved === false ||
+    counselor.isActive === false ||
+    st === 'pending' ||
+    ap === 'pending'
+  ) {
+    return 'PENDING';
+  }
+
+  const role = String(counselor.role || '').toLowerCase().trim();
+  const jabatan = String(counselor.jabatan || '').toLowerCase().trim();
+
+  if (role === 'guru_bk' || role === 'guru') {
+    return 'GURU_BK';
+  }
+
+  if (
+    role === 'admin_sekolah' ||
+    role === 'admin' ||
+    role === 'koordinator_bk' ||
+    role.includes('admin') ||
+    role.includes('koordinator') ||
+    jabatan.includes('admin') ||
+    jabatan.includes('koordinator')
+  ) {
+    return 'ADMIN_SEKOLAH';
+  }
+
+  return 'GURU_BK';
+}
+
+/**
+ * Label role eksplisit untuk tampilan UI Profil / Pengaturan / Header / Sidebar.
+ */
+export function getRoleDisplayLabel(counselor?: Partial<Counselor> | null): string {
+  const normalized = getNormalizedRole(counselor);
+  if (normalized === 'SUPER_ADMIN') return 'SUPER ADMIN';
+  if (normalized === 'ADMIN_SEKOLAH') return 'ADMIN SEKOLAH';
+  if (normalized === 'PENDING') return 'MENUNGGU PERSETUJUAN';
+  return 'GURU BK';
+}
+
+export function isSchoolAdmin(counselor?: Partial<Counselor> | null): boolean {
+  return getNormalizedRole(counselor) === 'ADMIN_SEKOLAH';
 }
 
 /**
@@ -18,6 +87,7 @@ function isRecordActive(item: any, deletedSet: Set<string>): boolean {
  */
 export function getAllowedClassesList(counselor?: Counselor): string[] {
   if (!counselor) return [];
+  if (isSuperAdmin(counselor)) return [];
 
   // 1. Explicitly configured allowedClasses
   if (counselor.allowedClasses) {
@@ -26,14 +96,13 @@ export function getAllowedClassesList(counselor?: Counselor): string[] {
       : typeof counselor.allowedClasses === 'string'
         ? (counselor.allowedClasses as string).split(/[,;\s]+/).map(s => s.trim()).filter(Boolean)
         : [];
-        
+
     if (classesArr.length > 0) {
-      const isSmp = isSmpSchool(counselor.schoolId);
+      const isSmp = isSmpSchool(counselor.schoolId || undefined);
       const normalized = classesArr
         .map(c => c.replace(/kelas\s*/i, '').trim().toUpperCase())
         .filter(c => !isSmp || !/^(10|11|12|X|XI|XII)/i.test(c));
-        
-      // If user specified 'ALL' or 'SEMUA', return empty array representing full school access
+
       if (normalized.includes('ALL') || normalized.includes('SEMUA')) {
         return [];
       }
@@ -73,19 +142,17 @@ export function getAllowedClassesList(counselor?: Counselor): string[] {
  */
 export function isClassAllowed(studentClass: string, allowedClasses: string[] | string | undefined | null): boolean {
   if (!studentClass) return false;
-  
+
   const classesArr = Array.isArray(allowedClasses)
     ? allowedClasses
     : typeof allowedClasses === 'string'
       ? (allowedClasses as string).split(/[,;\s]+/).map(s => s.trim()).filter(Boolean)
       : [];
 
-  // Empty allowedClasses array indicates full unrestricted access to all school classes
   if (classesArr.length === 0) return true;
 
   const cleanClass = studentClass.replace(/kelas\s*/i, '').replace(/\s+/g, '').toUpperCase();
 
-  // Strict check: Kelas 10, 11, 12 / SMA classes are only forbidden if this is an SMP school
   if (isSmpSchool() && /^(10|11|12|X|XI|XII)/i.test(cleanClass)) {
     return false;
   }
@@ -94,11 +161,9 @@ export function isClassAllowed(studentClass: string, allowedClasses: string[] | 
     const cleanAllowed = String(allowed).replace(/kelas\s*/i, '').replace(/\s+/g, '').toUpperCase();
     if (cleanAllowed === 'ALL' || cleanAllowed === 'SEMUA') return true;
     if (cleanClass === cleanAllowed) return true;
-    // If allowed is a single digit grade e.g. "8", match classes like "8A", "8B", but NEVER "10" for SMP
     if (/^[789]$/.test(cleanAllowed)) {
       return cleanClass.startsWith(cleanAllowed) && !cleanClass.startsWith('10') && !cleanClass.startsWith('1');
     }
-    // High school support: e.g. "10", "11", "12", "X", "XI", "XII"
     if (/^(10|11|12|X|XI|XII)$/i.test(cleanAllowed)) {
       return cleanClass.startsWith(cleanAllowed);
     }
@@ -109,13 +174,15 @@ export function isClassAllowed(studentClass: string, allowedClasses: string[] | 
 /**
  * Determines whether a counselor has full Administrator / Koordinator / Super Admin privileges.
  */
-export function isAdministrator(counselor?: Counselor): boolean {
+export function isAdministrator(counselor?: Partial<Counselor> | null): boolean {
   if (!counselor) return false;
   if (counselor.isBlocked === true) return false;
   if (counselor.isActive === false) return false;
   if (counselor.isApproved === false) return false;
   if (counselor.status === 'pending' || counselor.status === 'rejected') return false;
   if (counselor.approvalStatus === 'pending' || counselor.approvalStatus === 'rejected') return false;
+
+  if (isSuperAdmin(counselor)) return true;
 
   const role = (counselor.role || '').toLowerCase().trim();
   const jabatan = (counselor.jabatan || '').toLowerCase().trim();
@@ -127,10 +194,10 @@ export function isAdministrator(counselor?: Counselor): boolean {
   const combined = `${role} ${jabatan}`;
 
   return (
-    role === 'super_admin' ||
+    role === 'admin_sekolah' ||
     role === 'admin' ||
     role === 'koordinator_bk' ||
-    combined.includes('super_admin') ||
+    combined.includes('admin_sekolah') ||
     combined.includes('admin') ||
     combined.includes('administrator') ||
     combined.includes('koordinator')
@@ -139,24 +206,21 @@ export function isAdministrator(counselor?: Counselor): boolean {
 
 /**
  * Filters the students array based on the counselor's allowed classes and account.
- * Respects explicit class selections so user can filter which classes appear in the database view.
+ * SUPER_ADMIN global TIDAK boleh melihat detail profil/konseling siswa.
  */
 export function filterStudents(students: Student[], counselor: Counselor): Student[] {
   if (!Array.isArray(students)) return [];
   if (!counselor) return [];
+  if (isSuperAdmin(counselor)) return [];
 
   const counselorSchoolId = counselor.schoolId ? sanitizeSchoolId(counselor.schoolId) : getActiveSchoolId();
-  const isSmp = isSmpSchool(counselorSchoolId);
-
   const deletedSet = new Set(getDeletedIds());
 
-  // Dual-Condition School Partition Check: tampilkan schoolId === sekolahSaya OR schoolId kosong/null/missing
   const schoolMatched = students.filter(s => {
     if (!isRecordActive(s, deletedSet)) return false;
     return matchesSchoolOrLegacy(s, counselorSchoolId);
   });
 
-  // Full Administrator & Koordinator BK has unrestricted access to all school students
   if (isAdministrator(counselor)) {
     return schoolMatched;
   }
@@ -171,23 +235,21 @@ export function filterStudents(students: Student[], counselor: Counselor): Stude
 
 /**
  * Filters the violations list.
- * Respects explicit class selections, but always shows records authored/handled by this counselor.
+ * SUPER_ADMIN global TIDAK boleh mengakses detail catatan pelanggaran siswa.
  */
 export function filterViolations(violations: ViolationRecord[], counselor: Counselor): ViolationRecord[] {
   if (!Array.isArray(violations)) return [];
   if (!counselor) return [];
+  if (isSuperAdmin(counselor)) return [];
 
   const counselorSchoolId = counselor.schoolId ? sanitizeSchoolId(counselor.schoolId) : getActiveSchoolId();
-
   const deletedSet = new Set(getDeletedIds());
 
-  // 1. Dual-Condition School Isolation: tampilkan schoolId === sekolahSaya OR schoolId kosong/null/missing
   const schoolIsolated = violations.filter(v => {
     if (!isRecordActive(v, deletedSet)) return false;
     return matchesSchoolOrLegacy(v, counselorSchoolId);
   });
 
-  // Full Administrator & Koordinator BK has unrestricted access to all school records
   if (isAdministrator(counselor)) {
     return schoolIsolated;
   }
@@ -216,14 +278,15 @@ export function filterViolations(violations: ViolationRecord[], counselor: Couns
 }
 
 /**
- * Filters the counseling services. Shows services for selected classes or conducted by this counselor.
+ * Filters the counseling services.
+ * SUPER_ADMIN global TIDAK boleh mengakses detail layanan konseling siswa.
  */
 export function filterServices(services: CounselingService[], counselor: Counselor): CounselingService[] {
   if (!Array.isArray(services)) return [];
   if (!counselor) return [];
+  if (isSuperAdmin(counselor)) return [];
 
   const counselorSchoolId = counselor.schoolId ? sanitizeSchoolId(counselor.schoolId) : getActiveSchoolId();
-
   const deletedSet = new Set(getDeletedIds());
 
   const schoolIsolated = services.filter(srv => {
@@ -231,7 +294,6 @@ export function filterServices(services: CounselingService[], counselor: Counsel
     return matchesSchoolOrLegacy(srv, counselorSchoolId);
   });
 
-  // Full Administrator & Koordinator BK has unrestricted access to all services
   if (isAdministrator(counselor)) {
     return schoolIsolated;
   }
@@ -256,14 +318,15 @@ export function filterServices(services: CounselingService[], counselor: Counsel
 }
 
 /**
- * Filters student achievements based on the counselor's selected classes.
+ * Filters student achievements.
+ * SUPER_ADMIN global TIDAK boleh mengakses detail prestasi siswa.
  */
 export function filterAchievements(achievements: StudentAchievement[], counselor: Counselor): StudentAchievement[] {
   if (!Array.isArray(achievements)) return [];
   if (!counselor) return [];
+  if (isSuperAdmin(counselor)) return [];
 
   const counselorSchoolId = counselor.schoolId ? sanitizeSchoolId(counselor.schoolId) : getActiveSchoolId();
-
   const deletedSet = new Set(getDeletedIds());
 
   const schoolIsolated = achievements.filter(a => {
@@ -285,14 +348,15 @@ export function filterAchievements(achievements: StudentAchievement[], counselor
 }
 
 /**
- * Filters home visits based on the counselor's selected classes or authored by this counselor.
+ * Filters home visits.
+ * SUPER_ADMIN global TIDAK boleh mengakses detail home visit siswa.
  */
 export function filterHomeVisits(homeVisits: any[], counselor: Counselor): any[] {
   if (!Array.isArray(homeVisits)) return [];
   if (!counselor) return [];
+  if (isSuperAdmin(counselor)) return [];
 
   const counselorSchoolId = counselor.schoolId ? sanitizeSchoolId(counselor.schoolId) : getActiveSchoolId();
-
   const deletedSet = new Set(getDeletedIds());
 
   const schoolIsolated = homeVisits.filter(hv => {
@@ -326,14 +390,14 @@ export function filterHomeVisits(homeVisits: any[], counselor: Counselor): any[]
 }
 
 /**
- * Filters class attendance history records according to the counselor's selected classes.
+ * Filters class attendance history records.
  */
 export function filterAttendanceHistory(history: any[], counselor: Counselor): any[] {
   if (!Array.isArray(history)) return [];
   if (!counselor) return [];
+  if (isSuperAdmin(counselor)) return [];
 
   const counselorSchoolId = counselor.schoolId ? sanitizeSchoolId(counselor.schoolId) : getActiveSchoolId();
-
   const deletedSet = new Set(getDeletedIds());
 
   const schoolIsolated = history.filter(item => {
@@ -358,14 +422,14 @@ export function filterAttendanceHistory(history: any[], counselor: Counselor): a
 }
 
 /**
- * Filters the activity feed/logs. Shows logs for selected classes or relevant to this counselor.
+ * Filters the activity feed/logs.
  */
 export function filterLogs(logs: ActivityLog[], counselor: Counselor): ActivityLog[] {
   if (!Array.isArray(logs)) return [];
   if (!counselor) return [];
+  if (isSuperAdmin(counselor)) return [];
 
   const counselorSchoolId = counselor.schoolId ? sanitizeSchoolId(counselor.schoolId) : getActiveSchoolId();
-
   const deletedSet = new Set(getDeletedIds());
 
   const schoolIsolated = logs.filter(log => {

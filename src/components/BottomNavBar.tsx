@@ -6,6 +6,9 @@ import {
   Inbox,
   Archive,
   Grid,
+  Building2,
+  User,
+  LogOut,
 } from 'lucide-react';
 
 interface BottomNavBarProps {
@@ -13,6 +16,8 @@ interface BottomNavBarProps {
   onNavigate: (view: string) => void;
   studentCount?: number;
   rujukanBaruCount?: number;
+  isSuperAdmin?: boolean;
+  onLogout?: () => void;
 }
 
 export const BottomNavBar: React.FC<BottomNavBarProps> = ({
@@ -20,7 +25,78 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   onNavigate,
   studentCount = 0,
   rujukanBaruCount = 0,
+  isSuperAdmin = false,
+  onLogout,
 }) => {
+  if (isSuperAdmin) {
+    const superAdminItems = [
+      {
+        key: 'persetujuan-sekolah',
+        label: 'Dashboard Super Admin',
+        icon: Building2,
+        active: currentView === 'persetujuan-sekolah' || currentView === 'dashboard',
+        onClick: () => onNavigate('persetujuan-sekolah'),
+      },
+      {
+        key: 'pengaturan',
+        label: 'Profil Saya',
+        icon: User,
+        active: currentView === 'pengaturan',
+        onClick: () => onNavigate('pengaturan'),
+      },
+      {
+        key: 'logout',
+        label: 'Keluar',
+        icon: LogOut,
+        active: false,
+        onClick: () => onLogout && onLogout(),
+      },
+    ];
+
+    return (
+      <nav
+        aria-label="Navigasi Super Admin"
+        className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#bcc9c6]/40 shadow-xl"
+      >
+        <div className="max-w-xl mx-auto grid grid-cols-3 items-center h-16 sm:h-18 px-2">
+          {superAdminItems.map((item) => {
+            const IconComponent = item.icon;
+            const isLogout = item.key === 'logout';
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={item.onClick}
+                className={`flex flex-col items-center justify-center py-1.5 transition-all cursor-pointer select-none active:scale-95 min-w-0 ${
+                  isLogout
+                    ? 'text-rose-600 hover:text-rose-700'
+                    : item.active
+                    ? 'text-[#00685f]'
+                    : 'text-gray-500 hover:text-gray-800'
+                }`}
+              >
+                <div
+                  className={`p-1.5 rounded-xl transition-colors ${
+                    item.active ? 'bg-[#00685f]/10 text-[#00685f]' : ''
+                  }`}
+                >
+                  <IconComponent className={`w-5 h-5 sm:w-5.5 sm:h-5.5 ${item.active ? 'stroke-[2.5]' : ''}`} />
+                </div>
+                <span
+                  className={`text-[10px] sm:text-xs mt-0.5 truncate max-w-full px-1 ${
+                    item.active ? 'font-extrabold text-[#00685f]' : 'font-semibold'
+                  }`}
+                >
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+    );
+  }
+
   const isNavActive = (key: string) => {
     if (key === 'dashboard') return currentView === 'dashboard';
     if (key === 'data-siswa') return currentView === 'data-siswa' || currentView === 'kelola-guru-piket';

@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Search, Bell, Calendar as CalendarIcon, Check, Menu, User, Database, Cloud, PlusCircle, ChevronDown, AlertTriangle, HeartHandshake, Home, BookOpen, Sparkles, Moon, Sun, RefreshCw, Wifi, WifiOff, CheckCircle2, ShieldAlert, Share2, MoreVertical, LogOut, Inbox, Archive } from 'lucide-react';
+import { Search, Bell, Calendar as CalendarIcon, Check, Menu, User, Database, Cloud, PlusCircle, ChevronDown, AlertTriangle, HeartHandshake, Home, BookOpen, Sparkles, Moon, Sun, RefreshCw, Wifi, WifiOff, CheckCircle2, ShieldAlert, Share2, MoreVertical, LogOut, Inbox, Archive, Building2 } from 'lucide-react';
 import { Counselor, CounselingService, ViolationRecord, Student } from '../types';
 import CalendarModal from './CalendarModal';
 import UserManualModal from './UserManualModal';
@@ -9,7 +9,8 @@ import PanduanBskap2022Modal from './PanduanBskap2022Modal';
 import { getIsDarkMode, toggleDarkMode } from '../utils/theme';
 import { getCloudConnectionInfo, initRealtimeFirestoreSync, forceFullCloudSync, CloudConnectionInfo, syncPreviewDataToAuliaAccount } from '../utils/firestoreSync';
 import { getActiveSchoolId, getSchoolConfig } from '../utils/schoolConfig';
-import { isAdministrator } from '../utils/accessControl';
+import { isAdministrator, getRoleDisplayLabel } from '../utils/accessControl';
+import { isSuperAdmin } from '../utils/superAdminConfig';
 import { showToast } from '../utils/toast';
 import { formatCardDate, formatCardTime, formatCardDateTime } from '../utils/dateFormatter';
 
@@ -190,19 +191,28 @@ export default function Header({
     };
   }, [showNotifications, showQuickActionMenu, showEarlyWarningMenu, showCloudPopover, showMobileMoreMenu]);
 
-  const schoolConfig = useMemo(() => {
-    return getSchoolConfig(activeCounselor?.schoolId || getActiveSchoolId());
-  }, [activeCounselor?.schoolId]);
+  const isUserSuperAdmin = isSuperAdmin(activeCounselor);
+  const roleDisplayLabel = getRoleDisplayLabel(activeCounselor);
 
-  const currentSchoolName = activeCounselor?.schoolName || schoolConfig.schoolName || 'BK Sekolah';
-  const currentNpsn = schoolConfig.npsn || activeCounselor?.schoolId?.replace(/^sch_/, '') || '';
+  const schoolConfig = useMemo(() => {
+    if (isUserSuperAdmin) return null;
+    return getSchoolConfig(activeCounselor?.schoolId || getActiveSchoolId());
+  }, [activeCounselor?.schoolId, isUserSuperAdmin]);
+
+  const currentSchoolName = isUserSuperAdmin
+    ? 'Global Platform (Semua Sekolah)'
+    : (activeCounselor?.schoolName || schoolConfig?.schoolName || 'BK Sekolah');
+  const currentNpsn = isUserSuperAdmin
+    ? ''
+    : (schoolConfig?.npsn || (typeof activeCounselor?.schoolId === 'string' ? activeCounselor.schoolId.replace(/^sch_/, '') : ''));
 
   // High Risk Students for Early Warning Notification
   const highRiskStudents = useMemo(() => {
+    if (isUserSuperAdmin) return [];
     return (students || [])
       .filter((s) => s && s.isDeleted !== true && (s.violationPoints || 0) >= 30)
       .sort((a, b) => (b.violationPoints || 0) - (a.violationPoints || 0));
-  }, [students]);
+  }, [students, isUserSuperAdmin]);
 
   // Dark Mode State
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => getIsDarkMode());
@@ -419,73 +429,90 @@ export default function Header({
         }`}
       >
         <div className="flex items-center flex-1 mr-2 sm:mr-3 min-w-0">
-          {/* Logo / Menu Quick Jump */}
-          <button
-            type="button"
-            onClick={() => onNavigateToTab ? onNavigateToTab('lainnya') : (onToggleSidebar && onToggleSidebar())}
-            className="p-2 text-[#0b1c30] hover:bg-gray-100 bg-white border border-[#bcc9c6]/50 shadow-2xs rounded-xl transition-colors mr-2 cursor-pointer shrink-0 z-20"
-            title="Buka Menu Lainnya"
-          >
-            <Menu className="w-5 h-5 text-[#00685f]" />
-          </button>
-
-          {/* School Brand Badge (Visible on medium screens, hidden on ultra-small mobile to prevent overcrowding) */}
-          <div className="hidden sm:flex lg:hidden items-center mr-2 shrink-0">
-            <span
-              className="text-xs font-black text-[#00685f] tracking-tight bg-teal-50 px-2.5 py-1 rounded-lg border border-teal-200/60 max-w-[130px] md:max-w-[170px] truncate"
-              title={`${currentSchoolName} ${currentNpsn ? `(NPSN: ${currentNpsn})` : ''}`}
+          {isUserSuperAdmin ? (
+            <button
+              type="button"
+              onClick={() => onNavigateToTab && onNavigateToTab('persetujuan-sekolah')}
+              className="flex items-center gap-2.5 px-3 py-1.5 bg-[#e6f4f1] hover:bg-teal-100 border border-[#00685f]/25 rounded-xl cursor-pointer transition-colors"
+              title="Buka Dashboard Super Admin"
             >
-              {currentSchoolName}
-            </span>
-          </div>
-
-          {/* Global Student Search Bar with Instant Direct Actions */}
-          <div ref={searchContainerRef} className="relative flex-1 max-w-[210px] xs:max-w-[260px] sm:max-w-sm md:max-w-md">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (matchingStudents.length === 1) {
-                  if (onNavigateToTab) onNavigateToTab('data-siswa', matchingStudents[0].name);
-                  setIsSearchOpen(false);
-                } else {
-                  setIsSearchOpen(true);
-                }
-              }}
-              className="flex items-center bg-[#f8f9ff] border border-[#bcc9c6]/50 rounded-full px-2.5 sm:px-3 py-1 sm:py-1.5 w-full transition-all focus-within:border-[#00685f] focus-within:ring-2 focus-within:ring-[#00685f]/15 shadow-2xs"
-            >
-              <Search className="text-[#00685f] w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-              <input
-                type="text"
-                value={searchQuery}
-                onFocus={() => setIsSearchOpen(true)}
-                onChange={(e) => {
-                  onSearchChange(e.target.value);
-                  setIsSearchOpen(true);
-                }}
-                placeholder="Cari siswa langsung..."
-                className="bg-transparent border-none focus:outline-none focus:ring-0 text-xs sm:text-sm w-full placeholder:text-[#3d4947]/50 ml-1.5 sm:ml-2 text-[#0b1c30] font-medium"
-              />
-              {searchQuery ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSearchChange('');
-                    setIsSearchOpen(false);
-                  }}
-                  className="text-xs font-bold text-gray-400 hover:text-gray-600 px-1 cursor-pointer"
-                  title="Hapus pencarian"
-                >
-                  ✕
-                </button>
-              ) : null}
+              <Building2 className="w-4.5 h-4.5 text-[#00685f] shrink-0" />
+              <div className="text-left min-w-0">
+                <span className="text-xs font-black text-[#0b1c30] block leading-tight">SIKAP-BK Global</span>
+                <span className="text-[10px] font-extrabold text-[#00685f] uppercase tracking-wider block leading-tight">
+                  Dashboard Super Admin
+                </span>
+              </div>
+            </button>
+          ) : (
+            <>
+              {/* Logo / Menu Quick Jump */}
               <button
-                type="submit"
-                onClick={() => setIsSearchOpen(true)}
-                className="text-[11px] font-black text-white bg-[#00685f] hover:bg-[#005049] px-2.5 sm:px-3 py-1 rounded-full transition-all cursor-pointer ml-1 shrink-0 shadow-2xs active:scale-95"
+                type="button"
+                onClick={() => onNavigateToTab ? onNavigateToTab('lainnya') : (onToggleSidebar && onToggleSidebar())}
+                className="p-2 text-[#0b1c30] hover:bg-gray-100 bg-white border border-[#bcc9c6]/50 shadow-2xs rounded-xl transition-colors mr-2 cursor-pointer shrink-0 z-20"
+                title="Buka Menu Lainnya"
               >
-                Cari
+                <Menu className="w-5 h-5 text-[#00685f]" />
               </button>
-            </form>
+
+              {/* School Brand Badge (Visible on medium screens, hidden on ultra-small mobile to prevent overcrowding) */}
+              <div className="hidden sm:flex lg:hidden items-center mr-2 shrink-0">
+                <span
+                  className="text-xs font-black text-[#00685f] tracking-tight bg-teal-50 px-2.5 py-1 rounded-lg border border-teal-200/60 max-w-[130px] md:max-w-[170px] truncate"
+                  title={`${currentSchoolName} ${currentNpsn ? `(NPSN: ${currentNpsn})` : ''}`}
+                >
+                  {currentSchoolName}
+                </span>
+              </div>
+
+              {/* Global Student Search Bar with Instant Direct Actions */}
+              <div ref={searchContainerRef} className="relative flex-1 max-w-[210px] xs:max-w-[260px] sm:max-w-sm md:max-w-md">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (matchingStudents.length === 1) {
+                      if (onNavigateToTab) onNavigateToTab('data-siswa', matchingStudents[0].name);
+                      setIsSearchOpen(false);
+                    } else {
+                      setIsSearchOpen(true);
+                    }
+                  }}
+                  className="flex items-center bg-[#f8f9ff] border border-[#bcc9c6]/50 rounded-full px-2.5 sm:px-3 py-1 sm:py-1.5 w-full transition-all focus-within:border-[#00685f] focus-within:ring-2 focus-within:ring-[#00685f]/15 shadow-2xs"
+                >
+                  <Search className="text-[#00685f] w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onFocus={() => setIsSearchOpen(true)}
+                    onChange={(e) => {
+                      onSearchChange(e.target.value);
+                      setIsSearchOpen(true);
+                    }}
+                    placeholder="Cari siswa langsung..."
+                    className="bg-transparent border-none focus:outline-none focus:ring-0 text-xs sm:text-sm w-full placeholder:text-[#3d4947]/50 ml-1.5 sm:ml-2 text-[#0b1c30] font-medium"
+                  />
+                  {searchQuery ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSearchChange('');
+                        setIsSearchOpen(false);
+                      }}
+                      className="text-xs font-bold text-gray-400 hover:text-gray-600 px-1 cursor-pointer"
+                      title="Hapus pencarian"
+                    >
+                      ✕
+                    </button>
+                  ) : null}
+                  <button
+                    type="submit"
+                    onClick={() => setIsSearchOpen(true)}
+                    className="text-[11px] font-black text-white bg-[#00685f] hover:bg-[#005049] px-2.5 sm:px-3 py-1 rounded-full transition-all cursor-pointer ml-1 shrink-0 shadow-2xs active:scale-95"
+                  >
+                    Cari
+                  </button>
+                </form>
 
             {/* Live Search Instant Dropdown (Bisa cari & tindak lanjut langsung tanpa harus buka menu Data Siswa) */}
             <AnimatePresence>
@@ -585,6 +612,8 @@ export default function Header({
               )}
             </AnimatePresence>
           </div>
+            </>
+          )}
         </div>
 
         {/* Action Items - Responsive layout */}
@@ -713,16 +742,16 @@ export default function Header({
                     </div>
 
                     <div className="flex items-center justify-between px-2 text-[11px]">
-                      <span className="text-gray-500">Database Sekolah:</span>
-                      <span className="font-bold text-[#00685f] truncate max-w-[150px]" title={getSchoolConfig().schoolName}>
-                        {getSchoolConfig().schoolName}
+                      <span className="text-gray-500">Cakupan Akses:</span>
+                      <span className="font-bold text-[#00685f] truncate max-w-[165px]" title={currentSchoolName}>
+                        {currentSchoolName}
                       </span>
                     </div>
 
                     <div className="flex items-center justify-between px-2 text-[11px]">
                       <span className="text-gray-500">School ID:</span>
                       <span className="font-mono text-[10px] font-bold text-gray-700 bg-gray-100 px-1.5 py-0.5 rounded">
-                        {getActiveSchoolId()}
+                        {isUserSuperAdmin ? 'null (Global)' : getActiveSchoolId()}
                       </span>
                     </div>
 
@@ -739,7 +768,7 @@ export default function Header({
                       <span className="font-bold text-[#0b1c30]">{cloudInfo.lastSyncTime} WIB</span>
                     </div>
 
-                    {Boolean(cloudInfo.conflictsPrevented && cloudInfo.conflictsPrevented > 0) && (
+                    {!isUserSuperAdmin && Boolean(cloudInfo.conflictsPrevented && cloudInfo.conflictsPrevented > 0) && (
                       <div className="flex items-center justify-between p-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px]">
                         <span className="text-amber-800 font-medium">Konflik Tab Dicegah:</span>
                         <span className="font-bold text-amber-900">
@@ -749,29 +778,31 @@ export default function Header({
                     )}
                   </div>
 
-                  <div className="mt-3 pt-3 border-t border-gray-100 flex flex-col gap-2">
-                    <button
-                      type="button"
-                      onClick={handleRefreshConnection}
-                      disabled={isRefreshingCloud}
-                      className="w-full flex items-center justify-center gap-1.5 py-2 px-3 bg-gradient-to-r from-[#00685f] to-[#004e47] hover:bg-[#005049] text-white text-xs font-bold rounded-xl transition-all shadow-xs cursor-pointer disabled:opacity-50"
-                      title="Tarik seluruh data terbaru dari Cloud Firestore agar data di HP dan Laptop sama persis"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingCloud ? 'animate-spin text-emerald-200' : 'text-emerald-200'}`} />
-                      <span>{isRefreshingCloud ? 'Menarik Data dari Cloud...' : 'Tarik & Sinkronkan Data (Laptop ⇄ HP)'}</span>
-                    </button>
+                  {!isUserSuperAdmin && (
+                    <div className="mt-3 pt-3 border-t border-gray-100 flex flex-col gap-2">
+                      <button
+                        type="button"
+                        onClick={handleRefreshConnection}
+                        disabled={isRefreshingCloud}
+                        className="w-full flex items-center justify-center gap-1.5 py-2 px-3 bg-gradient-to-r from-[#00685f] to-[#004e47] hover:bg-[#005049] text-white text-xs font-bold rounded-xl transition-all shadow-xs cursor-pointer disabled:opacity-50"
+                        title="Tarik seluruh data terbaru dari Cloud Firestore agar data di HP dan Laptop sama persis"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingCloud ? 'animate-spin text-emerald-200' : 'text-emerald-200'}`} />
+                        <span>{isRefreshingCloud ? 'Menarik Data dari Cloud...' : 'Tarik & Sinkronkan Data (Laptop ⇄ HP)'}</span>
+                      </button>
 
-                    <button
-                      type="button"
-                      onClick={handleSyncToAuliaAccount}
-                      disabled={isPushingToAuliaCloud}
-                      className="w-full flex items-center justify-center gap-1.5 py-1.5 px-3 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold rounded-xl transition-all cursor-pointer disabled:opacity-50"
-                      title="Kirim dan simpan data lokal saat ini ke database cloud akun Aulia"
-                    >
-                      <Cloud className={`w-3.5 h-3.5 ${isPushingToAuliaCloud ? 'animate-bounce text-[#00685f]' : 'text-gray-500'}`} />
-                      <span>{isPushingToAuliaCloud ? 'Mengunggah ke Cloud...' : 'Cadangkan / Kirim ke Akun Aulia'}</span>
-                    </button>
-                  </div>
+                      <button
+                        type="button"
+                        onClick={handleSyncToAuliaAccount}
+                        disabled={isPushingToAuliaCloud}
+                        className="w-full flex items-center justify-center gap-1.5 py-1.5 px-3 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold rounded-xl transition-all cursor-pointer disabled:opacity-50"
+                        title="Kirim dan simpan data lokal saat ini ke database cloud akun Aulia"
+                      >
+                        <Cloud className={`w-3.5 h-3.5 ${isPushingToAuliaCloud ? 'animate-bounce text-[#00685f]' : 'text-gray-500'}`} />
+                        <span>{isPushingToAuliaCloud ? 'Mengunggah ke Cloud...' : 'Cadangkan / Kirim ke Akun Aulia'}</span>
+                      </button>
+                    </div>
+                  )}
                 </motion.div>
               )}
             </AnimatePresence>
@@ -780,20 +811,23 @@ export default function Header({
           })()}
 
           {/* Quick Sync Button on Header Bar */}
-          <button
-            type="button"
-            onClick={handleRefreshConnection}
-            disabled={isRefreshingCloud}
-            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#00685f]/10 hover:bg-[#00685f]/20 text-[#00685f] text-xs font-bold rounded-full shadow-2xs transition-all active:scale-97 cursor-pointer shrink-0 border border-[#00685f]/30"
-            title="Tarik data terbaru dari Cloud agar sinkron dengan Laptop"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingCloud ? 'animate-spin text-[#00685f]' : 'text-[#00685f]'}`} />
-            <span className="hidden xl:inline">{isRefreshingCloud ? 'Menyinkronkan...' : 'Sinkron Laptop ⇄ HP'}</span>
-            <span className="xl:hidden sm:inline">{isRefreshingCloud ? 'Sinkron...' : 'Sinkron Cloud'}</span>
-          </button>
+          {!isUserSuperAdmin && (
+            <button
+              type="button"
+              onClick={handleRefreshConnection}
+              disabled={isRefreshingCloud}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#00685f]/10 hover:bg-[#00685f]/20 text-[#00685f] text-xs font-bold rounded-full shadow-2xs transition-all active:scale-97 cursor-pointer shrink-0 border border-[#00685f]/30"
+              title="Tarik data terbaru dari Cloud agar sinkron dengan Laptop"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingCloud ? 'animate-spin text-[#00685f]' : 'text-[#00685f]'}`} />
+              <span className="hidden xl:inline">{isRefreshingCloud ? 'Menyinkronkan...' : 'Sinkron Laptop ⇄ HP'}</span>
+              <span className="xl:hidden sm:inline">{isRefreshingCloud ? 'Sinkron...' : 'Sinkron Cloud'}</span>
+            </button>
+          )}
 
-          {/* Satu Tombol Utama: Aksi BK */}
-          <div ref={quickActionRef} className="relative">
+          {/* Satu Tombol Utama: Aksi BK (disembunyikan untuk SUPER_ADMIN) */}
+          {!isUserSuperAdmin && (
+            <div ref={quickActionRef} className="relative">
             <motion.button
               type="button"
               whileHover={{ scale: 1.02 }}
@@ -1020,8 +1054,10 @@ export default function Header({
             )}
           </AnimatePresence>
           </div>
+          )}
 
-          {/* Early Warning High Point Violations Icon & Popup */}
+          {/* Early Warning High Point Violations Icon & Popup (disembunyikan untuk SUPER_ADMIN) */}
+          {!isUserSuperAdmin && (
           <div ref={earlyWarningRef} className="relative hidden md:block">
             <button
               onClick={() => {
@@ -1130,8 +1166,10 @@ export default function Header({
               </div>
             )}
           </div>
+          )}
 
-          {/* Notifications Icon with Dynamic Popup & 3-Second Auto Fade-Out */}
+          {/* Notifications Icon with Dynamic Popup (disembunyikan untuk SUPER_ADMIN) */}
+          {!isUserSuperAdmin && (
           <div ref={notifRef} className="relative">
             <button
               onClick={handleNotificationClick}
@@ -1250,29 +1288,34 @@ export default function Header({
               )}
             </AnimatePresence>
           </div>
+          )}
 
           {/* Desktop Direct Utility Buttons (Share, Calendar, Dark Mode - Hidden on mobile) */}
           <div className="hidden md:flex items-center gap-1">
-            {/* Share / Bagikan Link Button */}
-            <button
-              onClick={() => setShowShareModal(true)}
-              className="p-2 text-[#3d4947] hover:bg-[#eff4ff] hover:text-[#00685f] rounded-full transition-colors cursor-pointer active:scale-95"
-              title="Bagikan & Salin Link Aplikasi"
-            >
-              <Share2 className="w-5 h-5 text-[#00685f]" />
-            </button>
+            {!isUserSuperAdmin && (
+              <>
+                {/* Share / Bagikan Link Button */}
+                <button
+                  onClick={() => setShowShareModal(true)}
+                  className="p-2 text-[#3d4947] hover:bg-[#eff4ff] hover:text-[#00685f] rounded-full transition-colors cursor-pointer active:scale-95"
+                  title="Bagikan & Salin Link Aplikasi"
+                >
+                  <Share2 className="w-5 h-5 text-[#00685f]" />
+                </button>
 
-            {/* Interactive Calendar Button */}
-            <button
-              onClick={() => setShowCalendarModal(true)}
-              className="p-2 text-[#3d4947] hover:bg-[#eff4ff] rounded-full transition-colors cursor-pointer active:scale-95 relative"
-              title="Buka Kalender Agenda BK"
-            >
-              <CalendarIcon className="w-5 h-5 text-[#00685f]" />
-              <span className="absolute -bottom-0.5 right-1 text-[8px] bg-[#00685f] text-white px-1 rounded-md font-bold">
-                BK
-              </span>
-            </button>
+                {/* Interactive Calendar Button */}
+                <button
+                  onClick={() => setShowCalendarModal(true)}
+                  className="p-2 text-[#3d4947] hover:bg-[#eff4ff] rounded-full transition-colors cursor-pointer active:scale-95 relative"
+                  title="Buka Kalender Agenda BK"
+                >
+                  <CalendarIcon className="w-5 h-5 text-[#00685f]" />
+                  <span className="absolute -bottom-0.5 right-1 text-[8px] bg-[#00685f] text-white px-1 rounded-md font-bold">
+                    BK
+                  </span>
+                </button>
+              </>
+            )}
 
             {/* Dark Mode Toggle Button */}
             <button
@@ -1357,123 +1400,152 @@ export default function Header({
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="font-extrabold text-xs text-[#0b1c30] truncate">{activeCounselor.name}</p>
-                      <p className="text-[9px] uppercase tracking-wider text-[#3d4947]/70 font-bold truncate">{activeCounselor.role}</p>
+                      <p className="text-[9px] uppercase tracking-wider text-[#00685f] font-black truncate">{roleDisplayLabel}</p>
                     </div>
                   </div>
 
-                  {/* Cloud Status */}
-                  <div className="flex items-center justify-between p-2 rounded-xl bg-[#f8faf9] border border-[#bcc9c6]/20 text-xs">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <Cloud className="w-4 h-4 text-[#00685f] shrink-0" />
-                      <div>
-                        <p className="text-[10px] text-gray-500 font-bold leading-tight">Database Cloud ({cloudInfo.dbName}):</p>
-                        <p className={`text-xs font-black truncate ${cloudInfo.status === 'error' || cloudInfo.status === 'quota_exceeded' ? 'text-rose-700' : 'text-[#00685f]'}`}>
-                          {cloudInfo.status === 'error' || cloudInfo.status === 'quota_exceeded'
-                            ? cloudInfo.lastError || 'Gagal Konek Firebase'
-                            : cloudInfo.status === 'syncing'
-                            ? 'Menyinkronkan...'
-                            : 'TERHUBUNG'}
-                        </p>
+                  {!isUserSuperAdmin && (
+                    <>
+                      {/* Cloud Status */}
+                      <div className="flex items-center justify-between p-2 rounded-xl bg-[#f8faf9] border border-[#bcc9c6]/20 text-xs">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Cloud className="w-4 h-4 text-[#00685f] shrink-0" />
+                          <div>
+                            <p className="text-[10px] text-gray-500 font-bold leading-tight">Database Cloud ({cloudInfo.dbName}):</p>
+                            <p className={`text-xs font-black truncate ${cloudInfo.status === 'error' || cloudInfo.status === 'quota_exceeded' ? 'text-rose-700' : 'text-[#00685f]'}`}>
+                              {cloudInfo.status === 'error' || cloudInfo.status === 'quota_exceeded'
+                                ? cloudInfo.lastError || 'Gagal Konek Firebase'
+                                : cloudInfo.status === 'syncing'
+                                ? 'Menyinkronkan...'
+                                : 'TERHUBUNG'}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleRefreshConnection}
+                          disabled={isRefreshingCloud}
+                          className="p-1.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-lg transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+                          title="Sinkronkan Cloud"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingCloud ? 'animate-spin' : ''}`} />
+                        </button>
                       </div>
+
+                      {/* Action items grid */}
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {/* Early Warning */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowMobileMoreMenu(false);
+                            setShowEarlyWarningMenu(true);
+                          }}
+                          className={`p-2 rounded-xl border text-left flex flex-col justify-between transition-colors cursor-pointer ${
+                            highRiskStudents.length > 0 ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-gray-50 border-gray-200 text-gray-700'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <AlertTriangle className={`w-4 h-4 ${highRiskStudents.length > 0 ? 'text-rose-600' : 'text-gray-400'}`} />
+                            {highRiskStudents.length > 0 && (
+                              <span className="text-[9px] font-black bg-rose-600 text-white px-1.5 py-0.2 rounded-full">
+                                {highRiskStudents.length}
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[11px] font-extrabold mt-1">Siswa High Risk</span>
+                        </button>
+
+                        {/* Kalender BK */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowMobileMoreMenu(false);
+                            setShowCalendarModal(true);
+                          }}
+                          className="p-2 rounded-xl bg-gray-50 hover:bg-teal-50 border border-gray-200 hover:border-teal-200 text-[#0b1c30] text-left flex flex-col justify-between transition-colors cursor-pointer"
+                        >
+                          <CalendarIcon className="w-4 h-4 text-[#00685f]" />
+                          <span className="text-[11px] font-extrabold mt-1">Kalender BK</span>
+                        </button>
+
+                        {/* Bagikan Link */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowMobileMoreMenu(false);
+                            setShowShareModal(true);
+                          }}
+                          className="p-2 rounded-xl bg-gray-50 hover:bg-teal-50 border border-gray-200 hover:border-teal-200 text-[#0b1c30] text-left flex flex-col justify-between transition-colors cursor-pointer"
+                        >
+                          <Share2 className="w-4 h-4 text-[#00685f]" />
+                          <span className="text-[11px] font-extrabold mt-1">Bagikan Link</span>
+                        </button>
+
+                        {/* Dark Mode */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const newMode = toggleDarkMode();
+                            setIsDarkMode(newMode);
+                          }}
+                          className="p-2 rounded-xl bg-gray-50 hover:bg-amber-50 border border-gray-200 hover:border-amber-200 text-[#0b1c30] text-left flex flex-col justify-between transition-colors cursor-pointer"
+                        >
+                          {isDarkMode ? <Sun className="w-4 h-4 text-amber-500" /> : <Moon className="w-4 h-4 text-[#3d4947]" />}
+                          <span className="text-[11px] font-extrabold mt-1">{isDarkMode ? 'Mode Siang' : 'Mode Malam'}</span>
+                        </button>
+                      </div>
+
+                      {/* Panduan PDF & Si Becik */}
+                      <div className="pt-2 border-t border-gray-100 flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowMobileMoreMenu(false);
+                            setShowManualModal(true);
+                          }}
+                          className="flex-1 py-1.5 px-2 bg-[#e6f4f1] hover:bg-teal-100 text-[#00685f] rounded-lg text-[10px] font-extrabold text-center transition-colors cursor-pointer"
+                        >
+                          📖 Panduan PDF
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowMobileMoreMenu(false);
+                            if (onNavigateToTab) onNavigateToTab('si-becik');
+                          }}
+                          className="flex-1 py-1.5 px-2 bg-amber-50 hover:bg-amber-100 text-amber-900 rounded-lg text-[10px] font-extrabold text-center transition-colors cursor-pointer"
+                        >
+                          🦉 Si Becik
+                        </button>
+                      </div>
+                    </>
+                  )}
+
+                  {isUserSuperAdmin && (
+                    <div className="space-y-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowMobileMoreMenu(false);
+                          if (onNavigateToTab) onNavigateToTab('persetujuan-sekolah');
+                        }}
+                        className="w-full py-2 px-3 bg-teal-50 hover:bg-teal-100 text-[#00685f] rounded-xl text-xs font-bold text-left cursor-pointer"
+                      >
+                        Dashboard Super Admin
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowMobileMoreMenu(false);
+                          if (onNavigateToTab) onNavigateToTab('pengaturan');
+                        }}
+                        className="w-full py-2 px-3 bg-gray-50 hover:bg-gray-100 text-[#0b1c30] rounded-xl text-xs font-bold text-left cursor-pointer"
+                      >
+                        Profil Saya
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleRefreshConnection}
-                      disabled={isRefreshingCloud}
-                      className="p-1.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-lg transition-colors cursor-pointer shrink-0 disabled:opacity-50"
-                      title="Sinkronkan Cloud"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingCloud ? 'animate-spin' : ''}`} />
-                    </button>
-                  </div>
-
-                  {/* Action items grid */}
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {/* Early Warning */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowMobileMoreMenu(false);
-                        setShowEarlyWarningMenu(true);
-                      }}
-                      className={`p-2 rounded-xl border text-left flex flex-col justify-between transition-colors cursor-pointer ${
-                        highRiskStudents.length > 0 ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-gray-50 border-gray-200 text-gray-700'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <AlertTriangle className={`w-4 h-4 ${highRiskStudents.length > 0 ? 'text-rose-600' : 'text-gray-400'}`} />
-                        {highRiskStudents.length > 0 && (
-                          <span className="text-[9px] font-black bg-rose-600 text-white px-1.5 py-0.2 rounded-full">
-                            {highRiskStudents.length}
-                          </span>
-                        )}
-                      </div>
-                      <span className="text-[11px] font-extrabold mt-1">Siswa High Risk</span>
-                    </button>
-
-                    {/* Kalender BK */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowMobileMoreMenu(false);
-                        setShowCalendarModal(true);
-                      }}
-                      className="p-2 rounded-xl bg-gray-50 hover:bg-teal-50 border border-gray-200 hover:border-teal-200 text-[#0b1c30] text-left flex flex-col justify-between transition-colors cursor-pointer"
-                    >
-                      <CalendarIcon className="w-4 h-4 text-[#00685f]" />
-                      <span className="text-[11px] font-extrabold mt-1">Kalender BK</span>
-                    </button>
-
-                    {/* Bagikan Link */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowMobileMoreMenu(false);
-                        setShowShareModal(true);
-                      }}
-                      className="p-2 rounded-xl bg-gray-50 hover:bg-teal-50 border border-gray-200 hover:border-teal-200 text-[#0b1c30] text-left flex flex-col justify-between transition-colors cursor-pointer"
-                    >
-                      <Share2 className="w-4 h-4 text-[#00685f]" />
-                      <span className="text-[11px] font-extrabold mt-1">Bagikan Link</span>
-                    </button>
-
-                    {/* Dark Mode */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const newMode = toggleDarkMode();
-                        setIsDarkMode(newMode);
-                      }}
-                      className="p-2 rounded-xl bg-gray-50 hover:bg-amber-50 border border-gray-200 hover:border-amber-200 text-[#0b1c30] text-left flex flex-col justify-between transition-colors cursor-pointer"
-                    >
-                      {isDarkMode ? <Sun className="w-4 h-4 text-amber-500" /> : <Moon className="w-4 h-4 text-[#3d4947]" />}
-                      <span className="text-[11px] font-extrabold mt-1">{isDarkMode ? 'Mode Siang' : 'Mode Malam'}</span>
-                    </button>
-                  </div>
-
-                  {/* Panduan PDF & Si Becik */}
-                  <div className="pt-2 border-t border-gray-100 flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowMobileMoreMenu(false);
-                        setShowManualModal(true);
-                      }}
-                      className="flex-1 py-1.5 px-2 bg-[#e6f4f1] hover:bg-teal-100 text-[#00685f] rounded-lg text-[10px] font-extrabold text-center transition-colors cursor-pointer"
-                    >
-                      📖 Panduan PDF
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowMobileMoreMenu(false);
-                        if (onNavigateToTab) onNavigateToTab('si-becik');
-                      }}
-                      className="flex-1 py-1.5 px-2 bg-amber-50 hover:bg-amber-100 text-amber-900 rounded-lg text-[10px] font-extrabold text-center transition-colors cursor-pointer"
-                    >
-                      🦉 Si Becik
-                    </button>
-                  </div>
+                  )}
 
                   {/* Tombol Keluar / Ganti Akun (Mobile) */}
                   {onLogout && (
@@ -1510,8 +1582,8 @@ export default function Header({
               <p className="font-semibold text-xs text-[#0b1c30] group-hover:text-[#00685f] transition-colors leading-tight truncate max-w-[130px]">
                 {activeCounselor.name}
               </p>
-              <p className="text-[9px] uppercase tracking-wider text-[#3d4947]/70 font-bold truncate max-w-[130px]">
-                {activeCounselor.role}
+              <p className="text-[9px] uppercase tracking-wider text-[#00685f] font-black truncate max-w-[130px]">
+                {roleDisplayLabel}
               </p>
             </div>
             <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#00685f]/10 border-2 border-[#89f5e7] text-[#00685f] flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform overflow-hidden">

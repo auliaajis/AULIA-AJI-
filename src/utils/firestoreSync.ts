@@ -15,7 +15,8 @@ import {
   updateDoc,
   serverTimestamp,
   getDocsFromServer,
-  getDocFromServer
+  getDocFromServer,
+  getCountFromServer
 } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { signInAnonymously } from 'firebase/auth';
@@ -52,6 +53,7 @@ import {
 } from './schoolConfig';
 import { Counselor, HapusLogEntry, SchoolRequestDoc } from '../types';
 import { initialStudents } from '../data/mockData';
+import { isSuperAdmin, isSuperAdminIdentity } from './superAdminConfig';
 
 export { db, auth, testConnection };
 export { loadSchoolData, saveSchoolData, getActiveSchoolId, getSchoolConfig };
@@ -2856,6 +2858,10 @@ export async function fetchCloudRegisteredSchools(): Promise<SchoolConfig[]> {
  * Initialize Realtime onSnapshot Listeners for all school-partitioned collections
  */
 export async function initRealtimeFirestoreSync(): Promise<void> {
+  if (isSuperAdmin(currentAuthCounselorProfile)) {
+    notifyCloudStatusChange('connected');
+    return;
+  }
   if (isSyncingActive || isQuotaExceeded) return;
   isSyncingActive = true;
 
@@ -3395,6 +3401,10 @@ export async function promoteFrequentGuestTeachers(
  * Parallelizes all network requests via Promise.all (<300ms)
  */
 export async function forceFullCloudSync(): Promise<void> {
+  if (isSuperAdmin(currentAuthCounselorProfile)) {
+    notifyCloudStatusChange('connected', true);
+    return;
+  }
   const currentSchoolId = getActiveSchoolId();
   notifyCloudStatusChange('syncing');
 
@@ -3974,6 +3984,12 @@ export function listenToPendingUsersQuery(
           const list: UserAccountDoc[] = [];
           snapshot.forEach((docSnap) => {
             const d = docSnap.data() as any;
+            if (isSuperAdminIdentity({ uid: docSnap.id, email: d.email, authEmail: d.authEmail, username: d.username, role: d.role })) {
+              return;
+            }
+            if (String(d.role || '').toUpperCase() === 'SUPER_ADMIN') {
+              return;
+            }
             const docSchool = d.schoolId ? sanitizeSchoolId(d.schoolId) : '';
             const matchesSchool =
               docSchool === currentSchoolId ||
@@ -4043,6 +4059,12 @@ export function listenToSchoolUsers(
 
           snapshot.forEach((docSnap) => {
             const d = docSnap.data() as any;
+            if (isSuperAdminIdentity({ uid: docSnap.id, email: d.email, authEmail: d.authEmail, username: d.username, role: d.role })) {
+              return;
+            }
+            if (String(d.role || '').toUpperCase() === 'SUPER_ADMIN') {
+              return;
+            }
             const docSchool = d.schoolId ? sanitizeSchoolId(d.schoolId) : '';
             const matchesSchool =
               docSchool === currentSchoolId ||
@@ -4479,7 +4501,12 @@ export async function submitNewSchoolRegistrationInFirestore(payload: {
     requesterNip: (payload.requesterNip || '').trim() || '-',
     requesterUsername: cleanUsername,
     requesterEmail: cleanEmail,
-    requesterJabatan: (payload.requesterJabatan || '').trim() || 'Koordinator BK & Administrator Sekolah',
+    requesterJabatan: (payload.requesterJabatan || '').trim() || 'Admin Sekolah & Koordinator BK',
+    applicantUid: requesterUid,
+    applicantName: payload.requesterName.trim(),
+    applicantNip: (payload.requesterNip || '').trim() || '-',
+    applicantUsername: cleanUsername,
+    applicantEmail: cleanEmail,
     createdAt: serverTimestamp()
   };
 
@@ -4494,8 +4521,8 @@ export async function submitNewSchoolRegistrationInFirestore(payload: {
     passwordHash,
     passwordSalt,
     nip: (payload.requesterNip || '').trim() || '-',
-    jabatan: (payload.requesterJabatan || '').trim() || 'Koordinator BK & Administrator Sekolah',
-    role: 'admin',
+    jabatan: (payload.requesterJabatan || '').trim() || 'Admin Sekolah & Koordinator BK',
+    role: 'ADMIN_SEKOLAH',
     isApproved: false,
     isActive: false,
     isBlocked: false,
@@ -4616,7 +4643,8 @@ export async function approveSchoolRequest(
     await setDoc(
       doc(db, 'users', req.requesterUid),
       {
-        role: 'admin',
+        role: 'ADMIN_SEKOLAH',
+        jabatan: req.requesterJabatan || 'Admin Sekolah & Koordinator BK',
         status: 'active',
         approvalStatus: 'approved',
         isApproved: true,
@@ -4638,8 +4666,8 @@ export async function approveSchoolRequest(
       username: req.requesterUsername,
       email: req.requesterEmail || '',
       nip: req.requesterNip || '-',
-      jabatan: req.requesterJabatan || 'Koordinator BK & Administrator Sekolah',
-      role: 'admin',
+      jabatan: req.requesterJabatan || 'Admin Sekolah & Koordinator BK',
+      role: 'ADMIN_SEKOLAH',
       isApproved: true,
       isActive: true,
       isBlocked: false,
@@ -4740,11 +4768,20 @@ export async function deleteSchoolPermanently(schoolIdInput: string): Promise<{ 
     'counselors',
     'account_requests',
     'students',
+    'siswa',
     'teachers',
     'violations',
     'cases',
     'services',
     'counseling',
+    'daily_journals',
+    'home_visits',
+    'parent_summons',
+    'attendance_history',
+    'student_achievements',
+    'achievements',
+    'program_evaluations',
+    'service_evaluations',
     'school_requests'
   ];
 
@@ -4765,7 +4802,19 @@ export async function deleteSchoolPermanently(schoolIdInput: string): Promise<{ 
     } catch {}
   }
 
-  const subCollections = ['students', 'violations', 'services', 'counselors', 'settings', 'logs', 'achievements', 'home_visits'];
+  const subCollections = [
+    'students',
+    'violations',
+    'services',
+    'counselors',
+    'settings',
+    'logs',
+    'achievements',
+    'home_visits',
+    'daily_journals',
+    'parent_summons',
+    'attendance_history'
+  ];
   for (const subCol of subCollections) {
     try {
       const snap = await getDocs(collection(db, 'schools', cleanId, subCol));
@@ -5024,16 +5073,20 @@ export async function registerUsernameAccountInFirestore(userData: {
   schoolId: string;
   schoolName: string;
   schoolNpsn?: string;
-  forceActiveRole?: 'admin' | 'guru_bk' | 'guru';
+  forceActiveRole?: 'ADMIN_SEKOLAH' | 'GURU_BK' | 'admin' | 'guru_bk' | 'guru';
 }): Promise<{ userDoc: UserAccountDoc }> {
   await ensureFirebaseAuth();
+  if ((userData as any).forceActiveRole === 'SUPER_ADMIN') {
+    throw new Error('Role SUPER_ADMIN tidak dapat didaftarkan melalui formulir.');
+  }
   const currentSchoolId = sanitizeSchoolId(userData.schoolId || getActiveSchoolId());
   const cleanUsername = normalizeUsername(userData.username);
   const uid = userData.uid || `usr_${cleanUsername}_${Date.now()}`;
   const isForceActive = Boolean(userData.forceActiveRole);
 
   const { passwordHash, passwordSalt } = await hashPassword(userData.password);
-  const role: string = userData.forceActiveRole || 'guru_bk';
+  const role: string = userData.forceActiveRole || 'GURU_BK';
+  const isAdminRole = role === 'ADMIN_SEKOLAH' || role === 'admin';
 
   const userDocData: Record<string, any> = {
     uid,
@@ -5048,7 +5101,7 @@ export async function registerUsernameAccountInFirestore(userData: {
     nip: userData.nip?.trim() || '-',
     jabatan:
       userData.jabatan?.trim() ||
-      (role === 'admin' ? 'Koordinator BK & Administrator Sekolah' : 'Guru Pembimbing BK'),
+      (isAdminRole ? 'Admin Sekolah & Koordinator BK' : 'Guru Pembimbing BK'),
     role,
     isApproved: isForceActive,
     isActive: isForceActive,
@@ -5137,7 +5190,7 @@ export async function createUserRegistrationInFirestore(userData: {
   username?: string;
   nip?: string;
   jabatan?: string;
-  role?: 'guru' | 'guru_bk' | 'admin';
+  role?: 'guru' | 'guru_bk' | 'GURU_BK' | 'admin' | 'ADMIN_SEKOLAH';
   allowedClasses?: string[];
   schoolId: string;
   schoolName: string;
@@ -5154,7 +5207,7 @@ export async function createUserRegistrationInFirestore(userData: {
     username: normalizeUsername(userData.username || (userData.email ? userData.email.split('@')[0] : userData.name)),
     nip: userData.nip || '-',
     jabatan: userData.jabatan || 'Guru Pembimbing BK',
-    role: 'guru_bk',
+    role: 'GURU_BK',
     isApproved: false,
     isActive: false,
     isBlocked: false,
@@ -5171,3 +5224,342 @@ export async function createUserRegistrationInFirestore(userData: {
   await setDoc(userDocRef, userDocData, { merge: true });
   return { isPending: true };
 }
+
+/**
+ * Pastikan dokumen Super Admin default (`users/{uid}`) tersedia untuk akun yang masuk config SUPER_ADMIN.
+ * Tidak pernah menyimpan kata sandi plaintext; schoolId = null (akses global lintas sekolah).
+ */
+export async function ensureDefaultSuperAdminDoc(
+  uid: string,
+  email?: string | null,
+  displayName?: string | null,
+  username?: string | null
+): Promise<UserAccountDoc> {
+  const cleanEmail = String(email || 'auliasasongko12@guru.smp.belajar.id').trim().toLowerCase();
+  const cleanUsername = normalizeUsername(username || (cleanEmail ? cleanEmail.split('@')[0] : 'auliasasongko12'));
+  const cleanName = String(displayName || '').trim() || 'Super Admin SIKAP-BK';
+
+  const superAdminPayload: Record<string, any> = {
+    uid,
+    id: uid,
+    name: cleanName,
+    displayName: cleanName,
+    email: cleanEmail,
+    username: cleanUsername || 'auliasasongko12',
+    nip: '-',
+    jabatan: 'Super Admin Global Aplikasi',
+    role: 'SUPER_ADMIN',
+    schoolId: null,
+    schoolName: 'Global Platform (Super Admin)',
+    schoolNpsn: '',
+    isApproved: true,
+    isActive: true,
+    isBlocked: false,
+    status: 'active',
+    approvalStatus: 'approved',
+    allowedClasses: [],
+    updatedAt: serverTimestamp()
+  };
+
+  try {
+    const existingSnap = await getDoc(doc(db, 'users', uid));
+    if (!existingSnap.exists()) {
+      await setDoc(doc(db, 'users', uid), { ...superAdminPayload, createdAt: serverTimestamp() }, { merge: true });
+    } else {
+      const existingData = existingSnap.data() as any;
+      if (existingData.role !== 'SUPER_ADMIN' || existingData.schoolId !== null || existingData.isActive !== true) {
+        await setDoc(doc(db, 'users', uid), superAdminPayload, { merge: true });
+      }
+      return {
+        id: uid,
+        uid,
+        ...existingData,
+        ...superAdminPayload,
+        name: existingData.name || cleanName,
+        displayName: existingData.displayName || existingData.name || cleanName
+      } as UserAccountDoc;
+    }
+  } catch (err) {
+    console.warn('[SuperAdmin] Tidak dapat menulis users/{uid}, menggunakan profil sesi Super Admin:', err);
+  }
+
+  return {
+    ...superAdminPayload,
+    createdAt: new Date().toISOString()
+  } as UserAccountDoc;
+}
+
+export interface GlobalSchoolRecord extends SchoolConfig {
+  createdAt?: any;
+  approvedAt?: any;
+  status?: string;
+}
+
+/**
+ * Real-time listener semua sekolah aktif lengkap dengan tanggal daftar (`createdAt`).
+ */
+export function listenToActiveSchoolsDetailed(callback: (schools: GlobalSchoolRecord[]) => void): () => void {
+  let unsub: (() => void) | null = null;
+  let cancelled = false;
+
+  try {
+    unsub = onSnapshot(
+      collection(db, 'schools'),
+      (snapshot) => {
+        if (cancelled) return;
+        const map = new Map<string, GlobalSchoolRecord>();
+        snapshot.forEach((d) => {
+          const data = d.data() as any;
+          if (data.isDeleted === true || data.status === 'pending_school' || data.status === 'rejected') return;
+          const sId = sanitizeSchoolId(data.schoolId || d.id);
+          if (isBlockedTestSchool({ schoolId: sId, schoolName: data.schoolName, npsn: data.npsn })) return;
+          if (sId && data.schoolName) {
+            map.set(sId, {
+              schoolId: sId,
+              schoolCode: deriveSchoolCode(data, sId),
+              schoolName: data.schoolName,
+              npsn: data.npsn || '',
+              schoolAddress: data.schoolAddress || 'Alamat Sekolah',
+              principalName: data.principalName || 'Kepala Sekolah',
+              principalNip: data.principalNip || '-',
+              governmentName: data.governmentName || 'PEMERINTAH KABUPATEN / KOTA',
+              departmentName: data.departmentName || 'DINAS PENDIDIKAN',
+              createdAt: data.createdAt || data.approvedAt || data.updatedAt,
+              approvedAt: data.approvedAt,
+              status: data.status || 'active'
+            });
+          }
+        });
+        if (!map.has('sch_20320123')) {
+          map.set('sch_20320123', { ...DEFAULT_SCHOOL_CONFIG, status: 'active' });
+        }
+        callback(Array.from(map.values()));
+      },
+      (err) => {
+        console.warn('listenToActiveSchoolsDetailed notice:', err?.message || err);
+        fetchSchoolsCollection().then((list) => callback(list.map((s) => ({ ...s, status: 'active' }))));
+      }
+    );
+  } catch {
+    fetchSchoolsCollection().then((list) => callback(list.map((s) => ({ ...s, status: 'active' }))));
+  }
+
+  return () => {
+    cancelled = true;
+    if (unsub) unsub();
+  };
+}
+
+/**
+ * Real-time listener semua akun user sekolah (`users`) khusus Dashboard Super Admin.
+ * Mengabaikan akun SUPER_ADMIN agar Super Admin tidak muncul sebagai guru sekolah.
+ */
+export function listenToAllUsersGlobal(callback: (users: UserAccountDoc[]) => void): () => void {
+  let unsub: (() => void) | null = null;
+  let cancelled = false;
+
+  try {
+    unsub = onSnapshot(
+      collection(db, 'users'),
+      (snapshot) => {
+        if (cancelled) return;
+        const list: UserAccountDoc[] = [];
+        snapshot.forEach((docSnap) => {
+          const d = docSnap.data() as any;
+          if (isSuperAdminIdentity({ uid: docSnap.id, email: d.email, authEmail: d.authEmail, username: d.username, role: d.role })) {
+            return;
+          }
+          if (String(d.role || '').toUpperCase() === 'SUPER_ADMIN') {
+            return;
+          }
+          list.push({
+            id: docSnap.id,
+            uid: docSnap.id,
+            ...d
+          } as UserAccountDoc);
+        });
+        callback(list);
+      },
+      (err) => {
+        console.warn('listenToAllUsersGlobal error:', err?.message || err);
+      }
+    );
+  } catch (err) {
+    console.warn('Failed to attach listenToAllUsersGlobal:', err);
+  }
+
+  return () => {
+    cancelled = true;
+    if (unsub) unsub();
+  };
+}
+
+/**
+ * Hitung jumlah siswa per sekolah menggunakan Aggregate Count (`getCountFromServer`)
+ * tanpa pernah membaca dokumen detail atau catatan konseling siswa.
+ */
+export async function fetchSchoolStudentCounts(schoolIds: string[]): Promise<Record<string, number>> {
+  const counts: Record<string, number> = {};
+  const uniqueIds = Array.from(new Set(schoolIds.map((id) => sanitizeSchoolId(id)).filter(Boolean)));
+
+  await Promise.all(
+    uniqueIds.map(async (sid) => {
+      try {
+        const rootQuery = query(
+          collection(db, 'students'),
+          where('schoolId', '==', sid),
+          where('isDeleted', '==', false)
+        );
+        const subQuery = query(
+          collection(db, 'schools', sid, 'students'),
+          where('isDeleted', '==', false)
+        );
+        const [rootAgg, subAgg] = await Promise.all([
+          getCountFromServer(rootQuery).catch(() => null),
+          getCountFromServer(subQuery).catch(() => null)
+        ]);
+        const rootCount = rootAgg ? rootAgg.data().count : 0;
+        const subCount = subAgg ? subAgg.data().count : 0;
+        if (rootCount === 0 && subCount === 0) {
+          // Fallback check for records written without explicit isDeleted field
+          const fallbackRoot = await getCountFromServer(
+            query(collection(db, 'students'), where('schoolId', '==', sid))
+          ).catch(() => null);
+          const fallbackSub = await getCountFromServer(
+            collection(db, 'schools', sid, 'students')
+          ).catch(() => null);
+          counts[sid] = Math.max(
+            fallbackRoot ? fallbackRoot.data().count : 0,
+            fallbackSub ? fallbackSub.data().count : 0
+          );
+        } else {
+          counts[sid] = Math.max(rootCount, subCount);
+        }
+      } catch {
+        counts[sid] = 0;
+      }
+    })
+  );
+
+  return counts;
+}
+
+/**
+ * Super Admin mengganti Admin Sekolah (1 sekolah = 1 Admin Sekolah aktif).
+ * Mempromosikan guru BK terpilih menjadi `ADMIN_SEKOLAH`, dan menurunkan/menonaktifkan admin lama.
+ */
+export async function replaceSchoolAdmin(params: {
+  schoolId: string;
+  newAdminUid: string;
+  oldAdminAction: 'demote' | 'deactivate';
+  actorUid?: string;
+}): Promise<void> {
+  await ensureFirebaseAuth();
+  const sid = sanitizeSchoolId(params.schoolId);
+  if (!sid || !params.newAdminUid) {
+    throw new Error('Data sekolah dan kandidat Admin baru wajib dipilih.');
+  }
+
+  const usersSnap = await getDocs(collection(db, 'users'));
+  const updates: Promise<void>[] = [];
+  let newAdminName = '';
+  let newAdminNip = '-';
+
+  usersSnap.forEach((docSnap) => {
+    const d = docSnap.data() as any;
+    const uid = docSnap.id;
+    const docSid = d.schoolId ? sanitizeSchoolId(d.schoolId) : '';
+    if (docSid !== sid) return;
+    if (isSuperAdminIdentity({ uid, email: d.email, username: d.username, role: d.role })) return;
+
+    const roleLower = String(d.role || '').toLowerCase().trim();
+    const isCurrentAdmin =
+      roleLower === 'admin_sekolah' ||
+      roleLower === 'admin' ||
+      roleLower === 'koordinator_bk';
+
+    if (uid === params.newAdminUid) {
+      newAdminName = String(d.name || d.displayName || '').trim();
+      newAdminNip = String(d.nip || '-').trim();
+      const promoPayload = {
+        role: 'ADMIN_SEKOLAH',
+        jabatan: 'Admin Sekolah & Koordinator BK',
+        isApproved: true,
+        isActive: true,
+        isBlocked: false,
+        status: 'active',
+        approvalStatus: 'approved',
+        allowedClasses: [],
+        approvedAt: serverTimestamp(),
+        approvedBy: params.actorUid || 'SUPER_ADMIN',
+        updatedAt: serverTimestamp()
+      };
+      updates.push(setDoc(doc(db, 'users', uid), promoPayload, { merge: true }));
+      updates.push(setDoc(doc(db, 'counselors', uid), promoPayload, { merge: true }).catch(() => {}));
+      updates.push(setDoc(doc(db, 'schools', sid, 'counselors', uid), promoPayload, { merge: true }).catch(() => {}));
+    } else if (isCurrentAdmin) {
+      const oldPayload =
+        params.oldAdminAction === 'deactivate'
+          ? {
+              role: 'GURU_BK',
+              jabatan: 'Guru Pembimbing BK (Dinonaktifkan)',
+              isActive: false,
+              isBlocked: true,
+              updatedAt: serverTimestamp()
+            }
+          : {
+              role: 'GURU_BK',
+              jabatan: 'Guru Pembimbing BK',
+              isActive: true,
+              isBlocked: false,
+              updatedAt: serverTimestamp()
+            };
+      updates.push(setDoc(doc(db, 'users', uid), oldPayload, { merge: true }));
+      updates.push(setDoc(doc(db, 'counselors', uid), oldPayload, { merge: true }).catch(() => {}));
+      updates.push(setDoc(doc(db, 'schools', sid, 'counselors', uid), oldPayload, { merge: true }).catch(() => {}));
+    }
+  });
+
+  if (newAdminName) {
+    updates.push(
+      setDoc(
+        doc(db, 'schools', sid),
+        { koordinatorBkName: newAdminName, koordinatorBkNip: newAdminNip, updatedAt: new Date().toISOString() },
+        { merge: true }
+      ).catch(() => {})
+    );
+  }
+
+  await Promise.all(updates);
+  window.dispatchEvent(new CustomEvent('bk_account_requests_updated'));
+  window.dispatchEvent(new CustomEvent('bk_school_config_updated'));
+}
+
+/**
+ * Super Admin mengaktifkan atau menonaktifkan akun Admin Sekolah / Guru BK.
+ */
+export async function toggleSchoolUserActive(params: {
+  uid: string;
+  schoolId: string;
+  makeActive: boolean;
+}): Promise<void> {
+  await ensureFirebaseAuth();
+  const sid = sanitizeSchoolId(params.schoolId);
+  const payload = {
+    isActive: params.makeActive,
+    isBlocked: !params.makeActive,
+    isApproved: true,
+    status: 'active',
+    approvalStatus: 'approved',
+    updatedAt: serverTimestamp()
+  };
+
+  await Promise.all([
+    setDoc(doc(db, 'users', params.uid), payload, { merge: true }),
+    setDoc(doc(db, 'counselors', params.uid), payload, { merge: true }).catch(() => {}),
+    ...(sid ? [setDoc(doc(db, 'schools', sid, 'counselors', params.uid), payload, { merge: true }).catch(() => {})] : [])
+  ]);
+
+  window.dispatchEvent(new CustomEvent('bk_account_requests_updated'));
+}
+

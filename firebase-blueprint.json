@@ -22,7 +22,7 @@
     },
     "users": {
       "title": "Pengguna / Guru BK",
-      "description": "Akun dan profil guru BK sekolah dengan persetujuan Admin",
+      "description": "Akun pengguna 3-tingkat (SUPER_ADMIN global dengan schoolId null, ADMIN_SEKOLAH, dan GURU_BK)",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
@@ -42,12 +42,12 @@
         "isActive": { "type": "boolean" },
         "isBlocked": { "type": "boolean" },
         "pendingSchoolRequestId": { "type": "string" },
-        "schoolId": { "type": "string" },
+        "schoolId": { "type": ["string", "null"] },
         "schoolName": { "type": "string" },
         "createdAt": { "type": "string" },
         "approvedAt": { "type": "string" }
       },
-      "required": ["uid", "username", "role", "status", "isApproved", "schoolId", "schoolName"]
+      "required": ["uid", "username", "role", "status", "isApproved", "schoolName"]
     },
     "school_requests": {
       "title": "Permintaan Pendaftaran Sekolah Baru",

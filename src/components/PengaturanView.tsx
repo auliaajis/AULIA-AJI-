@@ -21,7 +21,7 @@ import KabupatenLogo from './KabupatenLogo';
 import { getAutoJournalSettings, saveAutoJournalSettings, AutoJournalSettings } from '../utils/journalAutoLink';
 import { purgeDummyData } from '../utils/purgeDummyData';
 import { restoreOriginalUserData } from '../utils/multiSchoolMigration';
-import { isAdministrator } from '../utils/accessControl';
+import { isAdministrator, getRoleDisplayLabel, isSchoolAdmin } from '../utils/accessControl';
 import { isSuperAdmin } from '../utils/superAdminConfig';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { auth } from '../firebase';
@@ -134,11 +134,14 @@ export default function PengaturanView({
   onDeleteCounselor,
   onResetToFreshSchool
 }: PengaturanViewProps) {
+  const isUserSuperAdmin = isSuperAdmin(activeCounselor);
   const isUserAdmin = isAdministrator(activeCounselor);
+  const activeRoleLabel = getRoleDisplayLabel(activeCounselor);
 
   const [config, setConfig] = useState<SchoolConfig>(() => getSchoolConfig());
 
   const [activeTab, setActiveTab] = useState<'identitas' | 'walikelas' | 'tata-tertib' | 'database' | 'akses' | 'otomatisasi' | 'profil' | 'database-personal' | 'panduan'>(() => {
+    if (isUserSuperAdmin) return 'profil';
     try {
       const stored = sessionStorage.getItem('bk_settings_subtab');
       if (stored) {
@@ -151,13 +154,17 @@ export default function PengaturanView({
 
   useEffect(() => {
     const handleSwitchTab = (e: any) => {
+      if (isUserSuperAdmin) {
+        setActiveTab('profil');
+        return;
+      }
       if (e?.detail?.tab) {
         setActiveTab(e.detail.tab);
       }
     };
     window.addEventListener('bk_switch_settings_tab', handleSwitchTab);
     return () => window.removeEventListener('bk_switch_settings_tab', handleSwitchTab);
-  }, []);
+  }, [isUserSuperAdmin]);
 
   const [pendingDeleteCounselor, setPendingDeleteCounselor] = useState<Counselor | null>(null);
   const [pendingRejectUser, setPendingRejectUser] = useState<any | null>(null);
@@ -213,7 +220,7 @@ export default function PengaturanView({
   const [addUserName, setAddUserName] = useState('');
   const [addUserUsername, setAddUserUsername] = useState('');
   const [addUserPassword, setAddUserPassword] = useState('');
-  const [addUserRole, setAddUserRole] = useState<'guru_bk' | 'guru' | 'admin'>('guru_bk');
+  const [addUserRole, setAddUserRole] = useState<'GURU_BK' | 'ADMIN_SEKOLAH'>('GURU_BK');
   const [addUserJabatan, setAddUserJabatan] = useState('Guru Pembimbing BK');
   const [addUserNip, setAddUserNip] = useState('');
   const [addUserClasses, setAddUserClasses] = useState('');
@@ -328,9 +335,9 @@ export default function PengaturanView({
     all: []
   });
 
-  // Real-time Firestore onSnapshot listener for users collection (Admin only)
+  // Real-time Firestore onSnapshot listener for users collection (School Admin only; Super Admin manages globally in SuperAdminSchoolsView)
   useEffect(() => {
-    if (!isUserAdmin) {
+    if (!isUserAdmin || isUserSuperAdmin) {
       setRealtimeSchoolUsers({ pending: [], active: [], rejected: [], all: [] });
       return;
     }
@@ -352,7 +359,7 @@ export default function PengaturanView({
       unsubPending();
       unsubAll();
     };
-  }, [config.schoolId, isUserAdmin]);
+  }, [config.schoolId, isUserAdmin, isUserSuperAdmin]);
 
   const [isRefreshingPendingCloud, setIsRefreshingPendingCloud] = useState(false);
   const handleRefreshCloudPending = async () => {
@@ -540,7 +547,7 @@ export default function PengaturanView({
   const [editingCounselorId, setEditingCounselorId] = useState<string | null>(null);
   const [editCName, setEditCName] = useState('');
   const [editCNip, setEditCNip] = useState('');
-  const [editCRole, setEditCRole] = useState<'guru_bk' | 'guru' | 'admin'>('guru_bk');
+  const [editCRole, setEditCRole] = useState<'GURU_BK' | 'ADMIN_SEKOLAH'>('GURU_BK');
   const [editCJabatan, setEditCJabatan] = useState('');
   const [editCEmail, setEditCEmail] = useState('');
   const [editCClasses, setEditCClasses] = useState('');
@@ -551,7 +558,7 @@ export default function PengaturanView({
       return;
     }
     if (!isUserAdmin && editingCounselorId !== activeCounselor?.id) {
-      showToast('Akses Ditolak: Hanya Administrator BK yang berhak mengedit akun lain.', 'error');
+      showToast('Akses Ditolak: Hanya Admin Sekolah yang berhak mengedit akun lain.', 'error');
       return;
     }
 
@@ -563,13 +570,14 @@ export default function PengaturanView({
     const target = counselorsInCurrentSchoolTable.find(c => (c.uid || c.id) === editingCounselorId);
     if (target) {
       const uid = target.uid || target.id;
-      const nextRole = isUserAdmin ? editCRole : (target.role || 'guru');
+      const nextRole = isUserAdmin ? editCRole : (target.role || 'GURU_BK');
+      const isNextSchoolAdmin = nextRole === 'ADMIN_SEKOLAH';
       try {
         await updateUserDocInFirestore(uid, {
           name: editCName.trim(),
           nip: editCNip.trim() || '-',
           role: nextRole,
-          jabatan: editCJabatan.trim() || (nextRole === 'admin' ? 'Koordinator BK & Administrator' : 'Guru Pembimbing BK'),
+          jabatan: editCJabatan.trim() || (isNextSchoolAdmin ? 'Admin Sekolah / Koordinator BK' : 'Guru Pembimbing BK'),
           email: editCEmail.trim() || target.email,
           allowedClasses: parsedClasses
         });
@@ -579,7 +587,7 @@ export default function PengaturanView({
             name: editCName.trim(),
             nip: editCNip.trim() || '-',
             role: nextRole,
-            jabatan: editCJabatan.trim() || (nextRole === 'admin' ? 'Koordinator BK & Administrator' : 'Guru Pembimbing BK'),
+            jabatan: editCJabatan.trim() || (isNextSchoolAdmin ? 'Admin Sekolah / Koordinator BK' : 'Guru Pembimbing BK'),
             email: editCEmail.trim() || target.email,
             allowedClasses: parsedClasses
           });
@@ -594,7 +602,7 @@ export default function PengaturanView({
 
   const handleToggleUserRole = async (c: Counselor) => {
     if (!isUserAdmin) {
-      showToast('Akses Ditolak: Hanya Administrator BK yang dapat mengubah role.', 'error');
+      showToast('Akses Ditolak: Hanya Admin Sekolah yang dapat mengubah role.', 'error');
       return;
     }
     const curSchoolId = config.schoolId ? sanitizeSchoolId(config.schoolId) : getActiveSchoolId();
@@ -608,13 +616,16 @@ export default function PengaturanView({
       showToast('Anda tidak dapat menurunkan role akun Anda sendiri.', 'error');
       return;
     }
-    const nextRole = c.role === 'admin' ? 'guru_bk' : 'admin';
+    const nextRole = isSchoolAdmin(c) ? 'GURU_BK' : 'ADMIN_SEKOLAH';
     try {
-      await updateUserDocInFirestore(uid, { role: nextRole });
+      await updateUserDocInFirestore(uid, {
+        role: nextRole,
+        jabatan: nextRole === 'ADMIN_SEKOLAH' ? 'Admin Sekolah / Koordinator BK' : 'Guru Pembimbing BK'
+      });
       if (onUpdateCounselor) {
         onUpdateCounselor({ ...c, role: nextRole });
       }
-      showToast(`Role "${c.name}" diubah menjadi ${nextRole === 'admin' ? 'Admin' : 'Guru BK'}.`, 'success');
+      showToast(`Role "${c.name}" diubah menjadi ${nextRole === 'ADMIN_SEKOLAH' ? 'ADMIN SEKOLAH' : 'GURU BK'}.`, 'success');
     } catch (err: any) {
       showToast('Gagal mengubah role: ' + (err?.message || err), 'error');
     }
@@ -1313,29 +1324,21 @@ export default function PengaturanView({
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto animate-in fade-in duration-300" id="pengaturan-view-container">
-      <div>
-        <h2 className="text-2xl font-extrabold text-[#0b1c30]">Pengaturan Sistem &amp; Wali Kelas</h2>
-        <p className="text-sm text-[#3d4947]/70 font-semibold mt-0.5">
-          Atur identitas sekolah, unggah logo kop surat, serta kelola nama dan alamat email Wali Kelas untuk otomatisasi notifikasi pelanggaran.
-        </p>
-        <div className="mt-2.5 px-3.5 py-2 rounded-xl bg-[#e6f4f1] border border-[#00685f]/25 text-xs font-semibold text-[#005049] flex items-center gap-2">
-          <Sparkles className="w-4 h-4 text-[#00685f] shrink-0" />
-          <span>
-            Setelah memperbarui identitas atau data di Preview, pastikan klik tombol <strong>Publish</strong> di AI Studio agar Situs Asli ikut diperbarui.
-          </span>
+      {!isUserSuperAdmin && (
+        <div>
+          <h2 className="text-2xl font-extrabold text-[#0b1c30]">Pengaturan Sistem &amp; Wali Kelas</h2>
+          <p className="text-sm text-[#3d4947]/70 font-semibold mt-0.5">
+            Atur identitas sekolah, unggah logo kop surat, serta kelola nama dan alamat email Wali Kelas untuk otomatisasi notifikasi pelanggaran.
+          </p>
         </div>
-      </div>
+      )}
 
       {/* Top Banner Alert for Admin: Pending Account Requests from Any School / Platform */}
-      {isUserAdmin && allPendingCounselors.length > 0 && activeTab !== 'akses' && (
+      {!isUserSuperAdmin && isUserAdmin && allPendingCounselors.length > 0 && activeTab !== 'akses' && (
         <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 animate-in fade-in slide-in-from-top-2 duration-300">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shadow-2xs relative shrink-0">
               <UserCheck className="w-5 h-5" />
-              <span className="absolute -top-1 -right-1 flex h-3 w-3">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
-              </span>
             </div>
             <div>
               <div className="flex items-center gap-2">
@@ -1362,7 +1365,8 @@ export default function PengaturanView({
         </div>
       )}
 
-      {/* Tab Switcher - All Users Have Full Freedom to Configure School & Features */}
+      {/* Tab Switcher */}
+      {!isUserSuperAdmin && (
       <div className="flex border-b border-gray-200 gap-2 overflow-x-auto pb-0.5" id="tabs-container">
         {/* Profil Tab */}
         <button
@@ -1378,7 +1382,7 @@ export default function PengaturanView({
           <span>Profil & Akun Saya</span>
         </button>
 
-        {/* Identitas & Logo Kop Dinas - Available to all users */}
+        {/* Identitas & Logo Kop Dinas */}
         <button
           type="button"
           onClick={() => setActiveTab('identitas')}
@@ -1392,7 +1396,7 @@ export default function PengaturanView({
           <span>Identitas & Logo Kop Dinas</span>
         </button>
 
-        {/* Wali Kelas & Email - Available to all users */}
+        {/* Wali Kelas & Email */}
         <button
           type="button"
           onClick={() => setActiveTab('walikelas')}
@@ -1406,7 +1410,7 @@ export default function PengaturanView({
           <span>Wali Kelas & Email ({waliKelasList.length})</span>
         </button>
 
-        {/* Standar & Bobot Pelanggaran - Tata Tertib Fleksibel Sekolah */}
+        {/* Standar & Bobot Pelanggaran */}
         <button
           type="button"
           onClick={() => setActiveTab('tata-tertib')}
@@ -1420,7 +1424,7 @@ export default function PengaturanView({
           <span>Bobot & Tata Tertib Pelanggaran</span>
         </button>
 
-        {/* Database & Cadangan - Available to all users */}
+        {/* Database & Cadangan */}
         <button
           type="button"
           onClick={() => setActiveTab('database')}
@@ -1475,39 +1479,39 @@ export default function PengaturanView({
           <ShieldCheck className="w-4 h-4 text-purple-600" />
           <span>Hak Akses & Pengguna ({allCounselors.length})</span>
           {allPendingCounselors.length > 0 && (
-            <span className="px-2 py-0.5 bg-amber-500 text-white text-[10px] font-black rounded-full shadow-2xs animate-pulse">
+            <span className="px-2 py-0.5 bg-amber-500 text-white text-[10px] font-black rounded-full shadow-2xs">
               {allPendingCounselors.length} ACC
             </span>
           )}
         </button>
       </div>
+      )}
 
-      {/* TAB: Profil Saya (Available to all users) */}
-      {activeTab === 'profil' && (
+      {/* TAB: Profil Saya */}
+      {(isUserSuperAdmin || activeTab === 'profil') && (
         <div className="space-y-6 animate-in fade-in duration-200">
           <div className="bg-white rounded-2xl p-6 border border-[#bcc9c6]/30 shadow-sm space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-gray-100">
               <div>
                 <h3 className="font-extrabold text-base text-[#0b1c30] flex items-center gap-2">
                   <User className="w-5 h-5 text-[#00685f]" />
-                  <span>Profil & Kredensial Akun Saya</span>
+                  <span>{isUserSuperAdmin ? 'Profil Super Admin Global' : 'Profil & Kredensial Akun Saya'}</span>
                 </h3>
                 <p className="text-xs text-[#3d4947] mt-0.5">
-                  Kelola data pribadi, kontak, dan perbarui kata sandi akun Anda untuk masuk ke sistem BK.
+                  Kelola data pribadi, kontak, dan perbarui kata sandi akun Anda.
                 </p>
               </div>
 
-              {isUserAdmin ? (
-                <span className="inline-flex items-center gap-1.5 text-[10px] font-black bg-purple-100 text-purple-800 px-3 py-1 rounded-full uppercase border border-purple-200">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  <span>Administrator (Akses Penuh)</span>
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 text-[10px] font-black bg-teal-100 text-teal-800 px-3 py-1 rounded-full uppercase border border-teal-200">
-                  <UserCheck className="w-3.5 h-3.5" />
-                  <span>Guru Pembimbing Kelas</span>
-                </span>
-              )}
+              <span className={`inline-flex items-center gap-1.5 text-[10px] font-black px-3 py-1 rounded-full uppercase border ${
+                isUserSuperAdmin
+                  ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                  : isUserAdmin
+                  ? 'bg-purple-100 text-purple-800 border-purple-200'
+                  : 'bg-teal-100 text-teal-800 border-teal-200'
+              }`}>
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>{activeRoleLabel}</span>
+              </span>
             </div>
 
             {profileSaved && (
@@ -1533,9 +1537,15 @@ export default function PengaturanView({
                   <p className="text-[11px] text-gray-500 font-medium">NIP: {profileNip || '-'}</p>
                 </div>
                 <div className="bg-white p-3 rounded-xl border border-gray-200 shrink-0 text-right min-w-[160px]">
-                  <p className="text-[10px] font-black uppercase tracking-wider text-gray-400">Hak Akses Kelas</p>
+                  <p className="text-[10px] font-black uppercase tracking-wider text-gray-400">
+                    {isUserSuperAdmin ? 'Cakupan Akses' : 'Hak Akses Kelas'}
+                  </p>
                   <p className="text-xs font-bold text-[#00685f] mt-0.5">
-                    {isUserAdmin ? 'Semua Kelas (7, 8, 9)' : (activeCounselor?.allowedClasses.join(', ') || 'Semua Kelas')}
+                    {isUserSuperAdmin
+                      ? 'Global (Semua Sekolah)'
+                      : isUserAdmin
+                      ? 'Semua Kelas (7, 8, 9)'
+                      : (activeCounselor?.allowedClasses.join(', ') || 'Semua Kelas')}
                   </p>
                 </div>
               </div>
@@ -1647,7 +1657,8 @@ export default function PengaturanView({
                   </p>
                 </div>
 
-                {/* Pengaturan Pilihan Kelas & Filter Database */}
+                {/* Pengaturan Pilihan Kelas & Filter Database (Disembunyikan untuk SUPER_ADMIN) */}
+                {!isUserSuperAdmin && (
                 <div className="md:col-span-2 pt-4 border-t border-gray-100 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -1871,6 +1882,7 @@ export default function PengaturanView({
                     </div>
                   )}
                 </div>
+                )}
               </div>
 
               <div className="flex justify-end gap-2 pt-4 border-t border-gray-100">
@@ -1888,7 +1900,7 @@ export default function PengaturanView({
       )}
 
       {/* TAB: Personal Data Backup (For Non-Admin) */}
-      {activeTab === 'database-personal' && !isUserAdmin && (
+      {!isUserSuperAdmin && activeTab === 'database-personal' && !isUserAdmin && (
         <div className="space-y-6 animate-in fade-in duration-200">
           <div className="bg-white rounded-2xl p-6 border border-[#bcc9c6]/30 shadow-sm space-y-6">
             <div className="pb-3 border-b border-gray-100">
@@ -1956,8 +1968,8 @@ export default function PengaturanView({
         </div>
       )}
 
-      {/* Tab: Identitas & Logo Kop Dinas - Available to all users */}
-      {activeTab === 'identitas' && (
+      {/* Tab: Identitas & Logo Kop Dinas */}
+      {!isUserSuperAdmin && activeTab === 'identitas' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-in fade-in duration-200">
           {/* Left Side: Logo Preview & Upload Section (4 Cols) */}
           <div className="lg:col-span-5 space-y-6">
@@ -2624,8 +2636,8 @@ export default function PengaturanView({
         </div>
       )}
 
-      {/* Tab: Wali Kelas & Notifikasi Email - Available to all users */}
-      {activeTab === 'walikelas' && (
+      {/* Tab: Wali Kelas & Notifikasi Email */}
+      {!isUserSuperAdmin && activeTab === 'walikelas' && (
         <div className="space-y-6 animate-in fade-in duration-200" id="walikelas-tab-container">
           {/* Email Notification Settings Banner/Card */}
           <div className="bg-white rounded-2xl p-6 border border-[#bcc9c6]/30 shadow-sm grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
@@ -2900,7 +2912,7 @@ export default function PengaturanView({
       )}
 
       {/* Tab: Standar Tata Tertib & Bobot Pelanggaran Fleksibel */}
-      {activeTab === 'tata-tertib' && (
+      {!isUserSuperAdmin && activeTab === 'tata-tertib' && (
         <div className="space-y-6 animate-in fade-in duration-200">
           {/* Header Banner Penyesuaian Panduan BK Terbaru */}
           <div className="bg-gradient-to-r from-teal-950 via-[#00685f] to-[#004e47] rounded-2xl p-5 text-white shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4 border border-teal-700/60">
@@ -2941,8 +2953,8 @@ export default function PengaturanView({
         </div>
       )}
 
-      {/* Tab: Multi-Akun & Manajemen Database - Available to all users */}
-      {activeTab === 'database' && (
+      {/* Tab: Multi-Akun & Manajemen Database */}
+      {!isUserSuperAdmin && activeTab === 'database' && (
         <div className="space-y-6 animate-in fade-in duration-200">
           {/* Card Penjelasan Utama */}
           <div className="bg-white rounded-2xl p-6 border border-[#bcc9c6]/30 shadow-sm space-y-6">
@@ -3368,8 +3380,8 @@ export default function PengaturanView({
         </div>
       )}
 
-      {/* Tab: Hak Akses & Pengguna - Persetujuan Admin melalui Firebase Auth & Firestore users/{uid} */}
-      {activeTab === 'akses' && (
+      {/* Tab: Hak Akses & Pengguna */}
+      {!isUserSuperAdmin && activeTab === 'akses' && (
         <div className="space-y-6 animate-in fade-in duration-200">
           {!isUserAdmin && (
             <div className="p-4 bg-teal-50 border border-teal-200 rounded-2xl flex items-start gap-3 shadow-2xs">
@@ -3441,13 +3453,12 @@ export default function PengaturanView({
                   <label className="text-[11px] font-bold text-gray-700 uppercase tracking-wider block">Role Akses Sistem</label>
                   <select
                     value={editCRole}
-                    onChange={(e) => setEditCRole(e.target.value as 'guru_bk' | 'guru' | 'admin')}
+                    onChange={(e) => setEditCRole(e.target.value as 'GURU_BK' | 'ADMIN_SEKOLAH')}
                     disabled={!isUserAdmin || editingCounselorId === activeCounselor?.id}
                     className="w-full text-xs p-2.5 border border-gray-300 rounded-xl bg-white disabled:opacity-60"
                   >
-                    <option value="guru_bk">Guru Pembimbing BK (guru_bk)</option>
-                    <option value="guru">Guru Pembimbing BK (guru)</option>
-                    <option value="admin">Koordinator / Administrator BK (admin)</option>
+                    <option value="GURU_BK">GURU BK</option>
+                    <option value="ADMIN_SEKOLAH">ADMIN SEKOLAH</option>
                   </select>
                 </div>
                 <div className="space-y-1">
@@ -3689,11 +3700,11 @@ export default function PengaturanView({
                                     Aktif
                                   </span>
                                   <span className={`px-2 py-0.5 text-[9px] font-bold rounded-md border uppercase ${
-                                    u.role === 'admin'
+                                    isSchoolAdmin(u)
                                       ? 'bg-purple-50 text-purple-800 border-purple-200'
                                       : 'bg-teal-50 text-teal-800 border-teal-200'
                                   }`}>
-                                    {u.role === 'admin' ? 'Admin' : 'Guru'}
+                                    {isSchoolAdmin(u) ? 'ADMIN SEKOLAH' : 'GURU BK'}
                                   </span>
                                 </div>
                                 <p className="text-[11px] text-gray-500 font-mono truncate">
@@ -3726,13 +3737,13 @@ export default function PengaturanView({
                                       uid,
                                       name: u.name || u.displayName || 'Guru BK',
                                       nip: u.nip || '-',
-                                      role: u.role || 'guru',
+                                      role: u.role || 'GURU_BK',
                                       avatar: u.avatar || '',
                                       allowedClasses: Array.isArray(u.allowedClasses) ? u.allowedClasses : []
                                     })}
                                     className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[10px] font-bold cursor-pointer"
                                   >
-                                    {u.role === 'admin' ? 'Jadikan Guru' : 'Jadikan Admin'}
+                                    {isSchoolAdmin(u) ? 'Jadikan GURU BK' : 'Jadikan ADMIN SEKOLAH'}
                                   </button>
                                   <button
                                     type="button"
@@ -3833,7 +3844,7 @@ export default function PengaturanView({
                       setAddUserName('');
                       setAddUserUsername('');
                       setAddUserPassword('');
-                      setAddUserRole('guru_bk');
+                      setAddUserRole('GURU_BK');
                       setAddUserJabatan('Guru Pembimbing BK');
                       setAddUserNip('');
                       setAddUserClasses('');
@@ -3877,7 +3888,7 @@ export default function PengaturanView({
                     const isGlobalScope = cClasses.length === 0;
                     const isPending = c.approvalStatus === 'pending' || c.status === 'pending';
                     const isRejected = c.approvalStatus === 'rejected' || c.status === 'rejected';
-                    const isRoleAdmin = c.role === 'admin' || c.role === 'koordinator_bk';
+                    const isRoleAdmin = isSchoolAdmin(c);
 
                     return (
                       <tr
@@ -3923,7 +3934,7 @@ export default function PengaturanView({
                               ? 'bg-purple-50 text-purple-700 border-purple-200'
                               : 'bg-slate-100 text-slate-700 border-slate-200'
                           }`}>
-                            {isRoleAdmin ? 'Admin' : 'Guru BK'}
+                            {isRoleAdmin ? 'ADMIN SEKOLAH' : 'GURU BK'}
                           </span>
                         </td>
                         <td className="py-3.5 px-5">
@@ -3996,7 +4007,7 @@ export default function PengaturanView({
                                   setEditingCounselorId(uid);
                                   setEditCName(c.name);
                                   setEditCNip(c.nip || '-');
-                                  setEditCRole(isRoleAdmin ? 'admin' : 'guru_bk');
+                                  setEditCRole(isRoleAdmin ? 'ADMIN_SEKOLAH' : 'GURU_BK');
                                   setEditCJabatan(c.jabatan || 'Guru Pembimbing BK');
                                   setEditCEmail(c.email || '');
                                   setEditCClasses(cClasses.join(', '));
@@ -4053,7 +4064,7 @@ export default function PengaturanView({
         </div>
       )}
 
-      {activeTab === 'otomatisasi' && (
+      {!isUserSuperAdmin && activeTab === 'otomatisasi' && (
         <div className="space-y-6 animate-in fade-in duration-200">
           <div className="bg-white rounded-2xl p-6 border border-[#bcc9c6]/30 shadow-sm space-y-6">
             <div className="flex items-center justify-between pb-3 border-b border-gray-100 flex-wrap gap-2">
@@ -4247,7 +4258,7 @@ export default function PengaturanView({
       )}
 
       {/* TAB: Buku Panduan & Dokumentasi Fitur Aplikasi (PDF) */}
-      {activeTab === 'panduan' && (
+      {!isUserSuperAdmin && activeTab === 'panduan' && (
         <div className="space-y-6 animate-in fade-in duration-200">
           {/* Hero Banner */}
           <div className="bg-gradient-to-br from-[#00685f] to-[#004e47] rounded-3xl p-6 sm:p-8 text-white relative overflow-hidden shadow-lg border border-[#00685f]/30">
@@ -4599,7 +4610,7 @@ export default function PengaturanView({
                     username: cleanUsername,
                     password: addUserPassword,
                     nip: addUserNip.trim() || '-',
-                    jabatan: addUserJabatan.trim() || (addUserRole === 'admin' ? 'Koordinator BK & Administrator' : 'Guru Pembimbing BK'),
+                    jabatan: addUserJabatan.trim() || (addUserRole === 'ADMIN_SEKOLAH' ? 'Admin Sekolah / Koordinator BK' : 'Guru Pembimbing BK'),
                     allowedClasses: parsedClasses,
                     schoolId: curSchoolId,
                     schoolName: config.schoolName || 'Sekolah Terdaftar',
@@ -4660,11 +4671,11 @@ export default function PengaturanView({
                   <label className="text-[11px] font-bold text-gray-700 block">Role</label>
                   <select
                     value={addUserRole}
-                    onChange={(e) => setAddUserRole(e.target.value as 'guru_bk' | 'guru' | 'admin')}
+                    onChange={(e) => setAddUserRole(e.target.value as 'GURU_BK' | 'ADMIN_SEKOLAH')}
                     className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl"
                   >
-                    <option value="guru_bk">Guru BK</option>
-                    <option value="admin">Admin / Koordinator BK</option>
+                    <option value="GURU_BK">GURU BK</option>
+                    <option value="ADMIN_SEKOLAH">ADMIN SEKOLAH</option>
                   </select>
                 </div>
                 <div className="space-y-1">

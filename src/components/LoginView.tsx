@@ -39,6 +39,7 @@ import {
   getUserDocFromFirestore,
   setAuthRegistrationInProgress,
   ensureFirebaseAuth,
+  ensureDefaultSuperAdminDoc,
   UserAccountDoc
 } from '../utils/firestoreSync';
 import { normalizeUsername, usernameToSyntheticEmail } from '../utils/passwordAuth';
@@ -49,6 +50,7 @@ import {
   sanitizeSchoolId,
   SchoolConfig
 } from '../utils/schoolConfig';
+import { isSuperAdminIdentity, SUPER_ADMIN_EMAILS } from '../utils/superAdminConfig';
 import { showToast } from '../utils/toast';
 
 interface LoginViewProps {
@@ -93,17 +95,54 @@ function mapFirebaseAuthError(err: any): string {
 }
 
 function buildCounselorFromUserDoc(uid: string, userDoc: UserAccountDoc, fallbackEmail?: string | null, fallbackName?: string | null): Counselor {
+  const isSa = isSuperAdminIdentity({
+    uid,
+    email: userDoc.email || fallbackEmail || undefined,
+    authEmail: userDoc.authEmail,
+    username: userDoc.username,
+    role: userDoc.role
+  });
+
+  if (isSa) {
+    return {
+      id: uid,
+      uid,
+      name: userDoc.name || userDoc.displayName || fallbackName || 'Super Admin SIKAP-BK',
+      role: 'SUPER_ADMIN',
+      jabatan: 'Super Admin Global Aplikasi',
+      nip: userDoc.nip || '-',
+      avatar: userDoc.avatar || '',
+      allowedClasses: [],
+      email: userDoc.email || fallbackEmail || SUPER_ADMIN_EMAILS[0],
+      phone: userDoc.phone || '',
+      username: userDoc.username || 'auliasasongko12',
+      isApproved: true,
+      isActive: true,
+      status: 'active',
+      approvalStatus: 'approved',
+      isBlocked: false,
+      schoolId: null,
+      schoolNpsn: '',
+      schoolName: 'Global Platform (Super Admin)'
+    };
+  }
+
   const cleanNpsn = userDoc.schoolNpsn ? String(userDoc.schoolNpsn).replace(/[^0-9a-zA-Z]/g, '') : '';
   const resolvedSchoolId =
     (userDoc.schoolId ? sanitizeSchoolId(userDoc.schoolId) : '') ||
     (cleanNpsn ? sanitizeSchoolId(cleanNpsn) : 'sch_20320123');
+  const rawRole = String(userDoc.role || 'GURU_BK').trim();
+  const isAdmin =
+    rawRole.toLowerCase() === 'admin_sekolah' ||
+    rawRole.toLowerCase() === 'admin' ||
+    rawRole.toLowerCase() === 'koordinator_bk';
 
   return {
     id: uid,
     uid,
     name: userDoc.name || userDoc.displayName || fallbackName || 'Guru Pembimbing BK',
-    role: userDoc.role || 'guru',
-    jabatan: userDoc.jabatan || (userDoc.role === 'admin' ? 'Koordinator BK & Administrator Sekolah' : 'Guru Pembimbing BK'),
+    role: rawRole || 'GURU_BK',
+    jabatan: userDoc.jabatan || (isAdmin ? 'Admin Sekolah & Koordinator BK' : 'Guru Pembimbing BK'),
     nip: userDoc.nip || '-',
     avatar: userDoc.avatar || '',
     allowedClasses: Array.isArray(userDoc.allowedClasses) ? userDoc.allowedClasses : [],
@@ -111,6 +150,7 @@ function buildCounselorFromUserDoc(uid: string, userDoc: UserAccountDoc, fallbac
     phone: userDoc.phone || '',
     username: userDoc.username || (userDoc.email ? userDoc.email.split('@')[0] : ''),
     isApproved: userDoc.isApproved === true,
+    isActive: userDoc.isActive !== false,
     status: userDoc.status || 'active',
     approvalStatus: userDoc.approvalStatus || 'approved',
     isBlocked: userDoc.isBlocked === true,
@@ -231,10 +271,23 @@ export default function LoginView({
 
   const proceedWithUserDoc = (uid: string, userDoc: UserAccountDoc, userEmail?: string | null, displayName?: string | null) => {
     const counselor = buildCounselorFromUserDoc(uid, userDoc, userEmail, displayName);
-    const targetCfg = getSchoolConfig(counselor.schoolId);
+    if (isSuperAdminIdentity(counselor) || counselor.role === 'SUPER_ADMIN') {
+      // SUPER_ADMIN bersifat global lintas sekolah (schoolId: null) — jangan paksa pilih atau ubah workspace sekolah
+      onLoginSuccess({
+        ...counselor,
+        role: 'SUPER_ADMIN',
+        schoolId: null,
+        schoolName: 'Global Platform (Super Admin)',
+        schoolNpsn: ''
+      });
+      return;
+    }
+
+    const sid = counselor.schoolId || 'sch_20320123';
+    const targetCfg = getSchoolConfig(sid);
     switchSchoolWorkspace({
       ...targetCfg,
-      schoolId: counselor.schoolId,
+      schoolId: sid,
       schoolName: counselor.schoolName || targetCfg.schoolName,
       npsn: counselor.schoolNpsn || targetCfg.npsn
     });
@@ -242,11 +295,23 @@ export default function LoginView({
   };
 
   const verifyUserDocAndProceed = async (uid: string, userEmail?: string | null, displayName?: string | null) => {
+    const isHardcodedSuperAdmin = isSuperAdminIdentity({ uid, email: userEmail || undefined });
     const userDoc = await getUserDocFromFirestore(uid);
+
+    if (isHardcodedSuperAdmin) {
+      const saDoc = await ensureDefaultSuperAdminDoc(
+        uid,
+        userEmail || userDoc?.email,
+        displayName || userDoc?.name,
+        userDoc?.username
+      );
+      proceedWithUserDoc(uid, saDoc, userEmail, displayName);
+      return;
+    }
 
     if (!userDoc) {
       await signOut(auth).catch(() => {});
-      setError('Akun kamu masih menunggu persetujuan Admin. Hubungi Koordinator BK.');
+      setError('Akun kamu masih menunggu persetujuan Admin Sekolah. Hubungi Koordinator BK.');
       return;
     }
 
@@ -275,7 +340,7 @@ export default function LoginView({
       await signOut(auth).catch(() => {});
       setError(
         userDoc.pendingSchoolRequestId
-          ? 'Pendaftaran sekolah Anda sedang menunggu verifikasi Admin Utama. Anda akan bisa login setelah disetujui.'
+          ? 'Menunggu persetujuan Super Admin. Sekolah Anda akan aktif setelah disetujui.'
           : 'Akun kamu masih menunggu persetujuan Admin Sekolah. Hubungi Koordinator BK.'
       );
       return;
@@ -335,10 +400,12 @@ export default function LoginView({
 
       // 2. Fallback: coba Firebase Auth langsung jika akun terdaftar lewat Firebase Email/Password tanpa hash lokal
       const matchedDoc = firestoreCheck.userDoc || (await findUserAccountByUsernameOrEmail(cleanInput, preferredSchoolId));
+      const isSuperAdminAttempt = isSuperAdminIdentity({ email: cleanInput, username: cleanInput });
       const candidateEmails = Array.from(
         new Set(
           [
             cleanInput.includes('@') ? cleanInput : '',
+            isSuperAdminAttempt ? SUPER_ADMIN_EMAILS[0] : '',
             matchedDoc?.authEmail || '',
             matchedDoc?.email || '',
             !cleanInput.includes('@') ? usernameToSyntheticEmail(cleanInput) : ''
@@ -365,7 +432,7 @@ export default function LoginView({
         } else if (lastAuthErr && lastAuthErr?.code !== 'auth/operation-not-allowed' && lastAuthErr?.code !== 'auth/user-not-found') {
           setError(mapFirebaseAuthError(lastAuthErr).replace('Email atau kata sandi salah', 'Username atau kata sandi salah'));
         } else {
-          setError('Username atau kata sandi salah. Jika belum memiliki akun, silakan klik "Daftar Guru BK".');
+          setError('Username atau kata sandi salah. Jika belum memiliki akun, silakan klik "Daftar Guru / Sekolah Baru".');
         }
       }
     } catch (err: any) {
@@ -390,6 +457,13 @@ export default function LoginView({
       const result = await signInWithPopup(auth, googleProvider);
       const fbUser = result.user;
 
+      // Cek SUPER_ADMIN terlebih dahulu sebelum membuat akun guru pending
+      if (isSuperAdminIdentity({ uid: fbUser.uid, email: fbUser.email || undefined })) {
+        const saDoc = await ensureDefaultSuperAdminDoc(fbUser.uid, fbUser.email, fbUser.displayName);
+        proceedWithUserDoc(fbUser.uid, saDoc, fbUser.email, fbUser.displayName);
+        return;
+      }
+
       const existingDoc = await getUserDocFromFirestore(fbUser.uid);
       if (!existingDoc) {
         const targetSchoolId = sanitizeSchoolId(currentSchool.schoolId || currentSchool.npsn || 'sch_20320123');
@@ -398,7 +472,7 @@ export default function LoginView({
           name: fbUser.displayName || fbUser.email?.split('@')[0] || 'Guru BK',
           email: fbUser.email || '',
           jabatan: 'Guru Pembimbing BK',
-          role: 'guru_bk',
+          role: 'GURU_BK',
           allowedClasses: [],
           schoolId: targetSchoolId,
           schoolName: currentSchool.schoolName || 'SMP N 2 Susukan',
@@ -443,6 +517,11 @@ export default function LoginView({
       return;
     }
 
+    if (isSuperAdminIdentity({ username: cleanUsername, email: cleanEmail })) {
+      showToast('Akun Super Admin hanya dapat diatur melalui konfigurasi sistem.', 'error');
+      return;
+    }
+
     setIsSubmittingReg(true);
     setAuthRegistrationInProgress(true);
     try {
@@ -481,7 +560,7 @@ export default function LoginView({
           principalName: newPrincipalNameInput.trim(),
           requesterName: cleanName,
           requesterNip: regNip.trim(),
-          requesterJabatan: regJabatan.trim() || 'Koordinator BK & Administrator Sekolah',
+          requesterJabatan: regJabatan.trim() || 'Admin Sekolah & Koordinator BK',
           username: cleanUsername,
           email: cleanEmail,
           authEmail: authEmailForFirebase,
@@ -495,7 +574,7 @@ export default function LoginView({
           await signOut(auth).catch(() => {});
         }
         setSuccessNotice(
-          'Pendaftaran sekolah Anda sedang menunggu verifikasi Admin Utama. Anda akan bisa login setelah disetujui.'
+          'Menunggu persetujuan Super Admin. Pengajuan sekolah baru Anda telah dikirim dan akan aktif setelah disetujui.'
         );
         return;
       }
@@ -911,7 +990,7 @@ export default function LoginView({
                   </h3>
                   <p className="text-[10px] text-gray-500">
                     {regMode === 'new_school'
-                      ? 'Wajib diverifikasi Admin Utama sebelum sekolah aktif & bisa login'
+                      ? 'Menunggu persetujuan Super Admin sebelum sekolah aktif & bisa login'
                       : 'Akun menunggu persetujuan Admin Sekolah sebelum dapat login'}
                   </p>
                 </div>
@@ -931,7 +1010,7 @@ export default function LoginView({
                 type="button"
                 onClick={() => {
                   setRegMode('existing');
-                  if (regJabatan === 'Koordinator BK & Administrator Sekolah') {
+                  if (regJabatan === 'Koordinator BK & Administrator Sekolah' || regJabatan === 'Admin Sekolah & Koordinator BK') {
                     setRegJabatan('Guru Pembimbing BK');
                   }
                 }}
@@ -947,7 +1026,7 @@ export default function LoginView({
                 type="button"
                 onClick={() => {
                   setRegMode('new_school');
-                  setRegJabatan('Koordinator BK & Administrator Sekolah');
+                  setRegJabatan('Admin Sekolah & Koordinator BK');
                 }}
                 className={`py-2 px-2.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
                   regMode === 'new_school'
@@ -990,11 +1069,14 @@ export default function LoginView({
                     <span>Nama: <strong className="text-[#00685f]">{regSchoolName}</strong></span>
                     <span>NPSN: <strong className="font-mono text-gray-700">{regSchoolNpsn || '-'}</strong></span>
                   </div>
+                  <p className="text-[10px] text-amber-800 font-semibold pt-1">
+                    Pendaftar guru baru akan berstatus menunggu persetujuan Admin Sekolah terkait.
+                  </p>
                 </div>
               ) : (
                 <div className="space-y-2.5 p-3 bg-amber-50/60 rounded-xl border border-amber-200/80">
                   <p className="text-[11px] text-amber-900 font-semibold leading-snug">
-                    Pengajuan sekolah baru akan diperiksa terlebih dahulu oleh Admin Utama sebelum sekolah dan akun Admin Anda diaktifkan.
+                    Menunggu persetujuan Super Admin: sekolah dan akun Admin Sekolah baru hanya aktif setelah disetujui oleh Super Admin.
                   </p>
                   <div className="space-y-1">
                     <label className="text-[11px] font-bold text-gray-700 block">

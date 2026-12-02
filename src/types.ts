@@ -443,7 +443,7 @@ export interface Counselor {
   approvedBy?: string;
   rejectionReason?: string;
   pendingSchoolRequestId?: string;
-  schoolId?: string;
+  schoolId?: string | null;
   schoolNpsn?: string;
   schoolName?: string;
 }
@@ -457,7 +457,7 @@ export interface SchoolRequestDoc {
   schoolAddress?: string;
   principalName?: string;
   principalNip?: string;
-  status: 'pending_school' | 'approved' | 'rejected';
+  status: 'pending_school' | 'pending' | 'approved' | 'rejected';
   requesterUid: string;
   requesterName: string;
   requesterNip?: string;

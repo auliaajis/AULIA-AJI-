@@ -1,16 +1,25 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isApprovedNonPendingUser() {
+    function isCallerSuperAdmin() {
       return request.auth != null && (
-        !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
-        (
-          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status != 'pending'
-          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.approvalStatus != 'pending'
-          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status != 'rejected'
-          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isApproved == true
-          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isActive != false
-          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isBlocked != true
+        request.auth.uid in ['xfLJhStzschLVQlldshy6Y6tCtF3', 'uid-akun-utama', 'usr_auliasasongko12']
+        || ('email' in request.auth.token && request.auth.token.email == 'auliasasongko12@guru.smp.belajar.id')
+      );
+    }
+
+    function isApprovedNonPendingUser() {
+      return isCallerSuperAdmin() || (
+        request.auth != null && (
+          !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+          (
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status != 'pending'
+            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.approvalStatus != 'pending'
+            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status != 'rejected'
+            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isApproved == true
+            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isActive != false
+            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isBlocked != true
+          )
         )
       );
     }
@@ -23,7 +32,7 @@ service cloud.firestore {
 
     function isValidSchoolRequestCreate(data) {
       return request.auth != null
-        && data.status == 'pending_school'
+        && data.status in ['pending', 'pending_school']
         && data.schoolName is string
         && data.schoolName.size() > 0
         && data.schoolName.size() <= 160
@@ -52,17 +61,29 @@ service cloud.firestore {
     }
 
     function isValidUserCreate(data) {
-      return data.name is string
+      return request.auth != null
+        && data.name is string
         && data.name.size() > 0
         && data.name.size() <= 160
         && data.username is string
         && data.username.size() > 0
         && data.username.size() <= 100
-        && data.role in ['guru', 'guru_bk', 'admin', 'koordinator_bk', 'SUPER_ADMIN']
-        && (!('password' in data))
-        && data.schoolId is string
-        && data.schoolId.size() > 0
-        && data.schoolId.size() <= 64;
+        && !('password' in data)
+        && (
+          (
+            data.role == 'SUPER_ADMIN'
+            && (isCallerSuperAdmin() || (
+              data.uid in ['xfLJhStzschLVQlldshy6Y6tCtF3', 'uid-akun-utama', 'usr_auliasasongko12']
+              && data.email == 'auliasasongko12@guru.smp.belajar.id'
+            ))
+            && (!('schoolId' in data) || data.schoolId == null || data.schoolId is string)
+          ) || (
+            data.role in ['guru', 'guru_bk', 'GURU_BK', 'admin', 'koordinator_bk', 'ADMIN_SEKOLAH']
+            && data.schoolId is string
+            && data.schoolId.size() > 0
+            && data.schoolId.size() <= 64
+          )
+        );
     }
 
     // PIKET PUBLIK: boleh baca daftar guru untuk dropdown /piket
@@ -89,9 +110,9 @@ service cloud.firestore {
 
     // PENDAFTARAN SEKOLAH BARU: wajib disetujui Super Admin sebelum masuk koleksi schools aktif
     match /school_requests/{requestId} {
-      allow read: if isApprovedNonPendingUser();
+      allow read: if isCallerSuperAdmin() || isApprovedNonPendingUser();
       allow create: if isValidSchoolRequestCreate(request.resource.data);
-      allow update, delete: if isApprovedNonPendingUser();
+      allow update, delete: if isCallerSuperAdmin() || isApprovedNonPendingUser();
     }
 
     // SEKOLAH & REGISTRI: boleh baca daftar sekolah aktif untuk login & /tatib/[KODE_SEKOLAH]
@@ -115,23 +136,29 @@ service cloud.firestore {
       allow read, write: if isApprovedNonPendingUser();
     }
 
-    // AKUN PENGGUNA: dilarang plaintext password; akun pending tidak bisa mengaktifkan diri sendiri
+    // AKUN PENGGUNA: dilarang plaintext password; akun pending tidak bisa mengaktifkan/mempromosikan diri sendiri
     match /users/{userId} {
       allow read: if true;
       allow create: if isValidUserCreate(request.resource.data);
-      allow update: if isApprovedNonPendingUser()
-        && !('password' in request.resource.data)
+      allow update: if !('password' in request.resource.data)
         && (
-          request.auth.uid != userId ||
-          (
-            (!('isApproved' in request.resource.data) || request.resource.data.isApproved == resource.data.isApproved)
-            && (!('isActive' in request.resource.data) || request.resource.data.isActive == resource.data.isActive)
-            && (!('status' in request.resource.data) || request.resource.data.status == resource.data.status)
-            && (!('approvalStatus' in request.resource.data) || request.resource.data.approvalStatus == resource.data.approvalStatus)
-            && (!('role' in request.resource.data) || request.resource.data.role == resource.data.role)
+          isCallerSuperAdmin()
+          || (
+            isApprovedNonPendingUser()
+            && (!('role' in request.resource.data) || request.resource.data.role != 'SUPER_ADMIN' || resource.data.role == 'SUPER_ADMIN')
+            && (
+              request.auth.uid != userId ||
+              (
+                (!('isApproved' in request.resource.data) || request.resource.data.isApproved == resource.data.isApproved)
+                && (!('isActive' in request.resource.data) || request.resource.data.isActive == resource.data.isActive)
+                && (!('status' in request.resource.data) || request.resource.data.status == resource.data.status)
+                && (!('approvalStatus' in request.resource.data) || request.resource.data.approvalStatus == resource.data.approvalStatus)
+                && (!('role' in request.resource.data) || request.resource.data.role == resource.data.role)
+              )
+            )
           )
         );
-      allow delete: if isApprovedNonPendingUser();
+      allow delete: if isCallerSuperAdmin() || isApprovedNonPendingUser();
     }
 
     // KOLEKSI KONSELOR & OPERASIONAL BK LAINNYA
