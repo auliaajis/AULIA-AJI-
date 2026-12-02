@@ -8,6 +8,7 @@ import {
   Counselor,
   ProgramEvaluation,
   BKJournalEntry,
+  ActiveRoleMode,
 } from '../types';
 import { getCloudCollectionData, subscribeCloudCollection } from '../utils/firestoreSync';
 import { isRealNonDummyService, isRealNonDummyViolation } from '../utils/purgeDummyData';
@@ -33,6 +34,7 @@ interface DashboardViewProps {
   serviceEvaluations?: ProgramEvaluation[];
   programEvaluations?: ProgramEvaluation[];
   activeCounselor?: Counselor;
+  activeRole?: ActiveRoleMode;
   onNavigateToTab: (
     tab: string,
     searchQuery?: string,
@@ -79,6 +81,7 @@ export default function DashboardView({
   violations = [],
   services = [],
   activeCounselor,
+  activeRole,
   onNavigateToTab,
   onOpenViolationDetail,
   onTindakLanjuti,
@@ -94,7 +97,7 @@ export default function DashboardView({
     return () => window.removeEventListener('bk_school_config_updated', onCfgUpdated);
   }, []);
 
-  const isAdmin = useMemo(() => isAdministrator(activeCounselor), [activeCounselor]);
+  const isAdmin = useMemo(() => isAdministrator(activeCounselor, activeRole), [activeCounselor, activeRole]);
   const schoolCode = useMemo(() => {
     const cfg = getSchoolConfig(activeCounselor?.schoolId);
     return deriveSchoolCode(

@@ -13,7 +13,8 @@ import {
   ServiceKelompokParticipant,
   ServiceMediasiDetails,
   ServiceKlasikalDetails,
-  ServiceObservasiWawancaraReferalDetails
+  ServiceObservasiWawancaraReferalDetails,
+  Counselor
 } from '../types';
 import { 
   Search, 
@@ -85,11 +86,13 @@ import {
   requestContextualServiceFormAi,
 } from './ServiceFormSharedBlocks';
 import { BIDANG_HEX_COLORS, mapJenisMasalahToBidang } from '../utils/evaluationHelpers';
+import { getEffectiveCounselorId } from '../utils/superAdminConfig';
 
 interface TambahLayananFormProps {
   students: Student[];
   violations?: ViolationRecord[];
   existingServices?: CounselingService[];
+  activeCounselor?: Counselor | null;
   preSelectedStudentId?: string;
   presetServiceData?: PresetServiceData | null;
   onClearPresetServiceData?: () => void;
@@ -555,6 +558,7 @@ export default function TambahLayananForm({
   students = [],
   violations = [],
   existingServices = [],
+  activeCounselor = null,
   preSelectedStudentId,
   presetServiceData,
   onClearPresetServiceData,
@@ -598,11 +602,20 @@ export default function TambahLayananForm({
   });
   const [status, setStatus] = useState<'Selesai' | 'Terjadwal'>('Selesai');
 
-  // Counselor resolution from Firebase Auth user or school config
+  // Counselor resolution from activeCounselor prop, Firebase Auth user, or school config
   const activeCounselorInfo = useMemo(() => {
+    const resolvedSchoolId = activeCounselor?.schoolId || getActiveSchoolId() || 'sch_20320123';
+    if (activeCounselor) {
+      return {
+        id: getEffectiveCounselorId(activeCounselor),
+        name: activeCounselor.name || auth.currentUser?.displayName || 'Guru Pembimbing BK',
+        nip: activeCounselor.nip || '-',
+        schoolId: resolvedSchoolId,
+      };
+    }
     try {
-      const cfg = getSchoolConfig(getActiveSchoolId());
-      const list = getCloudCollectionData<any>('bk_counselors', getActiveSchoolId());
+      const cfg = getSchoolConfig(resolvedSchoolId);
+      const list = getCloudCollectionData<any>('bk_counselors', resolvedSchoolId);
       const currentEmail = auth.currentUser?.email?.toLowerCase();
       const currentUid = auth.currentUser?.uid;
       if (Array.isArray(list) && list.length > 0 && (currentUid || currentEmail)) {
@@ -613,31 +626,39 @@ export default function TambahLayananForm({
         );
         if (found) {
           return {
+            id: getEffectiveCounselorId(found),
             name: found.name || auth.currentUser?.displayName || 'Guru Pembimbing BK',
             nip: found.nip || '-',
+            schoolId: resolvedSchoolId,
           };
         }
       }
       if (auth.currentUser?.displayName) {
         return {
+          id: getEffectiveCounselorId({ uid: currentUid, email: currentEmail || undefined }),
           name: auth.currentUser.displayName,
           nip: '-',
+          schoolId: resolvedSchoolId,
         };
       }
       if (cfg?.koordinatorBkName && cfg.koordinatorBkName !== 'Koordinator BK') {
         return {
+          id: 'c1',
           name: cfg.koordinatorBkName,
           nip: cfg.koordinatorBkNip || '-',
+          schoolId: resolvedSchoolId,
         };
       }
     } catch (e) {
       // ignore
     }
     return {
+      id: 'c1',
       name: 'Guru Pembimbing BK',
       nip: '-',
+      schoolId: resolvedSchoolId,
     };
-  }, []);
+  }, [activeCounselor]);
 
   // 1. KONSELING INDIVIDUAL STANDAR BK (ACCORDION BAGIAN A - F)
   // Accordion active tab: 'A' is OPEN by default, B-F are CLOSED by default
@@ -1605,7 +1626,9 @@ export default function TambahLayananForm({
       endTime: endTimeStr,
       attachments: [],
       targetType: mode,
+      counselorId: activeCounselorInfo.id,
       counselorName: activeCounselorInfo.name,
+      schoolId: activeCounselorInfo.schoolId,
       specificDetails: {
         akarMasalah: `${stdBlokB.jenisMasalah}${stdBlokB.alasanMasalahLainnya ? ` (${stdBlokB.alasanMasalahLainnya})` : ''}`,
         pendekatanKonseling: indDetails.prosesPendekatan,
@@ -1704,7 +1727,9 @@ export default function TambahLayananForm({
       endTime: endTimeStr,
       attachments: [],
       targetType: 'Klasikal',
+      counselorId: activeCounselorInfo.id,
       counselorName: activeCounselorInfo.name,
+      schoolId: activeCounselorInfo.schoolId,
       specificDetails: {
         bidangBimbingan: klasikalBidang,
         aspekSkkpd: klasikalTopik,
@@ -1796,7 +1821,8 @@ export default function TambahLayananForm({
       photoUrl: homeVisitFotoBukti || undefined,
       photoName: homeVisitFotoName || undefined,
       counselorName: activeCounselorInfo.name,
-      counselorId: 'counselor-active',
+      counselorId: activeCounselorInfo.id,
+      schoolId: activeCounselorInfo.schoolId,
       createdAt: new Date().toISOString()
     };
 
@@ -1823,7 +1849,9 @@ export default function TambahLayananForm({
       endTime: time,
       attachments: homeVisitFotoName ? [{ name: homeVisitFotoName, size: 'Foto Bukti' }] : [],
       targetType: 'Individu',
+      counselorId: activeCounselorInfo.id,
       counselorName: activeCounselorInfo.name,
+      schoolId: activeCounselorInfo.schoolId,
       specificDetails: {
         bidangBimbingan: 'Sosial',
         aspekSkkpd: stdBlokB.jenisMasalah,
@@ -1909,7 +1937,9 @@ export default function TambahLayananForm({
       endTime: `${endH}:${startM}`,
       attachments: [],
       targetType: 'Kelompok',
+      counselorId: activeCounselorInfo.id,
       counselorName: activeCounselorInfo.name,
+      schoolId: activeCounselorInfo.schoolId,
       specificDetails: {
         bidangBimbingan: 'Sosial',
         aspekSkkpd: stdBlokB.jenisMasalah,
@@ -1969,7 +1999,9 @@ export default function TambahLayananForm({
       endTime: `${endH}:${startM}`,
       attachments: [],
       targetType: 'Kelompok',
+      counselorId: activeCounselorInfo.id,
       counselorName: activeCounselorInfo.name,
+      schoolId: activeCounselorInfo.schoolId,
       specificDetails: {
         bidangBimbingan: 'Sosial',
         aspekSkkpd: mediasiData.titikKonflikUtama,
@@ -2033,7 +2065,9 @@ export default function TambahLayananForm({
       endTime: `${endH}:${startM}`,
       attachments: [],
       targetType: mode,
+      counselorId: activeCounselorInfo.id,
       counselorName: activeCounselorInfo.name,
+      schoolId: activeCounselorInfo.schoolId,
       specificDetails: {
         bidangBimbingan: 'Pribadi',
         aspekSkkpd: stdBlokB.jenisMasalah,
@@ -2233,6 +2267,9 @@ export default function TambahLayananForm({
       endTime: endTimeStr,
       attachments: [],
       targetType: mode,
+      counselorId: activeCounselorInfo.id,
+      counselorName: activeCounselorInfo.name,
+      schoolId: activeCounselorInfo.schoolId,
       linkedViolationId: presetServiceData?.linkedViolationId,
       linkedTicketId: presetServiceData?.linkedTicketId,
     };

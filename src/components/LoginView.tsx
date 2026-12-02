@@ -50,7 +50,7 @@ import {
   sanitizeSchoolId,
   SchoolConfig
 } from '../utils/schoolConfig';
-import { isSuperAdminIdentity, SUPER_ADMIN_EMAILS } from '../utils/superAdminConfig';
+import { isSuperAdminIdentity, SUPER_ADMIN_EMAILS, getEffectiveCounselorId } from '../utils/superAdminConfig';
 import { showToast } from '../utils/toast';
 
 interface LoginViewProps {
@@ -112,6 +112,7 @@ function buildCounselorFromUserDoc(uid: string, userDoc: UserAccountDoc, fallbac
     return {
       id: uid,
       uid,
+      counselorId: 'c1',
       name: userDoc.name || userDoc.displayName || fallbackName || 'Super Admin SIKAP-BK',
       role: userDoc.role || 'Koordinator BK & Administrator Sekolah',
       jabatan: userDoc.jabatan || 'Koordinator BK & Administrator Sekolah',
@@ -146,6 +147,7 @@ function buildCounselorFromUserDoc(uid: string, userDoc: UserAccountDoc, fallbac
   return {
     id: uid,
     uid,
+    counselorId: getEffectiveCounselorId({ id: uid, uid, username: userDoc.username }),
     name: userDoc.name || userDoc.displayName || fallbackName || 'Guru Pembimbing BK',
     role: rawRole || 'GURU_BK',
     jabatan: userDoc.jabatan || (isAdmin ? 'Admin Sekolah & Koordinator BK' : 'Guru Pembimbing BK'),
@@ -287,10 +289,11 @@ export default function LoginView({
         npsn: counselor.schoolNpsn || targetCfg.npsn
       });
     }
-    // Saat pertama login, pastikan Super Admin yang punya schoolId default masuk ke Dashboard Sekolah
+    // Saat pertama login, default activeRole = 'guru_bk' untuk akun multi-peran yang punya sekolah
     if (isSuperAdminIdentity(counselor)) {
       try {
-        localStorage.setItem('sikap_viewMode', counselor.schoolId ? 'sekolah' : 'super_admin');
+        localStorage.setItem('sikap_activeRole', counselor.schoolId ? 'guru_bk' : 'super_admin');
+        localStorage.removeItem('sikap_viewMode');
       } catch {}
     }
     onLoginSuccess(counselor);

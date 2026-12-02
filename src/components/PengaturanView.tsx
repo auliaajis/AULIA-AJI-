@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Counselor, Student } from '../types';
+import { Counselor, Student, ActiveRoleMode } from '../types';
 import { 
   getSchoolConfig, 
   saveSchoolConfig,
@@ -122,8 +122,8 @@ interface PengaturanViewProps {
   onCreateCounselor?: (counselor: Counselor) => void;
   onDeleteCounselor?: (id: string) => void;
   onResetToFreshSchool?: () => void;
-  viewMode?: 'super_admin' | 'sekolah';
-  onSwitchViewMode?: (mode: 'super_admin' | 'sekolah') => void;
+  activeRole?: ActiveRoleMode;
+  onSwitchActiveRole?: (role: ActiveRoleMode) => void;
 }
 
 export default function PengaturanView({
@@ -135,14 +135,14 @@ export default function PengaturanView({
   onCreateCounselor,
   onDeleteCounselor,
   onResetToFreshSchool,
-  viewMode,
-  onSwitchViewMode
+  activeRole,
+  onSwitchActiveRole
 }: PengaturanViewProps) {
   const isUserSuperAdmin = isSuperAdmin(activeCounselor);
-  const effectiveViewMode: 'super_admin' | 'sekolah' = isUserSuperAdmin ? (viewMode || 'sekolah') : 'sekolah';
-  const isSuperAdminViewActive = isUserSuperAdmin && effectiveViewMode === 'super_admin';
-  const isUserAdmin = isAdministrator(activeCounselor);
-  const activeRoleLabel = getRoleDisplayLabel(activeCounselor, effectiveViewMode);
+  const effectiveActiveRole: ActiveRoleMode = isUserSuperAdmin ? (activeRole || 'guru_bk') : 'guru_bk';
+  const isSuperAdminViewActive = isUserSuperAdmin && effectiveActiveRole === 'super_admin';
+  const isUserAdmin = isAdministrator(activeCounselor, effectiveActiveRole);
+  const activeRoleLabel = getRoleDisplayLabel(activeCounselor, effectiveActiveRole);
 
   const [config, setConfig] = useState<SchoolConfig>(() => getSchoolConfig());
   const userSchoolLabel =
@@ -179,8 +179,10 @@ export default function PengaturanView({
   useEffect(() => {
     if (isSuperAdminViewActive && activeTab !== 'profil') {
       setActiveTab('profil');
+    } else if (isUserSuperAdmin && effectiveActiveRole === 'admin_sekolah' && activeTab === 'profil') {
+      setActiveTab('identitas');
     }
-  }, [isSuperAdminViewActive, activeTab]);
+  }, [isSuperAdminViewActive, isUserSuperAdmin, effectiveActiveRole]);
 
   const [pendingDeleteCounselor, setPendingDeleteCounselor] = useState<Counselor | null>(null);
   const [pendingRejectUser, setPendingRejectUser] = useState<any | null>(null);
@@ -1530,40 +1532,49 @@ export default function PengaturanView({
               </span>
             </div>
 
-            {isUserSuperAdmin && onSwitchViewMode && (
-              <div className="p-4 rounded-2xl bg-[#f8faf9] border border-[#00685f]/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            {isUserSuperAdmin && onSwitchActiveRole && (
+              <div className="p-4 rounded-2xl bg-[#f8faf9] border border-[#00685f]/25 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                 <div>
                   <p className="text-xs font-extrabold text-[#0b1c30]">
-                    Mode Tampilan Akun (Dual Role)
+                    Mode Peran Aktif (3 Peran dalam 1 Akun)
                   </p>
                   <p className="text-[11px] text-[#3d4947] mt-0.5">
-                    Beralih cepat antara Dashboard Sekolah ({userSchoolLabel}) dan Dashboard Super Admin Global tanpa logout.
+                    Beralih cepat antara Guru BK, Admin Sekolah ({userSchoolLabel}), dan Super Admin Global tanpa keluar akun.
                   </p>
                 </div>
-                <div className="inline-flex items-center p-1 rounded-full bg-gray-100 border border-[#bcc9c6]/60 shadow-2xs shrink-0 self-start sm:self-auto">
+                <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-2xl bg-gray-100 border border-[#bcc9c6]/60 shadow-2xs shrink-0 self-start lg:self-auto">
                   <button
                     type="button"
-                    onClick={() => onSwitchViewMode('sekolah')}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
-                      effectiveViewMode === 'sekolah'
+                    onClick={() => onSwitchActiveRole('guru_bk')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                      effectiveActiveRole === 'guru_bk'
                         ? 'bg-[#00685f] text-white shadow-xs'
                         : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/70'
                     }`}
                   >
-                    <span aria-hidden="true">🏫</span>
-                    <span>Dashboard Sekolah - {userSchoolLabel}</span>
+                    <span>Guru BK - {userSchoolLabel}</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => onSwitchViewMode('super_admin')}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
-                      effectiveViewMode === 'super_admin'
+                    onClick={() => onSwitchActiveRole('admin_sekolah')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                      effectiveActiveRole === 'admin_sekolah'
                         ? 'bg-[#00685f] text-white shadow-xs'
                         : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/70'
                     }`}
                   >
-                    <span aria-hidden="true">🌐</span>
-                    <span>Dashboard Super Admin - Global</span>
+                    <span>Admin Sekolah - {userSchoolLabel}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSwitchActiveRole('super_admin')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                      effectiveActiveRole === 'super_admin'
+                        ? 'bg-[#00685f] text-white shadow-xs'
+                        : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/70'
+                    }`}
+                  >
+                    <span>Super Admin - Global</span>
                   </button>
                 </div>
               </div>

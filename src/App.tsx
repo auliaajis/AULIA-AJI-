@@ -95,16 +95,16 @@ import PiketPage from './components/PiketPage';
 import TatibPage from './components/TatibPage';
 import KelolaGuruPiketView from './components/KelolaGuruPiketView';
 import SuperAdminSchoolsView from './components/SuperAdminSchoolsView';
-import { isSuperAdmin, isSuperAdminIdentity } from './utils/superAdminConfig';
+import { isSuperAdmin, isSuperAdminIdentity, getEffectiveCounselorId } from './utils/superAdminConfig';
 import { getActiveSchoolId, setActiveSchoolId, getSchoolConfig, loadSchoolData, saveSchoolData, sanitizeSchoolId, switchSchoolWorkspace, getRegisteredSchools, getValidatedSchoolIdentity, buildSchoolStamp, enforceCanonicalSchoolCacheRepair } from './utils/schoolConfig';
 import { runStartupStorageCheck } from './utils/storageQuota';
 import { purgeDummyData, purgeDummyStudents, isDummyStudent, deduplicateAndPurgeAllData, isRealNonDummyViolation } from './utils/purgeDummyData';
 import { applyTheme, getIsDarkMode } from './utils/theme';
 import { ensureSchoolDocumentExists } from './utils/multiSchoolMigration';
 
-import { Student, ViolationRecord, CounselingService, BKComponentType, ActivityLog, Counselor, StudentAchievement, PresetServiceData, ProgramEvaluation } from './types';
+import { Student, ViolationRecord, CounselingService, BKComponentType, ActivityLog, Counselor, StudentAchievement, PresetServiceData, ProgramEvaluation, ActiveRoleMode } from './types';
 import { HeartHandshake, Calendar, Clock, Plus, UserCheck, Download, Edit2, Trash2, CheckCircle2, Search, Filter, Home, Mail, Layers, Info, Sparkles, BookOpen, Target, ShieldAlert, Settings, FileText, Printer, ArrowLeft, AlertTriangle, RefreshCw } from 'lucide-react';
-import { filterStudents, filterViolations, filterServices, filterAchievements, filterHomeVisits, filterLogs } from './utils/accessControl';
+import { filterStudents, filterViolations, filterServices, filterAchievements, filterHomeVisits, filterLogs, canAccessLayananBK, isAdministrator } from './utils/accessControl';
 import { BK_COMPONENTS_DATA, getBKComponentForService, getComponentColorConfig, getPilarBadge, SIKLUS_LAYANAN_TERPADU } from './utils/bkKomprehensif';
 
 function isPiketPublicPath(): boolean {
@@ -211,14 +211,14 @@ function AuthenticatedBkApp() {
     period?: string;
   } | null>(null);
 
-  // Dual Role viewMode state for Super Admin ('sekolah' default on login when schoolId exists)
-  const SIKAP_VIEW_MODE_KEY = 'sikap_viewMode';
-  const [viewMode, setViewMode] = useState<'super_admin' | 'sekolah'>(() => {
+  // Active Role state for 3-role multi-account ('guru_bk' default on login for Guru BK / Admin Sekolah / Super Admin)
+  const SIKAP_ACTIVE_ROLE_KEY = 'sikap_activeRole';
+  const [activeRole, setActiveRole] = useState<ActiveRoleMode>(() => {
     try {
-      const saved = localStorage.getItem(SIKAP_VIEW_MODE_KEY);
-      if (saved === 'super_admin' || saved === 'sekolah') return saved;
+      const saved = localStorage.getItem(SIKAP_ACTIVE_ROLE_KEY);
+      if (saved === 'guru_bk' || saved === 'admin_sekolah' || saved === 'super_admin') return saved;
     } catch {}
-    return 'sekolah';
+    return 'guru_bk';
   });
 
   // Authentication states: Strictly Firebase Auth + Firestore users/{uid} approval (no localStorage sessions)
@@ -286,10 +286,12 @@ function AuthenticatedBkApp() {
     }
 
     const { password: _ignored, ...safeCounselor } = counselor as any;
+    const effectiveCid = getEffectiveCounselorId({ ...safeCounselor, id: uid, uid });
     const finalizedCounselor: Counselor = {
       ...safeCounselor,
       id: uid,
       uid,
+      counselorId: effectiveCid,
       isSuperAdmin: isSuper ? true : Boolean(safeCounselor.isSuperAdmin),
       role: safeCounselor.role || (isSuper ? 'Koordinator BK & Administrator Sekolah' : 'GURU_BK'),
       jabatan: safeCounselor.jabatan || (isSuper ? 'Koordinator BK & Administrator Sekolah' : 'Guru Pembimbing BK'),
@@ -299,21 +301,22 @@ function AuthenticatedBkApp() {
       allowedClasses: Array.isArray(counselor.allowedClasses) ? counselor.allowedClasses : []
     };
 
-    let resolvedMode: 'super_admin' | 'sekolah' = 'sekolah';
+    let resolvedRole: ActiveRoleMode = isAdministrator(finalizedCounselor) ? 'admin_sekolah' : 'guru_bk';
     if (isSuper) {
       try {
-        const storedMode = localStorage.getItem(SIKAP_VIEW_MODE_KEY);
-        if (storedMode === 'super_admin' || storedMode === 'sekolah') {
-          resolvedMode = storedMode;
+        localStorage.removeItem('sikap_viewMode');
+        const storedRole = localStorage.getItem(SIKAP_ACTIVE_ROLE_KEY);
+        if (storedRole === 'guru_bk' || storedRole === 'admin_sekolah' || storedRole === 'super_admin') {
+          resolvedRole = storedRole;
         } else {
-          resolvedMode = finalSchoolId ? 'sekolah' : 'super_admin';
-          localStorage.setItem(SIKAP_VIEW_MODE_KEY, resolvedMode);
+          resolvedRole = finalSchoolId ? 'guru_bk' : 'super_admin';
+          localStorage.setItem(SIKAP_ACTIVE_ROLE_KEY, resolvedRole);
         }
       } catch {
-        resolvedMode = finalSchoolId ? 'sekolah' : 'super_admin';
+        resolvedRole = finalSchoolId ? 'guru_bk' : 'super_admin';
       }
     }
-    setViewMode(resolvedMode);
+    setActiveRole(resolvedRole);
 
     activeCounselorRef.current = finalizedCounselor;
     setCurrentAuthCounselorProfile(finalizedCounselor);
@@ -335,7 +338,7 @@ function AuthenticatedBkApp() {
     setIsLoggedIn(true);
     setAuthChecked(true);
 
-    if (isSuper && resolvedMode === 'super_admin') {
+    if (isSuper && resolvedRole === 'super_admin') {
       setCurrentView((prev) => (prev === 'pengaturan' ? 'pengaturan' : 'persetujuan-sekolah'));
     } else {
       setCurrentView((prev) => (prev === 'persetujuan-sekolah' ? 'dashboard' : prev));
@@ -832,6 +835,7 @@ function AuthenticatedBkApp() {
           await activateAuthenticatedSession({
             id: tabUid,
             uid: tabUid,
+            counselorId: 'c1',
             name: userDoc?.name || userDoc?.displayName || 'Aulia Sasongko (Super Admin)',
             role: userDoc?.role || 'Koordinator BK & Administrator Sekolah',
             jabatan: userDoc?.jabatan || 'Koordinator BK & Administrator Sekolah',
@@ -1311,11 +1315,11 @@ function AuthenticatedBkApp() {
       return;
     }
     if (tab === 'persetujuan-sekolah' && isSuperAdmin(activeCounselor)) {
-      setViewMode('super_admin');
-      try { localStorage.setItem(SIKAP_VIEW_MODE_KEY, 'super_admin'); } catch {}
-    } else if (tab !== 'pengaturan' && isSuperAdmin(activeCounselor) && viewMode === 'super_admin') {
-      setViewMode('sekolah');
-      try { localStorage.setItem(SIKAP_VIEW_MODE_KEY, 'sekolah'); } catch {}
+      setActiveRole('super_admin');
+      try { localStorage.setItem(SIKAP_ACTIVE_ROLE_KEY, 'super_admin'); } catch {}
+    } else if (tab !== 'pengaturan' && isSuperAdmin(activeCounselor) && activeRole === 'super_admin') {
+      setActiveRole('guru_bk');
+      try { localStorage.setItem(SIKAP_ACTIVE_ROLE_KEY, 'guru_bk'); } catch {}
     }
     if (tab === 'absensi' && searchQueryOrClass) {
       setSelectedAbsensiClass(searchQueryOrClass);
@@ -1825,6 +1829,11 @@ function AuthenticatedBkApp() {
 
   // State trigger: Record counseling session, update services count and activity logs
   const handleSaveService = (newService: Omit<CounselingService, 'id'>) => {
+    if (!canAccessLayananBK(activeCounselor, effectiveActiveRole)) {
+      showToast('Pilih mode Guru BK atau Admin Sekolah untuk menyimpan Layanan BK.', 'error');
+      return;
+    }
+
     const schoolValidation = getValidatedSchoolIdentity(activeCounselor);
     if (!schoolValidation.ok) {
       showToast('Gagal: Sekolah belum diatur', 'error');
@@ -1832,10 +1841,14 @@ function AuthenticatedBkApp() {
     }
 
     const currentSchoolId = schoolValidation.schoolId;
+    const effectiveCounselorId =
+      (newService as Partial<CounselingService>).counselorId || getEffectiveCounselorId(activeCounselor);
     const stamp = buildSchoolStamp(schoolValidation, newService.counselorName || activeCounselor?.name || 'Guru BK');
     const added: CounselingService = {
       ...newService,
       ...stamp,
+      schoolId: currentSchoolId,
+      counselorId: effectiveCounselorId,
       id: (newService as Partial<CounselingService>).id || generateUniqueId('srv'),
     };
 
@@ -1920,7 +1933,7 @@ function AuthenticatedBkApp() {
       description: `Sesi ${newService.status}. Rincian Sesi: ${newService.description}. Hasil/Output: ${newService.output}. Tindak Lanjut: ${newService.followUp}`,
       target: targetNamesStr || 'Siswa',
       status: newService.status === 'Selesai' ? 'Selesai' : newService.status === 'Terjadwal' ? 'Dalam Proses' : 'Perlu Tindak Lanjut',
-      counselorId: activeCounselor?.id || '',
+      counselorId: getEffectiveCounselorId(activeCounselor),
       proofPhotoUrl: newService.proofPhotoUrl,
       proofPhotoName: newService.proofPhotoName
     });
@@ -2512,10 +2525,12 @@ function AuthenticatedBkApp() {
     const oldService = services.find(s => s.id === updated.id);
     if (!oldService) return;
 
-    const currentSchoolId = getActiveSchoolId();
+    const currentSchoolId = updated.schoolId || oldService.schoolId || activeCounselor?.schoolId || getActiveSchoolId();
     const nowIso = new Date().toISOString();
     const ensuredUpdated: CounselingService = {
       ...updated,
+      schoolId: currentSchoolId,
+      counselorId: updated.counselorId || oldService.counselorId || getEffectiveCounselorId(activeCounselor),
       updatedAt: nowIso,
       createdAt: (updated as any).createdAt || (oldService as any).createdAt || nowIso,
     } as CounselingService;
@@ -2956,17 +2971,21 @@ function AuthenticatedBkApp() {
   const siBecikBadgeCount = unseenOverdueCount + (siBecikUnread ? 1 : 0);
 
   const isUserSuperAdmin = isSuperAdmin(activeCounselor);
-  const effectiveViewMode: 'super_admin' | 'sekolah' = isUserSuperAdmin ? viewMode : 'sekolah';
-  const isSuperAdminViewActive = isUserSuperAdmin && effectiveViewMode === 'super_admin';
+  const effectiveActiveRole: ActiveRoleMode = isUserSuperAdmin
+    ? activeRole
+    : (isAdministrator(activeCounselor) ? 'admin_sekolah' : 'guru_bk');
+  const isSuperAdminViewActive = isUserSuperAdmin && effectiveActiveRole === 'super_admin';
 
-  const handleSwitchViewMode = (nextMode: 'super_admin' | 'sekolah') => {
+  const handleSwitchActiveRole = (nextRole: ActiveRoleMode) => {
     if (!isUserSuperAdmin) return;
-    setViewMode(nextMode);
+    setActiveRole(nextRole);
     try {
-      localStorage.setItem(SIKAP_VIEW_MODE_KEY, nextMode);
+      localStorage.setItem(SIKAP_ACTIVE_ROLE_KEY, nextRole);
     } catch {}
-    if (nextMode === 'super_admin') {
+    if (nextRole === 'super_admin') {
       setCurrentView((prev) => (prev === 'pengaturan' ? 'pengaturan' : 'persetujuan-sekolah'));
+    } else if (nextRole === 'admin_sekolah') {
+      setCurrentView((prev) => (prev === 'persetujuan-sekolah' ? 'dashboard' : prev));
     } else {
       setCurrentView((prev) => (prev === 'persetujuan-sekolah' ? 'dashboard' : prev));
     }
@@ -2982,8 +3001,8 @@ function AuthenticatedBkApp() {
             allCounselors={allCounselors}
             students={students}
             onUpdateCounselor={handleUpdateCounselor}
-            viewMode={effectiveViewMode}
-            onSwitchViewMode={handleSwitchViewMode}
+            activeRole={effectiveActiveRole}
+            onSwitchActiveRole={handleSwitchActiveRole}
           />
         );
       }
@@ -3002,6 +3021,7 @@ function AuthenticatedBkApp() {
             serviceEvaluations={serviceEvaluations}
             programEvaluations={programEvaluations}
             activeCounselor={activeCounselor}
+            activeRole={effectiveActiveRole}
             onNavigateToTab={handleNavigateToTab}
             onNavigateToForm={handleNavigateToForm}
             onTindakLanjuti={(v) => setPembinaanTargetViolation(v)}
@@ -3351,6 +3371,7 @@ function AuthenticatedBkApp() {
             students={filteredStudents}
             violations={filteredViolations}
             existingServices={filteredServices}
+            activeCounselor={activeCounselor}
             preSelectedStudentId={preSelectedStudentId}
             presetServiceData={presetServiceData}
             onClearPresetServiceData={() => setPresetServiceData(null)}
@@ -3503,6 +3524,7 @@ function AuthenticatedBkApp() {
             achievements={filteredAchievements}
             serviceEvaluations={serviceEvaluations}
             activeCounselor={activeCounselor}
+            activeRole={effectiveActiveRole}
             onNavigateToTab={handleNavigateToTab}
             onNavigateToForm={handleNavigateToForm}
             onTindakLanjuti={(v) => setPembinaanTargetViolation(v)}
@@ -3531,8 +3553,8 @@ function AuthenticatedBkApp() {
             onCreateCounselor={handleCreateCounselor}
             onDeleteCounselor={handleDeleteCounselor}
             onResetToFreshSchool={handleResetToFreshSchool}
-            viewMode={effectiveViewMode}
-            onSwitchViewMode={handleSwitchViewMode}
+            activeRole={effectiveActiveRole}
+            onSwitchActiveRole={handleSwitchActiveRole}
           />
         );
       case 'google-sync':
@@ -3657,6 +3679,7 @@ function AuthenticatedBkApp() {
             achievements={filteredAchievements}
             serviceEvaluations={serviceEvaluations}
             activeCounselor={activeCounselor}
+            activeRole={effectiveActiveRole}
             onNavigateToTab={handleNavigateToTab}
             onNavigateToForm={handleNavigateToForm}
             onTindakLanjuti={(v) => setPembinaanTargetViolation(v)}
@@ -3741,9 +3764,10 @@ function AuthenticatedBkApp() {
       localStorage.removeItem('bk_is_logged_in');
       localStorage.removeItem('bk_active_counselor_id');
       localStorage.removeItem('bk_active_counselor');
-      localStorage.removeItem(SIKAP_VIEW_MODE_KEY);
+      localStorage.removeItem(SIKAP_ACTIVE_ROLE_KEY);
+      localStorage.removeItem('sikap_viewMode');
     } catch (e) {}
-    setViewMode('sekolah');
+    setActiveRole('guru_bk');
     setActiveCounselor(null);
     setIsLoggedIn(false);
     setAuthBlockedMessage(null);
@@ -3951,8 +3975,8 @@ function AuthenticatedBkApp() {
           onEditService={(srv) => setEditingService(srv)}
           onAddServiceOnDate={() => handleNavigateToForm('tambah-layanan')}
           onLogout={handleLogout}
-          viewMode={effectiveViewMode}
-          onSwitchViewMode={handleSwitchViewMode}
+          activeRole={effectiveActiveRole}
+          onSwitchActiveRole={handleSwitchActiveRole}
         />
 
         {/* Central Workspace view with bottom padding 100px on both mobile and laptop for BottomNavBar */}
@@ -4062,7 +4086,7 @@ function AuthenticatedBkApp() {
 
             <AnimatePresence mode="wait">
               <motion.div
-                key={`${effectiveViewMode}_${currentView}`}
+                key={`${effectiveActiveRole}_${currentView}`}
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
@@ -4087,6 +4111,7 @@ function AuthenticatedBkApp() {
         studentCount={filteredStudents.length}
         rujukanBaruCount={rujukanBaruCount}
         isSuperAdmin={isSuperAdminViewActive}
+        activeRole={effectiveActiveRole}
         onLogout={handleLogout}
       />
 

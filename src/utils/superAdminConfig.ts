@@ -17,11 +17,13 @@ export const SUPER_ADMIN_EMAILS: string[] = [
 
 export const SUPER_ADMIN_USERNAMES: string[] = [
   'auliasasongko12',
+  'aulia',
 ];
 
 export interface SuperAdminCandidate {
   id?: string;
   uid?: string;
+  counselorId?: string;
   role?: string;
   email?: string;
   authEmail?: string;
@@ -32,6 +34,24 @@ export interface SuperAdminCandidate {
   status?: string;
   approvalStatus?: string;
   isSuperAdmin?: boolean;
+}
+
+/**
+ * Mengembalikan ID dokumen konselor efektif (mis. 'c1' untuk akun utama Aulia)
+ * agar semua data layanan BK terikat rapi ke schoolId dan counselorId yang benar.
+ */
+export function getEffectiveCounselorId(user?: Partial<Counselor> | SuperAdminCandidate | null): string {
+  if (!user) return 'c1';
+  if (user.counselorId && String(user.counselorId).trim()) {
+    return String(user.counselorId).trim();
+  }
+  const uname = String(user.username || '').trim().toLowerCase();
+  const idVal = String(user.id || '').trim();
+  const uidVal = String(user.uid || '').trim();
+  if (isSuperAdminIdentity(user) || uname === 'aulia' || idVal === 'c1' || uidVal === 'c1') {
+    return 'c1';
+  }
+  return idVal || uidVal || 'c1';
 }
 
 /**

@@ -420,9 +420,12 @@ export interface ClassAttendanceRecord {
   deletedReason?: string;
 }
 
+export type ActiveRoleMode = 'guru_bk' | 'admin_sekolah' | 'super_admin';
+
 export interface Counselor {
   id: string;
   uid?: string;
+  counselorId?: string;
   name: string;
   role: string;
   jabatan?: string;

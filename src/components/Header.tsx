@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Search, Bell, Calendar as CalendarIcon, Check, Menu, User, Database, Cloud, PlusCircle, ChevronDown, AlertTriangle, HeartHandshake, Home, BookOpen, Sparkles, Moon, Sun, RefreshCw, Wifi, WifiOff, CheckCircle2, ShieldAlert, Share2, MoreVertical, LogOut, Inbox, Archive, Building2 } from 'lucide-react';
-import { Counselor, CounselingService, ViolationRecord, Student } from '../types';
+import { Counselor, CounselingService, ViolationRecord, Student, ActiveRoleMode } from '../types';
 import CalendarModal from './CalendarModal';
 import UserManualModal from './UserManualModal';
 import ShareAppModal from './ShareAppModal';
@@ -30,8 +30,8 @@ interface HeaderProps {
   onEditService?: (service: CounselingService) => void;
   onAddServiceOnDate?: (dateStr: string) => void;
   onLogout?: () => void;
-  viewMode?: 'super_admin' | 'sekolah';
-  onSwitchViewMode?: (mode: 'super_admin' | 'sekolah') => void;
+  activeRole?: ActiveRoleMode;
+  onSwitchActiveRole?: (role: ActiveRoleMode) => void;
 }
 
 export default function Header({
@@ -50,8 +50,8 @@ export default function Header({
   onEditService,
   onAddServiceOnDate,
   onLogout,
-  viewMode,
-  onSwitchViewMode,
+  activeRole,
+  onSwitchActiveRole,
 }: HeaderProps) {
   const [showNotifications, setShowNotifications] = useState(false);
   const [isNotifHovered, setIsNotifHovered] = useState(false);
@@ -196,9 +196,9 @@ export default function Header({
   }, [showNotifications, showQuickActionMenu, showEarlyWarningMenu, showCloudPopover, showMobileMoreMenu]);
 
   const isUserSuperAdmin = isSuperAdmin(activeCounselor);
-  const effectiveViewMode: 'super_admin' | 'sekolah' = isUserSuperAdmin ? (viewMode || 'sekolah') : 'sekolah';
-  const isSuperAdminViewActive = isUserSuperAdmin && effectiveViewMode === 'super_admin';
-  const roleDisplayLabel = getRoleDisplayLabel(activeCounselor, effectiveViewMode);
+  const effectiveActiveRole: ActiveRoleMode = isUserSuperAdmin ? (activeRole || 'guru_bk') : 'guru_bk';
+  const isSuperAdminViewActive = isUserSuperAdmin && effectiveActiveRole === 'super_admin';
+  const roleDisplayLabel = getRoleDisplayLabel(activeCounselor, effectiveActiveRole);
 
   const schoolConfig = useMemo(() => {
     if (isSuperAdminViewActive) return null;
@@ -331,7 +331,7 @@ export default function Header({
     }> = [];
 
     // 0. Pending Counselor Registrations (For Admin)
-    if (isAdministrator(activeCounselor)) {
+    if (isAdministrator(activeCounselor, effectiveActiveRole)) {
       const pendingCounselors = (allCounselors || []).filter((c) => c.approvalStatus === 'pending');
       pendingCounselors.forEach((c) => {
         list.push({
@@ -448,10 +448,12 @@ export default function Header({
               title="Buka Dashboard Super Admin"
             >
               <Building2 className="w-4 h-4 text-[#00685f] shrink-0" />
-              <div className="text-left min-w-0 hidden xl:block">
-                <span className="text-xs font-black text-[#0b1c30] block leading-tight">SIKAP-BK Global</span>
+              <div className="text-left min-w-0 hidden sm:block">
+                <span className="text-xs font-black text-[#0b1c30] block leading-tight truncate max-w-[140px]">
+                  {userSchoolLabel}
+                </span>
                 <span className="text-[10px] font-extrabold text-[#00685f] uppercase tracking-wider block leading-tight">
-                  Dashboard Super Admin
+                  Super Admin - Global
                 </span>
               </div>
             </button>
@@ -467,58 +469,83 @@ export default function Header({
                 <Menu className="w-5 h-5 text-[#00685f]" />
               </button>
 
-              {/* School Brand Badge (Visible when single-role user on medium screens) */}
-              {!isUserSuperAdmin && (
-                <div className="hidden sm:flex lg:hidden items-center shrink-0">
-                  <span
-                    className="text-xs font-black text-[#00685f] tracking-tight bg-teal-50 px-2.5 py-1 rounded-lg border border-teal-200/60 max-w-[130px] md:max-w-[170px] truncate"
-                    title={`${currentSchoolName} ${currentNpsn ? `(NPSN: ${currentNpsn})` : ''}`}
-                  >
-                    {currentSchoolName}
-                  </span>
-                </div>
-              )}
+              {/* School Brand Badge — selalu tampil di samping Role Switcher */}
+              <div className={`${isUserSuperAdmin ? 'hidden sm:flex' : 'hidden sm:flex lg:hidden'} items-center shrink-0`}>
+                <span
+                  className="text-xs font-black text-[#00685f] tracking-tight bg-teal-50 px-2.5 py-1 rounded-lg border border-teal-200/60 max-w-[140px] md:max-w-[175px] truncate"
+                  title={`${currentSchoolName} ${currentNpsn ? `(NPSN: ${currentNpsn})` : ''}`}
+                >
+                  {currentSchoolName}
+                </span>
+              </div>
             </>
           )}
 
-          {/* DUAL ROLE SWITCHER PILL — SELALU terlihat di header atas di SEMUA halaman */}
-          {isUserSuperAdmin && onSwitchViewMode && (
-            <div
-              role="group"
-              aria-label="Switch Dashboard Sekolah atau Super Admin"
-              className="inline-flex items-center p-1 rounded-full bg-gray-100 border border-[#bcc9c6]/60 shadow-2xs shrink-0"
-            >
-              <button
-                type="button"
-                onClick={() => onSwitchViewMode('sekolah')}
-                className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-full text-[10px] sm:text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
-                  effectiveViewMode === 'sekolah'
-                    ? 'bg-[#00685f] text-white shadow-xs'
-                    : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/70'
-                }`}
-                title={`Dashboard Sekolah - ${userSchoolLabel}`}
+          {/* 3-ROLE SWITCHER — SELALU terlihat di header atas di SEMUA halaman, di samping nama sekolah */}
+          {isUserSuperAdmin && onSwitchActiveRole && (
+            <>
+              {/* Desktop Wide: 3 Tombol Pill Eksplisit */}
+              <div
+                role="group"
+                aria-label="Role Switcher"
+                className="hidden xl:inline-flex items-center p-1 rounded-full bg-gray-100 border border-[#bcc9c6]/60 shadow-2xs shrink-0"
               >
-                <span aria-hidden="true">🏫</span>
-                <span className="hidden xl:inline">Dashboard Sekolah - {userSchoolLabel}</span>
-                <span className="hidden sm:inline xl:hidden max-w-[120px] truncate">{userSchoolLabel}</span>
-                <span className="sm:hidden">Sekolah</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onSwitchViewMode('super_admin')}
-                className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-full text-[10px] sm:text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
-                  effectiveViewMode === 'super_admin'
-                    ? 'bg-[#00685f] text-white shadow-xs'
-                    : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/70'
-                }`}
-                title="Dashboard Super Admin - Global"
-              >
-                <span aria-hidden="true">🌐</span>
-                <span className="hidden xl:inline">Dashboard Super Admin - Global</span>
-                <span className="hidden sm:inline xl:hidden">Super Admin</span>
-                <span className="sm:hidden">Global</span>
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => onSwitchActiveRole('guru_bk')}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                    effectiveActiveRole === 'guru_bk'
+                      ? 'bg-[#00685f] text-white shadow-xs'
+                      : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/70'
+                  }`}
+                >
+                  <span>Guru BK - {userSchoolLabel}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSwitchActiveRole('admin_sekolah')}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                    effectiveActiveRole === 'admin_sekolah'
+                      ? 'bg-[#00685f] text-white shadow-xs'
+                      : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/70'
+                  }`}
+                >
+                  <span>Admin Sekolah - {userSchoolLabel}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSwitchActiveRole('super_admin')}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                    effectiveActiveRole === 'super_admin'
+                      ? 'bg-[#00685f] text-white shadow-xs'
+                      : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/70'
+                  }`}
+                >
+                  <span>Super Admin - Global</span>
+                </button>
+              </div>
+
+              {/* Mobile / Tablet / Compact Laptop: Dropdown Pill Eksplisit Selalu Terlihat */}
+              <div className="inline-flex xl:hidden items-center relative shrink-0 max-w-[195px] sm:max-w-[240px]">
+                <select
+                  aria-label="Pilih Peran Aktif"
+                  value={effectiveActiveRole}
+                  onChange={(e) => onSwitchActiveRole(e.target.value as ActiveRoleMode)}
+                  className="w-full appearance-none bg-[#00685f] hover:bg-[#005049] text-white text-[11px] sm:text-xs font-extrabold pl-3 pr-7 py-1.5 rounded-full shadow-xs cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#00685f]/30 truncate"
+                >
+                  <option value="guru_bk" className="bg-white text-[#0b1c30]">
+                    Guru BK - {userSchoolLabel}
+                  </option>
+                  <option value="admin_sekolah" className="bg-white text-[#0b1c30]">
+                    Admin Sekolah - {userSchoolLabel}
+                  </option>
+                  <option value="super_admin" className="bg-white text-[#0b1c30]">
+                    Super Admin - Global
+                  </option>
+                </select>
+                <ChevronDown className="w-3.5 h-3.5 text-white pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+              </div>
+            </>
           )}
 
           {!isSuperAdminViewActive && (
@@ -1581,35 +1608,49 @@ export default function Header({
 
                   {isUserSuperAdmin && (
                     <div className="space-y-1.5 pt-1 border-t border-gray-100">
-                      {onSwitchViewMode && (
-                        <div className="grid grid-cols-2 gap-1.5">
+                      {onSwitchActiveRole && (
+                        <div className="grid grid-cols-1 gap-1.5">
                           <button
                             type="button"
                             onClick={() => {
                               setShowMobileMoreMenu(false);
-                              onSwitchViewMode('sekolah');
+                              onSwitchActiveRole('guru_bk');
                             }}
-                            className={`py-2 px-2 rounded-xl text-[11px] font-extrabold text-center cursor-pointer border ${
-                              effectiveViewMode === 'sekolah'
+                            className={`py-2 px-2.5 rounded-xl text-[11px] font-extrabold text-left cursor-pointer border ${
+                              effectiveActiveRole === 'guru_bk'
                                 ? 'bg-[#00685f] text-white border-[#00685f]'
                                 : 'bg-gray-50 text-[#0b1c30] border-gray-200'
                             }`}
                           >
-                            🏫 Sekolah
+                            Guru BK - {userSchoolLabel}
                           </button>
                           <button
                             type="button"
                             onClick={() => {
                               setShowMobileMoreMenu(false);
-                              onSwitchViewMode('super_admin');
+                              onSwitchActiveRole('admin_sekolah');
                             }}
-                            className={`py-2 px-2 rounded-xl text-[11px] font-extrabold text-center cursor-pointer border ${
-                              effectiveViewMode === 'super_admin'
+                            className={`py-2 px-2.5 rounded-xl text-[11px] font-extrabold text-left cursor-pointer border ${
+                              effectiveActiveRole === 'admin_sekolah'
                                 ? 'bg-[#00685f] text-white border-[#00685f]'
                                 : 'bg-gray-50 text-[#0b1c30] border-gray-200'
                             }`}
                           >
-                            🌐 Super Admin
+                            Admin Sekolah - {userSchoolLabel}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowMobileMoreMenu(false);
+                              onSwitchActiveRole('super_admin');
+                            }}
+                            className={`py-2 px-2.5 rounded-xl text-[11px] font-extrabold text-left cursor-pointer border ${
+                              effectiveActiveRole === 'super_admin'
+                                ? 'bg-[#00685f] text-white border-[#00685f]'
+                                : 'bg-gray-50 text-[#0b1c30] border-gray-200'
+                            }`}
+                          >
+                            Super Admin - Global
                           </button>
                         </div>
                       )}

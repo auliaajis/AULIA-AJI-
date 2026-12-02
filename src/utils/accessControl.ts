@@ -1,7 +1,7 @@
-import { Student, ViolationRecord, CounselingService, ActivityLog, Counselor, StudentAchievement } from '../types';
+import { Student, ViolationRecord, CounselingService, ActivityLog, Counselor, StudentAchievement, ActiveRoleMode } from '../types';
 import { sanitizeSchoolId, getActiveSchoolId, isSmpSchool, matchesSchoolOrLegacy } from './schoolConfig';
 import { getDeletedIds } from './deletionTracker';
-import { isSuperAdmin, isSuperAdminIdentity } from './superAdminConfig';
+import { isSuperAdmin, isSuperAdminIdentity, getEffectiveCounselorId } from './superAdminConfig';
 
 export type NormalizedRole = 'SUPER_ADMIN' | 'ADMIN_SEKOLAH' | 'GURU_BK' | 'PENDING';
 
@@ -69,11 +69,13 @@ export function getNormalizedRole(counselor?: Partial<Counselor> | null): Normal
  */
 export function getRoleDisplayLabel(
   counselor?: Partial<Counselor> | null,
-  viewMode?: 'super_admin' | 'sekolah'
+  activeRole?: ActiveRoleMode | 'sekolah'
 ): string {
   const normalized = getNormalizedRole(counselor);
   if (normalized === 'SUPER_ADMIN') {
-    return viewMode === 'sekolah' ? 'ADMIN SEKOLAH' : 'SUPER ADMIN';
+    if (activeRole === 'guru_bk') return 'GURU BK';
+    if (activeRole === 'admin_sekolah' || activeRole === 'sekolah') return 'ADMIN SEKOLAH';
+    return 'SUPER ADMIN';
   }
   if (normalized === 'ADMIN_SEKOLAH') return 'ADMIN SEKOLAH';
   if (normalized === 'PENDING') return 'MENUNGGU PERSETUJUAN';
@@ -179,7 +181,10 @@ export function isClassAllowed(studentClass: string, allowedClasses: string[] | 
 /**
  * Determines whether a counselor has full Administrator / Koordinator / Super Admin privileges.
  */
-export function isAdministrator(counselor?: Partial<Counselor> | null): boolean {
+export function isAdministrator(
+  counselor?: Partial<Counselor> | null,
+  activeRole?: ActiveRoleMode
+): boolean {
   if (!counselor) return false;
   if (counselor.isBlocked === true) return false;
   if (counselor.isActive === false) return false;
@@ -187,7 +192,10 @@ export function isAdministrator(counselor?: Partial<Counselor> | null): boolean 
   if (counselor.status === 'pending' || counselor.status === 'rejected') return false;
   if (counselor.approvalStatus === 'pending' || counselor.approvalStatus === 'rejected') return false;
 
-  if (isSuperAdmin(counselor)) return true;
+  if (isSuperAdmin(counselor)) {
+    if (activeRole === 'guru_bk') return false;
+    return true;
+  }
 
   const role = (counselor.role || '').toLowerCase().trim();
   const jabatan = (counselor.jabatan || '').toLowerCase().trim();
@@ -207,6 +215,32 @@ export function isAdministrator(counselor?: Partial<Counselor> | null): boolean 
     combined.includes('administrator') ||
     combined.includes('koordinator')
   );
+}
+
+/**
+ * Memastikan akses penuh ke Layanan BK (Tambah / Edit / Hapus) untuk Guru BK,
+ * Admin Sekolah, dan akun multi-peran yang aktif di sekolahnya.
+ */
+export function canAccessLayananBK(
+  counselor?: Partial<Counselor> | null,
+  activeRole?: ActiveRoleMode
+): boolean {
+  if (!counselor) return false;
+  if (counselor.isBlocked === true) return false;
+  if (counselor.isActive === false) return false;
+  if (counselor.isApproved === false) return false;
+  const st = String(counselor.status || '').toLowerCase().trim();
+  const ap = String(counselor.approvalStatus || '').toLowerCase().trim();
+  if (st === 'pending' || st === 'rejected' || ap === 'pending' || ap === 'rejected') {
+    return false;
+  }
+
+  if (activeRole === 'guru_bk' || activeRole === 'admin_sekolah') return true;
+  const roleLower = String(counselor.role || '').toLowerCase();
+  if (roleLower.includes('bk')) return true;
+  if (counselor.schoolId && sanitizeSchoolId(counselor.schoolId) === 'sch_20320123') return true;
+  if (isSuperAdmin(counselor) && counselor.schoolId) return true;
+  return Boolean(counselor.schoolId);
 }
 
 /**
@@ -263,11 +297,12 @@ export function filterViolations(violations: ViolationRecord[], counselor: Couns
   if (allowed.length > 0 && !allowed.includes('ALL') && !allowed.includes('SEMUA')) {
     const counselorNameLower = (counselor.name || '').toLowerCase().trim();
     const counselorUsernameLower = (counselor.username || '').toLowerCase().trim();
+    const effectiveCounselorId = getEffectiveCounselorId(counselor);
 
     return schoolIsolated.filter(v => {
       const isAssignedClass = isClassAllowed(v.studentClass, allowed);
       const isAuthorOrHandler = Boolean(
-        (v.counselorId && v.counselorId === counselor.id) ||
+        (v.counselorId && (v.counselorId === counselor.id || v.counselorId === effectiveCounselorId)) ||
         (counselorNameLower && (
           (v.reportedBy && v.reportedBy.toLowerCase().includes(counselorNameLower)) ||
           (v.handledBy && v.handledBy.toLowerCase().includes(counselorNameLower))
@@ -306,10 +341,12 @@ export function filterServices(services: CounselingService[], counselor: Counsel
   const allowed = getAllowedClassesList(counselor);
   if (allowed.length > 0 && !allowed.includes('ALL') && !allowed.includes('SEMUA')) {
     const counselorNameLower = (counselor.name || '').toLowerCase().trim();
+    const effectiveCounselorId = getEffectiveCounselorId(counselor);
     return schoolIsolated.filter(srv => {
       const studentMatch = Array.isArray(srv.students) && srv.students.some(st => isClassAllowed(st.class, allowed));
       const counselorMatch = Boolean(
         (srv as any).counselorId === counselor.id ||
+        (srv as any).counselorId === effectiveCounselorId ||
         (counselorNameLower && (
           ((srv as any).counselorName && (srv as any).counselorName.toLowerCase().includes(counselorNameLower)) ||
           ((srv as any).recordedBy && (srv as any).recordedBy.toLowerCase().includes(counselorNameLower))
@@ -377,11 +414,12 @@ export function filterHomeVisits(homeVisits: any[], counselor: Counselor): any[]
 
   if (allowed.length > 0 && !allowed.includes('ALL') && !allowed.includes('SEMUA')) {
     const counselorNameLower = (counselor.name || '').toLowerCase().trim();
+    const effectiveCounselorId = getEffectiveCounselorId(counselor);
     return schoolIsolated.filter(hv => {
       const cls = hv.studentClass || hv.className || hv.kelas || '';
       const classMatch = isClassAllowed(cls, allowed);
       const counselorMatch = Boolean(
-        (hv.counselorId && hv.counselorId === counselor.id) ||
+        (hv.counselorId && (hv.counselorId === counselor.id || hv.counselorId === effectiveCounselorId)) ||
         (counselorNameLower && (
           (hv.counselorName && hv.counselorName.toLowerCase().includes(counselorNameLower)) ||
           (hv.reportedBy && hv.reportedBy.toLowerCase().includes(counselorNameLower))
@@ -450,10 +488,11 @@ export function filterLogs(logs: ActivityLog[], counselor: Counselor): ActivityL
 
   if (allowed.length > 0 && !allowed.includes('ALL') && !allowed.includes('SEMUA')) {
     const counselorNameLower = (counselor.name || '').toLowerCase().trim();
+    const effectiveCounselorId = getEffectiveCounselorId(counselor);
     return schoolIsolated.filter(log => {
       const classMatch = isClassAllowed(log.studentClass, allowed);
       const counselorMatch = Boolean(
-        (log.counselorId && log.counselorId === counselor.id) ||
+        (log.counselorId && (log.counselorId === counselor.id || log.counselorId === effectiveCounselorId)) ||
         (counselorNameLower && (
           (log.studentName && log.studentName.toLowerCase().includes(counselorNameLower)) ||
           (log.description && log.description.toLowerCase().includes(counselorNameLower))

@@ -28,6 +28,7 @@ import {
   EvaluationTeknikType,
   EvaluationTujuanType,
 } from '../types';
+import { getEffectiveCounselorId } from '../utils/superAdminConfig';
 import {
   EVALUATION_JENIS_MASALAH,
   EVALUATION_TEKNIK_OPTIONS,
@@ -355,10 +356,11 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
         // 4. Counselor Filter
         if (teacherFilter === 'saya' && activeCounselor) {
           const myId = String(activeCounselor.id || '').trim().toLowerCase();
+          const myEffectiveId = String(getEffectiveCounselorId(activeCounselor) || '').trim().toLowerCase();
           const myName = String(activeCounselor.name || '').trim().toLowerCase();
           const sId = String(srv.counselorId || '').trim().toLowerCase();
           const sName = String(srv.counselorName || '').trim().toLowerCase();
-          const isMatch = (myId && sId === myId) || (myName && sName === myName);
+          const isMatch = (myId && sId === myId) || (myEffectiveId && sId === myEffectiveId) || (myName && sName === myName);
           if (!isMatch) return false;
         }
 

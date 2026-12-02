@@ -9,7 +9,9 @@ import {
   Building2,
   User,
   LogOut,
+  PlusCircle,
 } from 'lucide-react';
+import { ActiveRoleMode } from '../types';
 
 interface BottomNavBarProps {
   currentView: string;
@@ -17,6 +19,7 @@ interface BottomNavBarProps {
   studentCount?: number;
   rujukanBaruCount?: number;
   isSuperAdmin?: boolean;
+  activeRole?: ActiveRoleMode;
   onLogout?: () => void;
 }
 
@@ -26,9 +29,10 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   studentCount = 0,
   rujukanBaruCount = 0,
   isSuperAdmin = false,
+  activeRole,
   onLogout,
 }) => {
-  if (isSuperAdmin) {
+  if (isSuperAdmin || activeRole === 'super_admin') {
     const superAdminItems = [
       {
         key: 'persetujuan-sekolah',
@@ -97,10 +101,35 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
     );
   }
 
+  const isGuruBkMode = activeRole === 'guru_bk';
+
   const isNavActive = (key: string) => {
     if (key === 'dashboard') return currentView === 'dashboard';
-    if (key === 'data-siswa') return currentView === 'data-siswa' || currentView === 'kelola-guru-piket';
+    if (key === 'data-siswa') {
+      return (
+        currentView === 'data-siswa' ||
+        currentView === 'kelola-guru-piket' ||
+        currentView === 'profil-siswa' ||
+        currentView === 'profil'
+      );
+    }
     if (key === 'layanan') {
+      if (isGuruBkMode) {
+        return [
+          'layanan-bk',
+          'layanan',
+          'riwayat-layanan',
+          'riwayat',
+          'riwayat-konseling',
+          'evaluasi-program',
+          'evaluasi',
+          'home-visit',
+          'homevisit',
+          'panggilan-ortu',
+          'panggilan-orang-tua',
+          'panggilan',
+        ].includes(currentView);
+      }
       return [
         'layanan-bk',
         'layanan',
@@ -116,6 +145,12 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
         'evaluasi',
       ].includes(currentView);
     }
+    if (key === 'tambah-layanan') {
+      return ['tambah-layanan', 'input-konseling', 'layanan-konseling', 'konseling', 'form-layanan'].includes(currentView);
+    }
+    if (key === 'pengaturan') {
+      return currentView === 'pengaturan';
+    }
     if (key === 'rujukan-piket') {
       return ['rujukan-piket', 'rujukan', 'catat', 'catat-pelanggaran'].includes(currentView);
     }
@@ -123,10 +158,9 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
       return ['arsip-pembinaan', 'arsip-pelanggaran', 'arsip-restitusi', 'pelanggaran'].includes(currentView);
     }
     if (key === 'lainnya') {
-      return [
+      const commonLainnya = [
         'lainnya',
         'menu-lainnya',
-        'pengaturan',
         'google-sync',
         'backup-restore',
         'laporan-rekap',
@@ -140,6 +174,21 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
         'prota',
         'apresiasi',
         'si-becik',
+      ];
+      if (isGuruBkMode) {
+        return [
+          ...commonLainnya,
+          'rujukan-piket',
+          'rujukan',
+          'arsip-pembinaan',
+          'arsip-pelanggaran',
+          'arsip-restitusi',
+          'pelanggaran',
+        ].includes(currentView);
+      }
+      return [
+        ...commonLainnya,
+        'pengaturan',
         'panggilan-ortu',
         'surat-panggilan',
       ].includes(currentView);
@@ -147,56 +196,107 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
     return false;
   };
 
-  const navItems = [
-    {
-      key: 'dashboard',
-      target: 'dashboard',
-      label: 'Beranda',
-      icon: Home,
-      badge: 0,
-      badgeColor: '',
-    },
-    {
-      key: 'data-siswa',
-      target: 'data-siswa',
-      label: 'Siswa',
-      icon: Users,
-      badge: studentCount,
-      badgeColor: 'bg-[#00685f]',
-    },
-    {
-      key: 'layanan',
-      target: 'layanan-bk',
-      label: 'Layanan',
-      icon: HeartHandshake,
-      badge: 0,
-      badgeColor: '',
-    },
-    {
-      key: 'rujukan-piket',
-      target: 'rujukan-piket',
-      label: 'Rujukan',
-      icon: Inbox,
-      badge: rujukanBaruCount,
-      badgeColor: 'bg-rose-600',
-    },
-    {
-      key: 'arsip-pembinaan',
-      target: 'arsip-pembinaan',
-      label: 'Arsip',
-      icon: Archive,
-      badge: 0,
-      badgeColor: '',
-    },
-    {
-      key: 'lainnya',
-      target: 'lainnya',
-      label: 'Lainnya',
-      icon: Grid,
-      badge: 0,
-      badgeColor: '',
-    },
-  ];
+  const navItems = isGuruBkMode
+    ? [
+        {
+          key: 'dashboard',
+          target: 'dashboard',
+          label: 'Beranda',
+          icon: Home,
+          badge: 0,
+          badgeColor: '',
+        },
+        {
+          key: 'layanan',
+          target: 'layanan-bk',
+          label: 'Layanan BK',
+          icon: HeartHandshake,
+          badge: 0,
+          badgeColor: '',
+        },
+        {
+          key: 'data-siswa',
+          target: 'data-siswa',
+          label: 'Siswa',
+          icon: Users,
+          badge: studentCount,
+          badgeColor: 'bg-[#00685f]',
+        },
+        {
+          key: 'tambah-layanan',
+          target: 'tambah-layanan',
+          label: 'Konseling',
+          icon: PlusCircle,
+          badge: 0,
+          badgeColor: '',
+        },
+        {
+          key: 'pengaturan',
+          target: 'pengaturan',
+          label: 'Profil',
+          icon: User,
+          badge: 0,
+          badgeColor: '',
+        },
+        {
+          key: 'lainnya',
+          target: 'lainnya',
+          label: 'Lainnya',
+          icon: Grid,
+          badge: rujukanBaruCount,
+          badgeColor: 'bg-rose-600',
+        },
+      ]
+    : [
+        {
+          key: 'dashboard',
+          target: 'dashboard',
+          label: 'Beranda',
+          icon: Home,
+          badge: 0,
+          badgeColor: '',
+        },
+        {
+          key: 'data-siswa',
+          target: 'data-siswa',
+          label: 'Siswa',
+          icon: Users,
+          badge: studentCount,
+          badgeColor: 'bg-[#00685f]',
+        },
+        {
+          key: 'layanan',
+          target: 'layanan-bk',
+          label: 'Layanan',
+          icon: HeartHandshake,
+          badge: 0,
+          badgeColor: '',
+        },
+        {
+          key: 'rujukan-piket',
+          target: 'rujukan-piket',
+          label: 'Rujukan',
+          icon: Inbox,
+          badge: rujukanBaruCount,
+          badgeColor: 'bg-rose-600',
+        },
+        {
+          key: 'arsip-pembinaan',
+          target: 'arsip-pembinaan',
+          label: 'Arsip',
+          icon: Archive,
+          badge: 0,
+          badgeColor: '',
+        },
+        {
+          key: 'lainnya',
+          target: 'lainnya',
+          label: 'Lainnya',
+          icon: Grid,
+          badge: 0,
+          badgeColor: '',
+        },
+      ];
 
   return (
     <nav

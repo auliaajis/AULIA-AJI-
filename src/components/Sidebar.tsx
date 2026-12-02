@@ -41,7 +41,7 @@ import {
 import SchoolLogo from './SchoolLogo';
 import UserManualModal from './UserManualModal';
 import PanduanBskap2022Modal from './PanduanBskap2022Modal';
-import { Counselor } from '../types';
+import { Counselor, ActiveRoleMode } from '../types';
 import { getSchoolConfig } from '../utils/schoolConfig';
 import { isAdministrator, getRoleDisplayLabel } from '../utils/accessControl';
 import { isSuperAdmin } from '../utils/superAdminConfig';
@@ -63,6 +63,7 @@ interface SidebarProps {
   violations?: any[];
   services?: any[];
   homeVisits?: any[];
+  activeRole?: ActiveRoleMode;
 }
 
 export default function Sidebar({
@@ -81,10 +82,13 @@ export default function Sidebar({
   violations = [],
   services = [],
   homeVisits = [],
+  activeRole,
 }: SidebarProps) {
-  const isUserAdmin = isAdministrator(activeCounselor);
   const isUserSuperAdmin = isSuperAdmin(activeCounselor);
-  const roleDisplayLabel = getRoleDisplayLabel(activeCounselor);
+  const effectiveActiveRole: ActiveRoleMode = isUserSuperAdmin ? (activeRole || 'guru_bk') : 'guru_bk';
+  const isSuperAdminGlobalView = isUserSuperAdmin && effectiveActiveRole === 'super_admin';
+  const isUserAdmin = isAdministrator(activeCounselor, effectiveActiveRole);
+  const roleDisplayLabel = getRoleDisplayLabel(activeCounselor, effectiveActiveRole);
 
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
   const [isBskapModalOpen, setIsBskapModalOpen] = useState(false);
@@ -99,7 +103,7 @@ export default function Sidebar({
   const [showPassword, setShowPassword] = useState(false);
   const [allowedClassesStr, setAllowedClassesStr] = useState(activeCounselor.allowedClasses.join(', '));
   const resolveSchoolName = () => {
-    if (isUserSuperAdmin) return 'Global Platform (Super Admin)';
+    if (isSuperAdminGlobalView) return 'Global Platform (Super Admin)';
     const config = getSchoolConfig(activeCounselor?.schoolId);
     return activeCounselor?.schoolName || config.schoolName || 'SMP N 2 Susukan';
   };
@@ -270,27 +274,27 @@ export default function Sidebar({
           <div className="p-2.5 bg-gradient-to-r from-[#f8faf9] to-[#e6f4f1]/50 border border-[#bcc9c6]/40 rounded-xl flex items-center justify-between">
             <div className="min-w-0 flex-1 mr-2">
               <span className="text-[9px] font-extrabold text-[#3d4947]/70 uppercase tracking-wider block">
-                {isUserSuperAdmin ? 'Cakupan Akses Global' : 'Hak Akses Bimbingan'}
+                {isSuperAdminGlobalView ? 'Cakupan Akses Global' : 'Hak Akses Bimbingan'}
               </span>
-              <p className="text-[11px] font-extrabold text-[#00685f] truncate" title={isUserSuperAdmin ? 'Semua Sekolah' : activeCounselor.allowedClasses.join(', ')}>
-                {isUserSuperAdmin
+              <p className="text-[11px] font-extrabold text-[#00685f] truncate" title={isSuperAdminGlobalView ? 'Semua Sekolah' : activeCounselor.allowedClasses.join(', ')}>
+                {isSuperAdminGlobalView
                   ? 'Semua Sekolah (Platform)'
                   : activeCounselor.allowedClasses.length === 0
-                  ? 'Seluruh Rombel (Admin Sekolah)'
+                  ? `Seluruh Rombel (${roleDisplayLabel})`
                   : activeCounselor.allowedClasses.length > 5
                   ? `Semua Rombel (${activeCounselor.allowedClasses[0]} - ${activeCounselor.allowedClasses[activeCounselor.allowedClasses.length - 1]})`
                   : `Kelas: ${activeCounselor.allowedClasses.join(', ')}`}
               </p>
             </div>
             <span className="text-[9px] font-extrabold bg-[#00685f]/10 text-[#00685f] px-2 py-0.5 rounded-full shrink-0">
-              {isUserSuperAdmin ? 'Global' : activeCounselor.allowedClasses.length === 0 ? 'Full' : `${activeCounselor.allowedClasses.length} Kelas`}
+              {isSuperAdminGlobalView ? 'Global' : activeCounselor.allowedClasses.length === 0 ? 'Full' : `${activeCounselor.allowedClasses.length} Kelas`}
             </span>
           </div>
         </div>
 
         {/* Collapsible Grouped Navigation */}
         <nav className="flex-1 flex flex-col gap-3 px-1">
-          {isUserSuperAdmin ? (
+          {isSuperAdminGlobalView ? (
             <div className="space-y-1.5">
               <button
                 onClick={() => onNavigate('persetujuan-sekolah')}
@@ -811,7 +815,7 @@ export default function Sidebar({
 
         {/* Action Area & Profiles */}
         <div className="border-t border-[#bcc9c6]/20 pt-3.5 flex flex-col gap-1.5 px-1 mt-auto">
-          {!isUserSuperAdmin && (
+          {!isSuperAdminGlobalView && (
             <>
               <button
                 onClick={() => setIsManualModalOpen(true)}
