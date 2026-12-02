@@ -2858,7 +2858,7 @@ export async function fetchCloudRegisteredSchools(): Promise<SchoolConfig[]> {
  * Initialize Realtime onSnapshot Listeners for all school-partitioned collections
  */
 export async function initRealtimeFirestoreSync(): Promise<void> {
-  if (isSuperAdmin(currentAuthCounselorProfile)) {
+  if (isSuperAdmin(currentAuthCounselorProfile) && !currentAuthCounselorProfile?.schoolId) {
     notifyCloudStatusChange('connected');
     return;
   }
@@ -3401,7 +3401,7 @@ export async function promoteFrequentGuestTeachers(
  * Parallelizes all network requests via Promise.all (<300ms)
  */
 export async function forceFullCloudSync(): Promise<void> {
-  if (isSuperAdmin(currentAuthCounselorProfile)) {
+  if (isSuperAdmin(currentAuthCounselorProfile) && !currentAuthCounselorProfile?.schoolId) {
     notifyCloudStatusChange('connected', true);
     return;
   }
@@ -5227,7 +5227,7 @@ export async function createUserRegistrationInFirestore(userData: {
 
 /**
  * Pastikan dokumen Super Admin default (`users/{uid}`) tersedia untuk akun yang masuk config SUPER_ADMIN.
- * Tidak pernah menyimpan kata sandi plaintext; schoolId = null (akses global lintas sekolah).
+ * JANGAN menimpa field `isSuperAdmin`, `role`, `schoolId`, `schoolName`, `schoolNpsn`, atau `status` yang sudah ada di Firestore.
  */
 export async function ensureDefaultSuperAdminDoc(
   uid: string,
@@ -5239,7 +5239,7 @@ export async function ensureDefaultSuperAdminDoc(
   const cleanUsername = normalizeUsername(username || (cleanEmail ? cleanEmail.split('@')[0] : 'auliasasongko12'));
   const cleanName = String(displayName || '').trim() || 'Super Admin SIKAP-BK';
 
-  const superAdminPayload: Record<string, any> = {
+  const defaultSuperAdminPayload: Record<string, any> = {
     uid,
     id: uid,
     name: cleanName,
@@ -5247,11 +5247,12 @@ export async function ensureDefaultSuperAdminDoc(
     email: cleanEmail,
     username: cleanUsername || 'auliasasongko12',
     nip: '-',
-    jabatan: 'Super Admin Global Aplikasi',
-    role: 'SUPER_ADMIN',
-    schoolId: null,
-    schoolName: 'Global Platform (Super Admin)',
-    schoolNpsn: '',
+    jabatan: 'Koordinator BK & Administrator Sekolah',
+    role: 'Koordinator BK & Administrator Sekolah',
+    isSuperAdmin: true,
+    schoolId: 'sch_20320123',
+    schoolName: 'SMP N 2 Susukan',
+    schoolNpsn: '20320123',
     isApproved: true,
     isActive: true,
     isBlocked: false,
@@ -5264,27 +5265,30 @@ export async function ensureDefaultSuperAdminDoc(
   try {
     const existingSnap = await getDoc(doc(db, 'users', uid));
     if (!existingSnap.exists()) {
-      await setDoc(doc(db, 'users', uid), { ...superAdminPayload, createdAt: serverTimestamp() }, { merge: true });
+      await setDoc(doc(db, 'users', uid), { ...defaultSuperAdminPayload, createdAt: serverTimestamp() }, { merge: true });
     } else {
       const existingData = existingSnap.data() as any;
-      if (existingData.role !== 'SUPER_ADMIN' || existingData.schoolId !== null || existingData.isActive !== true) {
-        await setDoc(doc(db, 'users', uid), superAdminPayload, { merge: true });
-      }
+      // Jangan pernah menimpa isSuperAdmin, role, schoolId, schoolName, schoolNpsn, atau status yang sudah ada!
       return {
         id: uid,
         uid,
         ...existingData,
-        ...superAdminPayload,
         name: existingData.name || cleanName,
-        displayName: existingData.displayName || existingData.name || cleanName
+        displayName: existingData.displayName || existingData.name || cleanName,
+        email: existingData.email || cleanEmail,
+        username: existingData.username || cleanUsername || 'auliasasongko12',
+        isSuperAdmin: existingData.isSuperAdmin ?? true,
+        isApproved: existingData.isApproved ?? true,
+        isActive: existingData.isActive ?? true,
+        isBlocked: existingData.isBlocked ?? false
       } as UserAccountDoc;
     }
   } catch (err) {
-    console.warn('[SuperAdmin] Tidak dapat menulis users/{uid}, menggunakan profil sesi Super Admin:', err);
+    console.warn('[SuperAdmin] Tidak dapat membaca users/{uid}, menggunakan profil sesi fallback:', err);
   }
 
   return {
-    ...superAdminPayload,
+    ...defaultSuperAdminPayload,
     createdAt: new Date().toISOString()
   } as UserAccountDoc;
 }

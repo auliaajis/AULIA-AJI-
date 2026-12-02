@@ -446,6 +446,7 @@ export interface Counselor {
   schoolId?: string | null;
   schoolNpsn?: string;
   schoolName?: string;
+  isSuperAdmin?: boolean;
 }
 
 export interface SchoolRequestDoc {

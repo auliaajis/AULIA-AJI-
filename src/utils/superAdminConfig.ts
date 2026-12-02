@@ -31,6 +31,7 @@ export interface SuperAdminCandidate {
   isBlocked?: boolean;
   status?: string;
   approvalStatus?: string;
+  isSuperAdmin?: boolean;
 }
 
 /**

@@ -67,9 +67,14 @@ export function getNormalizedRole(counselor?: Partial<Counselor> | null): Normal
 /**
  * Label role eksplisit untuk tampilan UI Profil / Pengaturan / Header / Sidebar.
  */
-export function getRoleDisplayLabel(counselor?: Partial<Counselor> | null): string {
+export function getRoleDisplayLabel(
+  counselor?: Partial<Counselor> | null,
+  viewMode?: 'super_admin' | 'sekolah'
+): string {
   const normalized = getNormalizedRole(counselor);
-  if (normalized === 'SUPER_ADMIN') return 'SUPER ADMIN';
+  if (normalized === 'SUPER_ADMIN') {
+    return viewMode === 'sekolah' ? 'ADMIN SEKOLAH' : 'SUPER ADMIN';
+  }
   if (normalized === 'ADMIN_SEKOLAH') return 'ADMIN SEKOLAH';
   if (normalized === 'PENDING') return 'MENUNGGU PERSETUJUAN';
   return 'GURU BK';
@@ -87,7 +92,7 @@ export function isSchoolAdmin(counselor?: Partial<Counselor> | null): boolean {
  */
 export function getAllowedClassesList(counselor?: Counselor): string[] {
   if (!counselor) return [];
-  if (isSuperAdmin(counselor)) return [];
+  if (isSuperAdmin(counselor) && !counselor.schoolId) return [];
 
   // 1. Explicitly configured allowedClasses
   if (counselor.allowedClasses) {
@@ -211,7 +216,7 @@ export function isAdministrator(counselor?: Partial<Counselor> | null): boolean 
 export function filterStudents(students: Student[], counselor: Counselor): Student[] {
   if (!Array.isArray(students)) return [];
   if (!counselor) return [];
-  if (isSuperAdmin(counselor)) return [];
+  if (isSuperAdmin(counselor) && !counselor.schoolId) return [];
 
   const counselorSchoolId = counselor.schoolId ? sanitizeSchoolId(counselor.schoolId) : getActiveSchoolId();
   const deletedSet = new Set(getDeletedIds());
@@ -240,7 +245,7 @@ export function filterStudents(students: Student[], counselor: Counselor): Stude
 export function filterViolations(violations: ViolationRecord[], counselor: Counselor): ViolationRecord[] {
   if (!Array.isArray(violations)) return [];
   if (!counselor) return [];
-  if (isSuperAdmin(counselor)) return [];
+  if (isSuperAdmin(counselor) && !counselor.schoolId) return [];
 
   const counselorSchoolId = counselor.schoolId ? sanitizeSchoolId(counselor.schoolId) : getActiveSchoolId();
   const deletedSet = new Set(getDeletedIds());
@@ -284,7 +289,7 @@ export function filterViolations(violations: ViolationRecord[], counselor: Couns
 export function filterServices(services: CounselingService[], counselor: Counselor): CounselingService[] {
   if (!Array.isArray(services)) return [];
   if (!counselor) return [];
-  if (isSuperAdmin(counselor)) return [];
+  if (isSuperAdmin(counselor) && !counselor.schoolId) return [];
 
   const counselorSchoolId = counselor.schoolId ? sanitizeSchoolId(counselor.schoolId) : getActiveSchoolId();
   const deletedSet = new Set(getDeletedIds());
@@ -324,7 +329,7 @@ export function filterServices(services: CounselingService[], counselor: Counsel
 export function filterAchievements(achievements: StudentAchievement[], counselor: Counselor): StudentAchievement[] {
   if (!Array.isArray(achievements)) return [];
   if (!counselor) return [];
-  if (isSuperAdmin(counselor)) return [];
+  if (isSuperAdmin(counselor) && !counselor.schoolId) return [];
 
   const counselorSchoolId = counselor.schoolId ? sanitizeSchoolId(counselor.schoolId) : getActiveSchoolId();
   const deletedSet = new Set(getDeletedIds());
@@ -354,7 +359,7 @@ export function filterAchievements(achievements: StudentAchievement[], counselor
 export function filterHomeVisits(homeVisits: any[], counselor: Counselor): any[] {
   if (!Array.isArray(homeVisits)) return [];
   if (!counselor) return [];
-  if (isSuperAdmin(counselor)) return [];
+  if (isSuperAdmin(counselor) && !counselor.schoolId) return [];
 
   const counselorSchoolId = counselor.schoolId ? sanitizeSchoolId(counselor.schoolId) : getActiveSchoolId();
   const deletedSet = new Set(getDeletedIds());
@@ -395,7 +400,7 @@ export function filterHomeVisits(homeVisits: any[], counselor: Counselor): any[]
 export function filterAttendanceHistory(history: any[], counselor: Counselor): any[] {
   if (!Array.isArray(history)) return [];
   if (!counselor) return [];
-  if (isSuperAdmin(counselor)) return [];
+  if (isSuperAdmin(counselor) && !counselor.schoolId) return [];
 
   const counselorSchoolId = counselor.schoolId ? sanitizeSchoolId(counselor.schoolId) : getActiveSchoolId();
   const deletedSet = new Set(getDeletedIds());
@@ -427,7 +432,7 @@ export function filterAttendanceHistory(history: any[], counselor: Counselor): a
 export function filterLogs(logs: ActivityLog[], counselor: Counselor): ActivityLog[] {
   if (!Array.isArray(logs)) return [];
   if (!counselor) return [];
-  if (isSuperAdmin(counselor)) return [];
+  if (isSuperAdmin(counselor) && !counselor.schoolId) return [];
 
   const counselorSchoolId = counselor.schoolId ? sanitizeSchoolId(counselor.schoolId) : getActiveSchoolId();
   const deletedSet = new Set(getDeletedIds());

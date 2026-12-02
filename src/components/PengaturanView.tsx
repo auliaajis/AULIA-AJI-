@@ -122,6 +122,8 @@ interface PengaturanViewProps {
   onCreateCounselor?: (counselor: Counselor) => void;
   onDeleteCounselor?: (id: string) => void;
   onResetToFreshSchool?: () => void;
+  viewMode?: 'super_admin' | 'sekolah';
+  onSwitchViewMode?: (mode: 'super_admin' | 'sekolah') => void;
 }
 
 export default function PengaturanView({
@@ -132,16 +134,24 @@ export default function PengaturanView({
   onChangeCounselor,
   onCreateCounselor,
   onDeleteCounselor,
-  onResetToFreshSchool
+  onResetToFreshSchool,
+  viewMode,
+  onSwitchViewMode
 }: PengaturanViewProps) {
   const isUserSuperAdmin = isSuperAdmin(activeCounselor);
+  const effectiveViewMode: 'super_admin' | 'sekolah' = isUserSuperAdmin ? (viewMode || 'sekolah') : 'sekolah';
+  const isSuperAdminViewActive = isUserSuperAdmin && effectiveViewMode === 'super_admin';
   const isUserAdmin = isAdministrator(activeCounselor);
-  const activeRoleLabel = getRoleDisplayLabel(activeCounselor);
+  const activeRoleLabel = getRoleDisplayLabel(activeCounselor, effectiveViewMode);
 
   const [config, setConfig] = useState<SchoolConfig>(() => getSchoolConfig());
+  const userSchoolLabel =
+    activeCounselor?.schoolName ||
+    config?.schoolName ||
+    'SMP N 2 Susukan';
 
   const [activeTab, setActiveTab] = useState<'identitas' | 'walikelas' | 'tata-tertib' | 'database' | 'akses' | 'otomatisasi' | 'profil' | 'database-personal' | 'panduan'>(() => {
-    if (isUserSuperAdmin) return 'profil';
+    if (isSuperAdminViewActive) return 'profil';
     try {
       const stored = sessionStorage.getItem('bk_settings_subtab');
       if (stored) {
@@ -154,7 +164,7 @@ export default function PengaturanView({
 
   useEffect(() => {
     const handleSwitchTab = (e: any) => {
-      if (isUserSuperAdmin) {
+      if (isSuperAdminViewActive) {
         setActiveTab('profil');
         return;
       }
@@ -164,7 +174,13 @@ export default function PengaturanView({
     };
     window.addEventListener('bk_switch_settings_tab', handleSwitchTab);
     return () => window.removeEventListener('bk_switch_settings_tab', handleSwitchTab);
-  }, [isUserSuperAdmin]);
+  }, [isSuperAdminViewActive]);
+
+  useEffect(() => {
+    if (isSuperAdminViewActive && activeTab !== 'profil') {
+      setActiveTab('profil');
+    }
+  }, [isSuperAdminViewActive, activeTab]);
 
   const [pendingDeleteCounselor, setPendingDeleteCounselor] = useState<Counselor | null>(null);
   const [pendingRejectUser, setPendingRejectUser] = useState<any | null>(null);
@@ -335,9 +351,9 @@ export default function PengaturanView({
     all: []
   });
 
-  // Real-time Firestore onSnapshot listener for users collection (School Admin only; Super Admin manages globally in SuperAdminSchoolsView)
+  // Real-time Firestore onSnapshot listener for users collection (School Admin / Dual Role Sekolah mode)
   useEffect(() => {
-    if (!isUserAdmin || isUserSuperAdmin) {
+    if (!isUserAdmin || isSuperAdminViewActive) {
       setRealtimeSchoolUsers({ pending: [], active: [], rejected: [], all: [] });
       return;
     }
@@ -359,7 +375,7 @@ export default function PengaturanView({
       unsubPending();
       unsubAll();
     };
-  }, [config.schoolId, isUserAdmin, isUserSuperAdmin]);
+  }, [config.schoolId, isUserAdmin, isSuperAdminViewActive]);
 
   const [isRefreshingPendingCloud, setIsRefreshingPendingCloud] = useState(false);
   const handleRefreshCloudPending = async () => {
@@ -1324,7 +1340,7 @@ export default function PengaturanView({
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto animate-in fade-in duration-300" id="pengaturan-view-container">
-      {!isUserSuperAdmin && (
+      {!isSuperAdminViewActive && (
         <div>
           <h2 className="text-2xl font-extrabold text-[#0b1c30]">Pengaturan Sistem &amp; Wali Kelas</h2>
           <p className="text-sm text-[#3d4947]/70 font-semibold mt-0.5">
@@ -1334,7 +1350,7 @@ export default function PengaturanView({
       )}
 
       {/* Top Banner Alert for Admin: Pending Account Requests from Any School / Platform */}
-      {!isUserSuperAdmin && isUserAdmin && allPendingCounselors.length > 0 && activeTab !== 'akses' && (
+      {!isSuperAdminViewActive && isUserAdmin && allPendingCounselors.length > 0 && activeTab !== 'akses' && (
         <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 animate-in fade-in slide-in-from-top-2 duration-300">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shadow-2xs relative shrink-0">
@@ -1366,7 +1382,7 @@ export default function PengaturanView({
       )}
 
       {/* Tab Switcher */}
-      {!isUserSuperAdmin && (
+      {!isSuperAdminViewActive && (
       <div className="flex border-b border-gray-200 gap-2 overflow-x-auto pb-0.5" id="tabs-container">
         {/* Profil Tab */}
         <button
@@ -1488,14 +1504,14 @@ export default function PengaturanView({
       )}
 
       {/* TAB: Profil Saya */}
-      {(isUserSuperAdmin || activeTab === 'profil') && (
+      {(isSuperAdminViewActive || activeTab === 'profil') && (
         <div className="space-y-6 animate-in fade-in duration-200">
           <div className="bg-white rounded-2xl p-6 border border-[#bcc9c6]/30 shadow-sm space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-gray-100">
               <div>
                 <h3 className="font-extrabold text-base text-[#0b1c30] flex items-center gap-2">
                   <User className="w-5 h-5 text-[#00685f]" />
-                  <span>{isUserSuperAdmin ? 'Profil Super Admin Global' : 'Profil & Kredensial Akun Saya'}</span>
+                  <span>{isSuperAdminViewActive ? 'Profil Super Admin Global' : 'Profil & Kredensial Akun Saya'}</span>
                 </h3>
                 <p className="text-xs text-[#3d4947] mt-0.5">
                   Kelola data pribadi, kontak, dan perbarui kata sandi akun Anda.
@@ -1503,7 +1519,7 @@ export default function PengaturanView({
               </div>
 
               <span className={`inline-flex items-center gap-1.5 text-[10px] font-black px-3 py-1 rounded-full uppercase border ${
-                isUserSuperAdmin
+                isSuperAdminViewActive
                   ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
                   : isUserAdmin
                   ? 'bg-purple-100 text-purple-800 border-purple-200'
@@ -1513,6 +1529,45 @@ export default function PengaturanView({
                 <span>{activeRoleLabel}</span>
               </span>
             </div>
+
+            {isUserSuperAdmin && onSwitchViewMode && (
+              <div className="p-4 rounded-2xl bg-[#f8faf9] border border-[#00685f]/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-extrabold text-[#0b1c30]">
+                    Mode Tampilan Akun (Dual Role)
+                  </p>
+                  <p className="text-[11px] text-[#3d4947] mt-0.5">
+                    Beralih cepat antara Dashboard Sekolah ({userSchoolLabel}) dan Dashboard Super Admin Global tanpa logout.
+                  </p>
+                </div>
+                <div className="inline-flex items-center p-1 rounded-full bg-gray-100 border border-[#bcc9c6]/60 shadow-2xs shrink-0 self-start sm:self-auto">
+                  <button
+                    type="button"
+                    onClick={() => onSwitchViewMode('sekolah')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                      effectiveViewMode === 'sekolah'
+                        ? 'bg-[#00685f] text-white shadow-xs'
+                        : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/70'
+                    }`}
+                  >
+                    <span aria-hidden="true">🏫</span>
+                    <span>Dashboard Sekolah - {userSchoolLabel}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSwitchViewMode('super_admin')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                      effectiveViewMode === 'super_admin'
+                        ? 'bg-[#00685f] text-white shadow-xs'
+                        : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/70'
+                    }`}
+                  >
+                    <span aria-hidden="true">🌐</span>
+                    <span>Dashboard Super Admin - Global</span>
+                  </button>
+                </div>
+              </div>
+            )}
 
             {profileSaved && (
               <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-bold flex items-center gap-2 animate-in fade-in">
@@ -1538,10 +1593,10 @@ export default function PengaturanView({
                 </div>
                 <div className="bg-white p-3 rounded-xl border border-gray-200 shrink-0 text-right min-w-[160px]">
                   <p className="text-[10px] font-black uppercase tracking-wider text-gray-400">
-                    {isUserSuperAdmin ? 'Cakupan Akses' : 'Hak Akses Kelas'}
+                    {isSuperAdminViewActive ? 'Cakupan Akses' : 'Hak Akses Kelas'}
                   </p>
                   <p className="text-xs font-bold text-[#00685f] mt-0.5">
-                    {isUserSuperAdmin
+                    {isSuperAdminViewActive
                       ? 'Global (Semua Sekolah)'
                       : isUserAdmin
                       ? 'Semua Kelas (7, 8, 9)'
@@ -1657,8 +1712,8 @@ export default function PengaturanView({
                   </p>
                 </div>
 
-                {/* Pengaturan Pilihan Kelas & Filter Database (Disembunyikan untuk SUPER_ADMIN) */}
-                {!isUserSuperAdmin && (
+                {/* Pengaturan Pilihan Kelas & Filter Database (Disembunyikan saat mode Super Admin Global) */}
+                {!isSuperAdminViewActive && (
                 <div className="md:col-span-2 pt-4 border-t border-gray-100 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -1900,7 +1955,7 @@ export default function PengaturanView({
       )}
 
       {/* TAB: Personal Data Backup (For Non-Admin) */}
-      {!isUserSuperAdmin && activeTab === 'database-personal' && !isUserAdmin && (
+      {!isSuperAdminViewActive && activeTab === 'database-personal' && !isUserAdmin && (
         <div className="space-y-6 animate-in fade-in duration-200">
           <div className="bg-white rounded-2xl p-6 border border-[#bcc9c6]/30 shadow-sm space-y-6">
             <div className="pb-3 border-b border-gray-100">
@@ -1969,7 +2024,7 @@ export default function PengaturanView({
       )}
 
       {/* Tab: Identitas & Logo Kop Dinas */}
-      {!isUserSuperAdmin && activeTab === 'identitas' && (
+      {!isSuperAdminViewActive && activeTab === 'identitas' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-in fade-in duration-200">
           {/* Left Side: Logo Preview & Upload Section (4 Cols) */}
           <div className="lg:col-span-5 space-y-6">
@@ -2637,7 +2692,7 @@ export default function PengaturanView({
       )}
 
       {/* Tab: Wali Kelas & Notifikasi Email */}
-      {!isUserSuperAdmin && activeTab === 'walikelas' && (
+      {!isSuperAdminViewActive && activeTab === 'walikelas' && (
         <div className="space-y-6 animate-in fade-in duration-200" id="walikelas-tab-container">
           {/* Email Notification Settings Banner/Card */}
           <div className="bg-white rounded-2xl p-6 border border-[#bcc9c6]/30 shadow-sm grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
@@ -2912,7 +2967,7 @@ export default function PengaturanView({
       )}
 
       {/* Tab: Standar Tata Tertib & Bobot Pelanggaran Fleksibel */}
-      {!isUserSuperAdmin && activeTab === 'tata-tertib' && (
+      {!isSuperAdminViewActive && activeTab === 'tata-tertib' && (
         <div className="space-y-6 animate-in fade-in duration-200">
           {/* Header Banner Penyesuaian Panduan BK Terbaru */}
           <div className="bg-gradient-to-r from-teal-950 via-[#00685f] to-[#004e47] rounded-2xl p-5 text-white shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4 border border-teal-700/60">
@@ -2954,7 +3009,7 @@ export default function PengaturanView({
       )}
 
       {/* Tab: Multi-Akun & Manajemen Database */}
-      {!isUserSuperAdmin && activeTab === 'database' && (
+      {!isSuperAdminViewActive && activeTab === 'database' && (
         <div className="space-y-6 animate-in fade-in duration-200">
           {/* Card Penjelasan Utama */}
           <div className="bg-white rounded-2xl p-6 border border-[#bcc9c6]/30 shadow-sm space-y-6">
@@ -3381,7 +3436,7 @@ export default function PengaturanView({
       )}
 
       {/* Tab: Hak Akses & Pengguna */}
-      {!isUserSuperAdmin && activeTab === 'akses' && (
+      {!isSuperAdminViewActive && activeTab === 'akses' && (
         <div className="space-y-6 animate-in fade-in duration-200">
           {!isUserAdmin && (
             <div className="p-4 bg-teal-50 border border-teal-200 rounded-2xl flex items-start gap-3 shadow-2xs">
@@ -4064,7 +4119,7 @@ export default function PengaturanView({
         </div>
       )}
 
-      {!isUserSuperAdmin && activeTab === 'otomatisasi' && (
+      {!isSuperAdminViewActive && activeTab === 'otomatisasi' && (
         <div className="space-y-6 animate-in fade-in duration-200">
           <div className="bg-white rounded-2xl p-6 border border-[#bcc9c6]/30 shadow-sm space-y-6">
             <div className="flex items-center justify-between pb-3 border-b border-gray-100 flex-wrap gap-2">
@@ -4258,7 +4313,7 @@ export default function PengaturanView({
       )}
 
       {/* TAB: Buku Panduan & Dokumentasi Fitur Aplikasi (PDF) */}
-      {!isUserSuperAdmin && activeTab === 'panduan' && (
+      {!isSuperAdminViewActive && activeTab === 'panduan' && (
         <div className="space-y-6 animate-in fade-in duration-200">
           {/* Hero Banner */}
           <div className="bg-gradient-to-br from-[#00685f] to-[#004e47] rounded-3xl p-6 sm:p-8 text-white relative overflow-hidden shadow-lg border border-[#00685f]/30">

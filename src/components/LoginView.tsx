@@ -104,26 +104,32 @@ function buildCounselorFromUserDoc(uid: string, userDoc: UserAccountDoc, fallbac
   });
 
   if (isSa) {
+    const cleanNpsn = userDoc.schoolNpsn ? String(userDoc.schoolNpsn).replace(/[^0-9a-zA-Z]/g, '') : '';
+    const resolvedSchoolId =
+      (userDoc.schoolId ? sanitizeSchoolId(userDoc.schoolId) : '') ||
+      (cleanNpsn ? sanitizeSchoolId(cleanNpsn) : 'sch_20320123');
+    const resolvedSchoolCfg = getSchoolConfig(resolvedSchoolId);
     return {
       id: uid,
       uid,
       name: userDoc.name || userDoc.displayName || fallbackName || 'Super Admin SIKAP-BK',
-      role: 'SUPER_ADMIN',
-      jabatan: 'Super Admin Global Aplikasi',
+      role: userDoc.role || 'Koordinator BK & Administrator Sekolah',
+      jabatan: userDoc.jabatan || 'Koordinator BK & Administrator Sekolah',
       nip: userDoc.nip || '-',
       avatar: userDoc.avatar || '',
-      allowedClasses: [],
+      allowedClasses: Array.isArray(userDoc.allowedClasses) ? userDoc.allowedClasses : [],
       email: userDoc.email || fallbackEmail || SUPER_ADMIN_EMAILS[0],
       phone: userDoc.phone || '',
       username: userDoc.username || 'auliasasongko12',
+      isSuperAdmin: true,
       isApproved: true,
       isActive: true,
-      status: 'active',
+      status: (userDoc.status as any) || 'active',
       approvalStatus: 'approved',
       isBlocked: false,
-      schoolId: null,
-      schoolNpsn: '',
-      schoolName: 'Global Platform (Super Admin)'
+      schoolId: resolvedSchoolId,
+      schoolNpsn: cleanNpsn || resolvedSchoolCfg.npsn || '20320123',
+      schoolName: userDoc.schoolName || resolvedSchoolCfg.schoolName || 'SMP N 2 Susukan'
     };
   }
 
@@ -271,26 +277,22 @@ export default function LoginView({
 
   const proceedWithUserDoc = (uid: string, userDoc: UserAccountDoc, userEmail?: string | null, displayName?: string | null) => {
     const counselor = buildCounselorFromUserDoc(uid, userDoc, userEmail, displayName);
-    if (isSuperAdminIdentity(counselor) || counselor.role === 'SUPER_ADMIN') {
-      // SUPER_ADMIN bersifat global lintas sekolah (schoolId: null) — jangan paksa pilih atau ubah workspace sekolah
-      onLoginSuccess({
-        ...counselor,
-        role: 'SUPER_ADMIN',
-        schoolId: null,
-        schoolName: 'Global Platform (Super Admin)',
-        schoolNpsn: ''
-      });
-      return;
-    }
-
     const sid = counselor.schoolId || 'sch_20320123';
-    const targetCfg = getSchoolConfig(sid);
-    switchSchoolWorkspace({
-      ...targetCfg,
-      schoolId: sid,
-      schoolName: counselor.schoolName || targetCfg.schoolName,
-      npsn: counselor.schoolNpsn || targetCfg.npsn
-    });
+    if (sid) {
+      const targetCfg = getSchoolConfig(sid);
+      switchSchoolWorkspace({
+        ...targetCfg,
+        schoolId: sid,
+        schoolName: counselor.schoolName || targetCfg.schoolName,
+        npsn: counselor.schoolNpsn || targetCfg.npsn
+      });
+    }
+    // Saat pertama login, pastikan Super Admin yang punya schoolId default masuk ke Dashboard Sekolah
+    if (isSuperAdminIdentity(counselor)) {
+      try {
+        localStorage.setItem('sikap_viewMode', counselor.schoolId ? 'sekolah' : 'super_admin');
+      } catch {}
+    }
     onLoginSuccess(counselor);
   };
 

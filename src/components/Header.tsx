@@ -30,6 +30,8 @@ interface HeaderProps {
   onEditService?: (service: CounselingService) => void;
   onAddServiceOnDate?: (dateStr: string) => void;
   onLogout?: () => void;
+  viewMode?: 'super_admin' | 'sekolah';
+  onSwitchViewMode?: (mode: 'super_admin' | 'sekolah') => void;
 }
 
 export default function Header({
@@ -48,6 +50,8 @@ export default function Header({
   onEditService,
   onAddServiceOnDate,
   onLogout,
+  viewMode,
+  onSwitchViewMode,
 }: HeaderProps) {
   const [showNotifications, setShowNotifications] = useState(false);
   const [isNotifHovered, setIsNotifHovered] = useState(false);
@@ -192,27 +196,34 @@ export default function Header({
   }, [showNotifications, showQuickActionMenu, showEarlyWarningMenu, showCloudPopover, showMobileMoreMenu]);
 
   const isUserSuperAdmin = isSuperAdmin(activeCounselor);
-  const roleDisplayLabel = getRoleDisplayLabel(activeCounselor);
+  const effectiveViewMode: 'super_admin' | 'sekolah' = isUserSuperAdmin ? (viewMode || 'sekolah') : 'sekolah';
+  const isSuperAdminViewActive = isUserSuperAdmin && effectiveViewMode === 'super_admin';
+  const roleDisplayLabel = getRoleDisplayLabel(activeCounselor, effectiveViewMode);
 
   const schoolConfig = useMemo(() => {
-    if (isUserSuperAdmin) return null;
+    if (isSuperAdminViewActive) return null;
     return getSchoolConfig(activeCounselor?.schoolId || getActiveSchoolId());
-  }, [activeCounselor?.schoolId, isUserSuperAdmin]);
+  }, [activeCounselor?.schoolId, isSuperAdminViewActive]);
 
-  const currentSchoolName = isUserSuperAdmin
+  const userSchoolLabel =
+    activeCounselor?.schoolName ||
+    getSchoolConfig(activeCounselor?.schoolId || getActiveSchoolId())?.schoolName ||
+    'SMP N 2 Susukan';
+
+  const currentSchoolName = isSuperAdminViewActive
     ? 'Global Platform (Semua Sekolah)'
-    : (activeCounselor?.schoolName || schoolConfig?.schoolName || 'BK Sekolah');
-  const currentNpsn = isUserSuperAdmin
+    : userSchoolLabel;
+  const currentNpsn = isSuperAdminViewActive
     ? ''
     : (schoolConfig?.npsn || (typeof activeCounselor?.schoolId === 'string' ? activeCounselor.schoolId.replace(/^sch_/, '') : ''));
 
   // High Risk Students for Early Warning Notification
   const highRiskStudents = useMemo(() => {
-    if (isUserSuperAdmin) return [];
+    if (isSuperAdminViewActive) return [];
     return (students || [])
       .filter((s) => s && s.isDeleted !== true && (s.violationPoints || 0) >= 30)
       .sort((a, b) => (b.violationPoints || 0) - (a.violationPoints || 0));
-  }, [students, isUserSuperAdmin]);
+  }, [students, isSuperAdminViewActive]);
 
   // Dark Mode State
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => getIsDarkMode());
@@ -428,16 +439,16 @@ export default function Header({
           isHeaderVisible ? 'translate-y-0 shadow-xs' : '-translate-y-full shadow-none pointer-events-none'
         }`}
       >
-        <div className="flex items-center flex-1 mr-2 sm:mr-3 min-w-0">
-          {isUserSuperAdmin ? (
+        <div className="flex items-center flex-1 mr-2 sm:mr-3 min-w-0 gap-1.5 sm:gap-2">
+          {isSuperAdminViewActive ? (
             <button
               type="button"
               onClick={() => onNavigateToTab && onNavigateToTab('persetujuan-sekolah')}
-              className="flex items-center gap-2.5 px-3 py-1.5 bg-[#e6f4f1] hover:bg-teal-100 border border-[#00685f]/25 rounded-xl cursor-pointer transition-colors"
+              className="flex items-center gap-2 px-2 sm:px-3 py-1.5 bg-[#e6f4f1] hover:bg-teal-100 border border-[#00685f]/25 rounded-xl cursor-pointer transition-colors shrink-0"
               title="Buka Dashboard Super Admin"
             >
-              <Building2 className="w-4.5 h-4.5 text-[#00685f] shrink-0" />
-              <div className="text-left min-w-0">
+              <Building2 className="w-4 h-4 text-[#00685f] shrink-0" />
+              <div className="text-left min-w-0 hidden xl:block">
                 <span className="text-xs font-black text-[#0b1c30] block leading-tight">SIKAP-BK Global</span>
                 <span className="text-[10px] font-extrabold text-[#00685f] uppercase tracking-wider block leading-tight">
                   Dashboard Super Admin
@@ -450,24 +461,70 @@ export default function Header({
               <button
                 type="button"
                 onClick={() => onNavigateToTab ? onNavigateToTab('lainnya') : (onToggleSidebar && onToggleSidebar())}
-                className="p-2 text-[#0b1c30] hover:bg-gray-100 bg-white border border-[#bcc9c6]/50 shadow-2xs rounded-xl transition-colors mr-2 cursor-pointer shrink-0 z-20"
+                className="p-2 text-[#0b1c30] hover:bg-gray-100 bg-white border border-[#bcc9c6]/50 shadow-2xs rounded-xl transition-colors cursor-pointer shrink-0 z-20"
                 title="Buka Menu Lainnya"
               >
                 <Menu className="w-5 h-5 text-[#00685f]" />
               </button>
 
-              {/* School Brand Badge (Visible on medium screens, hidden on ultra-small mobile to prevent overcrowding) */}
-              <div className="hidden sm:flex lg:hidden items-center mr-2 shrink-0">
-                <span
-                  className="text-xs font-black text-[#00685f] tracking-tight bg-teal-50 px-2.5 py-1 rounded-lg border border-teal-200/60 max-w-[130px] md:max-w-[170px] truncate"
-                  title={`${currentSchoolName} ${currentNpsn ? `(NPSN: ${currentNpsn})` : ''}`}
-                >
-                  {currentSchoolName}
-                </span>
-              </div>
+              {/* School Brand Badge (Visible when single-role user on medium screens) */}
+              {!isUserSuperAdmin && (
+                <div className="hidden sm:flex lg:hidden items-center shrink-0">
+                  <span
+                    className="text-xs font-black text-[#00685f] tracking-tight bg-teal-50 px-2.5 py-1 rounded-lg border border-teal-200/60 max-w-[130px] md:max-w-[170px] truncate"
+                    title={`${currentSchoolName} ${currentNpsn ? `(NPSN: ${currentNpsn})` : ''}`}
+                  >
+                    {currentSchoolName}
+                  </span>
+                </div>
+              )}
+            </>
+          )}
 
+          {/* DUAL ROLE SWITCHER PILL — SELALU terlihat di header atas di SEMUA halaman */}
+          {isUserSuperAdmin && onSwitchViewMode && (
+            <div
+              role="group"
+              aria-label="Switch Dashboard Sekolah atau Super Admin"
+              className="inline-flex items-center p-1 rounded-full bg-gray-100 border border-[#bcc9c6]/60 shadow-2xs shrink-0"
+            >
+              <button
+                type="button"
+                onClick={() => onSwitchViewMode('sekolah')}
+                className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-full text-[10px] sm:text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                  effectiveViewMode === 'sekolah'
+                    ? 'bg-[#00685f] text-white shadow-xs'
+                    : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/70'
+                }`}
+                title={`Dashboard Sekolah - ${userSchoolLabel}`}
+              >
+                <span aria-hidden="true">🏫</span>
+                <span className="hidden xl:inline">Dashboard Sekolah - {userSchoolLabel}</span>
+                <span className="hidden sm:inline xl:hidden max-w-[120px] truncate">{userSchoolLabel}</span>
+                <span className="sm:hidden">Sekolah</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onSwitchViewMode('super_admin')}
+                className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-full text-[10px] sm:text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                  effectiveViewMode === 'super_admin'
+                    ? 'bg-[#00685f] text-white shadow-xs'
+                    : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/70'
+                }`}
+                title="Dashboard Super Admin - Global"
+              >
+                <span aria-hidden="true">🌐</span>
+                <span className="hidden xl:inline">Dashboard Super Admin - Global</span>
+                <span className="hidden sm:inline xl:hidden">Super Admin</span>
+                <span className="sm:hidden">Global</span>
+              </button>
+            </div>
+          )}
+
+          {!isSuperAdminViewActive && (
+            <>
               {/* Global Student Search Bar with Instant Direct Actions */}
-              <div ref={searchContainerRef} className="relative flex-1 max-w-[210px] xs:max-w-[260px] sm:max-w-sm md:max-w-md">
+              <div ref={searchContainerRef} className={`relative flex-1 min-w-0 ${isUserSuperAdmin ? 'hidden sm:block max-w-[170px] md:max-w-[220px] xl:max-w-xs' : 'max-w-[210px] xs:max-w-[260px] sm:max-w-sm md:max-w-md'}`}>
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -751,7 +808,7 @@ export default function Header({
                     <div className="flex items-center justify-between px-2 text-[11px]">
                       <span className="text-gray-500">School ID:</span>
                       <span className="font-mono text-[10px] font-bold text-gray-700 bg-gray-100 px-1.5 py-0.5 rounded">
-                        {isUserSuperAdmin ? 'null (Global)' : getActiveSchoolId()}
+                        {isSuperAdminViewActive ? 'null (Global)' : getActiveSchoolId()}
                       </span>
                     </div>
 
@@ -768,7 +825,7 @@ export default function Header({
                       <span className="font-bold text-[#0b1c30]">{cloudInfo.lastSyncTime} WIB</span>
                     </div>
 
-                    {!isUserSuperAdmin && Boolean(cloudInfo.conflictsPrevented && cloudInfo.conflictsPrevented > 0) && (
+                    {!isSuperAdminViewActive && Boolean(cloudInfo.conflictsPrevented && cloudInfo.conflictsPrevented > 0) && (
                       <div className="flex items-center justify-between p-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px]">
                         <span className="text-amber-800 font-medium">Konflik Tab Dicegah:</span>
                         <span className="font-bold text-amber-900">
@@ -778,7 +835,7 @@ export default function Header({
                     )}
                   </div>
 
-                  {!isUserSuperAdmin && (
+                  {!isSuperAdminViewActive && (
                     <div className="mt-3 pt-3 border-t border-gray-100 flex flex-col gap-2">
                       <button
                         type="button"
@@ -811,7 +868,7 @@ export default function Header({
           })()}
 
           {/* Quick Sync Button on Header Bar */}
-          {!isUserSuperAdmin && (
+          {!isSuperAdminViewActive && (
             <button
               type="button"
               onClick={handleRefreshConnection}
@@ -825,8 +882,8 @@ export default function Header({
             </button>
           )}
 
-          {/* Satu Tombol Utama: Aksi BK (disembunyikan untuk SUPER_ADMIN) */}
-          {!isUserSuperAdmin && (
+          {/* Satu Tombol Utama: Aksi BK (disembunyikan saat mode Super Admin Global) */}
+          {!isSuperAdminViewActive && (
             <div ref={quickActionRef} className="relative">
             <motion.button
               type="button"
@@ -1056,8 +1113,8 @@ export default function Header({
           </div>
           )}
 
-          {/* Early Warning High Point Violations Icon & Popup (disembunyikan untuk SUPER_ADMIN) */}
-          {!isUserSuperAdmin && (
+          {/* Early Warning High Point Violations Icon & Popup (disembunyikan saat mode Super Admin Global) */}
+          {!isSuperAdminViewActive && (
           <div ref={earlyWarningRef} className="relative hidden md:block">
             <button
               onClick={() => {
@@ -1168,8 +1225,8 @@ export default function Header({
           </div>
           )}
 
-          {/* Notifications Icon with Dynamic Popup (disembunyikan untuk SUPER_ADMIN) */}
-          {!isUserSuperAdmin && (
+          {/* Notifications Icon with Dynamic Popup (disembunyikan saat mode Super Admin Global) */}
+          {!isSuperAdminViewActive && (
           <div ref={notifRef} className="relative">
             <button
               onClick={handleNotificationClick}
@@ -1292,7 +1349,7 @@ export default function Header({
 
           {/* Desktop Direct Utility Buttons (Share, Calendar, Dark Mode - Hidden on mobile) */}
           <div className="hidden md:flex items-center gap-1">
-            {!isUserSuperAdmin && (
+            {!isSuperAdminViewActive && (
               <>
                 {/* Share / Bagikan Link Button */}
                 <button
@@ -1404,7 +1461,7 @@ export default function Header({
                     </div>
                   </div>
 
-                  {!isUserSuperAdmin && (
+                  {!isSuperAdminViewActive && (
                     <>
                       {/* Cloud Status */}
                       <div className="flex items-center justify-between p-2 rounded-xl bg-[#f8faf9] border border-[#bcc9c6]/20 text-xs">
@@ -1523,17 +1580,39 @@ export default function Header({
                   )}
 
                   {isUserSuperAdmin && (
-                    <div className="space-y-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowMobileMoreMenu(false);
-                          if (onNavigateToTab) onNavigateToTab('persetujuan-sekolah');
-                        }}
-                        className="w-full py-2 px-3 bg-teal-50 hover:bg-teal-100 text-[#00685f] rounded-xl text-xs font-bold text-left cursor-pointer"
-                      >
-                        Dashboard Super Admin
-                      </button>
+                    <div className="space-y-1.5 pt-1 border-t border-gray-100">
+                      {onSwitchViewMode && (
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowMobileMoreMenu(false);
+                              onSwitchViewMode('sekolah');
+                            }}
+                            className={`py-2 px-2 rounded-xl text-[11px] font-extrabold text-center cursor-pointer border ${
+                              effectiveViewMode === 'sekolah'
+                                ? 'bg-[#00685f] text-white border-[#00685f]'
+                                : 'bg-gray-50 text-[#0b1c30] border-gray-200'
+                            }`}
+                          >
+                            🏫 Sekolah
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowMobileMoreMenu(false);
+                              onSwitchViewMode('super_admin');
+                            }}
+                            className={`py-2 px-2 rounded-xl text-[11px] font-extrabold text-center cursor-pointer border ${
+                              effectiveViewMode === 'super_admin'
+                                ? 'bg-[#00685f] text-white border-[#00685f]'
+                                : 'bg-gray-50 text-[#0b1c30] border-gray-200'
+                            }`}
+                          >
+                            🌐 Super Admin
+                          </button>
+                        </div>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
