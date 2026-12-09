@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   collection,
   doc,
@@ -11,11 +11,10 @@ import {
 import { db, waitForAnonymousAuth } from '../firebase';
 import {
   ATTENDANCE_ROLE_OPTIONS,
-  ATTENDANCE_STATUS_OPTIONS,
   formatClassLabelDisplay,
   normalizeAttendanceClassKey,
   normalizeAttendanceDateStr,
-  saveSingleAttendanceToCloud,
+  saveClassAttendancesToCloud,
   subscribeSchoolAttendances,
   toAttendanceCode,
 } from '../utils/attendanceSync';
@@ -24,6 +23,7 @@ import {
   AttendanceInputRole,
   AttendanceStatusLabel,
   BKJournalEntry,
+  StudentAttendance,
 } from '../types';
 import { deriveSchoolCode, normalizeSchoolCode, sanitizeSchoolId } from '../utils/schoolConfig';
 import { compareClassNames, compareStudentNamesAZ } from '../utils/classNormalizer';
@@ -36,7 +36,9 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock,
+  Edit3,
   FileText,
+  RotateCcw,
   Search,
   Send,
   UserCheck,
@@ -101,31 +103,36 @@ function saveReporterPref(name: string, role: AttendanceInputRole) {
 
 const STATUS_STYLE_MAP: Record<
   AttendanceStatusLabel,
-  { active: string; idle: string; badge: string }
+  { short: string; active: string; idle: string; badge: string }
 > = {
   Hadir: {
-    active: 'bg-emerald-600 text-white border-emerald-700 shadow-xs',
-    idle: 'bg-emerald-50/70 text-emerald-900 border-emerald-200 hover:bg-emerald-100/80',
+    short: 'Hadir',
+    active: '!bg-emerald-600 !text-white !border-emerald-700 shadow-xs',
+    idle: 'bg-emerald-50/75 text-emerald-900 border-emerald-200 hover:bg-emerald-100',
     badge: 'bg-emerald-100 text-emerald-800 border-emerald-200',
   },
   Sakit: {
-    active: 'bg-amber-500 text-white border-amber-600 shadow-xs',
-    idle: 'bg-amber-50/70 text-amber-900 border-amber-200 hover:bg-amber-100/80',
+    short: 'Sakit',
+    active: '!bg-amber-500 !text-white !border-amber-600 shadow-xs',
+    idle: 'bg-amber-50/75 text-amber-900 border-amber-200 hover:bg-amber-100',
     badge: 'bg-amber-100 text-amber-800 border-amber-200',
   },
   Izin: {
-    active: 'bg-blue-600 text-white border-blue-700 shadow-xs',
-    idle: 'bg-blue-50/70 text-blue-900 border-blue-200 hover:bg-blue-100/80',
+    short: 'Izin',
+    active: '!bg-blue-600 !text-white !border-blue-700 shadow-xs',
+    idle: 'bg-blue-50/75 text-blue-900 border-blue-200 hover:bg-blue-100',
     badge: 'bg-blue-100 text-blue-800 border-blue-200',
   },
   Alpa: {
-    active: 'bg-rose-600 text-white border-rose-700 shadow-xs',
-    idle: 'bg-rose-50/70 text-rose-900 border-rose-200 hover:bg-rose-100/80',
+    short: 'Alpa',
+    active: '!bg-rose-600 !text-white !border-rose-700 shadow-xs',
+    idle: 'bg-rose-50/75 text-rose-900 border-rose-200 hover:bg-rose-100',
     badge: 'bg-rose-100 text-rose-800 border-rose-200',
   },
   Terlambat: {
-    active: 'bg-orange-500 text-white border-orange-600 shadow-xs',
-    idle: 'bg-orange-50/70 text-orange-900 border-orange-200 hover:bg-orange-100/80',
+    short: 'Telat',
+    active: '!bg-orange-500 !text-white !border-orange-600 shadow-xs',
+    idle: 'bg-orange-50/75 text-orange-900 border-orange-200 hover:bg-orange-100',
     badge: 'bg-orange-100 text-orange-800 border-orange-200',
   },
 };
@@ -134,8 +141,8 @@ const QUICK_NOTE_PRESETS = [
   'Surat Dokter',
   'Izin Keluarga',
   'Tanpa Kabar',
-  'Terlambat Bangun / Transportasi',
-  'Sakit di UKS',
+  'Terlambat',
+  'Di UKS',
 ];
 
 const JOURNAL_ACTIVITY_TYPES: BKJournalEntry['activityType'][] = [
@@ -172,20 +179,20 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
   const [cloudAttendances, setCloudAttendances] = useState<AttendanceDoc[]>([]);
 
   // Shared Reporter Identity
+  const reporterSectionRef = useRef<HTMLElement | null>(null);
   const savedRep = useMemo(() => readSavedReporter(), []);
-  const [reporterMode, setReporterMode] = useState<'select' | 'manual'>(() =>
-    savedRep.name ? 'select' : 'select'
-  );
+  const [reporterMode, setReporterMode] = useState<'select' | 'manual'>('select');
   const [inputBy, setInputBy] = useState<string>(savedRep.name);
   const [inputByRole, setInputByRole] = useState<AttendanceInputRole>(savedRep.role);
 
-  // Absensi Form States
+  // Absensi Form States (Daftar Siswa Langsung dengan Tombol S / I / A / H / T)
   const [absDate, setAbsDate] = useState<string>(getTodayYMD);
   const [absClass, setAbsClass] = useState<string>('');
-  const [absStudentId, setAbsStudentId] = useState<string>('');
   const [studentSearch, setStudentSearch] = useState<string>('');
-  const [absStatus, setAbsStatus] = useState<AttendanceStatusLabel>('Sakit');
-  const [absNote, setAbsNote] = useState<string>('');
+  const [draftStatuses, setDraftStatuses] = useState<Record<string, AttendanceStatusLabel>>({});
+  const [draftNotes, setDraftNotes] = useState<Record<string, string>>({});
+  const [dirtyStudentIds, setDirtyStudentIds] = useState<Set<string>>(() => new Set());
+  const [expandedNoteStudentId, setExpandedNoteStudentId] = useState<string | null>(null);
   const [isSubmittingAbsensi, setIsSubmittingAbsensi] = useState<boolean>(false);
   const [lastAbsensiSuccess, setLastAbsensiSuccess] = useState<string | null>(null);
 
@@ -212,7 +219,6 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
       const lowerSlug = cleanRaw.toLowerCase();
       const normCode = normalizeSchoolCode(cleanRaw);
 
-      // Direct slug match first
       if (lowerSlug && SCHOOLS_BY_SLUG[lowerSlug]) {
         const s = SCHOOLS_BY_SLUG[lowerSlug];
         if (active) {
@@ -378,7 +384,6 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
 
     void loadStudentsAndTeachers();
 
-    // Realtime teachers directory
     const unsubTeachers = onSnapshot(
       collection(db, 'teachers'),
       (snap) => {
@@ -405,7 +410,6 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
     };
   }, [schoolInfo.schoolId]);
 
-  // Switch reporter input mode to manual if teacher list is empty or user isn't in list
   useEffect(() => {
     if (teachers.length === 0) {
       setReporterMode('manual');
@@ -446,26 +450,29 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
     }
   }, [availableClasses]);
 
-  // Students inside selected class
-  const classStudents = useMemo(() => {
+  // Reset draft edits when changing date or class
+  useEffect(() => {
+    setDraftStatuses({});
+    setDraftNotes({});
+    setDirtyStudentIds(new Set());
+    setExpandedNoteStudentId(null);
+    setLastAbsensiSuccess(null);
+  }, [absDate, absClass]);
+
+  // All students in selected class (unfiltered by search)
+  const allStudentsInClass = useMemo(() => {
     const targetKey = normalizeAttendanceClassKey(absClass);
-    const list = students.filter((s) => normalizeAttendanceClassKey(s.className) === targetKey);
+    return students.filter((s) => normalizeAttendanceClassKey(s.className) === targetKey);
+  }, [students, absClass]);
+
+  // Filtered students for display
+  const filteredClassStudents = useMemo(() => {
     const q = studentSearch.trim().toLowerCase();
-    if (!q) return list;
-    return list.filter(
+    if (!q) return allStudentsInClass;
+    return allStudentsInClass.filter(
       (s) => s.name.toLowerCase().includes(q) || s.nis.toLowerCase().includes(q)
     );
-  }, [students, absClass, studentSearch]);
-
-  useEffect(() => {
-    if (classStudents.length > 0) {
-      if (!classStudents.some((s) => s.id === absStudentId)) {
-        setAbsStudentId(classStudents[0].id);
-      }
-    } else {
-      setAbsStudentId('');
-    }
-  }, [classStudents]);
+  }, [allStudentsInClass, studentSearch]);
 
   // Live attendances recorded for selected date + class
   const todayClassAttendances = useMemo(() => {
@@ -480,34 +487,99 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
       .sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt));
   }, [cloudAttendances, absDate, absClass]);
 
-  // Live counts for selected class & date
-  const todayClassSummary = useMemo(() => {
-    const totalRoster = students.filter(
-      (s) => normalizeAttendanceClassKey(s.className) === normalizeAttendanceClassKey(absClass)
-    ).length;
-    const statusByStudent = new Map<string, AttendanceStatusLabel>();
-    todayClassAttendances.forEach((d) => statusByStudent.set(d.studentId, d.status));
+  const cloudByStudentId = useMemo(() => {
+    const map = new Map<string, AttendanceDoc>();
+    todayClassAttendances.forEach((docItem) => {
+      if (!map.has(docItem.studentId)) {
+        map.set(docItem.studentId, docItem);
+      }
+    });
+    return map;
+  }, [todayClassAttendances]);
 
+  // Effective status & note for a student (local draft overrides cloud; default Hadir)
+  const getStudentEffectiveStatus = (studentId: string): AttendanceStatusLabel => {
+    if (draftStatuses[studentId]) return draftStatuses[studentId];
+    const cloudDoc = cloudByStudentId.get(studentId);
+    if (cloudDoc) return cloudDoc.status;
+    return 'Hadir';
+  };
+
+  const getStudentEffectiveNote = (studentId: string): string => {
+    if (studentId in draftNotes) return draftNotes[studentId];
+    return cloudByStudentId.get(studentId)?.note || '';
+  };
+
+  // Summary counts combining live cloud + local edits across the whole selected class
+  const liveClassSummary = useMemo(() => {
+    let H = 0;
     let S = 0;
     let I = 0;
     let A = 0;
     let T = 0;
-    let explicitH = 0;
-    statusByStudent.forEach((st) => {
-      if (st === 'Sakit') S++;
-      else if (st === 'Izin') I++;
-      else if (st === 'Alpa') A++;
-      else if (st === 'Terlambat') T++;
-      else explicitH++;
+    allStudentsInClass.forEach((st) => {
+      const status = getStudentEffectiveStatus(st.id);
+      if (status === 'Sakit') S++;
+      else if (status === 'Izin') I++;
+      else if (status === 'Alpa') A++;
+      else if (status === 'Terlambat') T++;
+      else H++;
     });
+    return {
+      totalRoster: allStudentsInClass.length,
+      recordedInCloud: cloudByStudentId.size,
+      H,
+      S,
+      I,
+      A,
+      T,
+    };
+  }, [allStudentsInClass, draftStatuses, cloudByStudentId]);
 
-    const recordedCount = statusByStudent.size;
-    return { totalRoster, recordedCount, explicitH, S, I, A, T };
-  }, [todayClassAttendances, students, absClass]);
+  const handleTapStudentStatus = (student: ShareStudentOption, nextStatus: AttendanceStatusLabel) => {
+    setDraftStatuses((prev) => ({ ...prev, [student.id]: nextStatus }));
+    setDirtyStudentIds((prev) => {
+      const next = new Set(prev);
+      next.add(student.id);
+      return next;
+    });
+    setLastAbsensiSuccess(null);
+  };
 
-  const handleSubmitAbsensi = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const selectedStudent = students.find((s) => s.id === absStudentId);
+  const handleChangeStudentNote = (student: ShareStudentOption, nextNote: string) => {
+    setDraftNotes((prev) => ({ ...prev, [student.id]: nextNote }));
+    setDirtyStudentIds((prev) => {
+      const next = new Set(prev);
+      next.add(student.id);
+      return next;
+    });
+    if (!(student.id in draftStatuses)) {
+      const curr = getStudentEffectiveStatus(student.id);
+      setDraftStatuses((prev) => ({ ...prev, [student.id]: curr }));
+    }
+  };
+
+  const handleMarkAllPresent = () => {
+    const nextStatuses: Record<string, AttendanceStatusLabel> = { ...draftStatuses };
+    const nextDirty = new Set(dirtyStudentIds);
+    allStudentsInClass.forEach((st) => {
+      nextStatuses[st.id] = 'Hadir';
+      nextDirty.add(st.id);
+    });
+    setDraftStatuses(nextStatuses);
+    setDirtyStudentIds(nextDirty);
+    setLastAbsensiSuccess(null);
+    showToast(`Semua ${allStudentsInClass.length} siswa di ${absClass} ditandai Hadir. Klik Kirim untuk menyimpan.`, 'info');
+  };
+
+  const handleResetEdits = () => {
+    setDraftStatuses({});
+    setDraftNotes({});
+    setDirtyStudentIds(new Set());
+    setExpandedNoteStudentId(null);
+  };
+
+  const submitStudentsToCloud = async (targetStudents: ShareStudentOption[]) => {
     const cleanInputBy = inputBy.trim();
 
     if (!absDate) {
@@ -518,36 +590,58 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
       showToast('Pilih kelas terlebih dahulu.', 'error');
       return;
     }
-    if (!selectedStudent) {
-      showToast('Pilih nama siswa terlebih dahulu.', 'error');
+    if (!cleanInputBy) {
+      showToast('Isi nama pelapor / penginput di bagian atas terlebih dahulu.', 'error');
+      reporterSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
-    if (!cleanInputBy) {
-      showToast('Isi nama pelapor / penginput terlebih dahulu.', 'error');
+    if (targetStudents.length === 0) {
+      showToast('Tidak ada siswa yang dipilih untuk dikirim.', 'error');
       return;
     }
 
     setIsSubmittingAbsensi(true);
     setLastAbsensiSuccess(null);
     try {
-      await saveSingleAttendanceToCloud({
+      const recordsToSave: StudentAttendance[] = targetStudents.map((st) => ({
+        studentId: st.id,
+        studentName: st.name,
+        nis: st.nis,
+        status: toAttendanceCode(getStudentEffectiveStatus(st.id)),
+        notes: getStudentEffectiveNote(st.id).trim(),
+      }));
+
+      await saveClassAttendancesToCloud({
         schoolId: schoolInfo.schoolId,
         date: absDate,
         classId: absClass,
-        studentId: selectedStudent.id,
-        studentName: selectedStudent.name,
-        nis: selectedStudent.nis,
-        status: absStatus,
-        note: absNote.trim(),
+        records: recordsToSave,
         inputBy: cleanInputBy,
         inputByRole,
       });
 
       saveReporterPref(cleanInputBy, inputByRole);
-      const msg = `${selectedStudent.name} (${absClass}) tercatat ${absStatus} oleh ${cleanInputBy} (${inputByRole}).`;
+
+      const summaryLabels = recordsToSave.reduce(
+        (acc, r) => {
+          if (r.status === 'S') acc.S++;
+          else if (r.status === 'I') acc.I++;
+          else if (r.status === 'A') acc.A++;
+          else if (r.status === 'T') acc.T++;
+          else acc.H++;
+          return acc;
+        },
+        { H: 0, S: 0, I: 0, A: 0, T: 0 }
+      );
+
+      setDirtyStudentIds(new Set());
+      setDraftStatuses({});
+      setDraftNotes({});
+      setExpandedNoteStudentId(null);
+
+      const msg = `${recordsToSave.length} siswa (${absClass}) berhasil dikirim oleh ${cleanInputBy} (${inputByRole}) — Hadir: ${summaryLabels.H}, Sakit: ${summaryLabels.S}, Izin: ${summaryLabels.I}, Alpa: ${summaryLabels.A}, Telat: ${summaryLabels.T}.`;
       setLastAbsensiSuccess(msg);
-      setAbsNote('');
-      showToast('Absensi berhasil dikirim ke Guru BK!', 'success');
+      showToast(`Absensi ${recordsToSave.length} siswa berhasil dikirim ke Guru BK!`, 'success');
     } catch (err: any) {
       console.error('Submit absensi share failed:', err);
       showToast(err?.message || 'Gagal mengirim absensi. Periksa koneksi internet.', 'error');
@@ -587,6 +681,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
     }
     if (!cleanInputBy) {
       showToast('Mohon isi Nama Penginput / Pelapor terlebih dahulu.', 'error');
+      reporterSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
 
@@ -642,24 +737,27 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
     }
   };
 
+  const dirtyStudentsList = useMemo(
+    () => allStudentsInClass.filter((st) => dirtyStudentIds.has(st.id)),
+    [allStudentsInClass, dirtyStudentIds]
+  );
+
   return (
-    <div className="min-h-screen bg-[#f8faf9] text-[#0b1c30] py-4 px-3 sm:px-6 pb-16">
-      <div className="max-w-2xl mx-auto space-y-4">
+    <div className="min-h-screen bg-[#f8faf9] text-[#0b1c30] py-4 px-3 sm:px-6 pb-28">
+      <div className="max-w-3xl mx-auto space-y-4">
         {/* Header Sekolah */}
         <header className="bg-white rounded-2xl border border-[#bcc9c6]/45 shadow-2xs p-4 sm:p-5">
-          <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#00685f] bg-[#e6f4f1] px-2.5 py-0.5 rounded-lg">
-                <UserCheck className="w-3.5 h-3.5" />
-                Form Kolaborasi Sekolah (Tanpa Login BK)
-              </span>
-              <h1 className="text-xl sm:text-2xl font-black text-[#0b1c30] tracking-tight">
-                Absensi &amp; Jurnal Kegiatan Siswa
-              </h1>
-              <p className="text-xs sm:text-sm font-semibold text-[#3d4947]">
-                {schoolLoading ? 'Memuat identitas sekolah...' : schoolInfo.schoolName} &bull; Langsung masuk ke Rekap Guru BK
-              </p>
-            </div>
+          <div className="space-y-1">
+            <p className="text-xs font-extrabold text-[#00685f] flex items-center gap-1.5">
+              <UserCheck className="w-3.5 h-3.5 shrink-0" />
+              <span>Form Kolaborasi Sekolah (Tanpa Login BK)</span>
+            </p>
+            <h1 className="text-xl sm:text-2xl font-black text-[#0b1c30] tracking-tight">
+              Absensi &amp; Jurnal Kegiatan Siswa
+            </h1>
+            <p className="text-xs sm:text-sm font-semibold text-[#3d4947]">
+              {schoolLoading ? 'Memuat identitas sekolah...' : schoolInfo.schoolName} &bull; Langsung masuk ke Rekap Guru BK
+            </p>
           </div>
 
           {/* Segmented Mode Switch: Absensi | Jurnal Kegiatan */}
@@ -669,7 +767,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
               onClick={() => setActiveMode('absensi')}
               className={`py-2.5 px-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-all cursor-pointer ${
                 activeMode === 'absensi'
-                  ? 'bg-[#00685f] text-white shadow-xs'
+                  ? '!bg-[#00685f] !text-white shadow-xs'
                   : 'text-[#3d4947] hover:text-[#0b1c30]'
               }`}
             >
@@ -681,7 +779,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
               onClick={() => setActiveMode('jurnal')}
               className={`py-2.5 px-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-all cursor-pointer ${
                 activeMode === 'jurnal'
-                  ? 'bg-[#00685f] text-white shadow-xs'
+                  ? '!bg-[#00685f] !text-white shadow-xs'
                   : 'text-[#3d4947] hover:text-[#0b1c30]'
               }`}
             >
@@ -692,7 +790,10 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
         </header>
 
         {/* Identitas Pelapor / Penginput Bersama */}
-        <section className="bg-white rounded-2xl border border-[#bcc9c6]/45 shadow-2xs p-4 sm:p-5 space-y-3">
+        <section
+          ref={reporterSectionRef}
+          className="bg-white rounded-2xl border border-[#bcc9c6]/45 shadow-2xs p-4 sm:p-5 space-y-3"
+        >
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-xs font-black uppercase tracking-wider text-[#00685f]">
               Identitas Pelapor / Penginput
@@ -764,18 +865,16 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
           </div>
         </section>
 
-        {/* MODE 1: FORM ABSENSI SISWA */}
+        {/* MODE 1: FORM ABSENSI LANGSUNG PER NAMA SISWA */}
         {activeMode === 'absensi' && (
           <div className="space-y-4">
-            <form
-              onSubmit={handleSubmitAbsensi}
-              className="bg-white rounded-2xl border border-[#bcc9c6]/45 shadow-2xs p-4 sm:p-5 space-y-4"
-            >
+            {/* Kontrol Tanggal, Kelas & Ringkasan Live */}
+            <section className="bg-white rounded-2xl border border-[#bcc9c6]/45 shadow-2xs p-4 sm:p-5 space-y-3.5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-[#3d4947] flex items-center gap-1.5">
                     <Calendar className="w-3.5 h-3.5 text-[#00685f]" />
-                    <span>Tanggal</span>
+                    <span>Tanggal Absensi</span>
                   </label>
                   <input
                     type="date"
@@ -809,159 +908,227 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
                 </div>
               </div>
 
-              {/* Pilih Nama Siswa */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-[#3d4947]">
-                    Nama Siswa <span className="text-rose-600">*</span>
-                  </label>
-                  <span className="text-[11px] font-semibold text-[#3d4947]">
-                    {studentsLoading ? 'Memuat siswa...' : `${classStudents.length} siswa di ${absClass}`}
-                  </span>
+              {/* Ringkasan Hitungan Kelas */}
+              <div className="grid grid-cols-5 gap-1.5 text-center">
+                <div className="p-2 rounded-xl bg-emerald-50 border border-emerald-200">
+                  <p className="text-[10px] font-extrabold text-emerald-800">Hadir</p>
+                  <p className="text-sm font-black text-emerald-900 tabular-nums">{liveClassSummary.H}</p>
                 </div>
-
-                {studentsError && students.length === 0 ? (
-                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-900 flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 shrink-0" />
-                    <span>{studentsError}</span>
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    <div className="relative">
-                      <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        value={studentSearch}
-                        onChange={(e) => setStudentSearch(e.target.value)}
-                        placeholder="Cari cepat nama atau NISN siswa..."
-                        className="w-full text-xs pl-9 pr-3 py-2 bg-[#f8faf9] border border-[#bcc9c6]/50 rounded-xl font-semibold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
-                      />
-                    </div>
-                    <select
-                      value={absStudentId}
-                      onChange={(e) => setAbsStudentId(e.target.value)}
-                      required
-                      className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl py-2.5 px-3 font-extrabold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
-                    >
-                      {classStudents.length === 0 ? (
-                        <option value="">Tidak ada siswa cocok di kelas ini</option>
-                      ) : (
-                        classStudents.map((st, idx) => (
-                          <option key={st.id} value={st.id}>
-                            {idx + 1}. {st.name} {st.nis ? `(${st.nis})` : ''}
-                          </option>
-                        ))
-                      )}
-                    </select>
-                  </div>
-                )}
+                <div className="p-2 rounded-xl bg-amber-50 border border-amber-200">
+                  <p className="text-[10px] font-extrabold text-amber-800">Sakit</p>
+                  <p className="text-sm font-black text-amber-900 tabular-nums">{liveClassSummary.S}</p>
+                </div>
+                <div className="p-2 rounded-xl bg-blue-50 border border-blue-200">
+                  <p className="text-[10px] font-extrabold text-blue-800">Izin</p>
+                  <p className="text-sm font-black text-blue-900 tabular-nums">{liveClassSummary.I}</p>
+                </div>
+                <div className="p-2 rounded-xl bg-rose-50 border border-rose-200">
+                  <p className="text-[10px] font-extrabold text-rose-800">Alpa</p>
+                  <p className="text-sm font-black text-rose-900 tabular-nums">{liveClassSummary.A}</p>
+                </div>
+                <div className="p-2 rounded-xl bg-orange-50 border border-orange-200">
+                  <p className="text-[10px] font-extrabold text-orange-800">Telat</p>
+                  <p className="text-sm font-black text-orange-900 tabular-nums">{liveClassSummary.T}</p>
+                </div>
               </div>
 
-              {/* Pilih Status: Hadir / Sakit / Izin / Alpa / Terlambat */}
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-[#3d4947] block">
-                  Status Kehadiran <span className="text-rose-600">*</span>
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                  {ATTENDANCE_STATUS_OPTIONS.map((opt) => {
-                    const isSelected = absStatus === opt.label;
-                    const styles = STATUS_STYLE_MAP[opt.label];
+              {/* Cari Siswa & Tombol Cepat */}
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={studentSearch}
+                    onChange={(e) => setStudentSearch(e.target.value)}
+                    placeholder="Cari nama atau NISN siswa..."
+                    className="w-full text-xs sm:text-sm pl-9 pr-3 py-2 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl font-semibold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleMarkAllPresent}
+                    disabled={allStudentsInClass.length === 0}
+                    className="flex-1 sm:flex-none px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 text-xs font-extrabold cursor-pointer transition-colors disabled:opacity-50"
+                  >
+                    Tandai Hadir Semua
+                  </button>
+                  {dirtyStudentIds.size > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleResetEdits}
+                      className="px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-[#3d4947] text-xs font-bold flex items-center gap-1 cursor-pointer"
+                      title="Batalkan pilihan yang belum dikirim"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Reset</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-[#3d4947]">
+                <span>Tap langsung tombol Sakit / Izin / Alpa / Hadir / Telat di samping nama siswa.</span>
+                <span className="tabular-nums">
+                  {studentsLoading ? 'Memuat siswa...' : `${filteredClassStudents.length} dari ${allStudentsInClass.length} siswa`}
+                </span>
+              </div>
+            </section>
+
+            {lastAbsensiSuccess && (
+              <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-900 flex items-start gap-2 shadow-2xs">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span>{lastAbsensiSuccess}</span>
+              </div>
+            )}
+
+            {/* DAFTAR SISWA: TIAP NAMA PUNYA TOMBOL SAKIT / IZIN / ALPA / HADIR / TELAT DI SAMPINGNYA */}
+            <section className="bg-white rounded-2xl border border-[#bcc9c6]/45 shadow-2xs overflow-hidden">
+              {studentsError && students.length === 0 ? (
+                <div className="p-6 text-center space-y-2">
+                  <AlertCircle className="w-8 h-8 text-amber-500 mx-auto" />
+                  <p className="text-xs font-bold text-[#0b1c30]">{studentsError}</p>
+                </div>
+              ) : filteredClassStudents.length === 0 ? (
+                <div className="p-8 text-center text-xs font-semibold text-[#3d4947]">
+                  Tidak ada siswa yang cocok dengan pencarian di {absClass}.
+                </div>
+              ) : (
+                <div className="divide-y divide-gray-100">
+                  {filteredClassStudents.map((st, idx) => {
+                    const currentStatus = getStudentEffectiveStatus(st.id);
+                    const currentNote = getStudentEffectiveNote(st.id);
+                    const cloudRecord = cloudByStudentId.get(st.id);
+                    const isDirty = dirtyStudentIds.has(st.id);
+                    const isNoteOpen = expandedNoteStudentId === st.id;
+
+                    const rowTint = isDirty
+                      ? 'bg-[#e6f4f1]/45'
+                      : currentStatus === 'Sakit'
+                      ? 'bg-amber-50/35'
+                      : currentStatus === 'Izin'
+                      ? 'bg-blue-50/35'
+                      : currentStatus === 'Alpa'
+                      ? 'bg-rose-50/35'
+                      : currentStatus === 'Terlambat'
+                      ? 'bg-orange-50/35'
+                      : 'bg-white';
+
                     return (
-                      <button
-                        key={opt.label}
-                        type="button"
-                        onClick={() => setAbsStatus(opt.label)}
-                        className={`py-2.5 px-3 rounded-xl border text-xs sm:text-sm font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                          isSelected ? styles.active : styles.idle
-                        }`}
-                      >
-                        {isSelected && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
-                        <span>{opt.label}</span>
-                      </button>
+                      <div key={st.id} className={`p-3 sm:px-4 sm:py-3 transition-colors ${rowTint}`}>
+                        <div className="flex items-center justify-between gap-2.5 sm:gap-3">
+                          {/* Kiri: Nomor + Nama Siswa + Metadata singkat */}
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-baseline gap-1.5">
+                              <span className="text-xs font-black text-[#00685f] tabular-nums shrink-0">
+                                {idx + 1}.
+                              </span>
+                              <p className="text-[13px] sm:text-sm font-extrabold text-[#0b1c30] leading-snug break-words">
+                                {st.name}
+                              </p>
+                            </div>
+                            <div className="text-[11px] font-medium text-[#3d4947] mt-0.5 pl-4 space-y-0.5">
+                              <p className="truncate">
+                                {st.nis ? `NISN ${st.nis}` : absClass}
+                                {cloudRecord ? ` · Tercatat: ${cloudRecord.status} (${cloudRecord.inputBy})` : ''}
+                                {isDirty ? ' · Belum dikirim' : ''}
+                              </p>
+                              {currentNote && (
+                                <p className="text-[#00685f] font-bold break-words">
+                                  Ket: {currentNote}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Kanan (Di Samping Nama): Tombol Sakit / Izin / Alpa / Hadir / Telat + Ket */}
+                          <div className="w-[174px] sm:w-auto shrink-0 grid grid-cols-3 sm:flex sm:items-center gap-1 sm:gap-1.5">
+                            {(['Sakit', 'Izin', 'Alpa', 'Hadir', 'Terlambat'] as AttendanceStatusLabel[]).map((lbl) => {
+                              const stMeta = STATUS_STYLE_MAP[lbl];
+                              const active = currentStatus === lbl;
+                              return (
+                                <button
+                                  key={lbl}
+                                  type="button"
+                                  onClick={() => handleTapStudentStatus(st, lbl)}
+                                  aria-pressed={active}
+                                  className={`min-h-[34px] sm:min-h-[36px] px-1.5 sm:px-2.5 py-1 rounded-lg border text-[11px] sm:text-xs font-extrabold transition-all cursor-pointer active:scale-95 text-center ${
+                                    active ? stMeta.active : stMeta.idle
+                                  }`}
+                                >
+                                  {stMeta.short}
+                                </button>
+                              );
+                            })}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedNoteStudentId(isNoteOpen ? null : st.id)
+                              }
+                              title="Tambah atau ubah keterangan"
+                              aria-label={`Keterangan untuk ${st.name}`}
+                              className={`min-h-[34px] sm:min-h-[36px] px-1.5 sm:px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                                isNoteOpen || currentNote
+                                  ? 'bg-[#00685f]/10 border-[#00685f]/40 text-[#00685f]'
+                                  : 'bg-[#f8faf9] border-[#bcc9c6]/60 text-[#3d4947] hover:bg-gray-100'
+                              }`}
+                            >
+                              <Edit3 className="w-3 h-3 shrink-0" />
+                              <span>Ket</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Bar Keterangan Inline Saat Tombol Ket Dibuka */}
+                        {isNoteOpen && (
+                          <div className="mt-2.5 pt-2.5 border-t border-gray-200/70 space-y-2">
+                            <div className="flex flex-wrap gap-1.5">
+                              {QUICK_NOTE_PRESETS.map((preset) => (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  onClick={() => handleChangeStudentNote(st, preset)}
+                                  className="text-[11px] font-bold bg-[#f8faf9] hover:bg-[#e6f4f1] text-[#0b1c30] hover:text-[#00685f] px-2 py-1 rounded-lg border border-[#bcc9c6]/50 cursor-pointer transition-colors"
+                                >
+                                  +{preset}
+                                </button>
+                              ))}
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="text"
+                                value={currentNote}
+                                onChange={(e) => handleChangeStudentNote(st, e.target.value)}
+                                placeholder={`Catatan untuk ${st.name} (misal: Surat dokter / Izin acara keluarga)...`}
+                                className="flex-1 text-xs bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl py-2 px-3 font-medium text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setExpandedNoteStudentId(null)}
+                                className="px-3 py-2 rounded-xl bg-[#00685f] text-white text-xs font-extrabold cursor-pointer shrink-0"
+                              >
+                                Selesai
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
-              </div>
-
-              {/* Keterangan Singkat */}
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-[#3d4947] block">
-                  Keterangan Singkat (Opsional)
-                </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {QUICK_NOTE_PRESETS.map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setAbsNote(preset)}
-                      className="text-[11px] font-bold bg-[#f8faf9] hover:bg-[#e6f4f1] text-[#0b1c30] hover:text-[#00685f] px-2.5 py-1 rounded-lg border border-[#bcc9c6]/50 cursor-pointer transition-colors"
-                    >
-                      +{preset}
-                    </button>
-                  ))}
-                </div>
-                <input
-                  type="text"
-                  value={absNote}
-                  onChange={(e) => setAbsNote(e.target.value)}
-                  placeholder="Contoh: Sakit demam izin orang tua via WA / terlambat 15 menit..."
-                  className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl py-2.5 px-3 font-medium text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
-                />
-              </div>
-
-              {lastAbsensiSuccess && (
-                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-900 flex items-start gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                  <span>{lastAbsensiSuccess}</span>
-                </div>
               )}
-
-              <button
-                type="submit"
-                disabled={isSubmittingAbsensi || !absStudentId}
-                className="w-full py-3 px-4 bg-[#00685f] hover:bg-[#005049] disabled:opacity-50 text-white font-black text-sm rounded-xl shadow-xs flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.99]"
-              >
-                <Send className="w-4 h-4" />
-                <span>{isSubmittingAbsensi ? 'Mengirim Absensi...' : 'Kirim Absensi'}</span>
-              </button>
-            </form>
+            </section>
 
             {/* Rekap Real-time Absensi Kelas Hari Dipilih */}
             <section className="bg-white rounded-2xl border border-[#bcc9c6]/45 shadow-2xs p-4 sm:p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-black text-[#0b1c30]">
-                    Catatan Absensi Tercatat — {absClass} ({absDate})
+                    Terkirim ke Guru BK — {absClass} ({absDate})
                   </h3>
                   <p className="text-[11px] font-semibold text-[#3d4947]">
-                    Semua kiriman masuk langsung ke koleksi absensi Guru BK secara real-time.
+                    {todayClassAttendances.length} catatan tersimpan di cloud untuk kelas &amp; tanggal ini.
                   </p>
-                </div>
-                <span className="text-[11px] font-black bg-[#e6f4f1] text-[#00685f] px-2.5 py-1 rounded-lg">
-                  {todayClassSummary.recordedCount} Input Tercatat
-                </span>
-              </div>
-
-              <div className="grid grid-cols-5 gap-1.5 text-center">
-                <div className="p-2 rounded-xl bg-emerald-50 border border-emerald-200">
-                  <p className="text-[10px] font-extrabold text-emerald-800">Hadir</p>
-                  <p className="text-sm font-black text-emerald-900 tabular-nums">{todayClassSummary.explicitH}</p>
-                </div>
-                <div className="p-2 rounded-xl bg-amber-50 border border-amber-200">
-                  <p className="text-[10px] font-extrabold text-amber-800">Sakit</p>
-                  <p className="text-sm font-black text-amber-900 tabular-nums">{todayClassSummary.S}</p>
-                </div>
-                <div className="p-2 rounded-xl bg-blue-50 border border-blue-200">
-                  <p className="text-[10px] font-extrabold text-blue-800">Izin</p>
-                  <p className="text-sm font-black text-blue-900 tabular-nums">{todayClassSummary.I}</p>
-                </div>
-                <div className="p-2 rounded-xl bg-rose-50 border border-rose-200">
-                  <p className="text-[10px] font-extrabold text-rose-800">Alpa</p>
-                  <p className="text-sm font-black text-rose-900 tabular-nums">{todayClassSummary.A}</p>
-                </div>
-                <div className="p-2 rounded-xl bg-orange-50 border border-orange-200">
-                  <p className="text-[10px] font-extrabold text-orange-800">Terlambat</p>
-                  <p className="text-sm font-black text-orange-900 tabular-nums">{todayClassSummary.T}</p>
                 </div>
               </div>
 
@@ -1169,6 +1336,55 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
           </form>
         )}
       </div>
+
+      {/* Sticky Submit Bar Khusus Mode Absensi */}
+      {activeMode === 'absensi' && allStudentsInClass.length > 0 && (
+        <div className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#bcc9c6]/50 shadow-xl px-3 py-2.5 sm:px-6">
+          <div className="max-w-3xl mx-auto flex items-center gap-2">
+            {dirtyStudentsList.length > 0 ? (
+              <>
+                <button
+                  type="button"
+                  disabled={isSubmittingAbsensi}
+                  onClick={() => void submitStudentsToCloud(dirtyStudentsList)}
+                  className="flex-1 py-3 px-4 bg-[#00685f] hover:bg-[#005049] disabled:opacity-50 text-white font-black text-xs sm:text-sm rounded-xl shadow-xs flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.99]"
+                >
+                  <Send className="w-4 h-4 shrink-0" />
+                  <span>
+                    {isSubmittingAbsensi
+                      ? 'Mengirim...'
+                      : `Kirim Perubahan (${dirtyStudentsList.length} Siswa)`}
+                  </span>
+                </button>
+                {dirtyStudentsList.length < allStudentsInClass.length && (
+                  <button
+                    type="button"
+                    disabled={isSubmittingAbsensi}
+                    onClick={() => void submitStudentsToCloud(allStudentsInClass)}
+                    className="py-3 px-3 sm:px-4 bg-[#e6f4f1] hover:bg-[#d2ece6] disabled:opacity-50 text-[#005049] border border-[#00685f]/25 font-black text-xs sm:text-sm rounded-xl cursor-pointer transition-all shrink-0"
+                  >
+                    Semua ({allStudentsInClass.length})
+                  </button>
+                )}
+              </>
+            ) : (
+              <button
+                type="button"
+                disabled={isSubmittingAbsensi}
+                onClick={() => void submitStudentsToCloud(allStudentsInClass)}
+                className="w-full py-3 px-4 bg-[#00685f] hover:bg-[#005049] disabled:opacity-50 text-white font-black text-xs sm:text-sm rounded-xl shadow-xs flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.99]"
+              >
+                <Send className="w-4 h-4 shrink-0" />
+                <span>
+                  {isSubmittingAbsensi
+                    ? 'Mengirim Absensi...'
+                    : `Kirim Absensi 1 Kelas (${allStudentsInClass.length} Siswa)`}
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

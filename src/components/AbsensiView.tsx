@@ -42,7 +42,6 @@ import {
   Eye, 
   AlertTriangle, 
   ChevronRight, 
-  ChevronDown,
   RefreshCw, 
   Info,
   ClipboardList,
@@ -310,14 +309,6 @@ export default function AbsensiView({
       unsubLegacy();
     };
   }, [resolvedSchoolId]);
-
-  // Close status dropdown when clicking outside
-  useEffect(() => {
-    if (!openDropdownStudentId) return;
-    const handleOutside = () => setOpenDropdownStudentId(null);
-    window.addEventListener('click', handleOutside);
-    return () => window.removeEventListener('click', handleOutside);
-  }, [openDropdownStudentId]);
 
   // Manual trigger to pull fresh Firestore data & flush offline writes
   const handleManualCloudRefresh = async () => {
@@ -1217,13 +1208,13 @@ export default function AbsensiView({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-[#3d4947] px-0.5">
-              <span>Tap nama = ganti status &bull; Geser kanan = Hadir, Geser kiri = Alpa</span>
+              <span>Tap langsung Sakit / Izin / Alpa / Hadir / Telat di samping nama &bull; Geser kanan = Hadir, Geser kiri = Alpa</span>
               <span>{filteredStudents.length} dari {stats.total} siswa</span>
             </div>
           </div>
 
-          {/* Daftar Siswa Absensi: Tinggi 76-84px+, Nama Full 2 Baris, 3 Cara Input */}
-          <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-2xs overflow-visible">
+          {/* Daftar Siswa Absensi: Tiap nama langsung punya tombol Hadir / Sakit / Izin / Alpa / Telat di sampingnya */}
+          <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-2xs overflow-hidden">
             {filteredStudents.length === 0 ? (
               <div className="p-12 text-center text-[#3d4947]">
                 <Users className="w-10 h-10 mx-auto text-[#bcc9c6] mb-2" />
@@ -1234,7 +1225,7 @@ export default function AbsensiView({
               </div>
             ) : (
               <div className="divide-y divide-gray-100">
-                {filteredStudents.map((student, idx) => {
+                {filteredStudents.map((student) => {
                   const record = attendanceRecords[student.id] || {
                     studentId: student.id,
                     studentName: student.name,
@@ -1242,11 +1233,8 @@ export default function AbsensiView({
                     status: 'H' as const,
                     notes: '',
                   };
-                  const statusMeta = STATUS_META[record.status];
                   const isSwipingThis = swipeState?.studentId === student.id && swipeState.isHorizontal;
                   const dragX = isSwipingThis ? swipeState.deltaX : 0;
-                  const isDropdownOpen = openDropdownStudentId === student.id;
-                  const openDropdownUpward = filteredStudents.length > 3 && idx >= filteredStudents.length - 2;
                   const fullNis = String(student.nis || student.nisn || '-').trim();
                   const absenNo = absenNumberMap.get(student.id) || '-';
 
@@ -1281,15 +1269,23 @@ export default function AbsensiView({
                       style={{
                         transform: dragX ? `translateX(${dragX}px)` : undefined,
                       }}
-                      className={`min-h-[80px] py-3 px-3.5 sm:px-5 flex items-center justify-between gap-3 transition-colors select-none touch-pan-y relative ${
+                      className={`min-h-[76px] py-3 px-3 sm:px-5 flex items-center justify-between gap-2.5 sm:gap-3 transition-colors select-none touch-pan-y relative ${
                         dragX >= 35
                           ? 'bg-emerald-50/90'
                           : dragX <= -35
                             ? 'bg-rose-50/90'
-                            : 'bg-white hover:bg-[#f8faf9]'
-                      } ${isDropdownOpen ? 'z-30' : 'z-0'}`}
+                            : record.status === 'S'
+                              ? 'bg-amber-50/35 hover:bg-amber-50/55'
+                              : record.status === 'I'
+                                ? 'bg-blue-50/35 hover:bg-blue-50/55'
+                                : record.status === 'A'
+                                  ? 'bg-rose-50/35 hover:bg-rose-50/55'
+                                  : record.status === 'T'
+                                    ? 'bg-orange-50/35 hover:bg-orange-50/55'
+                                    : 'bg-white hover:bg-[#f8faf9]'
+                      }`}
                     >
-                      {/* Kiri + Tengah (~60% ruang): No Besar + Avatar Bulat + Nama Full 2 Baris (Tap untuk siklus status) */}
+                      {/* Kiri: No + Avatar + Nama Lengkap + Info singkat */}
                       <div
                         onClick={() => handleTapNameCycle(student)}
                         role="button"
@@ -1300,84 +1296,86 @@ export default function AbsensiView({
                             handleTapNameCycle(student);
                           }
                         }}
-                        className="flex items-center gap-3 flex-1 basis-[60%] min-w-0 cursor-pointer"
+                        className="flex items-center gap-2.5 sm:gap-3 flex-1 min-w-0 cursor-pointer"
                       >
-                        <span className="w-7 text-center text-base font-black text-[#0b1c30] tabular-nums shrink-0">
+                        <span className="w-6 text-center text-sm sm:text-base font-black text-[#0b1c30] tabular-nums shrink-0">
                           {absenNo}
                         </span>
 
-                        <div className="w-10 h-10 rounded-full bg-[#D6EFE9] text-[#1A5C4A] flex items-center justify-center text-xs font-extrabold shrink-0">
+                        <div className="hidden sm:flex w-10 h-10 rounded-full bg-[#D6EFE9] text-[#1A5C4A] items-center justify-center text-xs font-extrabold shrink-0">
                           {student.initials}
                         </div>
 
                         <div className="flex-1 min-w-0">
-                          <p className="text-[15px] font-extrabold text-[#0b1c30] leading-snug break-words">
+                          <p className="text-[13px] sm:text-[15px] font-extrabold text-[#0b1c30] leading-snug break-words">
                             {student.name}
                           </p>
-                          <p className="text-xs font-semibold text-[#3d4947] mt-0.5 break-words">
-                            NIS: {fullNis} &bull; No. Absen {absenNo}
+                          <p className="text-[11px] font-semibold text-[#3d4947] mt-0.5 break-words">
+                            NIS: {fullNis} &bull; Absen {absenNo}
                             {record.notes ? ` • Ket: ${record.notes}` : ''}
                             {record.inputBy ? ` • Diinput: ${record.inputBy}${record.inputByRole ? ` (${record.inputByRole})` : ''}` : ''}
                           </p>
                         </div>
                       </div>
 
-                      {/* Kanan (~40% ruang): Dropdown Chip Status Besar (HADIR / TERLAMBAT / SAKIT / IZIN / ALPA) */}
+                      {/* Kanan (Di Samping Nama): Tombol Langsung Sakit / Izin / Alpa / Hadir / Telat + Ket */}
                       <div
-                        className="w-[40%] max-w-[165px] sm:max-w-[210px] shrink-0 flex items-center justify-end gap-1.5 relative"
+                        className="w-[174px] sm:w-auto shrink-0 grid grid-cols-3 sm:flex sm:items-center gap-1 sm:gap-1.5"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        {record.status !== 'H' && (
-                          <button
-                            type="button"
-                            onClick={() => setNoteModal(student)}
-                            className="p-2 rounded-xl border border-gray-200 hover:bg-gray-100 text-[#3d4947] cursor-pointer shrink-0"
-                            title="Tambah atau edit keterangan"
-                            aria-label="Edit keterangan"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
+                        {(['S', 'I', 'A', 'H', 'T'] as const).map((code) => {
+                          const active = record.status === code;
+                          const shortText =
+                            code === 'S'
+                              ? 'Sakit'
+                              : code === 'I'
+                                ? 'Izin'
+                                : code === 'A'
+                                  ? 'Alpa'
+                                  : code === 'T'
+                                    ? 'Telat'
+                                    : 'Hadir';
+                          const activeBtnClass =
+                            code === 'S'
+                              ? '!bg-amber-500 !text-white !border-amber-600 shadow-xs'
+                              : code === 'I'
+                                ? '!bg-blue-600 !text-white !border-blue-700 shadow-xs'
+                                : code === 'A'
+                                  ? '!bg-rose-600 !text-white !border-rose-700 shadow-xs'
+                                  : code === 'T'
+                                    ? '!bg-orange-500 !text-white !border-orange-600 shadow-xs'
+                                    : '!bg-emerald-600 !text-white !border-emerald-700 shadow-xs';
+                          return (
+                            <button
+                              key={code}
+                              type="button"
+                              onClick={() => handleSetStatus(student.id, code)}
+                              aria-pressed={active}
+                              className={`min-h-[36px] sm:min-h-[40px] px-1.5 sm:px-3 py-1 rounded-lg sm:rounded-xl border text-[11px] sm:text-xs font-extrabold transition-all cursor-pointer active:scale-95 text-center ${
+                                active
+                                  ? activeBtnClass
+                                  : 'bg-[#f8faf9] border-gray-200 text-[#3d4947] hover:bg-gray-100'
+                              }`}
+                            >
+                              {shortText}
+                            </button>
+                          );
+                        })}
 
                         <button
                           type="button"
-                          onClick={() =>
-                            setOpenDropdownStudentId(isDropdownOpen ? null : student.id)
-                          }
-                          className={`min-h-[46px] flex-1 sm:flex-none sm:min-w-[140px] px-3.5 py-2 rounded-xl border-2 text-xs sm:text-sm font-black flex items-center justify-between gap-2 transition-all cursor-pointer ${statusMeta.chipClass}`}
+                          onClick={() => setNoteModal(student)}
+                          className={`min-h-[36px] sm:min-h-[40px] px-1.5 sm:px-2.5 py-1 rounded-lg sm:rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer shrink-0 transition-colors ${
+                            record.notes
+                              ? 'bg-[#00685f]/10 border-[#00685f]/40 text-[#00685f]'
+                              : 'bg-[#f8faf9] border-gray-200 hover:bg-gray-100 text-[#3d4947]'
+                          }`}
+                          title="Tambah atau edit keterangan"
+                          aria-label={`Keterangan untuk ${student.name}`}
                         >
-                          <span>{statusMeta.label}</span>
-                          <ChevronDown className={`w-4 h-4 shrink-0 transition-transform ${isDropdownOpen ? 'rotate-180' : ''}`} />
+                          <Edit3 className="w-3.5 h-3.5 shrink-0" />
+                          <span>Ket</span>
                         </button>
-
-                        {isDropdownOpen && (
-                          <div
-                            className={`absolute right-0 ${
-                              openDropdownUpward ? 'bottom-[52px]' : 'top-[52px]'
-                            } w-44 bg-white rounded-2xl shadow-2xl border border-gray-200 p-1.5 z-50 space-y-1`}
-                          >
-                            {(['H', 'T', 'S', 'I', 'A'] as const).map((code) => {
-                              const opt = STATUS_META[code];
-                              const active = record.status === code;
-                              return (
-                                <button
-                                  key={code}
-                                  type="button"
-                                  onClick={() => {
-                                    handleSetStatus(student.id, code);
-                                    setOpenDropdownStudentId(null);
-                                  }}
-                                  className={`w-full min-h-[42px] px-3 py-2 rounded-xl text-left text-sm font-black flex items-center justify-between transition-colors cursor-pointer ${
-                                    active ? `${opt.chipClass} border` : opt.optionClass
-                                  }`}
-                                >
-                                  <span>{opt.label}</span>
-                                  {active && <CheckCircle2 className="w-4 h-4 shrink-0" />}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
                       </div>
                     </div>
                   );
