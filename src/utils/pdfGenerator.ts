@@ -1651,12 +1651,13 @@ export function downloadAttendanceRecapPDF(
 
   doc.text('No', 18, currentY + 4.5);
   doc.text('NISN', 26, currentY + 4.5);
-  doc.text('Nama Siswa', 52, currentY + 4.5);
-  doc.text('Hadir (H)', 105, currentY + 4.5, { align: 'center' });
-  doc.text('Sakit (S)', 122, currentY + 4.5, { align: 'center' });
-  doc.text('Izin (I)', 138, currentY + 4.5, { align: 'center' });
-  doc.text('Alpa (A)', 154, currentY + 4.5, { align: 'center' });
-  doc.text('% Kehadiran', 178, currentY + 4.5, { align: 'center' });
+  doc.text('Nama Siswa', 48, currentY + 4.5);
+  doc.text('Hadir (H)', 99, currentY + 4.5, { align: 'center' });
+  doc.text('Telat (T)', 115, currentY + 4.5, { align: 'center' });
+  doc.text('Sakit (S)', 130, currentY + 4.5, { align: 'center' });
+  doc.text('Izin (I)', 144, currentY + 4.5, { align: 'center' });
+  doc.text('Alpa (A)', 158, currentY + 4.5, { align: 'center' });
+  doc.text('% Hadir', 180, currentY + 4.5, { align: 'center' });
 
   currentY += 7;
   doc.setFont('Helvetica', 'normal');
@@ -1672,6 +1673,7 @@ export function downloadAttendanceRecapPDF(
     classStudents.forEach((student, index) => {
       // Calculate individual attendance stats
       let H = 0;
+      let T = 0;
       let S = 0;
       let I = 0;
       let A = 0;
@@ -1680,6 +1682,7 @@ export function downloadAttendanceRecapPDF(
         const studentRec = rec.records.find((r) => r.studentId === student.id);
         if (studentRec) {
           if (studentRec.status === 'H') H++;
+          else if (studentRec.status === 'T') T++;
           else if (studentRec.status === 'S') S++;
           else if (studentRec.status === 'I') I++;
           else if (studentRec.status === 'A') A++;
@@ -1690,9 +1693,9 @@ export function downloadAttendanceRecapPDF(
       });
 
       const totalRecordedDays = filteredRecords.length || 1;
-      const attendancePercentage = Math.round((H / totalRecordedDays) * 100);
+      const attendancePercentage = Math.round(((H + T) / totalRecordedDays) * 100);
 
-      const splitStudentName = doc.splitTextToSize(student.name || '-', 45);
+      const splitStudentName = doc.splitTextToSize(student.name || '-', 42);
       const rowHeight = Math.max(7, splitStudentName.length * 3.5 + 2);
       checkPageBreak(rowHeight);
 
@@ -1706,19 +1709,20 @@ export function downloadAttendanceRecapPDF(
       doc.text(`${index + 1}`, 18, currentY + 4.5);
       doc.text(student.nis, 26, currentY + 4.5);
       doc.setFont('Helvetica', 'bold');
-      doc.text(splitStudentName, 52, currentY + 4.5);
+      doc.text(splitStudentName, 48, currentY + 4.5);
       
       doc.setFont('Helvetica', 'normal');
-      doc.text(`${H}`, 105, currentY + 4.5, { align: 'center' });
-      doc.text(`${S}`, 122, currentY + 4.5, { align: 'center' });
-      doc.text(`${I}`, 138, currentY + 4.5, { align: 'center' });
+      doc.text(`${H}`, 99, currentY + 4.5, { align: 'center' });
+      doc.text(`${T}`, 115, currentY + 4.5, { align: 'center' });
+      doc.text(`${S}`, 130, currentY + 4.5, { align: 'center' });
+      doc.text(`${I}`, 144, currentY + 4.5, { align: 'center' });
       
       if (A > 0) {
         doc.setFont('Helvetica', 'bold');
         doc.setTextColor(redColor[0], redColor[1], redColor[2]);
-        doc.text(`${A}`, 154, currentY + 4.5, { align: 'center' });
+        doc.text(`${A}`, 158, currentY + 4.5, { align: 'center' });
       } else {
-        doc.text(`${A}`, 154, currentY + 4.5, { align: 'center' });
+        doc.text(`${A}`, 158, currentY + 4.5, { align: 'center' });
       }
 
       // Percentage column styling
@@ -1730,7 +1734,7 @@ export function downloadAttendanceRecapPDF(
       } else {
         doc.setTextColor(tealColor[0], tealColor[1], tealColor[2]);
       }
-      doc.text(`${attendancePercentage}%`, 178, currentY + 4.5, { align: 'center' });
+      doc.text(`${attendancePercentage}%`, 180, currentY + 4.5, { align: 'center' });
 
       // Draw subtle bottom line
       doc.setDrawColor(220, 225, 225);

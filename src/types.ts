@@ -398,12 +398,44 @@ export interface ActivityLog {
   deletedReason?: string;
 }
 
+export type AttendanceStatusCode = 'H' | 'S' | 'I' | 'A' | 'T';
+export type AttendanceStatusLabel = 'Hadir' | 'Sakit' | 'Izin' | 'Alpa' | 'Terlambat';
+export type AttendanceInputRole =
+  | 'Wali Kelas'
+  | 'Guru Piket'
+  | 'Guru Mapel'
+  | 'Guru BK'
+  | 'Admin Sekolah';
+
+export interface AttendanceDoc {
+  id: string;
+  schoolId: string;
+  date: string; // YYYY-MM-DD
+  classId: string;
+  className?: string;
+  studentId: string;
+  studentName: string;
+  nis?: string;
+  status: AttendanceStatusLabel;
+  note: string;
+  inputBy: string;
+  inputByRole: AttendanceInputRole | string;
+  createdAt: string;
+  updatedAt?: string;
+  isDeleted?: boolean;
+  deletedAt?: string;
+  deletedBy?: string;
+}
+
 export interface StudentAttendance {
   studentId: string;
   studentName: string;
   nis: string;
-  status: 'H' | 'S' | 'I' | 'A';
+  status: AttendanceStatusCode;
   notes: string;
+  inputBy?: string;
+  inputByRole?: string;
+  updatedAt?: string;
 }
 
 export interface ClassAttendanceRecord {
@@ -412,7 +444,10 @@ export interface ClassAttendanceRecord {
   date: string; // "YYYY-MM-DD"
   records: StudentAttendance[];
   updatedAt: string;
-  submittedBy: string; // Counselor name
+  submittedBy: string; // Counselor or teacher name
+  inputBy?: string;
+  inputByRole?: string;
+  lastUpdatedIso?: string;
   schoolId?: string;
   isDeleted?: boolean;
   deletedAt?: string;
@@ -487,6 +522,9 @@ export interface BKJournalEntry {
   target: string;
   status: 'Selesai' | 'Perlu Tindak Lanjut' | 'Dalam Proses';
   counselorId: string;
+  inputBy?: string;
+  inputByRole?: string;
+  source?: string;
   createdAt: string;
   proofPhotoUrl?: string;
   proofPhotoName?: string;

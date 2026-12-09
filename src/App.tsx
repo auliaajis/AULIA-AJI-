@@ -93,6 +93,7 @@ import { firebaseConfig, auth } from './firebase';
 import { googleSignIn, clearExpiredGoogleToken } from './utils/firebaseAuth';
 import PiketPage from './components/PiketPage';
 import TatibPage from './components/TatibPage';
+import AbsensiSharePage from './components/AbsensiSharePage';
 import KelolaGuruPiketView from './components/KelolaGuruPiketView';
 import SuperAdminSchoolsView from './components/SuperAdminSchoolsView';
 import { isSuperAdmin, isSuperAdminIdentity, getEffectiveCounselorId } from './utils/superAdminConfig';
@@ -102,7 +103,7 @@ import { purgeDummyData, purgeDummyStudents, isDummyStudent, deduplicateAndPurge
 import { applyTheme, getIsDarkMode } from './utils/theme';
 import { ensureSchoolDocumentExists } from './utils/multiSchoolMigration';
 
-import { Student, ViolationRecord, CounselingService, BKComponentType, ActivityLog, Counselor, StudentAchievement, PresetServiceData, ProgramEvaluation, ActiveRoleMode } from './types';
+import { Student, ViolationRecord, CounselingService, BKComponentType, ActivityLog, Counselor, StudentAchievement, PresetServiceData, ProgramEvaluation, ActiveRoleMode, AttendanceStatusCode } from './types';
 import { HeartHandshake, Calendar, Clock, Plus, UserCheck, Download, Edit2, Trash2, CheckCircle2, Search, Filter, Home, Mail, Layers, Info, Sparkles, BookOpen, Target, ShieldAlert, Settings, FileText, Printer, ArrowLeft, AlertTriangle, RefreshCw } from 'lucide-react';
 import { filterStudents, filterViolations, filterServices, filterAchievements, filterHomeVisits, filterLogs, canAccessLayananBK, isAdministrator } from './utils/accessControl';
 import { BK_COMPONENTS_DATA, getBKComponentForService, getComponentColorConfig, getPilarBadge, SIKLUS_LAYANAN_TERPADU } from './utils/bkKomprehensif';
@@ -147,16 +148,44 @@ function getTatibRouteFromLocation(): { isTatib: boolean; schoolCode: string | n
   return { isTatib: false, schoolCode: null };
 }
 
+function getAbsensiShareRouteFromLocation(): { isAbsensiShare: boolean; schoolSlug: string | null } {
+  if (typeof window === 'undefined') return { isAbsensiShare: false, schoolSlug: null };
+  const path = window.location.pathname || '';
+  const hash = window.location.hash || '';
+
+  const pathMatch = path.match(/^\/absensi(?:\/([^/?#]+))?\/?$/i);
+  if (pathMatch) {
+    const slug = pathMatch[1]
+      ? decodeURIComponent(pathMatch[1]).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '')
+      : null;
+    return { isAbsensiShare: true, schoolSlug: slug || null };
+  }
+
+  const hashMatch = hash.match(/^#\/absensi(?:\/([^/?#]+))?\/?$/i);
+  if (hashMatch) {
+    const slug = hashMatch[1]
+      ? decodeURIComponent(hashMatch[1]).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '')
+      : null;
+    return { isAbsensiShare: true, schoolSlug: slug || null };
+  }
+
+  return { isAbsensiShare: false, schoolSlug: null };
+}
+
 export default function App() {
   const [isPiketRoute, setIsPiketRoute] = useState<boolean>(() => isPiketPublicPath());
   const [tatibRoute, setTatibRoute] = useState<{ isTatib: boolean; schoolCode: string | null }>(() =>
     getTatibRouteFromLocation()
+  );
+  const [absensiRoute, setAbsensiRoute] = useState<{ isAbsensiShare: boolean; schoolSlug: string | null }>(() =>
+    getAbsensiShareRouteFromLocation()
   );
 
   useEffect(() => {
     const handleRouteChange = () => {
       setIsPiketRoute(isPiketPublicPath());
       setTatibRoute(getTatibRouteFromLocation());
+      setAbsensiRoute(getAbsensiShareRouteFromLocation());
     };
     window.addEventListener('popstate', handleRouteChange);
     window.addEventListener('hashchange', handleRouteChange);
@@ -181,6 +210,16 @@ export default function App() {
     return (
       <>
         <TatibPage schoolCode={tatibRoute.schoolCode} />
+        <ToastContainer />
+      </>
+    );
+  }
+
+  // Route publik /absensi/[SLUG_SEKOLAH]: form share absensi & jurnal kegiatan tanpa login
+  if (absensiRoute.isAbsensiShare) {
+    return (
+      <>
+        <AbsensiSharePage schoolSlug={absensiRoute.schoolSlug} />
         <ToastContainer />
       </>
     );
@@ -1678,7 +1717,7 @@ function AuthenticatedBkApp() {
 
   // Synchronize attendance violations (Alpa -> Pembinaan)
   const handleSyncAttendanceViolations = (
-    attendanceRecords: { studentId: string; studentName: string; nis: string; status: 'H' | 'S' | 'I' | 'A'; notes?: string }[],
+    attendanceRecords: { studentId: string; studentName: string; nis: string; status: AttendanceStatusCode; notes?: string }[],
     date: string,
     className: string,
     pointWeight: number
@@ -3044,6 +3083,7 @@ function AuthenticatedBkApp() {
           <AbsensiView
             students={filteredStudents}
             activeCounselor={activeCounselor}
+            activeRole={effectiveActiveRole}
             initialClass={selectedAbsensiClass}
             onAddActivityLog={handleAddAttendanceActivityLog}
             onAttendanceChanged={() => triggerBackgroundAutoSync()}

@@ -224,6 +224,29 @@
         "schoolName": { "type": "string" }
       }
     },
+    "attendances": {
+      "title": "Presensi / Absensi Siswa",
+      "description": "Koleksi tunggal presensi siswa harian yang diisi oleh Guru BK, Admin Sekolah, Wali Kelas, Guru Piket, maupun Guru Mapel",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "schoolId": { "type": "string" },
+        "date": { "type": "string" },
+        "classId": { "type": "string" },
+        "className": { "type": "string" },
+        "studentId": { "type": "string" },
+        "studentName": { "type": "string" },
+        "nis": { "type": "string" },
+        "status": { "type": "string" },
+        "note": { "type": "string" },
+        "inputBy": { "type": "string" },
+        "inputByRole": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" },
+        "isDeleted": { "type": "boolean" }
+      },
+      "required": ["schoolId", "date", "classId", "studentId", "studentName", "status", "inputBy", "inputByRole", "createdAt"]
+    },
     "attendance_history": {
       "title": "Kehadiran Siswa",
       "description": "Rekapitulasi kehadiran harian siswa",
@@ -281,6 +304,14 @@
     "/students/{studentId}": {
       "schema": "students",
       "description": "Koleksi siswa bimbingan konseling"
+    },
+    "/attendances/{attendanceId}": {
+      "schema": "attendances",
+      "description": "Koleksi bersama presensi siswa harian (in-app dan Form Share)"
+    },
+    "/daily_journals/{journalId}": {
+      "schema": "daily_journals",
+      "description": "Koleksi jurnal kegiatan harian sekolah & BK"
     },
     "/violations/{violationId}": {
       "schema": "violations",

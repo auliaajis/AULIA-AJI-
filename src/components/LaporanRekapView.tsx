@@ -44,6 +44,7 @@ import {
   Counselor,
   StudentAchievement,
   ProgramEvaluation,
+  AttendanceDoc,
 } from '../types';
 import {
   downloadPeriodicReportPDF,
@@ -53,6 +54,7 @@ import {
   downloadRekapSiswaKritisPDF,
 } from '../utils/pdfGenerator';
 import { getCloudCollectionData, subscribeCloudCollection } from '../utils/firestoreSync';
+import { subscribeSchoolAttendances, mergeAttendancesToClassRecords } from '../utils/attendanceSync';
 import { BK_COMPONENTS_DATA, getBKComponentForService } from '../utils/bkKomprehensif';
 import { SERVICE_CATEGORIES } from './GrafikLayananBulananCard';
 import BehavioralDiagnosisModal from './BehavioralDiagnosisModal';
@@ -213,17 +215,29 @@ export default function LaporanRekapView({
     };
   }, [exportMenuOpen]);
 
-  const [allAttendanceHistory, setAllAttendanceHistory] = useState<any[]>(() =>
+  const [legacyAttendanceHistory, setLegacyAttendanceHistory] = useState<any[]>(() =>
     getCloudCollectionData('bk_attendance_history', activeCounselor?.schoolId)
+  );
+  const [cloudAttendances, setCloudAttendances] = useState<AttendanceDoc[]>([]);
+  const allAttendanceHistory = useMemo(
+    () => mergeAttendancesToClassRecords(cloudAttendances, legacyAttendanceHistory, students),
+    [cloudAttendances, legacyAttendanceHistory, students]
   );
 
   useEffect(() => {
-    return subscribeCloudCollection(
+    const unsubLegacy = subscribeCloudCollection(
       'bk_attendance_history',
-      (data) => setAllAttendanceHistory(data),
+      (data) => setLegacyAttendanceHistory(data),
       activeCounselor?.schoolId
     );
-  }, [activeCounselor?.schoolId]);
+    const unsubAtt = subscribeSchoolAttendances(activeCounselor?.schoolId, (docs) => {
+      setCloudAttendances(docs);
+    });
+    return () => {
+      unsubLegacy();
+      unsubAtt();
+    };
+  }, [activeCounselor?.schoolId, students]);
 
   // Soft-delete guard at component boundary
   const activeStudents = useMemo(

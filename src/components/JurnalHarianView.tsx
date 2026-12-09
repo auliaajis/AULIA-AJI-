@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Counselor, BKJournalEntry, CounselingService, ViolationRecord, Student } from '../types';
+import { Counselor, BKJournalEntry, CounselingService, ViolationRecord, Student, AttendanceDoc } from '../types';
 import { 
   Calendar, 
   Clock, 
+  Share2,
+  Check, 
   Plus, 
   BookOpen, 
   FileText, 
@@ -44,6 +46,11 @@ import {
   saveToFirestore,
 } from '../utils/firestoreSync';
 import { getValidatedSchoolIdentity, buildSchoolStamp } from '../utils/schoolConfig';
+import {
+  subscribeSchoolAttendances,
+  mergeAttendancesToClassRecords,
+  getAbsensiShareUrl,
+} from '../utils/attendanceSync';
 import { showToast } from '../utils/toast';
 import { isValidDeleteId, safeFilterSingleDelete, generateUniqueId } from '../utils/safeDelete';
 import PageHeaderBanner from './PageHeaderBanner';
@@ -148,7 +155,7 @@ export default function JurnalHarianView({
     const achievements = readCloudArray('bk_achievements', 'bk_student_achievements');
     const rangeAch = achievements.filter(a => a.date >= start && a.date <= end);
 
-    const attendanceHistory = readCloudArray('bk_attendance_history');
+    const attendanceHistory = mergedAttendanceHistory;
     const rangeAtt = attendanceHistory.filter(att => {
       const d = normalizeDateStr(att.date);
       return d >= start && d <= end;
@@ -213,13 +220,17 @@ export default function JurnalHarianView({
       ...rangeAtt.map(att => {
         const recs = att.records || [];
         const hCount = recs.filter((r: any) => r.status === 'H').length;
+        const tCount = recs.filter((r: any) => r.status === 'T').length;
         const sCount = recs.filter((r: any) => r.status === 'S').length;
         const iCount = recs.filter((r: any) => r.status === 'I').length;
         const aCount = recs.filter((r: any) => r.status === 'A').length;
         const absentRecs = recs.filter((r: any) => r.status !== 'H');
         const absentStr = absentRecs.length > 0
-          ? absentRecs.map((r: any) => `${r.studentName} (${r.status === 'S' ? 'Sakit' : r.status === 'I' ? 'Izin' : 'Alpa'}${r.notes ? ` - ${r.notes}` : ''})`).join(', ')
+          ? absentRecs.map((r: any) => `${r.studentName} (${r.status === 'S' ? 'Sakit' : r.status === 'I' ? 'Izin' : r.status === 'T' ? 'Terlambat' : 'Alpa'}${r.notes ? ` - ${r.notes}` : ''})`).join(', ')
           : 'Nihil (Semua siswa hadir)';
+        const inputInfo = att.inputBy
+          ? `${att.inputBy}${att.inputByRole ? ` (${att.inputByRole})` : ''}`
+          : (att.submittedBy || 'Guru BK');
 
         return {
           id: `auto-att-${att.id || att.class}-${att.date}`,
@@ -228,7 +239,7 @@ export default function JurnalHarianView({
           type: 'Presensi / Absensi Harian',
           title: `Presensi Siswa: ${att.class}`,
           target: att.class,
-          notes: `Tingkat Kehadiran: ${recs.length > 0 ? Math.round((hCount / recs.length) * 100) : 100}% (${hCount} Hadir, ${sCount} Sakit, ${iCount} Izin, ${aCount} Alpa). Diinput oleh: ${att.submittedBy || 'Guru BK'}.`,
+          notes: `Tingkat Kehadiran: ${recs.length > 0 ? Math.round(((hCount + tCount) / recs.length) * 100) : 100}% (${hCount} Hadir, ${tCount} Terlambat, ${sCount} Sakit, ${iCount} Izin, ${aCount} Alpa). Diinput oleh: ${inputInfo}.`,
           status: 'Selesai',
           absentStudents: absentStr
         };
@@ -243,7 +254,7 @@ export default function JurnalHarianView({
     }
 
     const filteredRangeManual = journalEntries.filter(
-      entry => entry.date >= rangeStartDate && entry.date <= rangeEndDate && (activeCounselor.id === 'admin' || entry.counselorId === activeCounselor.id)
+      entry => entry.date >= rangeStartDate && entry.date <= rangeEndDate && (activeCounselor.id === 'admin' || entry.counselorId === activeCounselor.id || entry.source === 'form_share')
     );
 
     const rangeAuto = getRangeAutoActivities(rangeStartDate, rangeEndDate);
@@ -265,8 +276,16 @@ export default function JurnalHarianView({
     return list.filter((j) => j && j.isDeleted !== true && !deletedSet.has(String(j.id)));
   });
 
+  const [cloudAttendances, setCloudAttendances] = useState<AttendanceDoc[]>([]);
+  const [shareLinkCopied, setShareLinkCopied] = useState(false);
+
   // Reactive auxiliary collections for auto-activities summary
   const [cloudTick, setCloudTick] = useState(0);
+
+  const mergedAttendanceHistory = useMemo(() => {
+    const legacy = readCloudArray('bk_attendance_history');
+    return mergeAttendancesToClassRecords(cloudAttendances, legacy, students || []);
+  }, [cloudAttendances, cloudTick, students, activeCounselor?.schoolId]);
 
   // Form State
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -420,7 +439,7 @@ export default function JurnalHarianView({
   const handleAutoLoadAbsensi = (customClassTarget?: string) => {
     let detected = customClassTarget || findSelectedClass();
 
-    const attendanceHistory: any[] = readCloudArray('bk_attendance_history');
+    const attendanceHistory: any[] = mergedAttendanceHistory;
     const dateNorm = normalizeDateStr(selectedDate);
 
     // If still not detected, and there is attendance on this date, check if there's only 1 record or suggest
@@ -433,7 +452,7 @@ export default function JurnalHarianView({
     }
 
     if (!detected) {
-      alert('Sistem tidak dapat mendeteksi nama kelas dari kolom "Sasaran / Peserta". Mohon pilih kelas dari tombol "Pilih Kelas Cepat" atau sebutkan nama kelas di kolom Sasaran (misal: Kelas 8A).');
+      showToast('Pilih kelas dari "Pilih Kelas Cepat" atau isi kolom Sasaran terlebih dahulu.', 'error');
       return;
     }
 
@@ -459,7 +478,7 @@ export default function JurnalHarianView({
     }
 
     if (!record) {
-      alert(`Data absensi belum ditemukan untuk ${detected} pada tanggal ${formatIndonesianDate(selectedDate)}.\n\nTips: Anda dapat mengisi absensi kelas terlebih dahulu di menu "Absensi Kelas" atau pilih tanggal yang sesuai.`);
+      showToast(`Data absensi belum ditemukan untuk ${detected} pada ${formatIndonesianDate(selectedDate)}.`, 'info');
       return;
     }
 
@@ -471,14 +490,15 @@ export default function JurnalHarianView({
     if (absentList.length === 0) {
       const hadirText = `Nihil (Semua ${hadirCount > 0 ? `${hadirCount} ` : ''}siswa hadir)`;
       setAbsentStudents(hadirText);
-      alert(`✅ Berhasil! Semua siswa ${detected} tercatat Hadir pada tanggal ${formatIndonesianDate(recDate)}.`);
+      showToast(`Semua siswa ${detected} tercatat Hadir pada ${formatIndonesianDate(recDate)}.`, 'success');
       return;
     }
 
     const statusLabels: Record<string, string> = {
       'S': 'Sakit',
       'I': 'Izin',
-      'A': 'Alpa'
+      'A': 'Alpa',
+      'T': 'Terlambat',
     };
 
     const formattedAbsent = absentList
@@ -491,7 +511,7 @@ export default function JurnalHarianView({
 
     setAbsentStudents(formattedAbsent);
     setShowOptionalFields(true);
-    alert(`✅ Berhasil memuat ${absentList.length} siswa tidak hadir dari absensi ${detected} (Tanggal ${formatIndonesianDate(recDate)}):\n\n${formattedAbsent}`);
+    showToast(`Memuat ${absentList.length} siswa dari absensi ${detected} (${formatIndonesianDate(recDate)}).`, 'success');
   };
 
   // Verification Proof Photo states & camera setup
@@ -599,6 +619,9 @@ export default function JurnalHarianView({
     const unsubSm = subscribeCloudCollection('bk_parent_summons', bump, sId);
     const unsubAch = subscribeCloudCollection('bk_achievements', bump, sId);
     const unsubAtt = subscribeCloudCollection('bk_attendance_history', bump, sId);
+    const unsubAttendances = subscribeSchoolAttendances(sId, (docs) => {
+      setCloudAttendances(docs);
+    });
     const unsubSch = subscribeCloudCollection('bk_teaching_schedule', bump, sId);
     const unsubProg = subscribeCloudCollection('bk_class_teaching_progress', bump, sId);
 
@@ -608,6 +631,7 @@ export default function JurnalHarianView({
       unsubSm();
       unsubAch();
       unsubAtt();
+      unsubAttendances();
       unsubSch();
       unsubProg();
     };
@@ -773,7 +797,7 @@ export default function JurnalHarianView({
   const achievements: any[] = getCloudCollectionData('bk_achievements', currentSchoolId);
   const currentDayAchievements = achievements.filter(a => a.date === selectedDate);
 
-  const attendanceHistory: any[] = getCloudCollectionData('bk_attendance_history', currentSchoolId);
+  const attendanceHistory: any[] = mergedAttendanceHistory;
   const currentDayAttendance = attendanceHistory.filter(att => normalizeDateStr(att.date) === normalizeDateStr(selectedDate));
 
   // Map services & violations to standard structures
@@ -836,13 +860,17 @@ export default function JurnalHarianView({
     ...currentDayAttendance.map(att => {
       const recs = att.records || [];
       const hCount = recs.filter((r: any) => r.status === 'H').length;
+      const tCount = recs.filter((r: any) => r.status === 'T').length;
       const sCount = recs.filter((r: any) => r.status === 'S').length;
       const iCount = recs.filter((r: any) => r.status === 'I').length;
       const aCount = recs.filter((r: any) => r.status === 'A').length;
       const absentRecs = recs.filter((r: any) => r.status !== 'H');
       const absentStr = absentRecs.length > 0
-        ? absentRecs.map((r: any) => `${r.studentName} (${r.status === 'S' ? 'Sakit' : r.status === 'I' ? 'Izin' : 'Alpa'}${r.notes ? ` - ${r.notes}` : ''})`).join(', ')
+        ? absentRecs.map((r: any) => `${r.studentName} (${r.status === 'S' ? 'Sakit' : r.status === 'I' ? 'Izin' : r.status === 'T' ? 'Terlambat' : 'Alpa'}${r.notes ? ` - ${r.notes}` : ''})`).join(', ')
         : 'Nihil (Semua siswa hadir)';
+      const inputInfo = att.inputBy
+        ? `${att.inputBy}${att.inputByRole ? ` (${att.inputByRole})` : ''}`
+        : (att.submittedBy || 'Guru BK');
 
       return {
         id: `auto-att-${att.id || att.class}-${att.date}`,
@@ -850,7 +878,7 @@ export default function JurnalHarianView({
         type: 'Presensi / Absensi Harian',
         title: `Presensi Siswa: ${att.class}`,
         target: att.class,
-        notes: `Tingkat Kehadiran: ${recs.length > 0 ? Math.round((hCount / recs.length) * 100) : 100}% (${hCount} Hadir, ${sCount} Sakit, ${iCount} Izin, ${aCount} Alpa dari ${recs.length} siswa). Diinput oleh: ${att.submittedBy || 'Guru BK'}.`,
+        notes: `Tingkat Kehadiran: ${recs.length > 0 ? Math.round(((hCount + tCount) / recs.length) * 100) : 100}% (${hCount} Hadir, ${tCount} Terlambat, ${sCount} Sakit, ${iCount} Izin, ${aCount} Alpa dari ${recs.length} siswa). Diinput oleh: ${inputInfo}.`,
         status: 'Selesai',
         absentStudents: absentStr,
         raw: att
@@ -1123,9 +1151,11 @@ export default function JurnalHarianView({
     setIsGeneratingNarasi(false);
   };
 
-  // Filter journal manual entries for selected date
+  // Filter journal manual entries for selected date (include Guru/Wali entries via Form Share)
   const filteredManualEntries = journalEntries.filter(
-    entry => entry.date === selectedDate && (activeCounselor.id === 'admin' || entry.counselorId === activeCounselor.id)
+    entry =>
+      entry.date === selectedDate &&
+      (activeCounselor.id === 'admin' || entry.counselorId === activeCounselor.id || entry.source === 'form_share')
   );
 
   // Total events on this day
@@ -1253,7 +1283,7 @@ export default function JurnalHarianView({
   // All historical entries combined (manual + auto)
   const allHistoryEntries = useMemo(() => {
     const manual = journalEntries
-      .filter(e => activeCounselor.id === 'admin' || e.counselorId === activeCounselor.id)
+      .filter(e => activeCounselor.id === 'admin' || e.counselorId === activeCounselor.id || e.source === 'form_share')
       .map(e => ({
         id: e.id,
         date: e.date,
@@ -1336,6 +1366,24 @@ export default function JurnalHarianView({
         ]}
         actions={
           <div className="flex flex-wrap gap-2 items-center">
+            <button
+              type="button"
+              onClick={async () => {
+                const shareUrl = getAbsensiShareUrl(activeCounselor?.schoolId);
+                try {
+                  await navigator.clipboard.writeText(shareUrl);
+                } catch {}
+                setShareLinkCopied(true);
+                showToast('Link Form Jurnal & Absensi berhasil disalin untuk dibagikan ke guru!', 'success');
+                setTimeout(() => setShareLinkCopied(false), 3000);
+              }}
+              className="flex items-center gap-2 px-3.5 py-2.5 bg-[#e6f4f1] hover:bg-[#d2ece6] text-[#00685f] border border-[#00685f]/25 rounded-xl text-xs font-extrabold transition-all cursor-pointer active:scale-97"
+              title="Salin link Form Share Jurnal & Absensi untuk Guru lain"
+            >
+              {shareLinkCopied ? <Check className="w-4 h-4 text-emerald-600" /> : <Share2 className="w-4 h-4" />}
+              <span>{shareLinkCopied ? 'Link Tersalin' : 'Bagikan Form Jurnal'}</span>
+            </button>
+
             <label className="flex items-center gap-2 text-xs font-bold text-gray-700 bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 cursor-pointer select-none">
               <input 
                 type="checkbox"
@@ -2307,9 +2355,16 @@ export default function JurnalHarianView({
                           <h4 className="font-extrabold text-[#0b1c30] text-sm leading-snug">
                             {entry.title}
                           </h4>
-                          <p className="text-[10px] text-[#00685f] font-bold mt-1 uppercase tracking-wider">
-                            Sasaran: {entry.target}
-                          </p>
+                          <div className="flex flex-wrap items-center gap-2 mt-1">
+                            <p className="text-[10px] text-[#00685f] font-bold uppercase tracking-wider">
+                              Sasaran: {entry.target}
+                            </p>
+                            {entry.inputBy && (
+                              <span className="text-[10px] font-bold bg-teal-50 text-[#00685f] px-2 py-0.5 rounded border border-teal-200">
+                                Penginput: {entry.inputBy}{entry.inputByRole ? ` (${entry.inputByRole})` : ''}
+                              </span>
+                            )}
+                          </div>
                         </div>
 
                         {/* Description */}

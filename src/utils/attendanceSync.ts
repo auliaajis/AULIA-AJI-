@@ -1,0 +1,492 @@
+import {
+  collection,
+  doc,
+  getDocs,
+  onSnapshot,
+  query,
+  setDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import { db, waitForAnonymousAuth } from '../firebase';
+import {
+  AttendanceDoc,
+  AttendanceInputRole,
+  AttendanceStatusCode,
+  AttendanceStatusLabel,
+  ClassAttendanceRecord,
+  Student,
+  StudentAttendance,
+} from '../types';
+import { getActiveSchoolId, sanitizeSchoolId, matchesSchoolOrLegacy } from './schoolConfig';
+import { getSchoolSlugForCatatan } from './rujukanHelper';
+import { formatIndonesianDate } from './pdfGenerator';
+
+export const ATTENDANCE_ROLE_OPTIONS: AttendanceInputRole[] = [
+  'Wali Kelas',
+  'Guru Piket',
+  'Guru Mapel',
+  'Guru BK',
+  'Admin Sekolah',
+];
+
+export const ATTENDANCE_STATUS_OPTIONS: Array<{
+  code: AttendanceStatusCode;
+  label: AttendanceStatusLabel;
+}> = [
+  { code: 'H', label: 'Hadir' },
+  { code: 'S', label: 'Sakit' },
+  { code: 'I', label: 'Izin' },
+  { code: 'A', label: 'Alpa' },
+  { code: 'T', label: 'Terlambat' },
+];
+
+export function toAttendanceLabel(raw?: string | null): AttendanceStatusLabel {
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 's' || s === 'sakit') return 'Sakit';
+  if (s === 'i' || s === 'izin') return 'Izin';
+  if (s === 'a' || s === 'alpa' || s === 'alpha' || s === 'tanpa keterangan') return 'Alpa';
+  if (s === 't' || s === 'terlambat' || s === 'telat') return 'Terlambat';
+  return 'Hadir';
+}
+
+export function toAttendanceCode(raw?: string | null): AttendanceStatusCode {
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 's' || s === 'sakit') return 'S';
+  if (s === 'i' || s === 'izin') return 'I';
+  if (s === 'a' || s === 'alpa' || s === 'alpha' || s === 'tanpa keterangan') return 'A';
+  if (s === 't' || s === 'terlambat' || s === 'telat') return 'T';
+  return 'H';
+}
+
+export function normalizeAttendanceClassKey(raw?: string | null): string {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/^kelas\s+/i, '')
+    .replace(/^kls\s+/i, '')
+    .replace(/^siswa\s+/i, '')
+    .replace(/[^a-z0-9]/g, '')
+    .trim();
+}
+
+export function formatClassLabelDisplay(raw?: string | null): string {
+  const clean = String(raw || '').trim();
+  if (!clean) return 'Kelas -';
+  if (/^kelas\s+/i.test(clean)) return clean.replace(/^kelas\s+/i, 'Kelas ');
+  return `Kelas ${clean.toUpperCase()}`;
+}
+
+export function normalizeAttendanceDateStr(raw?: string | null): string {
+  return String(raw || '').trim().slice(0, 10);
+}
+
+export function buildAttendanceDocId(
+  schoolId: string,
+  date: string,
+  classId: string,
+  studentId: string
+): string {
+  const sId = sanitizeSchoolId(schoolId || getActiveSchoolId());
+  const dStr = normalizeAttendanceDateStr(date).replace(/[^0-9-]/g, '');
+  const cKey = normalizeAttendanceClassKey(classId) || 'kelas';
+  const stKey = String(studentId || 'siswa').replace(/[^a-zA-Z0-9_-]/g, '_');
+  return `${sId}_${dStr}_${cKey}_${stKey}`;
+}
+
+export function getAbsensiShareUrl(schoolId?: string): string {
+  const slug = getSchoolSlugForCatatan(schoolId);
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return `${window.location.origin}/absensi/${slug}`;
+  }
+  return `https://bk-gridasus.vercel.app/absensi/${slug}`;
+}
+
+function formatWibTimestampLabel(iso?: string): string {
+  const d = iso ? new Date(iso) : new Date();
+  if (Number.isNaN(d.getTime())) return iso || '-';
+  const datePart = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const timeStr = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} WIB`;
+  return `${formatIndonesianDate(datePart)}, ${timeStr}`;
+}
+
+function mapSnapshotDoc(id: string, data: Record<string, any>): AttendanceDoc {
+  return {
+    id,
+    schoolId: sanitizeSchoolId(data.schoolId || getActiveSchoolId()),
+    date: normalizeAttendanceDateStr(data.date),
+    classId: String(data.classId || data.className || data.class || '').trim(),
+    className: String(data.className || data.classId || data.class || '').trim(),
+    studentId: String(data.studentId || '').trim(),
+    studentName: String(data.studentName || '').trim(),
+    nis: String(data.nis || data.nisn || '').trim(),
+    status: toAttendanceLabel(data.status),
+    note: String(data.note ?? data.notes ?? '').trim(),
+    inputBy: String(data.inputBy || data.submittedBy || 'Guru').trim(),
+    inputByRole: String(data.inputByRole || data.role || 'Guru BK').trim(),
+    createdAt: String(data.createdAt || new Date().toISOString()),
+    updatedAt: String(data.updatedAt || data.createdAt || new Date().toISOString()),
+    isDeleted: data.isDeleted === true,
+  };
+}
+
+/**
+ * Subscribe directly to root Firestore collection `attendances` filtered by schoolId.
+ */
+export function subscribeSchoolAttendances(
+  schoolId: string | undefined,
+  callback: (docs: AttendanceDoc[]) => void
+): () => void {
+  const resolvedSchoolId = sanitizeSchoolId(schoolId || getActiveSchoolId());
+  const q = query(collection(db, 'attendances'), where('schoolId', '==', resolvedSchoolId));
+
+  let active = true;
+  const unsub = onSnapshot(
+    q,
+    (snap) => {
+      if (!active) return;
+      const list = snap.docs
+        .map((d) => mapSnapshotDoc(d.id, d.data() || {}))
+        .filter((d) => !d.isDeleted && d.date && d.studentId);
+      callback(list);
+    },
+    (err) => {
+      console.warn('[attendanceSync] onSnapshot error, fallback to getDocs:', err);
+      fetchSchoolAttendances(resolvedSchoolId).then((list) => {
+        if (active) callback(list);
+      }).catch(() => {});
+    }
+  );
+
+  return () => {
+    active = false;
+    unsub();
+  };
+}
+
+export async function fetchSchoolAttendances(schoolId?: string): Promise<AttendanceDoc[]> {
+  const resolvedSchoolId = sanitizeSchoolId(schoolId || getActiveSchoolId());
+  await waitForAnonymousAuth(2000).catch(() => null);
+  try {
+    const q = query(collection(db, 'attendances'), where('schoolId', '==', resolvedSchoolId));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => mapSnapshotDoc(d.id, d.data() || {}))
+      .filter((d) => !d.isDeleted && d.date && d.studentId);
+  } catch (err) {
+    // Fallback query scan filtered client-side in case index/legacy schoolId differs
+    const snap = await getDocs(collection(db, 'attendances'));
+    return snap.docs
+      .map((d) => mapSnapshotDoc(d.id, d.data() || {}))
+      .filter((d) => !d.isDeleted && d.date && d.studentId && matchesSchoolOrLegacy(d, resolvedSchoolId));
+  }
+}
+
+export interface SaveSingleAttendanceInput {
+  schoolId: string;
+  date: string;
+  classId: string;
+  studentId: string;
+  studentName: string;
+  nis?: string;
+  status: AttendanceStatusCode | AttendanceStatusLabel;
+  note?: string;
+  inputBy: string;
+  inputByRole: AttendanceInputRole | string;
+}
+
+export async function saveSingleAttendanceToCloud(input: SaveSingleAttendanceInput): Promise<AttendanceDoc> {
+  await waitForAnonymousAuth(2000).catch(() => null);
+
+  const sId = sanitizeSchoolId(input.schoolId || getActiveSchoolId());
+  const dateStr = normalizeAttendanceDateStr(input.date);
+  const classIdClean = String(input.classId || '').trim();
+  const docId = buildAttendanceDocId(sId, dateStr, classIdClean, input.studentId);
+  const nowIso = new Date().toISOString();
+
+  const docPayload: AttendanceDoc = {
+    id: docId,
+    schoolId: sId,
+    date: dateStr,
+    classId: classIdClean,
+    className: classIdClean,
+    studentId: String(input.studentId).trim(),
+    studentName: String(input.studentName).trim(),
+    nis: String(input.nis || '').trim(),
+    status: toAttendanceLabel(input.status),
+    note: String(input.note || '').trim(),
+    inputBy: String(input.inputBy || 'Guru').trim(),
+    inputByRole: String(input.inputByRole || 'Guru BK').trim(),
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    isDeleted: false,
+  };
+
+  await setDoc(doc(db, 'attendances', docId), docPayload, { merge: true });
+  return docPayload;
+}
+
+export async function saveClassAttendancesToCloud(params: {
+  schoolId: string;
+  date: string;
+  classId: string;
+  records: StudentAttendance[];
+  inputBy: string;
+  inputByRole: AttendanceInputRole | string;
+}): Promise<AttendanceDoc[]> {
+  await waitForAnonymousAuth(2000).catch(() => null);
+
+  const sId = sanitizeSchoolId(params.schoolId || getActiveSchoolId());
+  const dateStr = normalizeAttendanceDateStr(params.date);
+  const classIdClean = String(params.classId || '').trim();
+  const nowIso = new Date().toISOString();
+  const inputByClean = String(params.inputBy || 'Guru BK').trim();
+  const inputByRoleClean = String(params.inputByRole || 'Guru BK').trim();
+
+  const docs: AttendanceDoc[] = params.records.map((rec) => {
+    const docId = buildAttendanceDocId(sId, dateStr, classIdClean, rec.studentId);
+    return {
+      id: docId,
+      schoolId: sId,
+      date: dateStr,
+      classId: classIdClean,
+      className: classIdClean,
+      studentId: String(rec.studentId).trim(),
+      studentName: String(rec.studentName).trim(),
+      nis: String(rec.nis || '').trim(),
+      status: toAttendanceLabel(rec.status),
+      note: String(rec.notes || '').trim(),
+      inputBy: inputByClean,
+      inputByRole: inputByRoleClean,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      isDeleted: false,
+    };
+  });
+
+  // Chunk into batches of <= 450 docs (Firestore batch max is 500)
+  for (let i = 0; i < docs.length; i += 450) {
+    const chunk = docs.slice(i, i + 450);
+    const batch = writeBatch(db);
+    chunk.forEach((d) => {
+      batch.set(doc(db, 'attendances', d.id), d, { merge: true });
+    });
+    await batch.commit();
+  }
+
+  return docs;
+}
+
+export async function softDeleteClassAttendancesInCloud(
+  schoolId: string,
+  date: string,
+  classId: string,
+  deletedBy: string
+): Promise<void> {
+  await waitForAnonymousAuth(2000).catch(() => null);
+  const sId = sanitizeSchoolId(schoolId || getActiveSchoolId());
+  const dateStr = normalizeAttendanceDateStr(date);
+  const targetClassKey = normalizeAttendanceClassKey(classId);
+
+  const q = query(
+    collection(db, 'attendances'),
+    where('schoolId', '==', sId),
+    where('date', '==', dateStr)
+  );
+  const snap = await getDocs(q);
+  const matching = snap.docs.filter((d) => {
+    const data = d.data() || {};
+    return normalizeAttendanceClassKey(data.classId || data.className || data.class) === targetClassKey;
+  });
+
+  if (matching.length === 0) return;
+
+  const nowIso = new Date().toISOString();
+  for (let i = 0; i < matching.length; i += 450) {
+    const chunk = matching.slice(i, i + 450);
+    const batch = writeBatch(db);
+    chunk.forEach((d) => {
+      batch.set(
+        doc(db, 'attendances', d.id),
+        {
+          isDeleted: true,
+          deletedAt: nowIso,
+          deletedBy: deletedBy || 'Guru BK',
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      );
+    });
+    await batch.commit();
+  }
+}
+
+/**
+ * Merges individual student docs from `attendances` (canonical shared collection)
+ * with legacy `bk_attendance_history` grouped records into a single coherent
+ * ClassAttendanceRecord[] view (preserving full class roster and latest `inputBy` metadata).
+ */
+export function mergeAttendancesToClassRecords(
+  attendanceDocs: AttendanceDoc[],
+  legacyHistory: ClassAttendanceRecord[],
+  students: Student[]
+): ClassAttendanceRecord[] {
+  const byClassDate = new Map<
+    string,
+    {
+      id: string;
+      classLabel: string;
+      date: string;
+      schoolId?: string;
+      studentMap: Map<string, StudentAttendance>;
+      lastInputBy: string;
+      lastInputByRole: string;
+      lastTimestampMs: number;
+      lastTimestampIso: string;
+      legacyUpdatedLabel?: string;
+    }
+  >();
+
+  // Helper to resolve canonical display class name from students if available
+  const classDisplayByKey = new Map<string, string>();
+  (students || []).forEach((s) => {
+    const key = normalizeAttendanceClassKey(s.class);
+    if (key && !classDisplayByKey.has(key)) {
+      classDisplayByKey.set(key, s.class);
+    }
+  });
+
+  const getGroup = (classRaw: string, dateRaw: string, schoolId?: string, legacyId?: string) => {
+    const date = normalizeAttendanceDateStr(dateRaw);
+    const classKey = normalizeAttendanceClassKey(classRaw);
+    const compositeKey = `${classKey}__${date}`;
+    let group = byClassDate.get(compositeKey);
+    if (!group) {
+      const displayClass = classDisplayByKey.get(classKey) || classRaw;
+      const slugClass = displayClass.replace(/\s+/g, '-').toLowerCase();
+      group = {
+        id: legacyId || `att-${slugClass}-${date}`,
+        classLabel: displayClass,
+        date,
+        schoolId,
+        studentMap: new Map<string, StudentAttendance>(),
+        lastInputBy: 'Guru BK',
+        lastInputByRole: 'Guru BK',
+        lastTimestampMs: 0,
+        lastTimestampIso: '',
+      };
+      byClassDate.set(compositeKey, group);
+    }
+    return group;
+  };
+
+  // 1. Seed with legacy history first (so shared `attendances` overrides if newer or present)
+  (legacyHistory || []).forEach((h) => {
+    if (!h || h.isDeleted) return;
+    const rawClass = h.class || (h as any).className || (h as any).kelas || '';
+    const date = normalizeAttendanceDateStr(h.date);
+    if (!rawClass || !date) return;
+
+    const group = getGroup(rawClass, date, h.schoolId, h.id);
+    if (h.submittedBy) group.lastInputBy = h.submittedBy;
+    if (h.inputBy) group.lastInputBy = h.inputBy;
+    if (h.inputByRole) group.lastInputByRole = h.inputByRole;
+    if (h.updatedAt) group.legacyUpdatedLabel = h.updatedAt;
+    if (h.lastUpdatedIso) {
+      const ms = new Date(h.lastUpdatedIso).getTime();
+      if (!Number.isNaN(ms) && ms > group.lastTimestampMs) {
+        group.lastTimestampMs = ms;
+        group.lastTimestampIso = h.lastUpdatedIso;
+      }
+    }
+
+    (h.records || []).forEach((r) => {
+      if (!r || !r.studentId) return;
+      group.studentMap.set(r.studentId, {
+        studentId: r.studentId,
+        studentName: r.studentName,
+        nis: r.nis || '',
+        status: toAttendanceCode(r.status),
+        notes: r.notes || '',
+        inputBy: r.inputBy || h.inputBy || h.submittedBy,
+        inputByRole: r.inputByRole || h.inputByRole,
+        updatedAt: r.updatedAt,
+      });
+    });
+  });
+
+  // 2. Overlay live docs from canonical `attendances` collection
+  (attendanceDocs || []).forEach((docItem) => {
+    if (!docItem || docItem.isDeleted) return;
+    const rawClass = docItem.className || docItem.classId;
+    const date = normalizeAttendanceDateStr(docItem.date);
+    if (!rawClass || !date || !docItem.studentId) return;
+
+    const group = getGroup(rawClass, date, docItem.schoolId);
+    const tsIso = docItem.updatedAt || docItem.createdAt || '';
+    const tsMs = tsIso ? new Date(tsIso).getTime() : 0;
+
+    if (!Number.isNaN(tsMs) && tsMs >= group.lastTimestampMs) {
+      group.lastTimestampMs = tsMs;
+      group.lastTimestampIso = tsIso;
+      group.lastInputBy = docItem.inputBy || group.lastInputBy;
+      group.lastInputByRole = docItem.inputByRole || group.lastInputByRole;
+    } else if (!group.lastTimestampIso && docItem.inputBy) {
+      group.lastInputBy = docItem.inputBy;
+      group.lastInputByRole = docItem.inputByRole || 'Guru';
+    }
+
+    group.studentMap.set(docItem.studentId, {
+      studentId: docItem.studentId,
+      studentName: docItem.studentName,
+      nis: docItem.nis || '',
+      status: toAttendanceCode(docItem.status),
+      notes: docItem.note || '',
+      inputBy: docItem.inputBy,
+      inputByRole: docItem.inputByRole,
+      updatedAt: tsIso,
+    });
+  });
+
+  // 3. Ensure every student in the class appears (defaulting unmarked peers to 'H' when class date exists)
+  const result: ClassAttendanceRecord[] = [];
+  byClassDate.forEach((group) => {
+    const classKey = normalizeAttendanceClassKey(group.classLabel);
+    const classStudents = (students || []).filter(
+      (s) => !s.isDeleted && normalizeAttendanceClassKey(s.class) === classKey
+    );
+
+    classStudents.forEach((st) => {
+      if (!group.studentMap.has(st.id)) {
+        group.studentMap.set(st.id, {
+          studentId: st.id,
+          studentName: st.name,
+          nis: st.nis || st.nisn || '',
+          status: 'H',
+          notes: '',
+        });
+      }
+    });
+
+    const records = Array.from(group.studentMap.values());
+    if (records.length === 0) return;
+
+    const updatedLabel = group.lastTimestampIso
+      ? formatWibTimestampLabel(group.lastTimestampIso)
+      : group.legacyUpdatedLabel || formatWibTimestampLabel();
+
+    result.push({
+      id: group.id,
+      class: group.classLabel,
+      date: group.date,
+      records,
+      updatedAt: updatedLabel,
+      submittedBy: group.lastInputBy || 'Guru BK',
+      inputBy: group.lastInputBy || 'Guru BK',
+      inputByRole: group.lastInputByRole || 'Guru BK',
+      lastUpdatedIso: group.lastTimestampIso || undefined,
+      schoolId: group.schoolId,
+    });
+  });
+
+  return result.sort((a, b) => b.date.localeCompare(a.date));
+}

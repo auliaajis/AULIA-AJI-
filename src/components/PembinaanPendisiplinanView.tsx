@@ -7,7 +7,8 @@ import {
   SuratPerjanjianRecord,
   KontrakPerilakuRecord,
   JurnalPembinaanDisiplinRecord,
-  KomitmenRtlRecord
+  KomitmenRtlRecord,
+  AttendanceDoc
 } from '../types';
 import {
   Gavel,
@@ -57,6 +58,7 @@ import { getDisciplineConfig, DisciplineConfig } from '../utils/disciplineConfig
 import { getValidatedSchoolIdentity, buildSchoolStamp } from '../utils/schoolConfig';
 import { showToast } from '../utils/toast';
 import { isValidDeleteId, safeFilterSingleDelete } from '../utils/safeDelete';
+import { subscribeSchoolAttendances, mergeAttendancesToClassRecords } from '../utils/attendanceSync';
 import PageHeaderBanner from './PageHeaderBanner';
 
 interface PembinaanPendisiplinanViewProps {
@@ -115,8 +117,13 @@ export default function PembinaanPendisiplinanView({
   const [komitmenList, setKomitmenList] = useState<KomitmenRtlRecord[]>(() =>
     filterActiveDocs(getCloudCollectionData<KomitmenRtlRecord>('bk_komitmen_rtl_list', currentSchoolId))
   );
-  const [attRecords, setAttRecords] = useState<ClassAttendanceRecord[]>(() =>
+  const [legacyAttRecords, setLegacyAttRecords] = useState<ClassAttendanceRecord[]>(() =>
     getCloudCollectionData<ClassAttendanceRecord>('bk_attendance_history', currentSchoolId)
+  );
+  const [cloudAttendances, setCloudAttendances] = useState<AttendanceDoc[]>([]);
+  const attRecords = useMemo(
+    () => mergeAttendancesToClassRecords(cloudAttendances, legacyAttRecords, students),
+    [cloudAttendances, legacyAttRecords, students]
   );
   const [parentSummonsCache, setParentSummonsCache] = useState<any[]>(() =>
     getCloudCollectionData<any>('bk_parent_summons', currentSchoolId)
@@ -131,7 +138,7 @@ export default function PembinaanPendisiplinanView({
     setKontrakList(filterActiveDocs(getCloudCollectionData<KontrakPerilakuRecord>('bk_kontrak_perilaku_list', currentSchoolId)));
     setJurnalList(filterActiveDocs(getCloudCollectionData<JurnalPembinaanDisiplinRecord>('bk_jurnal_pembinaan_disiplin_list', currentSchoolId)));
     setKomitmenList(filterActiveDocs(getCloudCollectionData<KomitmenRtlRecord>('bk_komitmen_rtl_list', currentSchoolId)));
-    setAttRecords(getCloudCollectionData<ClassAttendanceRecord>('bk_attendance_history', currentSchoolId));
+    setLegacyAttRecords(getCloudCollectionData<ClassAttendanceRecord>('bk_attendance_history', currentSchoolId));
     setParentSummonsCache(getCloudCollectionData<any>('bk_parent_summons', currentSchoolId));
     setHomeVisitsCache(getCloudCollectionData<any>('bk_home_visits', currentSchoolId));
 
@@ -149,8 +156,11 @@ export default function PembinaanPendisiplinanView({
         setKomitmenList(filterActiveDocs(list));
       }, currentSchoolId),
       subscribeCloudCollection<ClassAttendanceRecord>('bk_attendance_history', (list) => {
-        setAttRecords(Array.isArray(list) ? list : []);
+        setLegacyAttRecords(Array.isArray(list) ? list : []);
       }, currentSchoolId),
+      subscribeSchoolAttendances(currentSchoolId, (docs) => {
+        setCloudAttendances(docs);
+      }),
       subscribeCloudCollection<any>('bk_parent_summons', (list) => {
         setParentSummonsCache(Array.isArray(list) ? list : []);
       }, currentSchoolId),

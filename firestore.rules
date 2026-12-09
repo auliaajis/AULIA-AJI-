@@ -60,6 +60,46 @@ service cloud.firestore {
         && (!('isDeleted' in data) || data.isDeleted == false);
     }
 
+    function isValidAttendanceWrite(data) {
+      return data.schoolId is string
+        && data.schoolId.size() > 0
+        && data.schoolId.size() <= 64
+        && data.date is string
+        && data.date.size() >= 8
+        && data.date.size() <= 20
+        && data.classId is string
+        && data.classId.size() > 0
+        && data.classId.size() <= 40
+        && data.studentId is string
+        && data.studentId.size() > 0
+        && data.studentId.size() <= 120
+        && data.studentName is string
+        && data.studentName.size() > 0
+        && data.studentName.size() <= 160
+        && data.status in ['Hadir', 'Sakit', 'Izin', 'Alpa', 'Terlambat']
+        && data.inputBy is string
+        && data.inputBy.size() > 0
+        && data.inputBy.size() <= 160
+        && (!('note' in data) || (data.note is string && data.note.size() <= 500))
+        && (!('isDeleted' in data) || data.isDeleted == false);
+    }
+
+    function isValidDailyJournalCreate(data) {
+      return data.schoolId is string
+        && data.schoolId.size() > 0
+        && data.schoolId.size() <= 64
+        && data.date is string
+        && data.date.size() >= 8
+        && data.date.size() <= 20
+        && data.title is string
+        && data.title.size() > 0
+        && data.title.size() <= 200
+        && data.description is string
+        && data.description.size() > 0
+        && data.description.size() <= 2000
+        && (!('isDeleted' in data) || data.isDeleted == false);
+    }
+
     function isValidUserCreate(data) {
       return request.auth != null
         && data.name is string
@@ -86,13 +126,13 @@ service cloud.firestore {
         );
     }
 
-    // PIKET PUBLIK: boleh baca daftar guru untuk dropdown /piket
+    // PIKET PUBLIK: boleh baca daftar guru untuk dropdown /piket & /absensi
     match /teachers/{docId} {
       allow read: if true;
       allow create, update, delete: if isApprovedNonPendingUser();
     }
 
-    // PIKET, TATA TERTIB, & IMPORT SISWA: wajib autentikasi & bukan akun pending
+    // PIKET, TATA TERTIB, ABSENSI & IMPORT SISWA: boleh diakses pengguna sekolah aktif & sesi Form Share
     match /students/{docId} {
       allow read, create, update, delete: if isApprovedNonPendingUser();
     }
@@ -100,6 +140,19 @@ service cloud.firestore {
     match /siswa/{docId} {
       allow read: if isApprovedNonPendingUser();
       allow create, update, delete: if isApprovedNonPendingUser();
+    }
+
+    // ABSENSI BERSAMA (IN-APP & FORM SHARE): boleh dibaca & diinput Guru BK, Admin Sekolah, Wali Kelas, Guru Piket, Guru Mapel
+    match /attendances/{docId} {
+      allow read: if true;
+      allow create, update: if isApprovedNonPendingUser() || isValidAttendanceWrite(request.resource.data);
+      allow delete: if isApprovedNonPendingUser();
+    }
+
+    // JURNAL KEGIATAN HARIAN (IN-APP & FORM SHARE)
+    match /daily_journals/{docId} {
+      allow create: if isApprovedNonPendingUser() || isValidDailyJournalCreate(request.resource.data);
+      allow read, update, delete: if isApprovedNonPendingUser();
     }
 
     // LAPORAN PIKET & TATA TERTIB: create publik tervalidasi, read/update/delete hanya pengguna aktif

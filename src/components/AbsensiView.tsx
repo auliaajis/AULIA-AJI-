@@ -1,5 +1,13 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { Student, ClassAttendanceRecord, StudentAttendance } from '../types';
+import {
+  Student,
+  ClassAttendanceRecord,
+  StudentAttendance,
+  AttendanceDoc,
+  AttendanceStatusCode,
+  AttendanceInputRole,
+  ActiveRoleMode,
+} from '../types';
 import { downloadAttendanceRecapPDF, formatIndonesianDate } from '../utils/pdfGenerator';
 import { 
   softDeleteFromFirestore,
@@ -9,7 +17,16 @@ import {
   getCloudCollectionData,
   subscribeCloudCollection
 } from '../utils/firestoreSync';
-import { getSchoolConfig, getActiveSchoolId, getValidatedSchoolIdentity, buildSchoolStamp } from '../utils/schoolConfig';
+import {
+  ATTENDANCE_ROLE_OPTIONS,
+  fetchSchoolAttendances,
+  getAbsensiShareUrl,
+  mergeAttendancesToClassRecords,
+  saveClassAttendancesToCloud,
+  softDeleteClassAttendancesInCloud,
+  subscribeSchoolAttendances,
+} from '../utils/attendanceSync';
+import { getSchoolConfig, getActiveSchoolId, getValidatedSchoolIdentity, buildSchoolStamp, sanitizeSchoolId } from '../utils/schoolConfig';
 import { getDeletedIds, registerDeletedId } from '../utils/deletionTracker';
 import { showToast } from '../utils/toast';
 import { isValidDeleteId, safeFilterSingleDelete } from '../utils/safeDelete';
@@ -17,15 +34,12 @@ import {
   Calendar, 
   UserCheck, 
   Trash2, 
-  History, 
   Users, 
   CheckCircle2, 
-  AlertCircle, 
   X, 
   FileSpreadsheet, 
   Search, 
   Eye, 
-  TrendingUp, 
   AlertTriangle, 
   ChevronRight, 
   ChevronDown,
@@ -33,13 +47,24 @@ import {
   Info,
   ClipboardList,
   Edit3,
-  RotateCcw
+  RotateCcw,
+  Share2,
+  Copy,
+  Check,
+  ExternalLink,
+  MessageCircle
 } from 'lucide-react';
 import { compareClassNames, compareStudentNamesAZ } from '../utils/classNormalizer';
 
 interface AbsensiViewProps {
   students: Student[];
-  activeCounselor: { name: string; allowedClasses?: string[] | string };
+  activeCounselor: {
+    name: string;
+    role?: string;
+    schoolId?: string | null;
+    allowedClasses?: string[] | string;
+  };
+  activeRole?: ActiveRoleMode;
   initialClass?: string;
   onAddActivityLog: (title: string, description: string, studentName: string, studentClass: string, type: 'attendance') => void;
   onAttendanceChanged?: () => void;
@@ -68,7 +93,7 @@ const normalizeDateStr = (dateStr: string = ''): string => {
   return String(dateStr).trim().slice(0, 10);
 };
 
-const STATUS_META: Record<'H' | 'S' | 'I' | 'A', {
+const STATUS_META: Record<AttendanceStatusCode, {
   label: string;
   chipClass: string;
   optionClass: string;
@@ -77,6 +102,11 @@ const STATUS_META: Record<'H' | 'S' | 'I' | 'A', {
     label: 'HADIR',
     chipClass: 'bg-emerald-50 text-emerald-700 border-emerald-400 hover:bg-emerald-100',
     optionClass: 'text-emerald-700 hover:bg-emerald-50',
+  },
+  T: {
+    label: 'TERLAMBAT',
+    chipClass: 'bg-orange-50 text-orange-700 border-orange-400 hover:bg-orange-100',
+    optionClass: 'text-orange-700 hover:bg-orange-50',
   },
   S: {
     label: 'SAKIT',
@@ -95,14 +125,25 @@ const STATUS_META: Record<'H' | 'S' | 'I' | 'A', {
   },
 };
 
+function resolveDefaultInputRole(counselorRole?: string, activeRole?: ActiveRoleMode): AttendanceInputRole {
+  if (activeRole === 'admin_sekolah') return 'Admin Sekolah';
+  if (activeRole === 'guru_bk') return 'Guru BK';
+  const raw = String(counselorRole || '').toLowerCase();
+  if (raw.includes('wali')) return 'Wali Kelas';
+  if (raw.includes('piket')) return 'Guru Piket';
+  if (raw.includes('mapel')) return 'Guru Mapel';
+  if (raw.includes('admin') || raw.includes('koordinator')) return 'Admin Sekolah';
+  return 'Guru BK';
+}
+
 export default function AbsensiView({
   students,
   activeCounselor,
+  activeRole,
   initialClass,
   onAddActivityLog,
   onAttendanceChanged,
   onSyncAttendanceViolations,
-  onBackToDashboard,
 }: AbsensiViewProps) {
   // Navigation Tabs: 'input' | 'matrix' | 'history' | 'recap'
   const [activeTab, setActiveTab] = useState<'input' | 'matrix' | 'history' | 'recap'>('input');
@@ -186,39 +227,89 @@ export default function AbsensiView({
 
   // Search & Filter state inside Input Form
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'H' | 'S' | 'I' | 'A'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | AttendanceStatusCode>('ALL');
 
-  // Historical attendance list fed ONLY from Firestore onSnapshot
-  const [history, setHistory] = useState<ClassAttendanceRecord[]>(() =>
-    getCloudCollectionData<ClassAttendanceRecord>('bk_attendance_history')
+  // Penginput / Peran Penginput (bisa diisi Guru BK, Admin Sekolah, Wali Kelas, Guru Piket, Guru Mapel)
+  const resolvedSchoolId = sanitizeSchoolId(activeCounselor?.schoolId || getActiveSchoolId());
+  const [inputByName, setInputByName] = useState<string>(activeCounselor?.name || 'Guru BK');
+  const [inputByRole, setInputByRole] = useState<AttendanceInputRole>(() =>
+    resolveDefaultInputRole(activeCounselor?.role, activeRole)
+  );
+  useEffect(() => {
+    if (activeCounselor?.name) setInputByName(activeCounselor.name);
+    setInputByRole(resolveDefaultInputRole(activeCounselor?.role, activeRole));
+  }, [activeCounselor?.name, activeCounselor?.role, activeRole]);
+
+  // Share Form Absensi Modal State
+  const [showShareModal, setShowShareModal] = useState<boolean>(false);
+  const [copiedShareLink, setCopiedShareLink] = useState<boolean>(false);
+  const absensiShareUrl = useMemo(() => getAbsensiShareUrl(resolvedSchoolId), [resolvedSchoolId]);
+
+  const handleCopyShareLink = async () => {
+    try {
+      await navigator.clipboard.writeText(absensiShareUrl);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = absensiShareUrl;
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+    }
+    setCopiedShareLink(true);
+    showToast('Link Form Absensi & Jurnal berhasil disalin! Siap dibagikan ke grup WA guru.', 'success');
+    setTimeout(() => setCopiedShareLink(false), 3000);
+  };
+
+  // Canonical shared `attendances` docs + legacy `bk_attendance_history`
+  const [cloudAttendances, setCloudAttendances] = useState<AttendanceDoc[]>([]);
+  const [legacyHistory, setLegacyHistory] = useState<ClassAttendanceRecord[]>(() =>
+    getCloudCollectionData<ClassAttendanceRecord>('bk_attendance_history', resolvedSchoolId)
+  );
+
+  const history = useMemo(
+    () => mergeAttendancesToClassRecords(cloudAttendances, legacyHistory, students),
+    [cloudAttendances, legacyHistory, students]
   );
 
   const [isCloudSyncing, setIsCloudSyncing] = useState<boolean>(false);
 
-  // Realtime subscriber directly from Firestore onSnapshot + immediate server pull
+  // Realtime subscriber directly to shared `attendances` + legacy `bk_attendance_history`
   useEffect(() => {
     let isMounted = true;
-    fetchCloudAttendance().then((cloudRecords) => {
+    fetchSchoolAttendances(resolvedSchoolId)
+      .then((docs) => {
+        if (isMounted) setCloudAttendances(docs);
+      })
+      .catch(console.warn);
+
+    fetchCloudAttendance(resolvedSchoolId).then((cloudRecords) => {
       const deletedSet = new Set(getDeletedIds());
       if (isMounted && Array.isArray(cloudRecords)) {
         const active = cloudRecords.filter((h) => h && h.isDeleted !== true && !deletedSet.has(String(h.id)));
-        setHistory(active);
+        setLegacyHistory(active);
       }
     }).catch(console.warn);
 
-    const unsub = subscribeCloudCollection<ClassAttendanceRecord>(
+    const unsubAttendances = subscribeSchoolAttendances(resolvedSchoolId, (docs) => {
+      if (isMounted) setCloudAttendances(docs);
+    });
+
+    const unsubLegacy = subscribeCloudCollection<ClassAttendanceRecord>(
       'bk_attendance_history',
       (cloudList) => {
         const deletedSet = new Set(getDeletedIds());
-        setHistory(cloudList.filter((h) => h && h.isDeleted !== true && !deletedSet.has(String(h.id))));
-      }
+        setLegacyHistory(cloudList.filter((h) => h && h.isDeleted !== true && !deletedSet.has(String(h.id))));
+      },
+      resolvedSchoolId
     );
 
     return () => {
       isMounted = false;
-      unsub();
+      unsubAttendances();
+      unsubLegacy();
     };
-  }, []);
+  }, [resolvedSchoolId]);
 
   // Close status dropdown when clicking outside
   useEffect(() => {
@@ -233,11 +324,18 @@ export default function AbsensiView({
     setIsCloudSyncing(true);
     try {
       await flushPendingCloudQueue();
-      const latest = await fetchCloudAttendance();
-      if (latest && Array.isArray(latest)) {
-        setHistory(latest);
+      const [latestShared, latestLegacy] = await Promise.all([
+        fetchSchoolAttendances(resolvedSchoolId),
+        fetchCloudAttendance(resolvedSchoolId),
+      ]);
+      if (Array.isArray(latestShared)) {
+        setCloudAttendances(latestShared);
       }
-      showToast('☁️ Data absensi berhasil disinkronkan langsung dengan Cloud Firestore!', 'success');
+      if (Array.isArray(latestLegacy)) {
+        const deletedSet = new Set(getDeletedIds());
+        setLegacyHistory(latestLegacy.filter((h) => h && h.isDeleted !== true && !deletedSet.has(String(h.id))));
+      }
+      showToast('Data absensi berhasil disinkronkan langsung dengan Cloud Firestore!', 'success');
     } catch (e) {
       showToast('Gagal menyinkronkan data dengan cloud. Periksa koneksi internet.', 'error');
     } finally {
@@ -293,10 +391,10 @@ export default function AbsensiView({
 
   // Save history directly to Firestore Realtime (optimistic React state + cloud write)
   const saveHistoryToStorage = async (updatedHistory: ClassAttendanceRecord[], singleRecord?: ClassAttendanceRecord) => {
-    setHistory(updatedHistory);
+    setLegacyHistory(updatedHistory);
 
     if (singleRecord && singleRecord.id) {
-      saveToFirestore('bk_attendance_history', singleRecord).catch(console.warn);
+      saveToFirestore('bk_attendance_history', singleRecord, resolvedSchoolId).catch(console.warn);
     }
 
     window.dispatchEvent(new CustomEvent('bk_attendance_history_changed', { detail: updatedHistory }));
@@ -405,7 +503,7 @@ export default function AbsensiView({
   }, [classStudentsSorted, searchQuery, statusFilter, attendanceRecords]);
 
   // Set single student status + push undo snapshot
-  const handleSetStatus = (studentId: string, status: 'H' | 'S' | 'I' | 'A', customLabel?: string) => {
+  const handleSetStatus = (studentId: string, status: AttendanceStatusCode, customLabel?: string) => {
     setAttendanceRecords((prev) => {
       const record = prev[studentId];
       if (!record || record.status === status) return prev;
@@ -426,15 +524,16 @@ export default function AbsensiView({
     });
   };
 
-  // Cara 1 - Tap Nama: siklus H -> S -> I -> A -> H
+  // Cara 1 - Tap Nama: siklus H -> T -> S -> I -> A -> H
   const handleTapNameCycle = (student: Student) => {
     if (swipeTriggeredRef.current) {
       swipeTriggeredRef.current = false;
       return;
     }
-    const currentStatus = attendanceRecords[student.id]?.status || 'H';
-    const nextMap: Record<'H' | 'S' | 'I' | 'A', 'H' | 'S' | 'I' | 'A'> = {
-      H: 'S',
+    const currentStatus: AttendanceStatusCode = attendanceRecords[student.id]?.status || 'H';
+    const nextMap: Record<AttendanceStatusCode, AttendanceStatusCode> = {
+      H: 'T',
+      T: 'S',
       S: 'I',
       I: 'A',
       A: 'H',
@@ -467,7 +566,7 @@ export default function AbsensiView({
   };
 
   // Bulk actions with Undo support
-  const handleBulkSetStatus = (status: 'H' | 'S' | 'I' | 'A') => {
+  const handleBulkSetStatus = (status: AttendanceStatusCode) => {
     setAttendanceRecords((prev) => {
       setUndoStack((stack) => [
         ...stack.slice(-19),
@@ -542,7 +641,7 @@ export default function AbsensiView({
     setShowSaveConfirmModal(true);
   };
 
-  // Confirmed Save/Submit attendance record -> return to Beranda
+  // Confirmed Save/Submit attendance record -> write directly to canonical `attendances` + mirror
   const handleConfirmSaveAttendance = async () => {
     const schoolValidation = getValidatedSchoolIdentity(activeCounselor as any);
     if (!schoolValidation.ok) {
@@ -560,19 +659,46 @@ export default function AbsensiView({
       const d = new Date();
       const timeStr = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} WIB`;
       const timestampLabel = `${formatIndonesianDate(d.toISOString().split('T')[0])}, ${timeStr}`;
-      const stamp = buildSchoolStamp(schoolValidation, activeCounselor?.name || 'Guru BK');
+      const cleanInputBy = inputByName.trim() || activeCounselor?.name || 'Guru BK';
+      const stamp = buildSchoolStamp(schoolValidation, cleanInputBy);
 
+      // 1. Write all student docs to single shared Firestore collection `attendances`
+      const savedDocs = await saveClassAttendancesToCloud({
+        schoolId: schoolValidation.schoolId,
+        date: selectedDate,
+        classId: selectedClass,
+        records: recordsArray,
+        inputBy: cleanInputBy,
+        inputByRole,
+      });
+
+      // Optimistically reflect saved `attendances` in local state immediately
+      setCloudAttendances((prev) => {
+        const byId = new Map(prev.map((docItem) => [docItem.id, docItem]));
+        savedDocs.forEach((docItem) => byId.set(docItem.id, docItem));
+        return Array.from(byId.values());
+      });
+
+      // 2. Mirror grouped record to `bk_attendance_history` for backward compatibility
       const newRecord: ClassAttendanceRecord = {
         ...stamp,
         id: recordId,
         class: selectedClass,
         date: selectedDate,
-        records: recordsArray,
+        records: recordsArray.map((r) => ({
+          ...r,
+          inputBy: cleanInputBy,
+          inputByRole,
+          updatedAt: d.toISOString(),
+        })),
         updatedAt: timestampLabel,
-        submittedBy: activeCounselor.name,
+        submittedBy: cleanInputBy,
+        inputBy: cleanInputBy,
+        inputByRole,
+        lastUpdatedIso: d.toISOString(),
       };
 
-      const existingIndex = history.findIndex((h: any) => {
+      const existingIndex = legacyHistory.findIndex((h: any) => {
         return (
           h.id === recordId ||
           (normalizeClassStr(h.class || h.className || h.kelas || '') === targetNorm &&
@@ -580,7 +706,7 @@ export default function AbsensiView({
         );
       });
 
-      let updatedHistory = [...history];
+      let updatedHistory = [...legacyHistory];
       if (existingIndex > -1) {
         updatedHistory[existingIndex] = newRecord;
       } else {
@@ -605,8 +731,9 @@ export default function AbsensiView({
       const sick = recordsArray.filter((r) => r.status === 'S').length;
       const izin = recordsArray.filter((r) => r.status === 'I').length;
       const alpa = recordsArray.filter((r) => r.status === 'A').length;
+      const terlambat = recordsArray.filter((r) => r.status === 'T').length;
 
-      const description = `Mengisi absensi harian ${selectedClass} tanggal ${formatIndonesianDate(selectedDate)}. (Sakit: ${sick}, Izin: ${izin}, Alpa: ${alpa})`;
+      const description = `Mengisi absensi harian ${selectedClass} tanggal ${formatIndonesianDate(selectedDate)} (${cleanInputBy} - ${inputByRole}). (Terlambat: ${terlambat}, Sakit: ${sick}, Izin: ${izin}, Alpa: ${alpa})`;
       onAddActivityLog(
         `Absensi Harian ${selectedClass}`,
         description,
@@ -619,20 +746,19 @@ export default function AbsensiView({
 
       setShowSaveConfirmModal(false);
       if (syncedCount > 0) {
-        showToast(`Absensi ${selectedClass} (${formatIndonesianDate(selectedDate)}) tersimpan! (+${syncedCount} Alpa masuk Pembinaan)`, 'success');
+        showToast(`Absensi ${selectedClass} (${formatIndonesianDate(selectedDate)}) tersimpan ke koleksi attendances! (+${syncedCount} Alpa masuk Pembinaan)`, 'success');
       } else {
         showToast(`Absensi ${selectedClass} (${formatIndonesianDate(selectedDate)}) berhasil disimpan!`, 'success');
       }
-
-      if (onBackToDashboard) {
-        onBackToDashboard();
-      }
+    } catch (err: any) {
+      console.error('Save attendance failed:', err);
+      showToast(err?.message || 'Gagal menyimpan absensi ke Cloud Firestore.', 'error');
     } finally {
       setIsSaving(false);
     }
   };
 
-  // Delete history item (soft delete + audit log)
+  // Delete history item (soft delete in `attendances` + `bk_attendance_history`)
   const handleDeleteHistory = (recordId: string) => {
     setPendingDeleteRecordId(recordId);
   };
@@ -643,12 +769,33 @@ export default function AbsensiView({
       showToast('Gagal: ID arsip absensi tidak valid, hapus dibatalkan', 'error');
       return;
     }
-    const res = safeFilterSingleDelete(history, recordId);
-    if (!res.ok) return;
-    const targetRecord = res.removed;
-    await saveHistoryToStorage(res.next);
+    const targetRecord = history.find((h) => h.id === recordId);
+    const res = safeFilterSingleDelete(legacyHistory, recordId);
+    if (res.ok) {
+      await saveHistoryToStorage(res.next);
+    }
     registerDeletedId(recordId);
+
+    if (targetRecord) {
+      await softDeleteClassAttendancesInCloud(
+        resolvedSchoolId,
+        targetRecord.date,
+        targetRecord.class,
+        activeCounselor?.name || 'Guru BK'
+      ).catch(console.warn);
+      setCloudAttendances((prev) =>
+        prev.filter(
+          (d) =>
+            !(
+              normalizeDateStr(d.date) === normalizeDateStr(targetRecord.date) &&
+              normalizeClassStr(d.className || d.classId) === normalizeClassStr(targetRecord.class)
+            )
+        )
+      );
+    }
+
     await softDeleteFromFirestore('bk_attendance_history', targetRecord || recordId, {
+      customSchoolId: resolvedSchoolId,
       deletedBy: activeCounselor?.name || 'Guru BK',
       deletedReason: 'Dihapus dari riwayat absensi',
       entityType: 'Absensi',
@@ -664,16 +811,17 @@ export default function AbsensiView({
   // Quick statistics for current selection
   const stats = useMemo(() => {
     const total = classStudentsSorted.length;
-    if (total === 0) return { H: 0, S: 0, I: 0, A: 0, percent: 0, total: 0 };
+    if (total === 0) return { H: 0, T: 0, S: 0, I: 0, A: 0, percent: 0, total: 0 };
 
     const recordsArray = Object.values(attendanceRecords) as StudentAttendance[];
     const H = recordsArray.filter((r) => r.status === 'H').length;
+    const T = recordsArray.filter((r) => r.status === 'T').length;
     const S = recordsArray.filter((r) => r.status === 'S').length;
     const I = recordsArray.filter((r) => r.status === 'I').length;
     const A = recordsArray.filter((r) => r.status === 'A').length;
-    const percent = Math.round((H / total) * 100);
+    const percent = Math.round(((H + T) / total) * 100);
 
-    return { H, S, I, A, percent, total };
+    return { H, T, S, I, A, percent, total };
   }, [attendanceRecords, classStudentsSorted]);
 
   // Download PDF Recap Trigger
@@ -698,7 +846,7 @@ export default function AbsensiView({
   // Matrix View Calculations
   const matrixData = useMemo(() => {
     const monthRecords = history.filter(
-      (h) => h.class === matrixClass && h.date.startsWith(matrixMonth)
+      (h) => normalizeClassStr(h.class) === normalizeClassStr(matrixClass) && h.date.startsWith(matrixMonth)
     );
 
     // Get sorted unique dates in this month
@@ -713,6 +861,7 @@ export default function AbsensiView({
       student: Student;
       recordsByDate: Record<string, StudentAttendance | undefined>;
       totalH: number;
+      totalT: number;
       totalS: number;
       totalI: number;
       totalA: number;
@@ -724,6 +873,7 @@ export default function AbsensiView({
         student: st,
         recordsByDate: {},
         totalH: 0,
+        totalT: 0,
         totalS: 0,
         totalI: 0,
         totalA: 0,
@@ -736,6 +886,7 @@ export default function AbsensiView({
         if (studentMap[r.studentId]) {
           studentMap[r.studentId].recordsByDate[m.date] = r;
           if (r.status === 'H') studentMap[r.studentId].totalH += 1;
+          if (r.status === 'T') studentMap[r.studentId].totalT += 1;
           if (r.status === 'S') studentMap[r.studentId].totalS += 1;
           if (r.status === 'I') studentMap[r.studentId].totalI += 1;
           if (r.status === 'A') studentMap[r.studentId].totalA += 1;
@@ -747,15 +898,15 @@ export default function AbsensiView({
     const totalDaysCount = datesRecorded.length;
     Object.values(studentMap).forEach((item) => {
       if (totalDaysCount > 0) {
-        item.percent = Math.round((item.totalH / totalDaysCount) * 100);
+        item.percent = Math.round(((item.totalH + item.totalT) / totalDaysCount) * 100);
       } else {
         item.percent = 100;
       }
     });
 
-    // High Risk / Frequent Absentees (S/I/A >= 3 or A >= 2)
+    // High Risk / Frequent Absentees (S/I/A/T >= 3 or A >= 2)
     const alertStudents = Object.values(studentMap).filter(
-      (item) => item.totalA >= 2 || (item.totalS + item.totalI + item.totalA) >= 3
+      (item) => item.totalA >= 2 || (item.totalS + item.totalI + item.totalA + item.totalT) >= 3
     );
 
     return {
@@ -770,89 +921,102 @@ export default function AbsensiView({
 
   return (
     <div className="space-y-4 pb-[110px]">
-      {/* Header Ringkas & Tab Tunggal (Input / Matriks / Riwayat / Rekap PDF) */}
-      <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-2xs p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-black text-[#0b1c30] tracking-tight">Absensi Siswa Harian</h1>
-          <p className="text-xs font-semibold text-[#3d4947] mt-0.5">
-            {getSchoolConfig().schoolName} &bull; {selectedClass} &bull; {formatIndonesianDate(selectedDate)}
-          </p>
-        </div>
+      {/* Header Ringkas + Tombol Bagikan Form Absensi + Tab (Input / Matriks / Riwayat / Rekap PDF) */}
+      <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-2xs p-4 space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-black text-[#0b1c30] tracking-tight">Absensi Siswa Harian</h1>
+            <p className="text-xs font-semibold text-[#3d4947] mt-0.5">
+              {getSchoolConfig(resolvedSchoolId).schoolName} &bull; {selectedClass} &bull; {formatIndonesianDate(selectedDate)}
+            </p>
+          </div>
 
-        <div className="flex items-center gap-1.5 bg-gray-100 p-1 rounded-xl overflow-x-auto">
-          <button
-            type="button"
-            onClick={() => setActiveTab('input')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
-              activeTab === 'input'
-                ? 'bg-[#1A5C4A] text-white shadow-2xs'
-                : 'text-[#3d4947] hover:text-[#0b1c30]'
-            }`}
-          >
-            Input
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('matrix')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
-              activeTab === 'matrix'
-                ? 'bg-[#1A5C4A] text-white shadow-2xs'
-                : 'text-[#3d4947] hover:text-[#0b1c30]'
-            }`}
-          >
-            <span>Matriks</span>
-            {matrixData.alertStudents.length > 0 && (
-              <span className="w-2 h-2 rounded-full bg-amber-400" />
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('history')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
-              activeTab === 'history'
-                ? 'bg-[#1A5C4A] text-white shadow-2xs'
-                : 'text-[#3d4947] hover:text-[#0b1c30]'
-            }`}
-          >
-            Riwayat
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('recap')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
-              activeTab === 'recap'
-                ? 'bg-[#1A5C4A] text-white shadow-2xs'
-                : 'text-[#3d4947] hover:text-[#0b1c30]'
-            }`}
-          >
-            Rekap PDF
-          </button>
-          <button
-            type="button"
-            onClick={handleManualCloudRefresh}
-            disabled={isCloudSyncing}
-            className="px-2.5 py-2 rounded-lg text-xs font-bold text-[#1A5C4A] hover:bg-white transition-all cursor-pointer whitespace-nowrap flex items-center gap-1"
-            title="Sinkronkan data absensi dengan Cloud"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isCloudSyncing ? 'animate-spin' : ''}`} />
-            <span className="hidden sm:inline">{isCloudSyncing ? 'Sinkron...' : 'Cloud'}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowShareModal(true)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-extrabold shadow-xs transition-all cursor-pointer active:scale-97"
+            >
+              <Share2 className="w-4 h-4 shrink-0" />
+              <span>Bagikan Form Absensi</span>
+            </button>
+
+            <div className="flex items-center gap-1 bg-gray-100 p-1 rounded-xl overflow-x-auto">
+              <button
+                type="button"
+                onClick={() => setActiveTab('input')}
+                className={`px-3 py-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                  activeTab === 'input'
+                    ? 'bg-[#00685f] text-white shadow-2xs'
+                    : 'text-[#3d4947] hover:text-[#0b1c30]'
+                }`}
+              >
+                Input
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('matrix')}
+                className={`px-3 py-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                  activeTab === 'matrix'
+                    ? 'bg-[#00685f] text-white shadow-2xs'
+                    : 'text-[#3d4947] hover:text-[#0b1c30]'
+                }`}
+              >
+                <span>Matriks</span>
+                {matrixData.alertStudents.length > 0 && (
+                  <span className="w-2 h-2 rounded-full bg-amber-400" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('history')}
+                className={`px-3 py-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                  activeTab === 'history'
+                    ? 'bg-[#00685f] text-white shadow-2xs'
+                    : 'text-[#3d4947] hover:text-[#0b1c30]'
+                }`}
+              >
+                Rekap &amp; Riwayat
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('recap')}
+                className={`px-3 py-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                  activeTab === 'recap'
+                    ? 'bg-[#00685f] text-white shadow-2xs'
+                    : 'text-[#3d4947] hover:text-[#0b1c30]'
+                }`}
+              >
+                Cetak PDF
+              </button>
+              <button
+                type="button"
+                onClick={handleManualCloudRefresh}
+                disabled={isCloudSyncing}
+                className="px-2.5 py-2 rounded-lg text-xs font-bold text-[#00685f] hover:bg-white transition-all cursor-pointer whitespace-nowrap flex items-center gap-1"
+                title="Sinkronkan data absensi dengan Cloud"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isCloudSyncing ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline">{isCloudSyncing ? 'Sinkron...' : 'Cloud'}</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
       {/* TAB 1: INPUT ABSENSI HARIAN */}
       {activeTab === 'input' && (
         <div className="space-y-4">
-          {/* Panel Pilih Kelas Target, Tanggal, & Petugas */}
-          <div className="bg-white rounded-2xl p-4 border border-[#bcc9c6]/40 shadow-2xs grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
+          {/* Panel Pilih Kelas Target, Tanggal, Petugas & Peran */}
+          <div className="bg-white rounded-2xl p-4 border border-[#bcc9c6]/40 shadow-2xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
             <div className="space-y-1">
               <label className="text-[11px] font-extrabold text-[#3d4947] uppercase tracking-wider block">
-                Pilih Kelas Target
+                Kelas / Rombel
               </label>
               <select
                 value={selectedClass}
                 onChange={(e) => setSelectedClass(e.target.value)}
-                className="w-full text-xs bg-[#f8faf9] border border-[#bcc9c6]/50 rounded-xl py-2.5 px-3 font-extrabold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#1A5C4A]/40 cursor-pointer"
+                className="w-full text-xs bg-[#f8faf9] border border-[#bcc9c6]/50 rounded-xl py-2.5 px-3 font-extrabold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40 cursor-pointer"
               >
                 {availableClasses.map((cls) => (
                   <option key={cls} value={cls}>
@@ -870,28 +1034,51 @@ export default function AbsensiView({
                 type="date"
                 value={selectedDate}
                 onChange={(e) => setSelectedDate(e.target.value)}
-                className="w-full text-xs bg-[#f8faf9] border border-[#bcc9c6]/50 rounded-xl py-2.5 px-3 font-extrabold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#1A5C4A]/40 cursor-pointer"
+                className="w-full text-xs bg-[#f8faf9] border border-[#bcc9c6]/50 rounded-xl py-2.5 px-3 font-extrabold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40 cursor-pointer"
               />
             </div>
 
-            <div className="bg-[#f8faf9] border border-[#bcc9c6]/40 rounded-xl p-2.5 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-lg bg-[#D6EFE9] text-[#1A5C4A] flex items-center justify-center shrink-0">
+            <div className="space-y-1">
+              <label className="text-[11px] font-extrabold text-[#3d4947] uppercase tracking-wider block">
+                Peran Penginput
+              </label>
+              <select
+                value={inputByRole}
+                onChange={(e) => setInputByRole(e.target.value as AttendanceInputRole)}
+                className="w-full text-xs bg-[#f8faf9] border border-[#bcc9c6]/50 rounded-xl py-2.5 px-3 font-extrabold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40 cursor-pointer"
+              >
+                {ATTENDANCE_ROLE_OPTIONS.map((roleOpt) => (
+                  <option key={roleOpt} value={roleOpt}>
+                    {roleOpt}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="bg-[#f8faf9] border border-[#bcc9c6]/40 rounded-xl p-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="w-8 h-8 rounded-lg bg-[#e6f4f1] text-[#00685f] flex items-center justify-center shrink-0">
                   <UserCheck className="w-4 h-4" />
                 </div>
-                <div className="min-w-0">
-                  <p className="text-[10px] uppercase font-bold text-[#3d4947]">Petugas</p>
-                  <p className="text-xs font-extrabold text-[#0b1c30] truncate">{activeCounselor.name}</p>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[10px] uppercase font-bold text-[#3d4947]">Nama Penginput</p>
+                  <input
+                    type="text"
+                    value={inputByName}
+                    onChange={(e) => setInputByName(e.target.value)}
+                    placeholder="Nama petugas..."
+                    className="w-full text-xs font-extrabold text-[#0b1c30] bg-transparent focus:outline-none truncate"
+                  />
                 </div>
               </div>
-              <span className="text-xs font-extrabold text-[#1A5C4A] shrink-0">
+              <span className="text-xs font-extrabold text-[#00685f] shrink-0">
                 {stats.total} Siswa
               </span>
             </div>
           </div>
 
-          {/* 4 Kotak Status (HADIR / SAKIT / IZIN / ALPA) */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {/* 5 Kotak Status (HADIR / TERLAMBAT / SAKIT / IZIN / ALPA) */}
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
             <button
               type="button"
               onClick={() => setStatusFilter(statusFilter === 'H' ? 'ALL' : 'H')}
@@ -905,6 +1092,21 @@ export default function AbsensiView({
                 HADIR
               </p>
               <p className="text-2xl font-black mt-1 tabular-nums">{stats.H}</p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setStatusFilter(statusFilter === 'T' ? 'ALL' : 'T')}
+              className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                statusFilter === 'T'
+                  ? 'bg-orange-500 text-white border-orange-600 shadow-sm'
+                  : 'bg-white hover:bg-orange-50/40 border-[#bcc9c6]/40 text-[#0b1c30]'
+              }`}
+            >
+              <p className={`text-[11px] font-black uppercase tracking-wider ${statusFilter === 'T' ? 'text-orange-100' : 'text-orange-700'}`}>
+                TERLAMBAT
+              </p>
+              <p className="text-2xl font-black mt-1 tabular-nums">{stats.T}</p>
             </button>
 
             <button
@@ -940,7 +1142,7 @@ export default function AbsensiView({
             <button
               type="button"
               onClick={() => setStatusFilter(statusFilter === 'A' ? 'ALL' : 'A')}
-              className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
+              className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer col-span-2 sm:col-span-1 ${
                 statusFilter === 'A'
                   ? 'bg-rose-600 text-white border-rose-700 shadow-sm'
                   : 'bg-white hover:bg-rose-50/40 border-[#bcc9c6]/40 text-[#0b1c30]'
@@ -954,11 +1156,13 @@ export default function AbsensiView({
           </div>
 
           {currentSavedRecord && (
-            <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5 flex items-center justify-between gap-2 text-xs text-amber-900">
+            <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
               <span className="font-semibold">
-                Absensi {selectedClass} ({formatIndonesianDate(selectedDate)}) sudah tercatat — perubahan akan memperbarui arsip ini.
+                Absensi {selectedClass} ({formatIndonesianDate(selectedDate)}) sudah tercatat &bull; Diinput terakhir oleh{' '}
+                <strong>{currentSavedRecord.inputBy || currentSavedRecord.submittedBy}</strong>
+                {currentSavedRecord.inputByRole ? ` (${currentSavedRecord.inputByRole})` : ''} pada {currentSavedRecord.updatedAt}.
               </span>
-              <span className="font-extrabold shrink-0">Edit Mode</span>
+              <span className="font-extrabold px-2 py-0.5 bg-amber-100 rounded-lg shrink-0">Mode Koreksi / Edit</span>
             </div>
           )}
 
@@ -1113,13 +1317,14 @@ export default function AbsensiView({
                           <p className="text-xs font-semibold text-[#3d4947] mt-0.5 break-words">
                             NIS: {fullNis} &bull; No. Absen {absenNo}
                             {record.notes ? ` • Ket: ${record.notes}` : ''}
+                            {record.inputBy ? ` • Diinput: ${record.inputBy}${record.inputByRole ? ` (${record.inputByRole})` : ''}` : ''}
                           </p>
                         </div>
                       </div>
 
-                      {/* Kanan (~40% ruang): Dropdown Chip Status Besar (HADIR / SAKIT / IZIN / ALPA) */}
+                      {/* Kanan (~40% ruang): Dropdown Chip Status Besar (HADIR / TERLAMBAT / SAKIT / IZIN / ALPA) */}
                       <div
-                        className="w-[40%] max-w-[160px] sm:max-w-[200px] shrink-0 flex items-center justify-end gap-1.5 relative"
+                        className="w-[40%] max-w-[165px] sm:max-w-[210px] shrink-0 flex items-center justify-end gap-1.5 relative"
                         onClick={(e) => e.stopPropagation()}
                       >
                         {record.status !== 'H' && (
@@ -1139,7 +1344,7 @@ export default function AbsensiView({
                           onClick={() =>
                             setOpenDropdownStudentId(isDropdownOpen ? null : student.id)
                           }
-                          className={`min-h-[46px] flex-1 sm:flex-none sm:min-w-[132px] px-3.5 py-2 rounded-xl border-2 text-sm font-black flex items-center justify-between gap-2 transition-all cursor-pointer ${statusMeta.chipClass}`}
+                          className={`min-h-[46px] flex-1 sm:flex-none sm:min-w-[140px] px-3.5 py-2 rounded-xl border-2 text-xs sm:text-sm font-black flex items-center justify-between gap-2 transition-all cursor-pointer ${statusMeta.chipClass}`}
                         >
                           <span>{statusMeta.label}</span>
                           <ChevronDown className={`w-4 h-4 shrink-0 transition-transform ${isDropdownOpen ? 'rotate-180' : ''}`} />
@@ -1151,7 +1356,7 @@ export default function AbsensiView({
                               openDropdownUpward ? 'bottom-[52px]' : 'top-[52px]'
                             } w-44 bg-white rounded-2xl shadow-2xl border border-gray-200 p-1.5 z-50 space-y-1`}
                           >
-                            {(['H', 'S', 'I', 'A'] as const).map((code) => {
+                            {(['H', 'T', 'S', 'I', 'A'] as const).map((code) => {
                               const opt = STATUS_META[code];
                               const active = record.status === code;
                               return (
@@ -1302,6 +1507,11 @@ export default function AbsensiView({
                       <span className="text-[10px] font-extrabold bg-red-100 text-red-800 px-2 py-0.5 rounded-md border border-red-200">
                         {item.totalA} Alpa
                       </span>
+                      {item.totalT > 0 && (
+                        <span className="text-[10px] font-extrabold bg-orange-100 text-orange-800 px-2 py-0.5 rounded-md border border-orange-200">
+                          {item.totalT} Terlambat
+                        </span>
+                      )}
                       <span className="text-[10px] font-extrabold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-md border border-amber-200">
                         {item.totalS} Sakit
                       </span>
@@ -1335,9 +1545,12 @@ export default function AbsensiView({
               </div>
 
               {/* Legend Badges */}
-              <div className="flex items-center gap-2 text-[10px] font-extrabold">
+              <div className="flex flex-wrap items-center gap-2 text-[10px] font-extrabold">
                 <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200">
                   H = Hadir
+                </span>
+                <span className="px-2 py-0.5 rounded bg-orange-100 text-orange-800 border border-orange-200">
+                  T = Terlambat
                 </span>
                 <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200">
                   S = Sakit
@@ -1370,10 +1583,11 @@ export default function AbsensiView({
                         </th>
                       );
                     })}
-                    <th className="p-3 text-center min-w-[50px] bg-emerald-50 text-emerald-900 border-l border-gray-200">H</th>
-                    <th className="p-3 text-center min-w-[50px] bg-amber-50 text-amber-900">S</th>
-                    <th className="p-3 text-center min-w-[50px] bg-blue-50 text-blue-900">I</th>
-                    <th className="p-3 text-center min-w-[50px] bg-red-50 text-red-900">A</th>
+                    <th className="p-3 text-center min-w-[45px] bg-emerald-50 text-emerald-900 border-l border-gray-200">H</th>
+                    <th className="p-3 text-center min-w-[45px] bg-orange-50 text-orange-900">T</th>
+                    <th className="p-3 text-center min-w-[45px] bg-amber-50 text-amber-900">S</th>
+                    <th className="p-3 text-center min-w-[45px] bg-blue-50 text-blue-900">I</th>
+                    <th className="p-3 text-center min-w-[45px] bg-red-50 text-red-900">A</th>
                     <th className="p-3 text-center min-w-[70px] bg-teal-50 text-teal-900">% Hadir</th>
                   </tr>
                 </thead>
@@ -1381,7 +1595,7 @@ export default function AbsensiView({
                 <tbody className="divide-y divide-gray-200/60 font-medium">
                   {matrixData.studentClassList.length === 0 ? (
                     <tr>
-                      <td colSpan={6 + matrixData.datesRecorded.length} className="p-8 text-center text-gray-500">
+                      <td colSpan={9 + matrixData.datesRecorded.length} className="p-8 text-center text-gray-500">
                         Belum ada data siswa di {matrixClass}.
                       </td>
                     </tr>
@@ -1402,6 +1616,7 @@ export default function AbsensiView({
 
                             let bgClass = 'bg-gray-50 text-gray-300';
                             if (status === 'H') bgClass = 'bg-emerald-100 text-emerald-800 font-black';
+                            if (status === 'T') bgClass = 'bg-orange-100 text-orange-800 font-black';
                             if (status === 'S') bgClass = 'bg-amber-100 text-amber-800 font-black';
                             if (status === 'I') bgClass = 'bg-blue-100 text-blue-800 font-black';
                             if (status === 'A') bgClass = 'bg-red-500 text-white font-black animate-pulse';
@@ -1424,6 +1639,9 @@ export default function AbsensiView({
                           {/* Summary columns */}
                           <td className="p-2 text-center font-bold bg-emerald-50/60 text-emerald-800 border-l border-gray-200">
                             {item ? item.totalH : 0}
+                          </td>
+                          <td className="p-2 text-center font-bold bg-orange-50/60 text-orange-800">
+                            {item ? item.totalT : 0}
                           </td>
                           <td className="p-2 text-center font-bold bg-amber-50/60 text-amber-800">
                             {item ? item.totalS : 0}
@@ -1448,15 +1666,15 @@ export default function AbsensiView({
         </div>
       )}
 
-      {/* TAB 3: ARSIP RIWAYAT & DETAIL INSPEKSI */}
+      {/* TAB 3: REKAP & RIWAYAT ABSENSI (DARI IN-APP & FORM SHARE) */}
       {activeTab === 'history' && (
         <div className="space-y-6 animate-in fade-in duration-200">
           <div className="bg-white rounded-2xl border border-[#bcc9c6]/30 shadow-xs p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 pb-3">
               <div>
-                <h3 className="font-extrabold text-[#0b1c30] text-sm">Arsip Riwayat Absensi Terrekam</h3>
+                <h3 className="font-extrabold text-[#0b1c30] text-sm">Rekap Absensi per Kelas &amp; Tanggal</h3>
                 <p className="text-xs text-gray-500 font-medium">
-                  Seluruh dokumen pencatatan kehadiran yang telah tersimpan di sistem.
+                  Gabungan input Guru BK, Admin Sekolah, Wali Kelas, Guru Piket, dan Guru Mapel (koleksi <code>attendances</code>).
                 </p>
               </div>
               <span className="text-xs font-bold text-[#00685f] bg-[#00685f]/10 px-3 py-1 rounded-lg">
@@ -1470,14 +1688,14 @@ export default function AbsensiView({
                   <Info className="w-10 h-10 mx-auto text-gray-300 mb-1" />
                   <p className="text-sm font-bold text-[#0b1c30]">Belum ada riwayat absensi tercatat</p>
                   <p className="text-xs text-gray-500 max-w-md mx-auto">
-                    Gunakan Form Input Harian untuk mulai mencatat, atau pulihkan data kehadiran presensi Kelas 8A - 8G bawaan di bawah ini.
+                    Gunakan Form Input Harian atau bagikan Link Form Absensi ke Wali Kelas / Guru Piket.
                   </p>
                   <button
                     onClick={handleRestoreAttendanceData}
                     className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#00685f] hover:bg-[#005049] text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer active:scale-97"
                   >
                     <RotateCcw className="w-4 h-4" />
-                    <span>Pulihkan Arsip Presensi Kelas 8</span>
+                    <span>Sinkronkan Ulang dari Cloud</span>
                   </button>
                 </div>
               ) : (
@@ -1485,9 +1703,12 @@ export default function AbsensiView({
                   const sCount = h.records.filter((r) => r.status === 'S').length;
                   const iCount = h.records.filter((r) => r.status === 'I').length;
                   const aCount = h.records.filter((r) => r.status === 'A').length;
+                  const tCount = h.records.filter((r) => r.status === 'T').length;
                   const hCount = h.records.filter((r) => r.status === 'H').length;
                   const total = h.records.length;
-                  const percent = total > 0 ? Math.round((hCount / total) * 100) : 0;
+                  const percent = total > 0 ? Math.round(((hCount + tCount) / total) * 100) : 0;
+                  const lastAuthor = h.inputBy || h.submittedBy || 'Guru BK';
+                  const lastRole = h.inputByRole ? ` (${h.inputByRole})` : '';
 
                   return (
                     <div
@@ -1518,6 +1739,11 @@ export default function AbsensiView({
                           <span className="text-[10px] font-black bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-md border border-emerald-200">
                             {percent}% Hadir ({hCount})
                           </span>
+                          {tCount > 0 && (
+                            <span className="text-[10px] font-bold bg-orange-100 text-orange-800 px-2 py-0.5 rounded-md border border-orange-200">
+                              {tCount} Terlambat
+                            </span>
+                          )}
                           {sCount > 0 && (
                             <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-md border border-amber-200">
                               {sCount} Sakit
@@ -1536,15 +1762,32 @@ export default function AbsensiView({
                         </div>
                       </div>
 
-                      <div className="mt-4 pt-3 border-t border-gray-200/60 flex items-center justify-between text-[10px]">
-                        <span className="text-gray-500 font-semibold">Petugas: {h.submittedBy}</span>
-                        <button
-                          onClick={() => setDetailModalRecord(h)}
-                          className="px-3 py-1 bg-[#00685f] hover:bg-[#004d44] text-white font-extrabold rounded-lg flex items-center gap-1 cursor-pointer transition-all shadow-2xs active:scale-95"
-                        >
-                          <Eye className="w-3 h-3" />
-                          <span>Lihat Detail</span>
-                        </button>
+                      <div className="mt-4 pt-3 border-t border-gray-200/60 space-y-2">
+                        <p className="text-[10px] text-gray-600 font-semibold leading-snug">
+                          Diinput terakhir oleh: <strong className="text-[#0b1c30]">{lastAuthor}{lastRole}</strong>
+                          <br />
+                          <span className="text-gray-400">{h.updatedAt}</span>
+                        </p>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            onClick={() => {
+                              setSelectedClass(h.class);
+                              setSelectedDate(h.date);
+                              setActiveTab('input');
+                            }}
+                            className="px-2.5 py-1 bg-white hover:bg-[#e6f4f1] text-[#00685f] border border-[#00685f]/30 font-extrabold text-[10px] rounded-lg flex items-center gap-1 cursor-pointer transition-all"
+                          >
+                            <Edit3 className="w-3 h-3" />
+                            <span>Koreksi</span>
+                          </button>
+                          <button
+                            onClick={() => setDetailModalRecord(h)}
+                            className="px-3 py-1 bg-[#00685f] hover:bg-[#004d44] text-white font-extrabold text-[10px] rounded-lg flex items-center gap-1 cursor-pointer transition-all shadow-2xs active:scale-95"
+                          >
+                            <Eye className="w-3 h-3" />
+                            <span>Detail</span>
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );
@@ -1659,11 +1902,18 @@ export default function AbsensiView({
 
             {/* Modal Content */}
             <div className="p-6 space-y-5 max-h-[70vh] overflow-y-auto">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
                 <div className="bg-emerald-50 border border-emerald-200 p-3 rounded-xl text-center">
                   <p className="text-[10px] font-bold text-emerald-800 uppercase">Hadir (H)</p>
                   <p className="text-xl font-black text-emerald-700 mt-1">
                     {detailModalRecord.records.filter((r) => r.status === 'H').length}
+                  </p>
+                </div>
+
+                <div className="bg-orange-50 border border-orange-200 p-3 rounded-xl text-center">
+                  <p className="text-[10px] font-bold text-orange-800 uppercase">Terlambat (T)</p>
+                  <p className="text-xl font-black text-orange-700 mt-1">
+                    {detailModalRecord.records.filter((r) => r.status === 'T').length}
                   </p>
                 </div>
 
@@ -1681,7 +1931,7 @@ export default function AbsensiView({
                   </p>
                 </div>
 
-                <div className="bg-red-50 border border-red-200 p-3 rounded-xl text-center">
+                <div className="bg-red-50 border border-red-200 p-3 rounded-xl text-center col-span-2 sm:col-span-1">
                   <p className="text-[10px] font-bold text-red-800 uppercase">Alpa (A)</p>
                   <p className="text-xl font-black text-red-700 mt-1">
                     {detailModalRecord.records.filter((r) => r.status === 'A').length}
@@ -1697,12 +1947,13 @@ export default function AbsensiView({
                       <th className="p-3">Nama Siswa</th>
                       <th className="p-3">NISN</th>
                       <th className="p-3 text-center">Status</th>
-                      <th className="p-3">Catatan / Keterangan</th>
+                      <th className="p-3">Keterangan &amp; Penginput</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100 font-medium">
                     {detailModalRecord.records.map((r) => {
                       let badge = 'bg-emerald-100 text-emerald-800';
+                      if (r.status === 'T') badge = 'bg-orange-100 text-orange-800 font-black';
                       if (r.status === 'S') badge = 'bg-amber-100 text-amber-800';
                       if (r.status === 'I') badge = 'bg-blue-100 text-blue-800';
                       if (r.status === 'A') badge = 'bg-red-100 text-red-800 font-black';
@@ -1716,7 +1967,14 @@ export default function AbsensiView({
                               {r.status}
                             </span>
                           </td>
-                          <td className="p-3 text-gray-600 italic">{r.notes || '-'}</td>
+                          <td className="p-3 text-gray-600">
+                            <span>{r.notes || '-'}</span>
+                            {r.inputBy && (
+                              <span className="block text-[10px] text-[#00685f] font-bold mt-0.5">
+                                Diinput oleh: {r.inputBy}{r.inputByRole ? ` (${r.inputByRole})` : ''}
+                              </span>
+                            )}
+                          </td>
                         </tr>
                       );
                     })}
@@ -1726,9 +1984,10 @@ export default function AbsensiView({
             </div>
 
             {/* Footer Actions */}
-            <div className="bg-gray-50 px-6 py-3.5 border-t border-gray-200 flex items-center justify-between">
+            <div className="bg-gray-50 px-6 py-3.5 border-t border-gray-200 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs text-gray-500 font-medium">
-                Pencatat: <strong>{detailModalRecord.submittedBy}</strong> ({detailModalRecord.updatedAt})
+                Terakhir diperbarui: <strong>{detailModalRecord.inputBy || detailModalRecord.submittedBy}</strong>
+                {detailModalRecord.inputByRole ? ` (${detailModalRecord.inputByRole})` : ''} &bull; {detailModalRecord.updatedAt}
               </span>
 
               <div className="flex items-center gap-2">
@@ -1742,7 +2001,7 @@ export default function AbsensiView({
                   className="px-4 py-2 bg-[#00685f] hover:bg-[#004d44] text-white font-extrabold text-xs rounded-xl transition-all cursor-pointer flex items-center gap-1.5"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
-                  <span>Edit di Form Harian</span>
+                  <span>Koreksi di Form Harian</span>
                 </button>
 
                 <button
@@ -1752,6 +2011,89 @@ export default function AbsensiView({
                   Tutup
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL BAGIKAN FORM ABSENSI & JURNAL KEGIATAN */}
+      {showShareModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0b1c30]/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-[#bcc9c6]/50 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#e6f4f1] text-[#00685f] flex items-center justify-center shrink-0">
+                  <Share2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-[#0b1c30]">Bagikan Form Absensi &amp; Jurnal</h3>
+                  <p className="text-xs font-semibold text-[#3d4947]">
+                    Untuk Wali Kelas, Guru Piket, &amp; Guru Mapel (tanpa perlu login BK)
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowShareModal(false)}
+                className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 rounded-xl bg-[#f8faf9] border border-[#bcc9c6]/50 space-y-2">
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#00685f]">
+                Link Form Share Sekolah Ini
+              </p>
+              <p className="text-xs font-mono font-bold text-[#0b1c30] break-all select-all bg-white p-2.5 rounded-lg border border-gray-200">
+                {absensiShareUrl}
+              </p>
+            </div>
+
+            <p className="text-xs text-[#3d4947] leading-relaxed">
+              Setiap isian absensi (Hadir / Terlambat / Sakit / Izin / Alpa) dan Jurnal Kegiatan dari link ini otomatis masuk ke rekap Guru BK secara real-time.
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={handleCopyShareLink}
+                className="py-2.5 px-4 bg-[#00685f] hover:bg-[#005049] text-white font-black text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-all"
+              >
+                {copiedShareLink ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                <span>{copiedShareLink ? 'Link Tersalin!' : 'Salin Link'}</span>
+              </button>
+
+              <a
+                href={`https://wa.me/?text=${encodeURIComponent(
+                  `Assalamu'alaikum Bapak/Ibu Guru, mohon bantuannya mengisi Form Absensi Siswa & Jurnal Kegiatan ${getSchoolConfig(resolvedSchoolId).schoolName} melalui link berikut (tanpa login):\n${absensiShareUrl}`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl flex items-center justify-center gap-2 transition-all"
+              >
+                <MessageCircle className="w-4 h-4" />
+                <span>Bagikan ke Grup WA</span>
+              </a>
+            </div>
+
+            <div className="pt-1 flex items-center justify-between gap-2 border-t border-gray-100">
+              <a
+                href={absensiShareUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#00685f] hover:underline"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Buka Form Share di Tab Baru</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => setShowShareModal(false)}
+                className="px-3.5 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold rounded-xl cursor-pointer"
+              >
+                Tutup
+              </button>
             </div>
           </div>
         </div>
@@ -1773,11 +2115,17 @@ export default function AbsensiView({
               </div>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-[#f8faf9] border border-gray-200 text-xs font-bold text-[#0b1c30]">
-              Hadir: <span className="text-emerald-700 font-black">{stats.H}</span>,{' '}
-              Sakit: <span className="text-amber-700 font-black">{stats.S}</span>,{' '}
-              Izin: <span className="text-blue-700 font-black">{stats.I}</span>,{' '}
-              Alpa: <span className="text-rose-700 font-black">{stats.A}</span>
+            <div className="p-3.5 rounded-xl bg-[#f8faf9] border border-gray-200 text-xs font-bold text-[#0b1c30] space-y-1">
+              <div>
+                Hadir: <span className="text-emerald-700 font-black">{stats.H}</span>,{' '}
+                Terlambat: <span className="text-orange-700 font-black">{stats.T}</span>,{' '}
+                Sakit: <span className="text-amber-700 font-black">{stats.S}</span>,{' '}
+                Izin: <span className="text-blue-700 font-black">{stats.I}</span>,{' '}
+                Alpa: <span className="text-rose-700 font-black">{stats.A}</span>
+              </div>
+              <p className="text-[11px] font-semibold text-[#3d4947]">
+                Penginput: {inputByName || activeCounselor.name} ({inputByRole})
+              </p>
             </div>
 
             {stats.A > 0 && onSyncAttendanceViolations && (
@@ -1807,7 +2155,7 @@ export default function AbsensiView({
                 type="button"
                 disabled={isSaving}
                 onClick={handleConfirmSaveAttendance}
-                className="flex-1 py-2.5 px-4 bg-[#1A5C4A] hover:bg-[#144739] disabled:opacity-60 text-white font-black text-xs rounded-xl transition-colors cursor-pointer shadow-xs"
+                className="flex-1 py-2.5 px-4 bg-[#00685f] hover:bg-[#005049] disabled:opacity-60 text-white font-black text-xs rounded-xl transition-colors cursor-pointer shadow-xs"
               >
                 {isSaving ? 'Menyimpan...' : 'Ya, Simpan'}
               </button>
@@ -1816,7 +2164,7 @@ export default function AbsensiView({
         </div>
       )}
 
-      {/* POP-UP KETERANGAN SAKIT / IZIN / ALPA */}
+      {/* POP-UP KETERANGAN SAKIT / IZIN / ALPA / TERLAMBAT */}
       {noteModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
           <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-gray-200 space-y-3">
@@ -1844,7 +2192,7 @@ export default function AbsensiView({
                 Pilih Alasan Cepat:
               </label>
               <div className="flex flex-wrap gap-1.5">
-                {['Demam & Batuk', 'Surat Dokter', 'Izin Keluarga', 'Tanpa Kabar'].map((preset) => (
+                {['Demam & Batuk', 'Surat Dokter', 'Izin Keluarga', 'Tanpa Kabar', 'Terlambat Masuk'].map((preset) => (
                   <button
                     key={preset}
                     type="button"
@@ -1868,7 +2216,7 @@ export default function AbsensiView({
             <button
               type="button"
               onClick={() => setNoteModal(null)}
-              className="w-full py-2.5 bg-[#1A5C4A] hover:bg-[#144739] text-white text-xs font-black rounded-xl transition-all cursor-pointer"
+              className="w-full py-2.5 bg-[#00685f] hover:bg-[#005049] text-white text-xs font-black rounded-xl transition-all cursor-pointer"
             >
               Simpan Keterangan
             </button>

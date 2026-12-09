@@ -25,6 +25,7 @@ import { Counselor, CounselingService, Student, ViolationRecord } from '../types
 import PanduanGabunganModal from './PanduanGabunganModal';
 import { subscribeTeachers, TeacherDirectoryEntry } from '../utils/firestoreSync';
 import { getPiketLinkUrl } from '../utils/rujukanHelper';
+import { getAbsensiShareUrl } from '../utils/attendanceSync';
 import { defaultWaliKelasList } from '../utils/classNormalizer';
 import { loadSchoolData } from '../utils/schoolConfig';
 import { showToast } from '../utils/toast';
@@ -62,6 +63,7 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
   const [showDaftarGuruModal, setShowDaftarGuruModal] = useState(false);
   const [guruSearch, setGuruSearch] = useState('');
   const [copiedPiketLink, setCopiedPiketLink] = useState(false);
+  const [copiedAbsensiLink, setCopiedAbsensiLink] = useState(false);
   const [teachersList, setTeachersList] = useState<TeacherDirectoryEntry[]>([]);
 
   useEffect(() => {
@@ -73,6 +75,11 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
 
   const piketUrl = useMemo(
     () => getPiketLinkUrl(activeCounselor?.schoolId),
+    [activeCounselor?.schoolId]
+  );
+
+  const absensiUrl = useMemo(
+    () => getAbsensiShareUrl(activeCounselor?.schoolId),
     [activeCounselor?.schoolId]
   );
 
@@ -92,6 +99,25 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
       setCopiedPiketLink(true);
       showToast('Link Catatan Kedisiplinan berhasil disalin!', 'success');
       setTimeout(() => setCopiedPiketLink(false), 3000);
+    }
+  };
+
+  const handleCopyLinkAbsensi = async () => {
+    try {
+      await navigator.clipboard.writeText(absensiUrl);
+      setCopiedAbsensiLink(true);
+      showToast('Link Form Absensi & Jurnal berhasil disalin! Bagikan ke Wali Kelas / Guru.', 'success');
+      setTimeout(() => setCopiedAbsensiLink(false), 3000);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = absensiUrl;
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+      setCopiedAbsensiLink(true);
+      showToast('Link Form Absensi & Jurnal berhasil disalin!', 'success');
+      setTimeout(() => setCopiedAbsensiLink(false), 3000);
     }
   };
 
@@ -284,6 +310,14 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
       icon: copiedPiketLink ? <Check className="w-5 h-5 text-emerald-600" /> : <Link2 className="w-5 h-5 text-[#00685f]" />,
       tag: copiedPiketLink ? 'Tersalin' : 'Salin URL',
       action: handleCopyLinkPiket,
+    },
+    {
+      id: 'salin-link-absensi',
+      title: copiedAbsensiLink ? 'Link Form Absensi & Jurnal Tersalin ✓' : 'Salin Link Form Absensi & Jurnal',
+      desc: `Bagikan ke Wali Kelas / Guru Piket / Guru Mapel tanpa login BK: ${absensiUrl}`,
+      icon: copiedAbsensiLink ? <Check className="w-5 h-5 text-emerald-600" /> : <Link2 className="w-5 h-5 text-teal-700" />,
+      tag: copiedAbsensiLink ? 'Tersalin' : 'Share URL',
+      action: handleCopyLinkAbsensi,
     },
   ];
 
