@@ -419,7 +419,10 @@ export interface AttendanceDoc {
   status: AttendanceStatusLabel;
   note: string;
   inputBy: string;
+  inputByName?: string;
   inputByRole: AttendanceInputRole | string;
+  inputByEmail?: string;
+  inputByTeacherId?: string;
   createdAt: string;
   updatedAt?: string;
   isDeleted?: boolean;
@@ -523,7 +526,10 @@ export interface BKJournalEntry {
   status: 'Selesai' | 'Perlu Tindak Lanjut' | 'Dalam Proses';
   counselorId: string;
   inputBy?: string;
+  inputByName?: string;
   inputByRole?: string;
+  inputByEmail?: string;
+  inputByTeacherId?: string;
   source?: string;
   createdAt: string;
   proofPhotoUrl?: string;

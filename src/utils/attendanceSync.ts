@@ -191,7 +191,10 @@ export interface SaveSingleAttendanceInput {
   status: AttendanceStatusCode | AttendanceStatusLabel;
   note?: string;
   inputBy: string;
+  inputByName?: string;
   inputByRole: AttendanceInputRole | string;
+  inputByEmail?: string;
+  inputByTeacherId?: string;
 }
 
 export async function saveSingleAttendanceToCloud(input: SaveSingleAttendanceInput): Promise<AttendanceDoc> {
@@ -202,6 +205,7 @@ export async function saveSingleAttendanceToCloud(input: SaveSingleAttendanceInp
   const classIdClean = String(input.classId || '').trim();
   const docId = buildAttendanceDocId(sId, dateStr, classIdClean, input.studentId);
   const nowIso = new Date().toISOString();
+  const cleanInputBy = String(input.inputByName || input.inputBy || 'Guru').trim();
 
   const docPayload: AttendanceDoc = {
     id: docId,
@@ -214,8 +218,11 @@ export async function saveSingleAttendanceToCloud(input: SaveSingleAttendanceInp
     nis: String(input.nis || '').trim(),
     status: toAttendanceLabel(input.status),
     note: String(input.note || '').trim(),
-    inputBy: String(input.inputBy || 'Guru').trim(),
+    inputBy: cleanInputBy,
+    inputByName: cleanInputBy,
     inputByRole: String(input.inputByRole || 'Guru BK').trim(),
+    ...(input.inputByEmail ? { inputByEmail: String(input.inputByEmail).trim() } : {}),
+    ...(input.inputByTeacherId ? { inputByTeacherId: String(input.inputByTeacherId).trim() } : {}),
     createdAt: nowIso,
     updatedAt: nowIso,
     isDeleted: false,
@@ -231,7 +238,10 @@ export async function saveClassAttendancesToCloud(params: {
   classId: string;
   records: StudentAttendance[];
   inputBy: string;
+  inputByName?: string;
   inputByRole: AttendanceInputRole | string;
+  inputByEmail?: string;
+  inputByTeacherId?: string;
 }): Promise<AttendanceDoc[]> {
   await waitForAnonymousAuth(2000).catch(() => null);
 
@@ -239,8 +249,10 @@ export async function saveClassAttendancesToCloud(params: {
   const dateStr = normalizeAttendanceDateStr(params.date);
   const classIdClean = String(params.classId || '').trim();
   const nowIso = new Date().toISOString();
-  const inputByClean = String(params.inputBy || 'Guru BK').trim();
+  const inputByClean = String(params.inputByName || params.inputBy || 'Guru BK').trim();
   const inputByRoleClean = String(params.inputByRole || 'Guru BK').trim();
+  const inputByEmailClean = params.inputByEmail ? String(params.inputByEmail).trim() : '';
+  const inputByTeacherIdClean = params.inputByTeacherId ? String(params.inputByTeacherId).trim() : '';
 
   const docs: AttendanceDoc[] = params.records.map((rec) => {
     const docId = buildAttendanceDocId(sId, dateStr, classIdClean, rec.studentId);
@@ -256,7 +268,10 @@ export async function saveClassAttendancesToCloud(params: {
       status: toAttendanceLabel(rec.status),
       note: String(rec.notes || '').trim(),
       inputBy: inputByClean,
+      inputByName: inputByClean,
       inputByRole: inputByRoleClean,
+      ...(inputByEmailClean ? { inputByEmail: inputByEmailClean } : {}),
+      ...(inputByTeacherIdClean ? { inputByTeacherId: inputByTeacherIdClean } : {}),
       createdAt: nowIso,
       updatedAt: nowIso,
       isDeleted: false,

@@ -96,7 +96,7 @@ service cloud.firestore {
         && data.title.size() <= 200
         && data.description is string
         && data.description.size() > 0
-        && data.description.size() <= 2000
+        && data.description.size() <= 4000
         && (!('isDeleted' in data) || data.isDeleted == false);
     }
 
@@ -151,8 +151,18 @@ service cloud.firestore {
 
     // JURNAL KEGIATAN HARIAN (IN-APP & FORM SHARE)
     match /daily_journals/{docId} {
-      allow create: if isApprovedNonPendingUser() || isValidDailyJournalCreate(request.resource.data);
-      allow read, update, delete: if isApprovedNonPendingUser();
+      allow create, update: if isApprovedNonPendingUser() || isValidDailyJournalCreate(request.resource.data);
+      allow read, delete: if isApprovedNonPendingUser();
+    }
+
+    match /journals/{docId} {
+      allow create, update: if isApprovedNonPendingUser() || isValidDailyJournalCreate(request.resource.data);
+      allow read, delete: if isApprovedNonPendingUser();
+    }
+
+    match /jurnal_kegiatan/{docId} {
+      allow create, update: if isApprovedNonPendingUser() || isValidDailyJournalCreate(request.resource.data);
+      allow read, delete: if isApprovedNonPendingUser();
     }
 
     // LAPORAN PIKET & TATA TERTIB: create publik tervalidasi, read/update/delete hanya pengguna aktif

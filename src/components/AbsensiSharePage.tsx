@@ -8,7 +8,7 @@ import {
   setDoc,
   where,
 } from 'firebase/firestore';
-import { db, waitForAnonymousAuth } from '../firebase';
+import { auth, db, waitForAnonymousAuth } from '../firebase';
 import {
   ATTENDANCE_ROLE_OPTIONS,
   formatClassLabelDisplay,
@@ -33,16 +33,22 @@ import {
   AlertCircle,
   BookOpen,
   Calendar,
+  Camera,
+  Check,
   CheckCircle2,
-  ClipboardList,
+  ChevronDown,
   Clock,
   Edit3,
   FileText,
+  Plus,
+  RefreshCw,
   RotateCcw,
   Search,
   Send,
+  Trash2,
   UserCheck,
   Users,
+  X,
 } from 'lucide-react';
 
 interface AbsensiSharePageProps {
@@ -67,9 +73,46 @@ interface ShareTeacherOption {
   id: string;
   name: string;
   role?: string;
+  email?: string;
+  nip?: string;
 }
 
-const SHARE_REPORTER_STORAGE_KEY = 'sikap_absensi_share_reporter_v1';
+const GUEST_USES_STORAGE_KEY = 'piket_guest_teacher_uses_v1';
+const SHARE_REPORTER_STORAGE_KEY = 'sikap_absensi_share_reporter_v2';
+
+interface GuestTeacherUseEntry {
+  name: string;
+  count: number;
+  schoolId?: string;
+}
+
+function readGuestTeacherUses(): Record<string, GuestTeacherUseEntry> {
+  try {
+    const raw = localStorage.getItem(GUEST_USES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function recordGuestTeacherUse(name: string, schoolId: string): GuestTeacherUseEntry {
+  const clean = name.trim();
+  const key = `${schoolId}__${clean.toLowerCase()}`;
+  const map = readGuestTeacherUses();
+  const prev = map[key];
+  const next: GuestTeacherUseEntry = {
+    name: prev?.name || clean,
+    count: (prev?.count || 0) + 1,
+    schoolId,
+  };
+  map[key] = next;
+  try {
+    localStorage.setItem(GUEST_USES_STORAGE_KEY, JSON.stringify(map));
+  } catch {}
+  return next;
+}
 
 function getTodayYMD(): string {
   const now = new Date();
@@ -79,7 +122,68 @@ function getTodayYMD(): string {
   return `${y}-${m}-${d}`;
 }
 
-function readSavedReporter(): { name: string; role: AttendanceInputRole } {
+function formatDateDDMMYYYY(ymd: string): string {
+  if (!ymd || ymd.length < 10) return ymd;
+  const [y, m, d] = ymd.slice(0, 10).split('-');
+  if (!y || !m || !d) return ymd;
+  return `${d}/${m}/${y}`;
+}
+
+function mapTeacherRoleToInputRole(rawRole?: string): AttendanceInputRole | null {
+  const r = String(rawRole || '').trim().toLowerCase();
+  if (!r) return null;
+  if (r.includes('bk') || r.includes('konsel')) return 'Guru BK';
+  if (r.includes('admin') || r.includes('koordinator')) return 'Admin Sekolah';
+  if (r.includes('wali')) return 'Wali Kelas';
+  if (r.includes('piket')) return 'Guru Piket';
+  if (r.includes('mapel') || r.includes('guru')) return 'Guru Mapel';
+  return null;
+}
+
+async function compressImageToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Gagal membaca file foto'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Format foto tidak valid'));
+      img.onload = () => {
+        const maxDim = 900;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          if (width > height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas tidak tersedia'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const compressed = canvas.toDataURL('image/jpeg', 0.72);
+        resolve(compressed);
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function readSavedReporter(): {
+  name: string;
+  role: AttendanceInputRole;
+  email: string;
+  teacherId: string;
+  isManual: boolean;
+} {
   try {
     const raw = localStorage.getItem(SHARE_REPORTER_STORAGE_KEY);
     if (raw) {
@@ -89,15 +193,24 @@ function readSavedReporter(): { name: string; role: AttendanceInputRole } {
         role: (ATTENDANCE_ROLE_OPTIONS.includes(parsed?.role)
           ? parsed.role
           : 'Wali Kelas') as AttendanceInputRole,
+        email: String(parsed?.email || '').trim(),
+        teacherId: String(parsed?.teacherId || '').trim(),
+        isManual: Boolean(parsed?.isManual),
       };
     }
   } catch {}
-  return { name: '', role: 'Wali Kelas' };
+  return { name: '', role: 'Wali Kelas', email: '', teacherId: '', isManual: false };
 }
 
-function saveReporterPref(name: string, role: AttendanceInputRole) {
+function saveReporterPref(info: {
+  name: string;
+  role: AttendanceInputRole;
+  email?: string;
+  teacherId?: string;
+  isManual?: boolean;
+}) {
   try {
-    localStorage.setItem(SHARE_REPORTER_STORAGE_KEY, JSON.stringify({ name, role }));
+    localStorage.setItem(SHARE_REPORTER_STORAGE_KEY, JSON.stringify(info));
   } catch {}
 }
 
@@ -145,19 +258,7 @@ const QUICK_NOTE_PRESETS = [
   'Di UKS',
 ];
 
-const JOURNAL_ACTIVITY_TYPES: BKJournalEntry['activityType'][] = [
-  'Kegiatan Mengajar Mata Pelajaran',
-  'Bimbingan Klasikal',
-  'Konsultasi Orang Tua',
-  'Rapat Koordinasi',
-  'Kasus Mendesak',
-  'Administrasi BK',
-  'Lain-lain',
-];
-
 export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) {
-  const [activeMode, setActiveMode] = useState<'absensi' | 'jurnal'>('absensi');
-
   // Resolved School Info
   const [schoolInfo, setSchoolInfo] = useState<ShareSchoolInfo>(() => {
     const fallback = getSchoolFromSlug(schoolSlug);
@@ -169,23 +270,37 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
   });
   const [schoolLoading, setSchoolLoading] = useState<boolean>(true);
 
-  // School Roster & Teachers
+  // School Roster & Teachers (sama persis dengan PiketPage / Catatan Kedisiplinan)
   const [students, setStudents] = useState<ShareStudentOption[]>([]);
   const [studentsLoading, setStudentsLoading] = useState<boolean>(true);
   const [studentsError, setStudentsError] = useState<string | null>(null);
+
   const [teachers, setTeachers] = useState<ShareTeacherOption[]>([]);
+  const [teachersLoading, setTeachersLoading] = useState<boolean>(true);
+  const [teachersError, setTeachersError] = useState<string | null>(null);
+  const [teachersRetryKey, setTeachersRetryKey] = useState<number>(0);
+  const [guestUsesVersion, setGuestUsesVersion] = useState<number>(0);
 
   // Live attendances from Firestore `attendances` collection
   const [cloudAttendances, setCloudAttendances] = useState<AttendanceDoc[]>([]);
 
-  // Shared Reporter Identity
+  // Bagian 1: Identitas Pelapor / Penginput
   const reporterSectionRef = useRef<HTMLElement | null>(null);
   const savedRep = useMemo(() => readSavedReporter(), []);
-  const [reporterMode, setReporterMode] = useState<'select' | 'manual'>('select');
-  const [inputBy, setInputBy] = useState<string>(savedRep.name);
+  const [useCustomTeacher, setUseCustomTeacher] = useState<boolean>(savedRep.isManual);
+  const [selectedTeacherName, setSelectedTeacherName] = useState<string>(
+    savedRep.isManual ? '' : savedRep.name
+  );
+  const [customTeacherName, setCustomTeacherName] = useState<string>(
+    savedRep.isManual ? savedRep.name : ''
+  );
+  const [selectedTeacherEmail, setSelectedTeacherEmail] = useState<string>(savedRep.email);
+  const [selectedTeacherId, setSelectedTeacherId] = useState<string>(savedRep.teacherId);
+  const [teacherDropdownOpen, setTeacherDropdownOpen] = useState<boolean>(false);
+  const [teacherSearchQuery, setTeacherSearchQuery] = useState<string>('');
   const [inputByRole, setInputByRole] = useState<AttendanceInputRole>(savedRep.role);
 
-  // Absensi Form States (Daftar Siswa Langsung dengan Tombol S / I / A / H / T)
+  // Bagian 2: Absensi
   const [absDate, setAbsDate] = useState<string>(getTodayYMD);
   const [absClass, setAbsClass] = useState<string>('');
   const [studentSearch, setStudentSearch] = useState<string>('');
@@ -193,22 +308,20 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
   const [draftNotes, setDraftNotes] = useState<Record<string, string>>({});
   const [dirtyStudentIds, setDirtyStudentIds] = useState<Set<string>>(() => new Set());
   const [expandedNoteStudentId, setExpandedNoteStudentId] = useState<string | null>(null);
-  const [isSubmittingAbsensi, setIsSubmittingAbsensi] = useState<boolean>(false);
-  const [lastAbsensiSuccess, setLastAbsensiSuccess] = useState<string | null>(null);
 
-  // Jurnal Kegiatan Form States
-  const [jDate, setJDate] = useState<string>(getTodayYMD);
+  // Bagian 3: Jurnal Kegiatan (dalam 1 form yang sama)
+  const [jTitle, setJTitle] = useState<string>('');
   const [jStartTime, setJStartTime] = useState<string>('07:30');
   const [jEndTime, setJEndTime] = useState<string>('08:50');
-  const [jActivityType, setJActivityType] = useState<BKJournalEntry['activityType']>(
-    'Kegiatan Mengajar Mata Pelajaran'
-  );
-  const [jTarget, setJTarget] = useState<string>('');
-  const [jTitle, setJTitle] = useState<string>('');
   const [jDescription, setJDescription] = useState<string>('');
-  const [jAbsentStudents, setJAbsentStudents] = useState<string>('');
-  const [isSubmittingJournal, setIsSubmittingJournal] = useState<boolean>(false);
-  const [lastJournalSuccess, setLastJournalSuccess] = useState<string | null>(null);
+  const [photoDataUrl, setPhotoDataUrl] = useState<string>('');
+  const [photoName, setPhotoName] = useState<string>('');
+  const [photoCompressing, setPhotoCompressing] = useState<boolean>(false);
+
+  // Bagian 4: Submit State
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [lastCombinedSuccess, setLastCombinedSuccess] = useState<string | null>(null);
 
   // 1. Resolve school from slug or code
   useEffect(() => {
@@ -315,15 +428,121 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
     };
   }, [schoolSlug]);
 
-  // 2. Load Students & Teachers for this school
+  // 2A. Load daftar guru dari koleksi `teachers` dengan logika SAMA PERSIS dengan PiketPage (Catatan Kedisiplinan)
+  useEffect(() => {
+    let active = true;
+    let settled = false;
+    setTeachersLoading(true);
+    setTeachersError(null);
+
+    const timeoutId = setTimeout(() => {
+      if (!active || settled) return;
+      settled = true;
+      setTeachersLoading(false);
+      setTeachersError('Gagal memuat daftar guru. Cek koneksi / Firestore Rules.');
+    }, 5000);
+
+    const teachersCol = collection(db, 'teachers');
+    const parseTeachersSnapshot = (snapshot: any) => {
+      const list: ShareTeacherOption[] = [];
+      const seen = new Set<string>();
+      snapshot.forEach((d: any) => {
+        const data = d.data() as any;
+        if (!data || data.isDeleted === true || data.isActive === false) return;
+
+        const docSchoolId = typeof data.schoolId === 'string' ? data.schoolId.trim() : '';
+        const docSchoolIds = Array.isArray(data.schoolIds)
+          ? data.schoolIds.map((id: any) => String(id || '').trim()).filter(Boolean)
+          : [];
+        const hasSchoolScope = Boolean(docSchoolId) || docSchoolIds.length > 0;
+        if (hasSchoolScope) {
+          const matchesSchool =
+            docSchoolId === schoolInfo.schoolId || docSchoolIds.includes(schoolInfo.schoolId);
+          if (!matchesSchool) return;
+        }
+
+        const rawName = String(
+          data.name || data.nama || data.fullName || data.displayName || ''
+        ).trim();
+        if (!rawName) return;
+        const key = rawName.toLowerCase();
+        if (seen.has(key)) return;
+        seen.add(key);
+
+        list.push({
+          id: d.id,
+          name: rawName,
+          role:
+            String(
+              data.subject || data.mapel || data.role || data.jabatan || data.posisi || ''
+            ).trim() || undefined,
+          email: String(data.email || '').trim() || undefined,
+          nip: String(data.nip || '').trim() || undefined,
+        });
+      });
+      list.sort((a, b) => a.name.localeCompare(b.name, 'id'));
+      return list;
+    };
+
+    const unsub = onSnapshot(
+      teachersCol,
+      (snapshot) => {
+        if (!active) return;
+        const list = parseTeachersSnapshot(snapshot);
+        if (list.length > 0 || !snapshot.metadata?.fromCache) {
+          settled = true;
+          clearTimeout(timeoutId);
+          setTeachers(list);
+          setTeachersLoading(false);
+          setTeachersError(null);
+        }
+      },
+      (err) => {
+        if (!active) return;
+        settled = true;
+        clearTimeout(timeoutId);
+        console.warn('[AbsensiSharePage] Gagal memuat koleksi teachers:', err?.message || err);
+        setTeachersLoading(false);
+        setTeachersError('Gagal memuat daftar guru. Cek koneksi / Firestore Rules.');
+      }
+    );
+
+    getDocs(teachersCol)
+      .then((snap) => {
+        if (!active) return;
+        const list = parseTeachersSnapshot(snap);
+        if (list.length > 0 || !settled) {
+          settled = true;
+          clearTimeout(timeoutId);
+          setTeachers(list);
+          setTeachersLoading(false);
+          setTeachersError(null);
+        }
+      })
+      .catch((err) => {
+        if (!active || settled) return;
+        settled = true;
+        clearTimeout(timeoutId);
+        console.warn('[AbsensiSharePage] getDocs teachers error:', err?.message || err);
+        setTeachersLoading(false);
+        setTeachersError('Gagal memuat daftar guru. Cek koneksi / Firestore Rules.');
+      });
+
+    return () => {
+      active = false;
+      clearTimeout(timeoutId);
+      unsub();
+    };
+  }, [teachersRetryKey, schoolInfo.schoolId]);
+
+  // 2B. Load daftar siswa sekolah ini
   useEffect(() => {
     let active = true;
     const sId = schoolInfo.schoolId;
 
-    const loadStudentsAndTeachers = async () => {
+    const loadStudents = async () => {
       setStudentsLoading(true);
       setStudentsError(null);
-
       try {
         await waitForAnonymousAuth(2000).catch(() => null);
         const collected = new Map<string, ShareStudentOption>();
@@ -382,41 +601,11 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
       }
     };
 
-    void loadStudentsAndTeachers();
-
-    const unsubTeachers = onSnapshot(
-      collection(db, 'teachers'),
-      (snap) => {
-        const list: ShareTeacherOption[] = [];
-        snap.forEach((d) => {
-          const data = d.data() || {};
-          if (data.isDeleted === true) return;
-          const recSchool = data.schoolId ? sanitizeSchoolId(data.schoolId) : '';
-          if (recSchool && recSchool !== sId) return;
-          const name = String(data.name || '').trim();
-          if (name) {
-            list.push({ id: d.id, name, role: data.role });
-          }
-        });
-        list.sort((a, b) => a.name.localeCompare(b.name, 'id'));
-        if (active) setTeachers(list);
-      },
-      () => {}
-    );
-
+    void loadStudents();
     return () => {
       active = false;
-      unsubTeachers();
     };
   }, [schoolInfo.schoolId]);
-
-  useEffect(() => {
-    if (teachers.length === 0) {
-      setReporterMode('manual');
-    } else if (inputBy && !teachers.some((t) => t.name.toLowerCase() === inputBy.toLowerCase())) {
-      setReporterMode('manual');
-    }
-  }, [teachers]);
 
   // 3. Subscribe directly to Firestore collection `attendances`
   useEffect(() => {
@@ -425,6 +614,44 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
     });
     return () => unsub();
   }, [schoolInfo.schoolId]);
+
+  // Merge teachers + frequent guest teachers (identik dengan PiketPage)
+  const dropdownTeachers = useMemo(() => {
+    const merged = [...teachers];
+    const seen = new Set(teachers.map((t) => t.name.trim().toLowerCase()));
+    const guestUses = readGuestTeacherUses();
+    Object.entries(guestUses).forEach(([rawKey, entry]) => {
+      if (!entry || entry.count < 3 || !entry.name) return;
+      const entrySchool = entry.schoolId || 'sch_20320123';
+      if (entrySchool !== schoolInfo.schoolId) return;
+      const nameKey = entry.name.trim().toLowerCase();
+      if (!seen.has(nameKey)) {
+        seen.add(nameKey);
+        merged.push({
+          id: `guest_${rawKey}`,
+          name: entry.name,
+          role: 'Guru Tamu',
+        });
+      }
+    });
+    return merged.sort((a, b) => a.name.localeCompare(b.name, 'id'));
+  }, [teachers, guestUsesVersion, schoolInfo.schoolId]);
+
+  const filteredDropdownTeachers = useMemo(() => {
+    const q = teacherSearchQuery.trim().toLowerCase();
+    if (!q) return dropdownTeachers;
+    return dropdownTeachers.filter(
+      (t) =>
+        t.name.toLowerCase().includes(q) ||
+        (t.role || '').toLowerCase().includes(q) ||
+        (t.email || '').toLowerCase().includes(q)
+    );
+  }, [dropdownTeachers, teacherSearchQuery]);
+
+  const activeReporterName = useMemo(() => {
+    if (useCustomTeacher) return customTeacherName.trim();
+    return selectedTeacherName.trim();
+  }, [useCustomTeacher, customTeacherName, selectedTeacherName]);
 
   // Classes list sorted naturally
   const availableClasses = useMemo(() => {
@@ -445,9 +672,6 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
     if (availableClasses.length > 0 && (!absClass || !availableClasses.includes(absClass))) {
       setAbsClass(availableClasses[0]);
     }
-    if (availableClasses.length > 0 && !jTarget) {
-      setJTarget(availableClasses[0]);
-    }
   }, [availableClasses]);
 
   // Reset draft edits when changing date or class
@@ -456,16 +680,14 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
     setDraftNotes({});
     setDirtyStudentIds(new Set());
     setExpandedNoteStudentId(null);
-    setLastAbsensiSuccess(null);
+    setLastCombinedSuccess(null);
   }, [absDate, absClass]);
 
-  // All students in selected class (unfiltered by search)
   const allStudentsInClass = useMemo(() => {
     const targetKey = normalizeAttendanceClassKey(absClass);
     return students.filter((s) => normalizeAttendanceClassKey(s.className) === targetKey);
   }, [students, absClass]);
 
-  // Filtered students for display
   const filteredClassStudents = useMemo(() => {
     const q = studentSearch.trim().toLowerCase();
     if (!q) return allStudentsInClass;
@@ -474,7 +696,6 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
     );
   }, [allStudentsInClass, studentSearch]);
 
-  // Live attendances recorded for selected date + class
   const todayClassAttendances = useMemo(() => {
     const targetDate = normalizeAttendanceDateStr(absDate);
     const targetClassKey = normalizeAttendanceClassKey(absClass);
@@ -497,7 +718,6 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
     return map;
   }, [todayClassAttendances]);
 
-  // Effective status & note for a student (local draft overrides cloud; default Hadir)
   const getStudentEffectiveStatus = (studentId: string): AttendanceStatusLabel => {
     if (draftStatuses[studentId]) return draftStatuses[studentId];
     const cloudDoc = cloudByStudentId.get(studentId);
@@ -510,7 +730,6 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
     return cloudByStudentId.get(studentId)?.note || '';
   };
 
-  // Summary counts combining live cloud + local edits across the whole selected class
   const liveClassSummary = useMemo(() => {
     let H = 0;
     let S = 0;
@@ -536,6 +755,21 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
     };
   }, [allStudentsInClass, draftStatuses, cloudByStudentId]);
 
+  const handleSelectTeacherFromList = (teacher: ShareTeacherOption) => {
+    setSelectedTeacherName(teacher.name);
+    setSelectedTeacherEmail(teacher.email || '');
+    setSelectedTeacherId(teacher.id || '');
+    setUseCustomTeacher(false);
+    setTeacherDropdownOpen(false);
+    setTeacherSearchQuery('');
+    setSubmitError(null);
+
+    const mappedRole = mapTeacherRoleToInputRole(teacher.role);
+    if (mappedRole) {
+      setInputByRole(mappedRole);
+    }
+  };
+
   const handleTapStudentStatus = (student: ShareStudentOption, nextStatus: AttendanceStatusLabel) => {
     setDraftStatuses((prev) => ({ ...prev, [student.id]: nextStatus }));
     setDirtyStudentIds((prev) => {
@@ -543,7 +777,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
       next.add(student.id);
       return next;
     });
-    setLastAbsensiSuccess(null);
+    setLastCombinedSuccess(null);
   };
 
   const handleChangeStudentNote = (student: ShareStudentOption, nextNote: string) => {
@@ -568,8 +802,8 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
     });
     setDraftStatuses(nextStatuses);
     setDirtyStudentIds(nextDirty);
-    setLastAbsensiSuccess(null);
-    showToast(`Semua ${allStudentsInClass.length} siswa di ${absClass} ditandai Hadir. Klik Kirim untuk menyimpan.`, 'info');
+    setLastCombinedSuccess(null);
+    showToast(`Semua ${allStudentsInClass.length} siswa di ${absClass} ditandai Hadir.`, 'info');
   };
 
   const handleResetEdits = () => {
@@ -579,31 +813,86 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
     setExpandedNoteStudentId(null);
   };
 
-  const submitStudentsToCloud = async (targetStudents: ShareStudentOption[]) => {
-    const cleanInputBy = inputBy.trim();
+  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      showToast('File harus berupa gambar (JPG/PNG).', 'error');
+      return;
+    }
+    setPhotoCompressing(true);
+    try {
+      const compressed = await compressImageToDataUrl(file);
+      setPhotoDataUrl(compressed);
+      setPhotoName(file.name);
+      showToast('Foto kegiatan siap dilampirkan.', 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'Gagal memproses foto.', 'error');
+    } finally {
+      setPhotoCompressing(false);
+    }
+  };
 
-    if (!absDate) {
-      showToast('Pilih tanggal absensi terlebih dahulu.', 'error');
+  const handleInsertAbsentToJournal = () => {
+    const nonPresent = allStudentsInClass.filter(
+      (st) => getStudentEffectiveStatus(st.id) !== 'Hadir'
+    );
+    if (nonPresent.length === 0) {
+      showToast(`Seluruh siswa di ${absClass} berstatus Hadir.`, 'info');
       return;
     }
-    if (!absClass) {
-      showToast('Pilih kelas terlebih dahulu.', 'error');
-      return;
-    }
-    if (!cleanInputBy) {
-      showToast('Isi nama pelapor / penginput di bagian atas terlebih dahulu.', 'error');
+    const line =
+      'Ketidakhadiran/Terlambat: ' +
+      nonPresent
+        .map((st) => {
+          const stLabel = getStudentEffectiveStatus(st.id);
+          const noteStr = getStudentEffectiveNote(st.id).trim();
+          return `${st.name} (${stLabel}${noteStr ? ` - ${noteStr}` : ''})`;
+        })
+        .join(', ');
+
+    setJDescription((prev) => (prev.trim() ? `${prev.trim()}\n\n${line}` : line));
+    showToast(`Menyisipkan ${nonPresent.length} siswa ke isi jurnal.`, 'success');
+  };
+
+  const handleSubmitCombined = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitError(null);
+    setLastCombinedSuccess(null);
+
+    const cleanName = activeReporterName;
+    if (!cleanName) {
+      const msg = 'Mohon pilih atau isi Nama Pelapor / Penginput terlebih dahulu.';
+      setSubmitError(msg);
+      showToast(msg, 'error');
       reporterSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
-    if (targetStudents.length === 0) {
-      showToast('Tidak ada siswa yang dipilih untuk dikirim.', 'error');
+    if (!absDate || !absClass) {
+      const msg = 'Pilih Tanggal Absensi dan Kelas / Rombel terlebih dahulu.';
+      setSubmitError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (allStudentsInClass.length === 0) {
+      const msg = 'Daftar siswa untuk kelas ini belum tersedia.';
+      setSubmitError(msg);
+      showToast(msg, 'error');
       return;
     }
 
-    setIsSubmittingAbsensi(true);
-    setLastAbsensiSuccess(null);
+    const trimmedTitle = jTitle.trim();
+    const trimmedDesc = jDescription.trim();
+    const hasJournalContent = Boolean(trimmedTitle || trimmedDesc || photoDataUrl);
+
+    setIsSubmitting(true);
     try {
-      const recordsToSave: StudentAttendance[] = targetStudents.map((st) => ({
+      await waitForAnonymousAuth(2000).catch(() => null);
+      const nowMs = Date.now();
+      const nowIso = new Date().toISOString();
+
+      // 1. Simpan seluruh absensi kelas ke collection `attendances`
+      const recordsToSave: StudentAttendance[] = allStudentsInClass.map((st) => ({
         studentId: st.id,
         studentName: st.name,
         nis: st.nis,
@@ -611,379 +900,500 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
         notes: getStudentEffectiveNote(st.id).trim(),
       }));
 
-      await saveClassAttendancesToCloud({
+      const nonPresentSummaryList = allStudentsInClass
+        .filter((st) => getStudentEffectiveStatus(st.id) !== 'Hadir')
+        .map((st) => {
+          const stLabel = getStudentEffectiveStatus(st.id);
+          const noteStr = getStudentEffectiveNote(st.id).trim();
+          return `${st.name} (${stLabel}${noteStr ? ` - ${noteStr}` : ''})`;
+        });
+
+      const attendancePromise = saveClassAttendancesToCloud({
         schoolId: schoolInfo.schoolId,
         date: absDate,
         classId: absClass,
         records: recordsToSave,
-        inputBy: cleanInputBy,
+        inputBy: cleanName,
+        inputByName: cleanName,
         inputByRole,
+        inputByEmail: useCustomTeacher ? undefined : selectedTeacherEmail || undefined,
+        inputByTeacherId: useCustomTeacher ? undefined : selectedTeacherId || undefined,
       });
 
-      saveReporterPref(cleanInputBy, inputByRole);
+      // 2. Simpan Jurnal Kegiatan ke `daily_journals`, `journals`, & `jurnal_kegiatan`
+      //    (jika Bagian 3 diisi atau selalu catat ringkas? Jika user mengisi Judul/Isi/Foto, pakai inputnya;
+      //     jika user hanya mengisi salah satu, lengkapi otomatis; jika Bagian 3 diisi, simpan ke semua koleksi jurnal!)
+      let savedJournalTitle = '';
+      const writePromises: Promise<any>[] = [attendancePromise];
 
-      const summaryLabels = recordsToSave.reduce(
-        (acc, r) => {
-          if (r.status === 'S') acc.S++;
-          else if (r.status === 'I') acc.I++;
-          else if (r.status === 'A') acc.A++;
-          else if (r.status === 'T') acc.T++;
-          else acc.H++;
-          return acc;
-        },
-        { H: 0, S: 0, I: 0, A: 0, T: 0 }
+      if (hasJournalContent) {
+        const finalTitle = trimmedTitle || `Kegiatan ${absClass}`;
+        const finalDesc =
+          trimmedDesc ||
+          `${finalTitle} (${absClass} • Hadir: ${liveClassSummary.H}, S: ${liveClassSummary.S}, I: ${liveClassSummary.I}, A: ${liveClassSummary.A}, T: ${liveClassSummary.T})`;
+        savedJournalTitle = finalTitle;
+        const journalId = `j-share-${nowMs}-${Math.floor(Math.random() * 1000)}`;
+
+        const journalPayload: BKJournalEntry & Record<string, any> = {
+          id: journalId,
+          schoolId: schoolInfo.schoolId,
+          schoolName: schoolInfo.schoolName,
+          date: normalizeAttendanceDateStr(absDate),
+          tanggal: normalizeAttendanceDateStr(absDate),
+          startTime: jStartTime || '07:30',
+          endTime: jEndTime || '08:50',
+          activityType: 'Kegiatan Mengajar Mata Pelajaran',
+          title: finalTitle,
+          judul: finalTitle,
+          description: `${finalDesc}\n\n(Diinput oleh: ${cleanName} - ${inputByRole})`,
+          isi: finalDesc,
+          target: absClass,
+          kelas: absClass,
+          status: 'Selesai',
+          counselorId: `share_${inputByRole.toLowerCase().replace(/\s+/g, '_')}`,
+          inputBy: cleanName,
+          inputByName: cleanName,
+          inputByRole,
+          ...(useCustomTeacher || !selectedTeacherEmail ? {} : { inputByEmail: selectedTeacherEmail }),
+          ...(useCustomTeacher || !selectedTeacherId ? {} : { inputByTeacherId: selectedTeacherId }),
+          source: 'form_share',
+          ...(nonPresentSummaryList.length > 0
+            ? { absentStudents: nonPresentSummaryList.join(', ') }
+            : {}),
+          ...(photoDataUrl
+            ? {
+                proofPhotoUrl: photoDataUrl,
+                proofPhotoName: photoName || 'foto-kegiatan.jpg',
+                foto: photoDataUrl,
+              }
+            : {}),
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          isDeleted: false,
+        };
+
+        writePromises.push(
+          setDoc(doc(db, 'daily_journals', journalId), journalPayload, { merge: true }),
+          setDoc(doc(db, 'journals', journalId), journalPayload, { merge: true }),
+          setDoc(doc(db, 'jurnal_kegiatan', journalId), journalPayload, { merge: true }),
+          setDoc(
+            doc(db, 'schools', schoolInfo.schoolId, 'daily_journals', journalId),
+            journalPayload,
+            { merge: true }
+          ).catch(() => {})
+        );
+      }
+
+      await Promise.all(writePromises);
+
+      // Catat guru tamu (sama dengan PiketPage)
+      const existsInTeachers = teachers.some(
+        (t) => t.name.trim().toLowerCase() === cleanName.toLowerCase()
       );
+      if (!existsInTeachers) {
+        const guestEntry = recordGuestTeacherUse(cleanName, schoolInfo.schoolId);
+        setGuestUsesVersion((v) => v + 1);
+        if (guestEntry.count >= 3 && auth.currentUser) {
+          const guestDocId = `tch_guest_${nowMs}_${Math.random().toString(36).slice(2, 6)}`;
+          setDoc(doc(db, 'teachers', guestDocId), {
+            id: guestDocId,
+            name: guestEntry.name,
+            nip: '',
+            subject: inputByRole,
+            phone: '',
+            isActive: true,
+            source: 'auto_guest_3x',
+            createdAt: nowIso,
+            schoolId: schoolInfo.schoolId,
+            schoolName: schoolInfo.schoolName,
+            isDeleted: false,
+          }).catch(() => {});
+        }
+      }
+
+      saveReporterPref({
+        name: cleanName,
+        role: inputByRole,
+        email: useCustomTeacher ? '' : selectedTeacherEmail,
+        teacherId: useCustomTeacher ? '' : selectedTeacherId,
+        isManual: useCustomTeacher,
+      });
 
       setDirtyStudentIds(new Set());
       setDraftStatuses({});
       setDraftNotes({});
       setExpandedNoteStudentId(null);
+      if (hasJournalContent) {
+        setJTitle('');
+        setJDescription('');
+        setPhotoDataUrl('');
+        setPhotoName('');
+      }
 
-      const msg = `${recordsToSave.length} siswa (${absClass}) berhasil dikirim oleh ${cleanInputBy} (${inputByRole}) — Hadir: ${summaryLabels.H}, Sakit: ${summaryLabels.S}, Izin: ${summaryLabels.I}, Alpa: ${summaryLabels.A}, Telat: ${summaryLabels.T}.`;
-      setLastAbsensiSuccess(msg);
-      showToast(`Absensi ${recordsToSave.length} siswa berhasil dikirim ke Guru BK!`, 'success');
-    } catch (err: any) {
-      console.error('Submit absensi share failed:', err);
-      showToast(err?.message || 'Gagal mengirim absensi. Periksa koneksi internet.', 'error');
-    } finally {
-      setIsSubmittingAbsensi(false);
-    }
-  };
+      const successMsg = hasJournalContent
+        ? `Absensi (${recordsToSave.length} siswa ${absClass}) + Jurnal "${savedJournalTitle}" berhasil dikirim oleh ${cleanName} (${inputByRole}).`
+        : `Absensi (${recordsToSave.length} siswa ${absClass}) berhasil dikirim oleh ${cleanName} (${inputByRole}).`;
 
-  const handleAutoFillAbsentForJournal = () => {
-    const targetDate = normalizeAttendanceDateStr(jDate);
-    const targetKey = normalizeAttendanceClassKey(jTarget);
-    const matches = cloudAttendances.filter(
-      (d) =>
-        normalizeAttendanceDateStr(d.date) === targetDate &&
-        (!targetKey || normalizeAttendanceClassKey(d.className || d.classId) === targetKey) &&
-        toAttendanceCode(d.status) !== 'H'
-    );
-
-    if (matches.length === 0) {
-      showToast(`Belum ada catatan ketidakhadiran / terlambat untuk ${jTarget || 'kelas ini'} pada ${targetDate}.`, 'info');
-      return;
-    }
-
-    const formatted = matches
-      .map((m) => `${m.studentName} (${m.status}${m.note ? ` - ${m.note}` : ''})`)
-      .join(', ');
-    setJAbsentStudents(formatted);
-    showToast(`Memuat ${matches.length} siswa dari data absensi!`, 'success');
-  };
-
-  const handleSubmitJournal = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanInputBy = inputBy.trim();
-    if (!jDate || !jTitle.trim() || !jDescription.trim() || !jTarget.trim()) {
-      showToast('Mohon lengkapi tanggal, sasaran kelas, judul, dan uraian kegiatan.', 'error');
-      return;
-    }
-    if (!cleanInputBy) {
-      showToast('Mohon isi Nama Penginput / Pelapor terlebih dahulu.', 'error');
-      reporterSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      return;
-    }
-
-    setIsSubmittingJournal(true);
-    setLastJournalSuccess(null);
-    try {
-      await waitForAnonymousAuth(2000).catch(() => null);
-      const nowIso = new Date().toISOString();
-      const journalId = `j-share-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-
-      const payload: BKJournalEntry & { schoolName: string; updatedAt: string } = {
-        id: journalId,
-        schoolId: schoolInfo.schoolId,
-        schoolName: schoolInfo.schoolName,
-        date: normalizeAttendanceDateStr(jDate),
-        startTime: jStartTime || '07:30',
-        endTime: jEndTime || '08:50',
-        activityType: jActivityType,
-        title: jTitle.trim(),
-        description: `${jDescription.trim()}\n\n(Diinput oleh: ${cleanInputBy} - ${inputByRole})`,
-        target: jTarget.trim(),
-        status: 'Selesai',
-        counselorId: `share_${inputByRole.toLowerCase().replace(/\s+/g, '_')}`,
-        inputBy: cleanInputBy,
-        inputByRole,
-        source: 'form_share',
-        absentStudents: jAbsentStudents.trim() || undefined,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-        isDeleted: false,
-      };
-
-      const cleanPayload = Object.fromEntries(
-        Object.entries(payload).filter(([, v]) => v !== undefined)
+      setLastCombinedSuccess(successMsg);
+      showToast(
+        hasJournalContent
+          ? 'Absensi + Jurnal berhasil dikirim ke Guru BK!'
+          : 'Absensi kelas berhasil dikirim ke Guru BK!',
+        'success'
       );
-
-      await Promise.allSettled([
-        setDoc(doc(db, 'daily_journals', journalId), cleanPayload, { merge: true }),
-        setDoc(doc(db, 'schools', schoolInfo.schoolId, 'daily_journals', journalId), cleanPayload, { merge: true }),
-      ]);
-
-      saveReporterPref(cleanInputBy, inputByRole);
-      setLastJournalSuccess(`Jurnal "${jTitle.trim()}" (${jTarget.trim()}) berhasil dikirim ke Guru BK!`);
-      setJTitle('');
-      setJDescription('');
-      setJAbsentStudents('');
-      showToast('Jurnal kegiatan berhasil dikirim ke Guru BK!', 'success');
     } catch (err: any) {
-      console.error('Submit journal share failed:', err);
-      showToast(err?.message || 'Gagal mengirim jurnal kegiatan.', 'error');
+      console.error('Submit combined absensi + jurnal failed:', err);
+      const msg = err?.message || 'Gagal mengirim data. Periksa koneksi internet.';
+      setSubmitError(msg);
+      showToast(msg, 'error');
     } finally {
-      setIsSubmittingJournal(false);
+      setIsSubmitting(false);
     }
   };
-
-  const dirtyStudentsList = useMemo(
-    () => allStudentsInClass.filter((st) => dirtyStudentIds.has(st.id)),
-    [allStudentsInClass, dirtyStudentIds]
-  );
 
   return (
     <div className="min-h-screen bg-[#f8faf9] text-[#0b1c30] py-4 px-3 sm:px-6 pb-28">
       <div className="max-w-3xl mx-auto space-y-4">
-        {/* Header Sekolah */}
-        <header className="bg-white rounded-2xl border border-[#bcc9c6]/45 shadow-2xs p-4 sm:p-5">
-          <div className="space-y-1">
-            <p className="text-xs font-extrabold text-[#00685f] flex items-center gap-1.5">
-              <UserCheck className="w-3.5 h-3.5 shrink-0" />
-              <span>Form Kolaborasi Sekolah (Tanpa Login BK)</span>
-            </p>
-            <h1 className="text-xl sm:text-2xl font-black text-[#0b1c30] tracking-tight">
-              Absensi &amp; Jurnal Kegiatan Siswa
-            </h1>
-            <p className="text-xs sm:text-sm font-semibold text-[#3d4947]">
-              {schoolLoading ? 'Memuat identitas sekolah...' : schoolInfo.schoolName} &bull; Langsung masuk ke Rekap Guru BK
-            </p>
-          </div>
-
-          {/* Segmented Mode Switch: Absensi | Jurnal Kegiatan */}
-          <div className="mt-4 bg-gray-100 p-1.5 rounded-2xl grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              onClick={() => setActiveMode('absensi')}
-              className={`py-2.5 px-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                activeMode === 'absensi'
-                  ? '!bg-[#00685f] !text-white shadow-xs'
-                  : 'text-[#3d4947] hover:text-[#0b1c30]'
-              }`}
-            >
-              <ClipboardList className="w-4 h-4 shrink-0" />
-              <span>Input Absensi Siswa</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveMode('jurnal')}
-              className={`py-2.5 px-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                activeMode === 'jurnal'
-                  ? '!bg-[#00685f] !text-white shadow-xs'
-                  : 'text-[#3d4947] hover:text-[#0b1c30]'
-              }`}
-            >
-              <BookOpen className="w-4 h-4 shrink-0" />
-              <span>Input Jurnal Kegiatan</span>
-            </button>
-          </div>
-        </header>
-
-        {/* Identitas Pelapor / Penginput Bersama */}
-        <section
-          ref={reporterSectionRef}
-          className="bg-white rounded-2xl border border-[#bcc9c6]/45 shadow-2xs p-4 sm:p-5 space-y-3"
+        {/* Header Bersih Tanpa Tab & Tanpa Tag <header> yang Terkena Override Height Mobile */}
+        <div
+          role="banner"
+          className="bg-white rounded-2xl border border-[#bcc9c6]/45 shadow-2xs p-4 sm:p-5 space-y-1.5"
         >
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-xs font-black uppercase tracking-wider text-[#00685f]">
-              Identitas Pelapor / Penginput
-            </h2>
-            {teachers.length > 0 && (
+          <p className="text-xs font-extrabold text-[#00685f] flex items-center gap-1.5">
+            <UserCheck className="w-4 h-4 shrink-0" />
+            <span>Form Kolaborasi Sekolah (Tanpa Login BK)</span>
+          </p>
+          <h1 className="text-lg sm:text-2xl font-black text-[#0b1c30] tracking-tight leading-snug">
+            Absensi &amp; Jurnal Kegiatan Siswa - {schoolLoading ? 'Memuat...' : schoolInfo.schoolName}
+          </h1>
+          <p className="text-xs sm:text-sm font-medium text-[#3d4947]">
+            Isi identitas pelapor, centang absensi kelas, dan catat jurnal kegiatan dalam 1 kali kirim.
+          </p>
+        </div>
+
+        <form onSubmit={handleSubmitCombined} className="space-y-4">
+          {/* BAGIAN 1 - IDENTITAS PELAPOR (PALING ATAS) */}
+          <section
+            ref={reporterSectionRef}
+            className="bg-white rounded-2xl border border-[#bcc9c6]/45 shadow-2xs p-4 sm:p-5 space-y-3.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#00685f]">
+                  Bagian 1
+                </p>
+                <h2 className="text-sm sm:text-base font-black text-[#0b1c30]">
+                  Identitas Pelapor / Penginput
+                </h2>
+              </div>
+
               <button
                 type="button"
-                onClick={() => setReporterMode(reporterMode === 'select' ? 'manual' : 'select')}
-                className="text-[11px] font-extrabold text-[#00685f] hover:underline cursor-pointer"
+                onClick={() => {
+                  setUseCustomTeacher((prev) => !prev);
+                  setTeacherDropdownOpen(false);
+                  setSubmitError(null);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-extrabold border border-[#00685f]/30 bg-[#e6f4f1] text-[#00685f] hover:bg-[#00685f] hover:text-white transition-colors cursor-pointer"
               >
-                {reporterMode === 'select' ? '+ Ketik Nama Manual' : 'Pilih dari Daftar Guru'}
+                {useCustomTeacher ? (
+                  <span>Pilih dari Daftar Guru</span>
+                ) : (
+                  <>
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Ketik Nama Manual</span>
+                  </>
+                )}
               </button>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-[#3d4947] block">
-                Nama Pelapor / Penginput <span className="text-rose-600">*</span>
-              </label>
-              {reporterMode === 'select' && teachers.length > 0 ? (
-                <select
-                  value={inputBy}
-                  onChange={(e) => {
-                    if (e.target.value === '__manual__') {
-                      setReporterMode('manual');
-                      setInputBy('');
-                    } else {
-                      setInputBy(e.target.value);
-                    }
-                  }}
-                  className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
-                >
-                  <option value="">-- Pilih Nama Guru --</option>
-                  {teachers.map((t) => (
-                    <option key={t.id} value={t.name}>
-                      {t.name}
-                    </option>
-                  ))}
-                  <option value="__manual__">+ Ketik Nama Guru Lain...</option>
-                </select>
-              ) : (
-                <input
-                  type="text"
-                  value={inputBy}
-                  onChange={(e) => setInputBy(e.target.value)}
-                  placeholder="Contoh: Ibu Siti / Pak Budi"
-                  className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
-                />
-              )}
             </div>
 
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-[#3d4947] block">
-                Peran Penginput <span className="text-rose-600">*</span>
-              </label>
-              <select
-                value={inputByRole}
-                onChange={(e) => setInputByRole(e.target.value as AttendanceInputRole)}
-                className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
-              >
-                {ATTENDANCE_ROLE_OPTIONS.map((roleOpt) => (
-                  <option key={roleOpt} value={roleOpt}>
-                    {roleOpt}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        </section>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* 1. Nama Pelapor / Penginput (Sumber data sama persis dengan Form Disiplin) */}
+              <div className="space-y-1.5 relative">
+                <label className="text-xs font-bold text-[#3d4947] block">
+                  Nama Pelapor / Penginput <span className="text-rose-600">*</span>
+                </label>
 
-        {/* MODE 1: FORM ABSENSI LANGSUNG PER NAMA SISWA */}
-        {activeMode === 'absensi' && (
-          <div className="space-y-4">
-            {/* Kontrol Tanggal, Kelas & Ringkasan Live */}
-            <section className="bg-white rounded-2xl border border-[#bcc9c6]/45 shadow-2xs p-4 sm:p-5 space-y-3.5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-[#3d4947] flex items-center gap-1.5">
-                    <Calendar className="w-3.5 h-3.5 text-[#00685f]" />
-                    <span>Tanggal Absensi</span>
-                  </label>
-                  <input
-                    type="date"
-                    value={absDate}
-                    onChange={(e) => setAbsDate(e.target.value)}
-                    required
-                    className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-[#3d4947] flex items-center gap-1.5">
-                    <Users className="w-3.5 h-3.5 text-[#00685f]" />
-                    <span>Kelas / Rombel</span>
-                  </label>
-                  <select
-                    value={absClass}
-                    onChange={(e) => {
-                      setAbsClass(e.target.value);
-                      setStudentSearch('');
-                    }}
-                    required
-                    className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
-                  >
-                    {availableClasses.map((cls) => (
-                      <option key={cls} value={cls}>
-                        {cls}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {/* Ringkasan Hitungan Kelas */}
-              <div className="grid grid-cols-5 gap-1.5 text-center">
-                <div className="p-2 rounded-xl bg-emerald-50 border border-emerald-200">
-                  <p className="text-[10px] font-extrabold text-emerald-800">Hadir</p>
-                  <p className="text-sm font-black text-emerald-900 tabular-nums">{liveClassSummary.H}</p>
-                </div>
-                <div className="p-2 rounded-xl bg-amber-50 border border-amber-200">
-                  <p className="text-[10px] font-extrabold text-amber-800">Sakit</p>
-                  <p className="text-sm font-black text-amber-900 tabular-nums">{liveClassSummary.S}</p>
-                </div>
-                <div className="p-2 rounded-xl bg-blue-50 border border-blue-200">
-                  <p className="text-[10px] font-extrabold text-blue-800">Izin</p>
-                  <p className="text-sm font-black text-blue-900 tabular-nums">{liveClassSummary.I}</p>
-                </div>
-                <div className="p-2 rounded-xl bg-rose-50 border border-rose-200">
-                  <p className="text-[10px] font-extrabold text-rose-800">Alpa</p>
-                  <p className="text-sm font-black text-rose-900 tabular-nums">{liveClassSummary.A}</p>
-                </div>
-                <div className="p-2 rounded-xl bg-orange-50 border border-orange-200">
-                  <p className="text-[10px] font-extrabold text-orange-800">Telat</p>
-                  <p className="text-sm font-black text-orange-900 tabular-nums">{liveClassSummary.T}</p>
-                </div>
-              </div>
-
-              {/* Cari Siswa & Tombol Cepat */}
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
-                <div className="relative flex-1">
-                  <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={studentSearch}
-                    onChange={(e) => setStudentSearch(e.target.value)}
-                    placeholder="Cari nama atau NISN siswa..."
-                    className="w-full text-xs sm:text-sm pl-9 pr-3 py-2 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl font-semibold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
-                  />
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleMarkAllPresent}
-                    disabled={allStudentsInClass.length === 0}
-                    className="flex-1 sm:flex-none px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 text-xs font-extrabold cursor-pointer transition-colors disabled:opacity-50"
-                  >
-                    Tandai Hadir Semua
-                  </button>
-                  {dirtyStudentIds.size > 0 && (
+                {!useCustomTeacher ? (
+                  <div className="space-y-2 relative">
                     <button
                       type="button"
-                      onClick={handleResetEdits}
-                      className="px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-[#3d4947] text-xs font-bold flex items-center gap-1 cursor-pointer"
-                      title="Batalkan pilihan yang belum dikirim"
+                      onClick={() => setTeacherDropdownOpen((prev) => !prev)}
+                      className="w-full bg-[#f8faf9] border border-[#bcc9c6]/70 focus:border-[#00685f] hover:border-[#00685f] rounded-xl px-3.5 py-2.5 text-sm font-bold text-[#0b1c30] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors"
                     >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>Reset</span>
+                      <span className={selectedTeacherName ? 'text-[#0b1c30] truncate' : 'text-[#3d4947] truncate'}>
+                        {selectedTeacherName
+                          ? selectedTeacherName
+                          : teachersLoading
+                          ? 'Memuat daftar guru...'
+                          : '-- Pilih Nama Guru --'}
+                      </span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-[#00685f] shrink-0 transition-transform ${
+                          teacherDropdownOpen ? 'rotate-180' : ''
+                        }`}
+                      />
                     </button>
-                  )}
-                </div>
+
+                    {teacherDropdownOpen && (
+                      <div className="border border-[#bcc9c6]/80 rounded-2xl bg-white shadow-xl overflow-hidden z-30">
+                        <div className="p-2.5 border-b border-slate-100 bg-[#f8faf9] flex items-center gap-2">
+                          <Search className="w-4 h-4 text-[#00685f] shrink-0" />
+                          <input
+                            type="text"
+                            autoFocus
+                            value={teacherSearchQuery}
+                            onChange={(e) => setTeacherSearchQuery(e.target.value)}
+                            placeholder="Cari nama guru..."
+                            className="w-full bg-transparent text-xs sm:text-sm font-semibold text-[#0b1c30] focus:outline-none"
+                          />
+                          {teacherSearchQuery && (
+                            <button
+                              type="button"
+                              onClick={() => setTeacherSearchQuery('')}
+                              className="p-0.5 text-gray-400 hover:text-gray-700 cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="max-h-60 overflow-y-auto divide-y divide-slate-100">
+                          {teachersLoading && dropdownTeachers.length === 0 ? (
+                            <div className="p-3 text-xs text-[#3d4947] font-medium">
+                              Memuat daftar guru...
+                            </div>
+                          ) : filteredDropdownTeachers.length > 0 ? (
+                            filteredDropdownTeachers.map((t) => {
+                              const active = selectedTeacherName === t.name;
+                              return (
+                                <button
+                                  key={t.id}
+                                  type="button"
+                                  onClick={() => handleSelectTeacherFromList(t)}
+                                  className={`w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left text-xs sm:text-sm transition-colors cursor-pointer ${
+                                    active
+                                      ? 'bg-[#e6f4f1] text-[#00685f] font-extrabold'
+                                      : 'hover:bg-[#f8faf9] text-[#0b1c30] font-bold'
+                                  }`}
+                                >
+                                  <span className="truncate">
+                                    {t.name}
+                                    {t.role ? (
+                                      <span className="text-[11px] font-medium text-[#3d4947] ml-1.5">
+                                        ({t.role})
+                                      </span>
+                                    ) : null}
+                                  </span>
+                                  {active && <Check className="w-4 h-4 text-[#00685f] shrink-0" />}
+                                </button>
+                              );
+                            })
+                          ) : (
+                            <div className="p-3 text-xs text-[#3d4947] font-medium">
+                              Nama guru "{teacherSearchQuery}" tidak ditemukan di daftar.
+                            </div>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setUseCustomTeacher(true);
+                              setCustomTeacherName(teacherSearchQuery.trim());
+                              setSelectedTeacherName('');
+                              setSelectedTeacherEmail('');
+                              setSelectedTeacherId('');
+                              setTeacherDropdownOpen(false);
+                              setTeacherSearchQuery('');
+                              setSubmitError(null);
+                            }}
+                            className="w-full px-3.5 py-2.5 flex items-center gap-1.5 text-left text-xs font-extrabold text-[#00685f] bg-[#f8faf9] hover:bg-[#e6f4f1] cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Ketik Nama Manual (Belum Terdaftar)...</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {selectedTeacherName && (selectedTeacherEmail || selectedTeacherId) && (
+                      <p className="text-[11px] font-medium text-[#3d4947]">
+                        {selectedTeacherEmail ? `Email: ${selectedTeacherEmail}` : ''}
+                        {selectedTeacherEmail && selectedTeacherId ? ' · ' : ''}
+                        {selectedTeacherId ? `ID: ${selectedTeacherId}` : ''}
+                      </p>
+                    )}
+
+                    {teachersError && (
+                      <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+                        <span className="font-bold">{teachersError}</span>
+                        <button
+                          type="button"
+                          onClick={() => setTeachersRetryKey((k) => k + 1)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-amber-300 font-extrabold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          <span>Coba Lagi</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <input
+                    type="text"
+                    value={customTeacherName}
+                    onChange={(e) => setCustomTeacherName(e.target.value)}
+                    placeholder="Ketik nama lengkap guru pelapor..."
+                    className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/70 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
+                  />
+                )}
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-[#3d4947]">
-                <span>Tap langsung tombol Sakit / Izin / Alpa / Hadir / Telat di samping nama siswa.</span>
-                <span className="tabular-nums">
-                  {studentsLoading ? 'Memuat siswa...' : `${filteredClassStudents.length} dari ${allStudentsInClass.length} siswa`}
-                </span>
+              {/* 2. Peran Penginput */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#3d4947] block">
+                  Peran Penginput <span className="text-rose-600">*</span>
+                </label>
+                <select
+                  value={inputByRole}
+                  onChange={(e) => setInputByRole(e.target.value as AttendanceInputRole)}
+                  className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/70 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
+                >
+                  {ATTENDANCE_ROLE_OPTIONS.map((roleOpt) => (
+                    <option key={roleOpt} value={roleOpt}>
+                      {roleOpt}
+                    </option>
+                  ))}
+                </select>
               </div>
-            </section>
+            </div>
+          </section>
 
-            {lastAbsensiSuccess && (
-              <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-900 flex items-start gap-2 shadow-2xs">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                <span>{lastAbsensiSuccess}</span>
+          {/* BAGIAN 2 - ABSENSI */}
+          <section className="bg-white rounded-2xl border border-[#bcc9c6]/45 shadow-2xs p-4 sm:p-5 space-y-3.5">
+            <div>
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#00685f]">
+                Bagian 2
+              </p>
+              <h2 className="text-sm sm:text-base font-black text-[#0b1c30]">
+                Absensi Kelas / Rombel
+              </h2>
+            </div>
+
+            {/* 3. Tanggal Absensi & 4. Kelas / Rombel */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-[#3d4947] flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-[#00685f]" />
+                    <span>Tanggal Absensi</span>
+                  </span>
+                  <span className="text-[11px] font-extrabold text-[#00685f] tabular-nums">
+                    {formatDateDDMMYYYY(absDate)}
+                  </span>
+                </label>
+                <input
+                  type="date"
+                  value={absDate}
+                  onChange={(e) => setAbsDate(e.target.value)}
+                  required
+                  className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/70 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
+                />
               </div>
-            )}
 
-            {/* DAFTAR SISWA: TIAP NAMA PUNYA TOMBOL SAKIT / IZIN / ALPA / HADIR / TELAT DI SAMPINGNYA */}
-            <section className="bg-white rounded-2xl border border-[#bcc9c6]/45 shadow-2xs overflow-hidden">
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-[#3d4947] flex items-center gap-1.5">
+                  <Users className="w-3.5 h-3.5 text-[#00685f]" />
+                  <span>Kelas / Rombel</span>
+                </label>
+                <select
+                  value={absClass}
+                  onChange={(e) => {
+                    setAbsClass(e.target.value);
+                    setStudentSearch('');
+                  }}
+                  required
+                  className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/70 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
+                >
+                  {availableClasses.map((cls) => (
+                    <option key={cls} value={cls}>
+                      {cls}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* 5. Rekap Kecil */}
+            <div className="grid grid-cols-5 gap-1.5 text-center">
+              <div className="p-2 rounded-xl bg-emerald-50 border border-emerald-200">
+                <p className="text-[10px] font-extrabold text-emerald-800">Hadir</p>
+                <p className="text-sm font-black text-emerald-900 tabular-nums">{liveClassSummary.H}</p>
+              </div>
+              <div className="p-2 rounded-xl bg-amber-50 border border-amber-200">
+                <p className="text-[10px] font-extrabold text-amber-800">Sakit</p>
+                <p className="text-sm font-black text-amber-900 tabular-nums">{liveClassSummary.S}</p>
+              </div>
+              <div className="p-2 rounded-xl bg-blue-50 border border-blue-200">
+                <p className="text-[10px] font-extrabold text-blue-800">Izin</p>
+                <p className="text-sm font-black text-blue-900 tabular-nums">{liveClassSummary.I}</p>
+              </div>
+              <div className="p-2 rounded-xl bg-rose-50 border border-rose-200">
+                <p className="text-[10px] font-extrabold text-rose-800">Alpa</p>
+                <p className="text-sm font-black text-rose-900 tabular-nums">{liveClassSummary.A}</p>
+              </div>
+              <div className="p-2 rounded-xl bg-orange-50 border border-orange-200">
+                <p className="text-[10px] font-extrabold text-orange-800">Telat</p>
+                <p className="text-sm font-black text-orange-900 tabular-nums">{liveClassSummary.T}</p>
+              </div>
+            </div>
+
+            {/* 6. Cari nama atau NISN siswa & 7. Tombol "Tandai Hadir Semua" */}
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={studentSearch}
+                  onChange={(e) => setStudentSearch(e.target.value)}
+                  placeholder="Cari nama atau NISN siswa..."
+                  className="w-full text-xs sm:text-sm pl-9 pr-3 py-2 bg-[#f8faf9] border border-[#bcc9c6]/70 rounded-xl font-semibold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleMarkAllPresent}
+                  disabled={allStudentsInClass.length === 0}
+                  className="flex-1 sm:flex-none px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 text-xs font-extrabold cursor-pointer transition-colors disabled:opacity-50"
+                >
+                  Tandai Hadir Semua
+                </button>
+                {dirtyStudentIds.size > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleResetEdits}
+                    className="px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-[#3d4947] text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    title="Batalkan pilihan yang belum dikirim"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Reset</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-[#3d4947]">
+              <span>Tap langsung Sakit / Izin / Alpa / Hadir / Telat di samping nama siswa.</span>
+              <span className="tabular-nums">
+                {studentsLoading
+                  ? 'Memuat siswa...'
+                  : `${filteredClassStudents.length} dari ${allStudentsInClass.length} siswa`}
+              </span>
+            </div>
+
+            {/* 8. Daftar Siswa per Kelas */}
+            <div className="border border-[#bcc9c6]/45 rounded-2xl overflow-hidden">
               {studentsError && students.length === 0 ? (
                 <div className="p-6 text-center space-y-2">
                   <AlertCircle className="w-8 h-8 text-amber-500 mx-auto" />
@@ -1017,7 +1427,6 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
                     return (
                       <div key={st.id} className={`p-3 sm:px-4 sm:py-3 transition-colors ${rowTint}`}>
                         <div className="flex items-center justify-between gap-2.5 sm:gap-3">
-                          {/* Kiri: Nomor + Nama Siswa + Metadata singkat */}
                           <div className="flex-1 min-w-0">
                             <div className="flex items-baseline gap-1.5">
                               <span className="text-xs font-black text-[#00685f] tabular-nums shrink-0">
@@ -1031,7 +1440,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
                               <p className="truncate">
                                 {st.nis ? `NISN ${st.nis}` : absClass}
                                 {cloudRecord ? ` · Tercatat: ${cloudRecord.status} (${cloudRecord.inputBy})` : ''}
-                                {isDirty ? ' · Belum dikirim' : ''}
+                                {isDirty ? ' · Diedit' : ''}
                               </p>
                               {currentNote && (
                                 <p className="text-[#00685f] font-bold break-words">
@@ -1041,7 +1450,6 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
                             </div>
                           </div>
 
-                          {/* Kanan (Di Samping Nama): Tombol Sakit / Izin / Alpa / Hadir / Telat + Ket */}
                           <div className="w-[174px] sm:w-auto shrink-0 grid grid-cols-3 sm:flex sm:items-center gap-1 sm:gap-1.5">
                             {(['Sakit', 'Izin', 'Alpa', 'Hadir', 'Terlambat'] as AttendanceStatusLabel[]).map((lbl) => {
                               const stMeta = STATUS_STYLE_MAP[lbl];
@@ -1079,7 +1487,6 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
                           </div>
                         </div>
 
-                        {/* Bar Keterangan Inline Saat Tombol Ket Dibuka */}
                         {isNoteOpen && (
                           <div className="mt-2.5 pt-2.5 border-t border-gray-200/70 space-y-2">
                             <div className="flex flex-wrap gap-1.5">
@@ -1099,7 +1506,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
                                 type="text"
                                 value={currentNote}
                                 onChange={(e) => handleChangeStudentNote(st, e.target.value)}
-                                placeholder={`Catatan untuk ${st.name} (misal: Surat dokter / Izin acara keluarga)...`}
+                                placeholder={`Keterangan untuk ${st.name}...`}
                                 className="flex-1 text-xs bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl py-2 px-3 font-medium text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
                               />
                               <button
@@ -1117,79 +1524,41 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
                   })}
                 </div>
               )}
-            </section>
+            </div>
+          </section>
 
-            {/* Rekap Real-time Absensi Kelas Hari Dipilih */}
-            <section className="bg-white rounded-2xl border border-[#bcc9c6]/45 shadow-2xs p-4 sm:p-5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-black text-[#0b1c30]">
-                    Terkirim ke Guru BK — {absClass} ({absDate})
-                  </h3>
-                  <p className="text-[11px] font-semibold text-[#3d4947]">
-                    {todayClassAttendances.length} catatan tersimpan di cloud untuk kelas &amp; tanggal ini.
-                  </p>
-                </div>
-              </div>
+          {/* BAGIAN 3 - JURNAL KEGIATAN (DI BAWAH ABSENSI, DALAM FORM YANG SAMA) */}
+          <section className="bg-white rounded-2xl border border-[#bcc9c6]/45 shadow-2xs p-4 sm:p-5 space-y-3.5">
+            <div>
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#00685f]">
+                Bagian 3
+              </p>
+              <h2 className="text-sm sm:text-base font-black text-[#0b1c30] flex items-center gap-2">
+                <BookOpen className="w-4 h-4 text-[#00685f]" />
+                <span>Jurnal Kegiatan</span>
+              </h2>
+              <p className="text-xs text-[#3d4947] mt-0.5">
+                Catat kegiatan kelas atau piket hari ini untuk dikirim bersamaan dengan absensi.
+              </p>
+            </div>
 
-              {todayClassAttendances.length === 0 ? (
-                <p className="text-xs text-[#3d4947] bg-[#f8faf9] border border-dashed border-[#bcc9c6]/60 rounded-xl p-4 text-center font-medium">
-                  Belum ada kiriman absensi untuk {absClass} pada {absDate}.
-                </p>
-              ) : (
-                <div className="divide-y divide-gray-100 border border-gray-100 rounded-xl overflow-hidden">
-                  {todayClassAttendances.map((item) => {
-                    const stStyle = STATUS_STYLE_MAP[item.status] || STATUS_STYLE_MAP.Hadir;
-                    return (
-                      <div key={item.id} className="p-3 bg-white flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="text-xs sm:text-sm font-extrabold text-[#0b1c30] break-words">
-                            {item.studentName}
-                          </p>
-                          {item.note && (
-                            <p className="text-xs text-[#3d4947] mt-0.5 break-words">
-                              Ket: {item.note}
-                            </p>
-                          )}
-                          <p className="text-[10px] font-semibold text-gray-500 mt-1">
-                            Diinput oleh: <strong className="text-[#0b1c30]">{item.inputBy}</strong> ({item.inputByRole})
-                          </p>
-                        </div>
-                        <span
-                          className={`px-2.5 py-1 rounded-lg border text-[11px] font-black shrink-0 ${stStyle.badge}`}
-                        >
-                          {item.status}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-          </div>
-        )}
+            {/* 9. Judul Kegiatan */}
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-[#3d4947] flex items-center gap-1.5">
+                <FileText className="w-3.5 h-3.5 text-[#00685f]" />
+                <span>Judul Kegiatan</span>
+              </label>
+              <input
+                type="text"
+                value={jTitle}
+                onChange={(e) => setJTitle(e.target.value)}
+                placeholder="Contoh: Piket Pagi / KBM / Upacara / Ekstrakurikuler"
+                className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/70 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
+              />
+            </div>
 
-        {/* MODE 2: FORM JURNAL KEGIATAN */}
-        {activeMode === 'jurnal' && (
-          <form
-            onSubmit={handleSubmitJournal}
-            className="bg-white rounded-2xl border border-[#bcc9c6]/45 shadow-2xs p-4 sm:p-5 space-y-4"
-          >
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-[#3d4947] flex items-center gap-1.5">
-                  <Calendar className="w-3.5 h-3.5 text-[#00685f]" />
-                  <span>Tanggal</span>
-                </label>
-                <input
-                  type="date"
-                  value={jDate}
-                  onChange={(e) => setJDate(e.target.value)}
-                  required
-                  className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
-                />
-              </div>
-
+            {/* 10. Jam Mulai - Jam Selesai */}
+            <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label className="text-xs font-bold text-[#3d4947] flex items-center gap-1.5">
                   <Clock className="w-3.5 h-3.5 text-[#00685f]" />
@@ -1199,7 +1568,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
                   type="time"
                   value={jStartTime}
                   onChange={(e) => setJStartTime(e.target.value)}
-                  className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
+                  className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/70 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
                 />
               </div>
 
@@ -1212,179 +1581,163 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
                   type="time"
                   value={jEndTime}
                   onChange={(e) => setJEndTime(e.target.value)}
-                  className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
+                  className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/70 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-[#3d4947] block">
-                  Jenis Kegiatan <span className="text-rose-600">*</span>
+            {/* 11. Isi Jurnal / Kegiatan yang dilakukan */}
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-bold text-[#3d4947]">
+                  Isi Jurnal / Kegiatan yang Dilakukan
                 </label>
-                <select
-                  value={jActivityType}
-                  onChange={(e) => setJActivityType(e.target.value as BKJournalEntry['activityType'])}
-                  className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
+                <button
+                  type="button"
+                  onClick={handleInsertAbsentToJournal}
+                  className="text-[11px] font-extrabold text-[#00685f] bg-[#e6f4f1] hover:bg-[#d2ece6] px-2.5 py-1 rounded-lg cursor-pointer transition-colors"
                 >
-                  {JOURNAL_ACTIVITY_TYPES.map((typeOpt) => (
-                    <option key={typeOpt} value={typeOpt}>
-                      {typeOpt}
-                    </option>
-                  ))}
-                </select>
+                  + Sisipkan Siswa Tidak Hadir
+                </button>
               </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-[#3d4947] block">
-                  Kelas / Sasaran Kegiatan <span className="text-rose-600">*</span>
-                </label>
-                <select
-                  value={availableClasses.includes(jTarget) ? jTarget : '__custom__'}
-                  onChange={(e) => {
-                    if (e.target.value !== '__custom__') {
-                      setJTarget(e.target.value);
-                    }
-                  }}
-                  className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
-                >
-                  {availableClasses.map((cls) => (
-                    <option key={cls} value={cls}>
-                      {cls}
-                    </option>
-                  ))}
-                  <option value="__custom__">Sasaran Lain / Gabungan Kelas</option>
-                </select>
-                {!availableClasses.includes(jTarget) && (
-                  <input
-                    type="text"
-                    value={jTarget}
-                    onChange={(e) => setJTarget(e.target.value)}
-                    placeholder="Contoh: Seluruh Siswa Kelas 8 / Piket Gerbang Pagi"
-                    className="mt-1.5 w-full text-xs bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl py-2 px-3 font-semibold text-[#0b1c30]"
-                  />
-                )}
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-[#3d4947] flex items-center gap-1.5">
-                <FileText className="w-3.5 h-3.5 text-[#00685f]" />
-                <span>Judul / Topik Kegiatan</span> <span className="text-rose-600">*</span>
-              </label>
-              <input
-                type="text"
-                value={jTitle}
-                onChange={(e) => setJTitle(e.target.value)}
-                required
-                placeholder="Contoh: Pembelajaran Jam 1-2 Matematika / Piket Gerbang Pagi"
-                className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-[#3d4947] block">
-                Uraian Singkat Kegiatan / Catatan Kelas <span className="text-rose-600">*</span>
-              </label>
               <textarea
                 rows={3}
                 value={jDescription}
                 onChange={(e) => setJDescription(e.target.value)}
-                required
-                placeholder="Tuliskan ringkasan kegiatan, kondisi ketertiban kelas, atau hal yang perlu diperhatikan Guru BK..."
-                className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl py-2.5 px-3 font-medium text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
+                placeholder="Tuliskan kegiatan yang dilakukan, kondisi kelas, atau catatan penting untuk Guru BK..."
+                className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/70 rounded-xl py-2.5 px-3 font-medium text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
               />
             </div>
 
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="text-xs font-bold text-[#3d4947]">
-                  Siswa Tidak Hadir / Terlambat (Opsional)
-                </label>
-                <button
-                  type="button"
-                  onClick={handleAutoFillAbsentForJournal}
-                  className="text-[11px] font-extrabold text-[#00685f] bg-[#e6f4f1] hover:bg-[#d2ece6] px-2.5 py-1 rounded-lg cursor-pointer transition-colors"
-                >
-                  Muat dari Absensi {jTarget || 'Hari Ini'}
-                </button>
-              </div>
-              <input
-                type="text"
-                value={jAbsentStudents}
-                onChange={(e) => setJAbsentStudents(e.target.value)}
-                placeholder="Kosongkan jika semua siswa hadir..."
-                className="w-full text-xs bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl py-2.5 px-3 font-medium text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
-              />
-            </div>
+            {/* 12. Foto Kegiatan (opsional) */}
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-[#3d4947] flex items-center gap-1.5">
+                <Camera className="w-3.5 h-3.5 text-[#00685f]" />
+                <span>Foto Kegiatan (Opsional)</span>
+              </label>
 
-            {lastJournalSuccess && (
-              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-900 flex items-start gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                <span>{lastJournalSuccess}</span>
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={isSubmittingJournal}
-              className="w-full py-3 px-4 bg-[#00685f] hover:bg-[#005049] disabled:opacity-50 text-white font-black text-sm rounded-xl shadow-xs flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.99]"
-            >
-              <Send className="w-4 h-4" />
-              <span>{isSubmittingJournal ? 'Mengirim Jurnal...' : 'Kirim Jurnal Kegiatan'}</span>
-            </button>
-          </form>
-        )}
-      </div>
-
-      {/* Sticky Submit Bar Khusus Mode Absensi */}
-      {activeMode === 'absensi' && allStudentsInClass.length > 0 && (
-        <div className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#bcc9c6]/50 shadow-xl px-3 py-2.5 sm:px-6">
-          <div className="max-w-3xl mx-auto flex items-center gap-2">
-            {dirtyStudentsList.length > 0 ? (
-              <>
-                <button
-                  type="button"
-                  disabled={isSubmittingAbsensi}
-                  onClick={() => void submitStudentsToCloud(dirtyStudentsList)}
-                  className="flex-1 py-3 px-4 bg-[#00685f] hover:bg-[#005049] disabled:opacity-50 text-white font-black text-xs sm:text-sm rounded-xl shadow-xs flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.99]"
-                >
-                  <Send className="w-4 h-4 shrink-0" />
-                  <span>
-                    {isSubmittingAbsensi
-                      ? 'Mengirim...'
-                      : `Kirim Perubahan (${dirtyStudentsList.length} Siswa)`}
-                  </span>
-                </button>
-                {dirtyStudentsList.length < allStudentsInClass.length && (
+              {photoDataUrl ? (
+                <div className="p-3 rounded-xl bg-[#f8faf9] border border-[#bcc9c6]/60 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img
+                      src={photoDataUrl}
+                      alt={photoName || 'Foto kegiatan'}
+                      className="w-14 h-14 object-cover rounded-lg border border-gray-200 shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[#0b1c30] truncate">
+                        {photoName || 'foto-kegiatan.jpg'}
+                      </p>
+                      <p className="text-[11px] text-[#3d4947]">Foto siap dikirim bersama jurnal</p>
+                    </div>
+                  </div>
                   <button
                     type="button"
-                    disabled={isSubmittingAbsensi}
-                    onClick={() => void submitStudentsToCloud(allStudentsInClass)}
-                    className="py-3 px-3 sm:px-4 bg-[#e6f4f1] hover:bg-[#d2ece6] disabled:opacity-50 text-[#005049] border border-[#00685f]/25 font-black text-xs sm:text-sm rounded-xl cursor-pointer transition-all shrink-0"
+                    onClick={() => {
+                      setPhotoDataUrl('');
+                      setPhotoName('');
+                    }}
+                    className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 cursor-pointer shrink-0"
+                    title="Hapus foto"
                   >
-                    Semua ({allStudentsInClass.length})
+                    <Trash2 className="w-4 h-4" />
                   </button>
-                )}
-              </>
+                </div>
+              ) : (
+                <label className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-dashed border-[#00685f]/40 bg-[#f8faf9] hover:bg-[#e6f4f1] text-xs font-bold text-[#00685f] cursor-pointer transition-colors">
+                  <Camera className="w-4 h-4 shrink-0" />
+                  <span>{photoCompressing ? 'Memproses foto...' : 'Pilih / Ambil Foto Kegiatan'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handlePhotoSelect}
+                    disabled={photoCompressing}
+                    className="hidden"
+                  />
+                </label>
+              )}
+            </div>
+          </section>
+
+          {submitError && (
+            <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-900 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <span>{submitError}</span>
+            </div>
+          )}
+
+          {lastCombinedSuccess && (
+            <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-900 flex items-start gap-2 shadow-2xs">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+              <span>{lastCombinedSuccess}</span>
+            </div>
+          )}
+
+          {/* Rekap Real-time Tersimpan di Cloud */}
+          <section className="bg-white rounded-2xl border border-[#bcc9c6]/45 shadow-2xs p-4 sm:p-5 space-y-3">
+            <div>
+              <h3 className="text-sm font-black text-[#0b1c30]">
+                Tercatat di Cloud Guru BK — {absClass} ({formatDateDDMMYYYY(absDate)})
+              </h3>
+              <p className="text-[11px] font-semibold text-[#3d4947]">
+                {todayClassAttendances.length} siswa tercatat di koleksi absensi untuk tanggal &amp; kelas ini.
+              </p>
+            </div>
+
+            {todayClassAttendances.length === 0 ? (
+              <p className="text-xs text-[#3d4947] bg-[#f8faf9] border border-dashed border-[#bcc9c6]/60 rounded-xl p-4 text-center font-medium">
+                Belum ada kiriman absensi untuk {absClass} pada {formatDateDDMMYYYY(absDate)}.
+              </p>
             ) : (
+              <div className="divide-y divide-gray-100 border border-gray-100 rounded-xl overflow-hidden">
+                {todayClassAttendances.map((item) => {
+                  const stStyle = STATUS_STYLE_MAP[item.status] || STATUS_STYLE_MAP.Hadir;
+                  return (
+                    <div key={item.id} className="p-3 bg-white flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xs sm:text-sm font-extrabold text-[#0b1c30] break-words">
+                          {item.studentName}
+                        </p>
+                        {item.note && (
+                          <p className="text-xs text-[#3d4947] mt-0.5 break-words">
+                            Ket: {item.note}
+                          </p>
+                        )}
+                        <p className="text-[10px] font-semibold text-gray-500 mt-1">
+                          Diinput oleh: <strong className="text-[#0b1c30]">{item.inputByName || item.inputBy}</strong> ({item.inputByRole})
+                        </p>
+                      </div>
+                      <span
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-black shrink-0 ${stStyle.badge}`}
+                      >
+                        {item.status}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* BAGIAN 4 - HANYA 1 TOMBOL KIRIM DI BAWAH */}
+          <div className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#bcc9c6]/50 shadow-xl px-3 py-2.5 sm:px-6">
+            <div className="max-w-3xl mx-auto">
               <button
-                type="button"
-                disabled={isSubmittingAbsensi}
-                onClick={() => void submitStudentsToCloud(allStudentsInClass)}
-                className="w-full py-3 px-4 bg-[#00685f] hover:bg-[#005049] disabled:opacity-50 text-white font-black text-xs sm:text-sm rounded-xl shadow-xs flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.99]"
+                type="submit"
+                disabled={isSubmitting || allStudentsInClass.length === 0}
+                className="w-full py-3.5 px-4 bg-[#00685f] hover:bg-[#005049] disabled:opacity-50 text-white font-black text-xs sm:text-sm rounded-xl shadow-xs flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.99]"
               >
                 <Send className="w-4 h-4 shrink-0" />
                 <span>
-                  {isSubmittingAbsensi
-                    ? 'Mengirim Absensi...'
-                    : `Kirim Absensi 1 Kelas (${allStudentsInClass.length} Siswa)`}
+                  {isSubmitting
+                    ? 'Mengirim Absensi + Jurnal...'
+                    : `Kirim Absensi + Jurnal (${allStudentsInClass.length} Siswa)`}
                 </span>
               </button>
-            )}
+            </div>
           </div>
-        </div>
-      )}
+        </form>
+      </div>
     </div>
   );
 }
