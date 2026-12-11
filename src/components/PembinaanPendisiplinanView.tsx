@@ -8,7 +8,8 @@ import {
   KontrakPerilakuRecord,
   JurnalPembinaanDisiplinRecord,
   KomitmenRtlRecord,
-  AttendanceDoc
+  AttendanceDoc,
+  ActiveRoleMode
 } from '../types';
 import {
   Gavel,
@@ -59,12 +60,25 @@ import { getValidatedSchoolIdentity, buildSchoolStamp } from '../utils/schoolCon
 import { showToast } from '../utils/toast';
 import { isValidDeleteId, safeFilterSingleDelete } from '../utils/safeDelete';
 import { subscribeSchoolAttendances, mergeAttendancesToClassRecords } from '../utils/attendanceSync';
+import {
+  filterAttendanceHistory,
+  getAssignedRombelList,
+  isClassAllowed,
+  shouldFilterByAssignedClasses,
+} from '../utils/accessControl';
+import { compareClassNames } from '../utils/classNormalizer';
 import PageHeaderBanner from './PageHeaderBanner';
+import RombelScopeToggle from './RombelScopeToggle';
 
 interface PembinaanPendisiplinanViewProps {
   students: Student[];
   violations?: ViolationRecord[];
   activeCounselor: Counselor;
+  activeRole?: ActiveRoleMode;
+  showAllSchoolStudents?: boolean;
+  onToggleShowAllSchoolStudents?: (showAll: boolean) => void;
+  totalSchoolStudentsCount?: number;
+  assignedOnlyStudentsCount?: number;
   onNavigateToTab?: (tab: string, query?: string) => void;
 }
 
@@ -72,6 +86,11 @@ export default function PembinaanPendisiplinanView({
   students,
   violations = [],
   activeCounselor,
+  activeRole,
+  showAllSchoolStudents = false,
+  onToggleShowAllSchoolStudents,
+  totalSchoolStudentsCount,
+  assignedOnlyStudentsCount,
   onNavigateToTab
 }: PembinaanPendisiplinanViewProps) {
   // 4 Core Tabs (Pemanggilan Ortu removed as it is already present in Layanan BK)
@@ -104,27 +123,58 @@ export default function PembinaanPendisiplinanView({
     );
   };
 
+  const assignedRombels = useMemo(() => getAssignedRombelList(activeCounselor), [activeCounselor]);
+  const isAmpuFilterActive = shouldFilterByAssignedClasses(
+    activeCounselor,
+    activeRole,
+    showAllSchoolStudents
+  );
+
+  const filterAmpuDocs = <T extends { studentClass?: string }>(arr: T[]): T[] => {
+    if (!isAmpuFilterActive || assignedRombels.length === 0) return arr;
+    return arr.filter((item) => !item.studentClass || isClassAllowed(item.studentClass, assignedRombels));
+  };
+
   // Persistence list state fed from Firestore live cache
-  const [perjanjianList, setPerjanjianList] = useState<SuratPerjanjianRecord[]>(() =>
+  const [rawPerjanjianList, setPerjanjianList] = useState<SuratPerjanjianRecord[]>(() =>
     filterActiveDocs(getCloudCollectionData<SuratPerjanjianRecord>('bk_surat_perjanjian_list', currentSchoolId))
   );
-  const [kontrakList, setKontrakList] = useState<KontrakPerilakuRecord[]>(() =>
+  const [rawKontrakList, setKontrakList] = useState<KontrakPerilakuRecord[]>(() =>
     filterActiveDocs(getCloudCollectionData<KontrakPerilakuRecord>('bk_kontrak_perilaku_list', currentSchoolId))
   );
-  const [jurnalList, setJurnalList] = useState<JurnalPembinaanDisiplinRecord[]>(() =>
+  const [rawJurnalList, setJurnalList] = useState<JurnalPembinaanDisiplinRecord[]>(() =>
     filterActiveDocs(getCloudCollectionData<JurnalPembinaanDisiplinRecord>('bk_jurnal_pembinaan_disiplin_list', currentSchoolId))
   );
-  const [komitmenList, setKomitmenList] = useState<KomitmenRtlRecord[]>(() =>
+  const [rawKomitmenList, setKomitmenList] = useState<KomitmenRtlRecord[]>(() =>
     filterActiveDocs(getCloudCollectionData<KomitmenRtlRecord>('bk_komitmen_rtl_list', currentSchoolId))
   );
+  const perjanjianList = useMemo(
+    () => filterAmpuDocs(rawPerjanjianList),
+    [rawPerjanjianList, isAmpuFilterActive, assignedRombels]
+  );
+  const kontrakList = useMemo(
+    () => filterAmpuDocs(rawKontrakList),
+    [rawKontrakList, isAmpuFilterActive, assignedRombels]
+  );
+  const jurnalList = useMemo(
+    () => filterAmpuDocs(rawJurnalList),
+    [rawJurnalList, isAmpuFilterActive, assignedRombels]
+  );
+  const komitmenList = useMemo(
+    () => filterAmpuDocs(rawKomitmenList),
+    [rawKomitmenList, isAmpuFilterActive, assignedRombels]
+  );
+
   const [legacyAttRecords, setLegacyAttRecords] = useState<ClassAttendanceRecord[]>(() =>
     getCloudCollectionData<ClassAttendanceRecord>('bk_attendance_history', currentSchoolId)
   );
   const [cloudAttendances, setCloudAttendances] = useState<AttendanceDoc[]>([]);
-  const attRecords = useMemo(
-    () => mergeAttendancesToClassRecords(cloudAttendances, legacyAttRecords, students),
-    [cloudAttendances, legacyAttRecords, students]
-  );
+  const attRecords = useMemo(() => {
+    const merged = mergeAttendancesToClassRecords(cloudAttendances, legacyAttRecords, students);
+    return filterAttendanceHistory(merged, activeCounselor, activeRole, {
+      showAllSchoolStudents,
+    });
+  }, [cloudAttendances, legacyAttRecords, students, activeCounselor, activeRole, showAllSchoolStudents]);
   const [parentSummonsCache, setParentSummonsCache] = useState<any[]>(() =>
     getCloudCollectionData<any>('bk_parent_summons', currentSchoolId)
   );
@@ -242,7 +292,7 @@ export default function PembinaanPendisiplinanView({
     students.forEach((s) => {
       if (s.class) set.add(s.class);
     });
-    return ['ALL', ...Array.from(set).sort()];
+    return ['ALL', ...Array.from(set).sort(compareClassNames)];
   }, [students]);
 
   // Filter & Search states for Student Selector
@@ -250,6 +300,12 @@ export default function PembinaanPendisiplinanView({
   const [studentCategoryFilter, setStudentCategoryFilter] = useState<'all' | 'recommended' | 'alpa' | 'restitusi'>('all');
   const [selectedClassFilter, setSelectedClassFilter] = useState<string>('ALL');
   const [isDropdownOpen, setIsDropdownOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (selectedClassFilter !== 'ALL' && !classOptions.includes(selectedClassFilter)) {
+      setSelectedClassFilter('ALL');
+    }
+  }, [classOptions, selectedClassFilter]);
 
   // FIX: Allow searching ALL students across the entire school!
   const filteredStudentOptions = useMemo(() => {
@@ -1089,6 +1145,16 @@ export default function PembinaanPendisiplinanView({
           </button>
         }
       />
+
+      {activeRole === 'guru_bk' && assignedRombels.length > 0 && onToggleShowAllSchoolStudents && (
+        <RombelScopeToggle
+          showAllSchoolStudents={Boolean(showAllSchoolStudents)}
+          onToggle={onToggleShowAllSchoolStudents}
+          assignedRombels={assignedRombels}
+          assignedCount={assignedOnlyStudentsCount ?? students.length}
+          totalSchoolCount={totalSchoolStudentsCount ?? students.length}
+        />
+      )}
 
       {/* 2. Primary Tab Switcher (Segmented pill container following user rules) */}
       <div className="bg-gray-100 p-1.5 rounded-2xl border border-gray-200/80 shadow-2xs">

@@ -54,16 +54,32 @@ import {
   MessageCircle
 } from 'lucide-react';
 import { compareClassNames, compareStudentNamesAZ } from '../utils/classNormalizer';
+import {
+  filterAttendanceHistory,
+  getAssignedRombelList,
+  shouldFilterByAssignedClasses,
+} from '../utils/accessControl';
+import RombelScopeToggle from './RombelScopeToggle';
 
 interface AbsensiViewProps {
   students: Student[];
   activeCounselor: {
+    id?: string;
+    uid?: string;
+    counselorId?: string;
     name: string;
     role?: string;
     schoolId?: string | null;
     allowedClasses?: string[] | string;
+    assignedClassIds?: string[];
+    assignedRombel?: string[];
+    isSuperAdmin?: boolean;
   };
   activeRole?: ActiveRoleMode;
+  showAllSchoolStudents?: boolean;
+  onToggleShowAllSchoolStudents?: (showAll: boolean) => void;
+  totalSchoolStudentsCount?: number;
+  assignedOnlyStudentsCount?: number;
   initialClass?: string;
   onAddActivityLog: (title: string, description: string, studentName: string, studentClass: string, type: 'attendance') => void;
   onAttendanceChanged?: () => void;
@@ -139,6 +155,10 @@ export default function AbsensiView({
   students,
   activeCounselor,
   activeRole,
+  showAllSchoolStudents = false,
+  onToggleShowAllSchoolStudents,
+  totalSchoolStudentsCount,
+  assignedOnlyStudentsCount,
   initialClass,
   onAddActivityLog,
   onAttendanceChanged,
@@ -215,6 +235,15 @@ export default function AbsensiView({
       setActiveTab('input');
     }
   }, [initialClass]);
+
+  const assignedRombels = useMemo(() => getAssignedRombelList(activeCounselor as any), [activeCounselor]);
+  const isAmpuFilterActive = shouldFilterByAssignedClasses(activeCounselor as any, activeRole, showAllSchoolStudents);
+
+  useEffect(() => {
+    if (availableClasses.length > 0 && !availableClasses.includes(selectedClass)) {
+      setSelectedClass(availableClasses[0]);
+    }
+  }, [availableClasses, selectedClass]);
   const [selectedDate, setSelectedDate] = useState<string>(() => {
     const today = new Date();
     const tzOffset = today.getTimezoneOffset() * 60000;
@@ -266,10 +295,12 @@ export default function AbsensiView({
     getCloudCollectionData<ClassAttendanceRecord>('bk_attendance_history', resolvedSchoolId)
   );
 
-  const history = useMemo(
-    () => mergeAttendancesToClassRecords(cloudAttendances, legacyHistory, students),
-    [cloudAttendances, legacyHistory, students]
-  );
+  const history = useMemo(() => {
+    const merged = mergeAttendancesToClassRecords(cloudAttendances, legacyHistory, students);
+    return filterAttendanceHistory(merged, activeCounselor as any, activeRole, {
+      showAllSchoolStudents,
+    });
+  }, [cloudAttendances, legacyHistory, students, activeCounselor, activeRole, showAllSchoolStudents]);
 
   const [isCloudSyncing, setIsCloudSyncing] = useState<boolean>(false);
 
@@ -379,6 +410,13 @@ export default function AbsensiView({
   useEffect(() => {
     setRecapClass(selectedClass);
   }, [selectedClass]);
+
+  // Keep matrixClass inside availableClasses when filter changes
+  useEffect(() => {
+    if (availableClasses.length > 0 && !availableClasses.includes(matrixClass)) {
+      setMatrixClass(availableClasses[0]);
+    }
+  }, [availableClasses, matrixClass]);
 
   // Save history directly to Firestore Realtime (optimistic React state + cloud write)
   const saveHistoryToStorage = async (updatedHistory: ClassAttendanceRecord[], singleRecord?: ClassAttendanceRecord) => {
@@ -993,6 +1031,17 @@ export default function AbsensiView({
             </div>
           </div>
         </div>
+
+        {activeRole === 'guru_bk' && assignedRombels.length > 0 && onToggleShowAllSchoolStudents && (
+          <RombelScopeToggle
+            showAllSchoolStudents={Boolean(showAllSchoolStudents)}
+            onToggle={onToggleShowAllSchoolStudents}
+            assignedRombels={assignedRombels}
+            assignedCount={assignedOnlyStudentsCount ?? students.length}
+            totalSchoolCount={totalSchoolStudentsCount ?? students.length}
+            compact
+          />
+        )}
       </div>
 
       {/* TAB 1: INPUT ABSENSI HARIAN */}

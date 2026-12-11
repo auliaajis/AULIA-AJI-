@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Student, ViolationRecord, Counselor, BKServiceType, BKComponentType, RestitutionStatusType } from '../types';
+import { Student, ViolationRecord, Counselor, BKServiceType, BKComponentType, RestitutionStatusType, ActiveRoleMode } from '../types';
+import { getAssignedRombelList, shouldFilterByAssignedClasses } from '../utils/accessControl';
+import RombelScopeToggle from './RombelScopeToggle';
 import {
   ChevronRight,
   Gavel,
@@ -229,6 +231,11 @@ interface CatatPelanggaranFormProps {
   students: Student[];
   violations: ViolationRecord[];
   activeCounselor: Counselor;
+  activeRole?: ActiveRoleMode;
+  showAllSchoolStudents?: boolean;
+  onToggleShowAllSchoolStudents?: (showAll: boolean) => void;
+  totalSchoolStudentsCount?: number;
+  assignedOnlyStudentsCount?: number;
   preSelectedStudentId?: string;
   initialTab?: 'input' | 'arsip';
   initialArchiveSearch?: string;
@@ -265,6 +272,11 @@ export default function CatatPelanggaranForm({
   students,
   violations,
   activeCounselor,
+  activeRole,
+  showAllSchoolStudents = false,
+  onToggleShowAllSchoolStudents,
+  totalSchoolStudentsCount,
+  assignedOnlyStudentsCount,
   initialArchiveSearch,
   initialOpenViolationId,
   onClearInitialOpenViolation,
@@ -277,6 +289,12 @@ export default function CatatPelanggaranForm({
   onCreateFollowUpCounseling,
   onCancel,
 }: CatatPelanggaranFormProps) {
+  const assignedRombels = useMemo(() => getAssignedRombelList(activeCounselor), [activeCounselor]);
+  const isAmpuFilterActive = shouldFilterByAssignedClasses(
+    activeCounselor,
+    activeRole,
+    showAllSchoolStudents
+  );
   // Archive search & multi-filter states (Form Catat Pelanggaran Guru BK dihapus; BK hanya Pembinaan & Arsip)
   const [archiveSearch, setArchiveSearch] = useState(initialArchiveSearch || '');
   const [archiveOriginTab, setArchiveOriginTab] = useState<'rujukan' | 'lama'>('rujukan');
@@ -398,7 +416,7 @@ export default function CatatPelanggaranForm({
   }, [students]);
 
   const classFilterChips = useMemo(() => {
-    const base = ['7A', '7B', '7C', '8A', '8B', '8C', '9A', '9B', '9C'];
+    const base = isAmpuFilterActive ? assignedRombels : ['7A', '7B', '7C', '8A', '8B', '8C', '9A', '9B', '9C'];
     const set = new Set<string>(base);
     (students || []).forEach((s) => {
       const c = normalizeShortClassName(s.class);
@@ -409,7 +427,7 @@ export default function CatatPelanggaranForm({
       if (c) set.add(c);
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'id', { numeric: true }));
-  }, [students, violations]);
+  }, [students, violations, isAmpuFilterActive, assignedRombels]);
 
   const pelaporOptions = useMemo(() => {
     const map = new Map<string, string>();
@@ -738,6 +756,16 @@ export default function CatatPelanggaranForm({
           </p>
         </div>
       </div>
+
+      {activeRole === 'guru_bk' && assignedRombels.length > 0 && onToggleShowAllSchoolStudents && (
+        <RombelScopeToggle
+          showAllSchoolStudents={Boolean(showAllSchoolStudents)}
+          onToggle={onToggleShowAllSchoolStudents}
+          assignedRombels={assignedRombels}
+          assignedCount={assignedOnlyStudentsCount ?? students.length}
+          totalSchoolCount={totalSchoolStudentsCount ?? students.length}
+        />
+      )}
 
       {/* 2 Tabs Utama di Arsip: Rujukan Baru dari Catatan Kedisiplinan | Riwayat Lama */}
       <div className="flex flex-wrap border-b border-gray-200 gap-2">

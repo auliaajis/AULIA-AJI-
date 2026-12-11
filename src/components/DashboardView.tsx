@@ -20,13 +20,25 @@ import {
   getViolationSortMs,
   isRujukanBaruPiket,
 } from '../utils/rujukanHelper';
-import { Check, ChevronRight, Copy, UserCheck, Users, X } from 'lucide-react';
-import { isAdministrator } from '../utils/accessControl';
+import { AlertTriangle, Check, ChevronRight, Copy, UserCheck, Users, X } from 'lucide-react';
+import {
+  isAdministrator,
+  getAssignedRombelList,
+  isGuruBkMissingAssignedRombel,
+  shouldFilterByAssignedClasses,
+  isClassAllowed,
+} from '../utils/accessControl';
 import { deriveSchoolCode, getSchoolConfig } from '../utils/schoolConfig';
 import { showToast } from '../utils/toast';
+import RombelScopeToggle from './RombelScopeToggle';
 
 interface DashboardViewProps {
   students: Student[];
+  totalSchoolStudentsCount?: number;
+  assignedOnlyStudentsCount?: number;
+  showAllSchoolStudents?: boolean;
+  onToggleShowAllSchoolStudents?: (showAll: boolean) => void;
+  onOpenRombelAmpuSetting?: () => void;
   violations: ViolationRecord[];
   services: CounselingService[];
   logs: ActivityLog[];
@@ -78,6 +90,11 @@ const toLocalYmd = (d: Date): string => {
 
 export default function DashboardView({
   students = [],
+  totalSchoolStudentsCount,
+  assignedOnlyStudentsCount,
+  showAllSchoolStudents = false,
+  onToggleShowAllSchoolStudents,
+  onOpenRombelAmpuSetting,
   violations = [],
   services = [],
   activeCounselor,
@@ -98,6 +115,15 @@ export default function DashboardView({
   }, []);
 
   const isAdmin = useMemo(() => isAdministrator(activeCounselor, activeRole), [activeCounselor, activeRole]);
+  const assignedRombels = useMemo(() => getAssignedRombelList(activeCounselor), [activeCounselor]);
+  const isMissingRombelBanner = useMemo(
+    () => isGuruBkMissingAssignedRombel(activeCounselor, activeRole),
+    [activeCounselor, activeRole]
+  );
+  const isAmpuFilteredNow = useMemo(
+    () => shouldFilterByAssignedClasses(activeCounselor, activeRole, showAllSchoolStudents),
+    [activeCounselor, activeRole, showAllSchoolStudents]
+  );
   const schoolCode = useMemo(() => {
     const cfg = getSchoolConfig(activeCounselor?.schoolId);
     return deriveSchoolCode(
@@ -183,10 +209,24 @@ export default function DashboardView({
     [services]
   );
 
-  const activeJournals = useMemo(
-    () => (dailyJournals || []).filter((j) => j && j.isDeleted !== true),
-    [dailyJournals]
-  );
+  const activeJournals = useMemo(() => {
+    const base = (dailyJournals || []).filter((j) => j && j.isDeleted !== true);
+    if (!isAmpuFilteredNow || assignedRombels.length === 0) return base;
+    return base.filter((j) => {
+      const target = String(j.target || '').trim();
+      const targetLower = target.toLowerCase();
+      if (!target || targetLower.includes('semua') || targetLower.includes('umum') || targetLower.includes('individu') || targetLower.includes('kelompok')) {
+        if (Array.isArray(j.absentStudents) && j.absentStudents.length > 0) {
+          return j.absentStudents.some((st) => isClassAllowed(st.className || '', assignedRombels));
+        }
+        return true;
+      }
+      if (/^[789][a-zA-Z]?$/i.test(target.replace(/kelas\s*/i, '').replace(/\s+/g, ''))) {
+        return isClassAllowed(target, assignedRombels);
+      }
+      return true;
+    });
+  }, [dailyJournals, isAmpuFilteredNow, assignedRombels]);
 
   const todayStr = useMemo(() => toLocalYmd(now), [now]);
 
@@ -313,6 +353,38 @@ export default function DashboardView({
         </div>
       </section>
 
+      {/* BANNER PERINGATAN: GURU BK BELUM SETTING ROMBEL AMPU */}
+      {isMissingRombelBanner && (
+        <button
+          type="button"
+          onClick={() =>
+            onOpenRombelAmpuSetting
+              ? onOpenRombelAmpuSetting()
+              : onNavigateToTab('kelola-guru-piket')
+          }
+          className="w-full text-left rounded-2xl bg-amber-50 hover:bg-amber-100/90 border border-amber-300 px-4 py-3 flex items-center justify-between gap-3 shadow-2xs transition-colors cursor-pointer"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
+            <p className="text-xs sm:text-sm font-extrabold text-amber-950 leading-snug">
+              Kamu belum setting rombel ampu. Klik di sini untuk pilih rombel yang kamu ampu.
+            </p>
+          </div>
+          <ChevronRight className="w-4 h-4 text-amber-700 shrink-0" />
+        </button>
+      )}
+
+      {/* TOGGLE SEMENTARA: HANYA SISWA AMPU SAYA VS SEMUA SISWA SEKOLAH */}
+      {activeRole === 'guru_bk' && assignedRombels.length > 0 && onToggleShowAllSchoolStudents && (
+        <RombelScopeToggle
+          showAllSchoolStudents={showAllSchoolStudents}
+          onToggle={onToggleShowAllSchoolStudents}
+          assignedRombels={assignedRombels}
+          assignedCount={assignedOnlyStudentsCount ?? activeStudents.length}
+          totalSchoolCount={totalSchoolStudentsCount ?? activeStudents.length}
+        />
+      )}
+
       {/* 2. 4 KARTU STATISTIK BERWARNA & ADA KONTEKS */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 tabular-nums">
         {/* Siswa */}
@@ -334,8 +406,12 @@ export default function DashboardView({
             <p className="text-2xl sm:text-[26px] font-extrabold text-[#0b1c30] leading-none">
               {activeStudents.length}
             </p>
-            <p className="text-[13px] font-medium text-blue-900/80 mt-1.5 truncate">
-              {activeClassCount > 0 ? `${activeClassCount} rombel aktif` : 'Data siswa aktif'}
+            <p className="text-[12px] sm:text-[13px] font-medium text-blue-900/85 mt-1.5 leading-snug">
+              {isAmpuFilteredNow && totalSchoolStudentsCount !== undefined
+                ? `dari total ${totalSchoolStudentsCount} siswa sekolah - ${assignedRombels.length} rombel ampu`
+                : activeClassCount > 0
+                  ? `${activeClassCount} rombel aktif`
+                  : 'Data siswa aktif'}
             </p>
           </div>
         </button>

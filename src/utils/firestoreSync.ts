@@ -3939,8 +3939,37 @@ export interface UserAccountDoc {
   rejectedAt?: any;
   rejectionReason?: string;
   allowedClasses?: string[];
+  assignedClassIds?: string[];
+  assignedRombel?: string[];
+  counselorId?: string;
   avatar?: string;
   phone?: string;
+}
+
+/**
+ * Ambil dokumen counselors/{counselorId} untuk sinkronisasi assignedClassIds / assignedRombel
+ */
+export async function getCounselorDocFromFirestore(
+  counselorId: string,
+  schoolId?: string | null
+): Promise<Partial<UserAccountDoc> | null> {
+  if (!counselorId) return null;
+  try {
+    const cSnap = await getDoc(doc(db, 'counselors', counselorId));
+    if (cSnap.exists()) {
+      return { id: cSnap.id, ...cSnap.data() } as Partial<UserAccountDoc>;
+    }
+  } catch {}
+  if (schoolId) {
+    try {
+      const sid = sanitizeSchoolId(schoolId);
+      const scSnap = await getDoc(doc(db, 'schools', sid, 'counselors', counselorId));
+      if (scSnap.exists()) {
+        return { id: scSnap.id, ...scSnap.data() } as Partial<UserAccountDoc>;
+      }
+    } catch {}
+  }
+  return null;
 }
 
 /**
@@ -3949,17 +3978,50 @@ export interface UserAccountDoc {
 export async function getUserDocFromFirestore(uid: string): Promise<UserAccountDoc | null> {
   if (!uid) return null;
   const userRef = doc(db, 'users', uid);
+  let docData: UserAccountDoc | null = null;
   try {
     const snap = await getDocFromServer(userRef);
-    if (!snap.exists()) return null;
-    return { id: snap.id, uid: snap.id, ...snap.data() } as UserAccountDoc;
+    if (snap.exists()) {
+      docData = { id: snap.id, uid: snap.id, ...snap.data() } as UserAccountDoc;
+    }
   } catch (err: any) {
-    // Fallback to regular getDoc if server fetch fails transiently (e.g. offline), but propagate permission errors
     if (err?.code === 'permission-denied') throw err;
     const snap = await getDoc(userRef);
-    if (!snap.exists()) return null;
-    return { id: snap.id, uid: snap.id, ...snap.data() } as UserAccountDoc;
+    if (snap.exists()) {
+      docData = { id: snap.id, uid: snap.id, ...snap.data() } as UserAccountDoc;
+    }
   }
+
+  if (!docData) return null;
+
+  // Fallback check counselors/{counselorId} (e.g. counselors/c1) if assignedClassIds/assignedRombel not yet present on users/{uid}
+  const hasUserAssigned =
+    (Array.isArray(docData.assignedClassIds) && docData.assignedClassIds.length > 0) ||
+    (Array.isArray(docData.assignedRombel) && docData.assignedRombel.length > 0);
+  if (!hasUserAssigned) {
+    const candidateCounselorId =
+      docData.counselorId ||
+      (isSuperAdminIdentity({ uid, email: docData.email, username: docData.username }) ? 'c1' : '');
+    if (candidateCounselorId) {
+      const cMirror = await getCounselorDocFromFirestore(candidateCounselorId, docData.schoolId);
+      if (cMirror) {
+        const mirrorIds = Array.isArray(cMirror.assignedClassIds) ? cMirror.assignedClassIds : [];
+        const mirrorRombel = Array.isArray(cMirror.assignedRombel) ? cMirror.assignedRombel : [];
+        const mirrorAllowed = Array.isArray(cMirror.allowedClasses) ? cMirror.allowedClasses : [];
+        const merged = mirrorIds.length > 0 ? mirrorIds : mirrorRombel.length > 0 ? mirrorRombel : mirrorAllowed;
+        if (merged.length > 0) {
+          docData = {
+            ...docData,
+            assignedClassIds: mirrorIds.length > 0 ? mirrorIds : merged,
+            assignedRombel: mirrorRombel.length > 0 ? mirrorRombel : merged,
+            allowedClasses: merged
+          };
+        }
+      }
+    }
+  }
+
+  return docData;
 }
 
 /**
@@ -4293,6 +4355,36 @@ export async function updateUserDocInFirestore(
     },
     { merge: true }
   );
+
+  // Mirror counselor profile / assignedClassIds / assignedRombel ke counselors/{counselorId} & schools/{sid}/counselors/{counselorId}
+  const targetCounselorIds = new Set<string>([uid]);
+  if (safeUpdates.counselorId) {
+    targetCounselorIds.add(String(safeUpdates.counselorId));
+  }
+  if (isSuperAdminIdentity({ uid, email: safeUpdates.email, username: safeUpdates.username })) {
+    targetCounselorIds.add('c1');
+  }
+
+  const mirrorPayload = {
+    ...safeUpdates,
+    updatedAt: serverTimestamp()
+  };
+
+  const mirrorPromises: Promise<any>[] = [];
+  targetCounselorIds.forEach(cId => {
+    if (!cId) return;
+    mirrorPromises.push(
+      setDoc(doc(db, 'counselors', cId), mirrorPayload, { merge: true }).catch(() => {})
+    );
+    if (safeUpdates.schoolId) {
+      const sid = sanitizeSchoolId(safeUpdates.schoolId);
+      mirrorPromises.push(
+        setDoc(doc(db, 'schools', sid, 'counselors', cId), mirrorPayload, { merge: true }).catch(() => {})
+      );
+    }
+  });
+  await Promise.all(mirrorPromises);
+
   window.dispatchEvent(new CustomEvent('bk_account_requests_updated'));
 }
 
@@ -5263,24 +5355,88 @@ export async function ensureDefaultSuperAdminDoc(
     status: 'active',
     approvalStatus: 'approved',
     allowedClasses: [],
+    assignedClassIds: [],
+    assignedRombel: [],
+    counselorId: 'c1',
     updatedAt: serverTimestamp()
   };
 
   try {
-    const existingSnap = await getDoc(doc(db, 'users', uid));
+    const [existingSnap, counselorC1] = await Promise.all([
+      getDoc(doc(db, 'users', uid)),
+      getCounselorDocFromFirestore('c1', 'sch_20320123')
+    ]);
+
+    const c1Ids = Array.isArray(counselorC1?.assignedClassIds) ? counselorC1!.assignedClassIds : [];
+    const c1Rombel = Array.isArray(counselorC1?.assignedRombel) ? counselorC1!.assignedRombel : [];
+    const c1Allowed = Array.isArray(counselorC1?.allowedClasses) ? counselorC1!.allowedClasses : [];
+    const c1Effective = c1Ids.length > 0 ? c1Ids : c1Rombel.length > 0 ? c1Rombel : c1Allowed;
+
     if (!existingSnap.exists()) {
-      await setDoc(doc(db, 'users', uid), { ...defaultSuperAdminPayload, createdAt: serverTimestamp() }, { merge: true });
+      const initClasses = c1Effective.length > 0 ? c1Effective : [];
+      const payloadToCreate = {
+        ...defaultSuperAdminPayload,
+        allowedClasses: initClasses,
+        assignedClassIds: initClasses,
+        assignedRombel: initClasses,
+        createdAt: serverTimestamp()
+      };
+      await setDoc(doc(db, 'users', uid), payloadToCreate, { merge: true });
+      await setDoc(doc(db, 'counselors', 'c1'), {
+        id: 'c1',
+        uid,
+        counselorId: 'c1',
+        name: cleanName,
+        email: cleanEmail,
+        username: cleanUsername || 'auliasasongko12',
+        schoolId: 'sch_20320123',
+        schoolName: 'SMP N 2 Susukan',
+        schoolNpsn: '20320123',
+        allowedClasses: initClasses,
+        assignedClassIds: initClasses,
+        assignedRombel: initClasses,
+        updatedAt: serverTimestamp()
+      }, { merge: true }).catch(() => {});
     } else {
       const existingData = existingSnap.data() as any;
-      // Jangan pernah menimpa isSuperAdmin, role, schoolId, schoolName, schoolNpsn, atau status yang sudah ada!
       const existingRawName = String(existingData.name || '').trim();
       const resolvedExistingName =
         existingRawName && existingRawName.toLowerCase() !== 'super admin sikap-bk'
           ? existingRawName.replace(/\s*\(Super Admin\)/gi, '').trim()
           : cleanName;
+
+      const uIds = Array.isArray(existingData.assignedClassIds) ? existingData.assignedClassIds : [];
+      const uRombel = Array.isArray(existingData.assignedRombel) ? existingData.assignedRombel : [];
+      const uAllowed = Array.isArray(existingData.allowedClasses) ? existingData.allowedClasses : [];
+      const resolvedAssigned =
+        uIds.length > 0 ? uIds :
+        uRombel.length > 0 ? uRombel :
+        uAllowed.length > 0 ? uAllowed :
+        c1Effective;
+
+      // Pastikan counselors/c1 selalu memiliki field assignedClassIds & assignedRombel
+      if (!counselorC1 || !Array.isArray(counselorC1.assignedClassIds) || !Array.isArray(counselorC1.assignedRombel)) {
+        setDoc(doc(db, 'counselors', 'c1'), {
+          id: 'c1',
+          uid,
+          counselorId: 'c1',
+          name: resolvedExistingName,
+          email: existingData.email || cleanEmail,
+          username: existingData.username || cleanUsername || 'auliasasongko12',
+          schoolId: existingData.schoolId || 'sch_20320123',
+          schoolName: existingData.schoolName || 'SMP N 2 Susukan',
+          schoolNpsn: existingData.schoolNpsn || '20320123',
+          allowedClasses: resolvedAssigned,
+          assignedClassIds: resolvedAssigned,
+          assignedRombel: resolvedAssigned,
+          updatedAt: serverTimestamp()
+        }, { merge: true }).catch(() => {});
+      }
+
       return {
         id: uid,
         uid,
+        counselorId: existingData.counselorId || 'c1',
         ...existingData,
         name: resolvedExistingName,
         displayName: existingData.displayName && String(existingData.displayName).toLowerCase() !== 'super admin sikap-bk'
@@ -5288,6 +5444,9 @@ export async function ensureDefaultSuperAdminDoc(
           : resolvedExistingName,
         email: existingData.email || cleanEmail,
         username: existingData.username || cleanUsername || 'auliasasongko12',
+        allowedClasses: resolvedAssigned,
+        assignedClassIds: resolvedAssigned,
+        assignedRombel: resolvedAssigned,
         isSuperAdmin: existingData.isSuperAdmin ?? true,
         isApproved: existingData.isApproved ?? true,
         isActive: existingData.isActive ?? true,

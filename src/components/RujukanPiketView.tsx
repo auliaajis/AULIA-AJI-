@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { ViolationRecord } from '../types';
+import { ViolationRecord, Counselor, ActiveRoleMode } from '../types';
+import { getAssignedRombelList, shouldFilterByAssignedClasses } from '../utils/accessControl';
+import RombelScopeToggle from './RombelScopeToggle';
 import {
   Search,
   Copy,
@@ -34,6 +36,12 @@ import { showToast } from '../utils/toast';
 interface RujukanPiketViewProps {
   violations: ViolationRecord[];
   activeSchoolId?: string;
+  activeCounselor?: Counselor;
+  activeRole?: ActiveRoleMode;
+  showAllSchoolStudents?: boolean;
+  onToggleShowAllSchoolStudents?: (showAll: boolean) => void;
+  totalSchoolStudentsCount?: number;
+  assignedOnlyStudentsCount?: number;
   initialSearch?: string;
   onTindakLanjuti: (violation: ViolationRecord) => void;
   onNavigateToProfile?: (studentIdOrName: string) => void;
@@ -59,6 +67,12 @@ interface StudentReferralGroup {
 export default function RujukanPiketView({
   violations = [],
   activeSchoolId,
+  activeCounselor,
+  activeRole,
+  showAllSchoolStudents = false,
+  onToggleShowAllSchoolStudents,
+  totalSchoolStudentsCount,
+  assignedOnlyStudentsCount,
   initialSearch = '',
   onTindakLanjuti,
   onNavigateToProfile,
@@ -66,6 +80,12 @@ export default function RujukanPiketView({
   onBulkMarkAlpaDone,
   onArchiveAllDataLama,
 }: RujukanPiketViewProps) {
+  const assignedRombels = useMemo(() => getAssignedRombelList(activeCounselor), [activeCounselor]);
+  const isAmpuFilterActive = shouldFilterByAssignedClasses(
+    activeCounselor,
+    activeRole,
+    showAllSchoolStudents
+  );
   const [searchTerm, setSearchTerm] = useState(initialSearch);
   const [statusFilter, setStatusFilter] = useState<RujukanStatusTab>('Semua');
   const [onlyPiketSource, setOnlyPiketSource] = useState(false);
@@ -330,6 +350,16 @@ export default function RujukanPiketView({
           )}
         </div>
       </div>
+
+      {activeRole === 'guru_bk' && assignedRombels.length > 0 && onToggleShowAllSchoolStudents && (
+        <RombelScopeToggle
+          showAllSchoolStudents={Boolean(showAllSchoolStudents)}
+          onToggle={onToggleShowAllSchoolStudents}
+          assignedRombels={assignedRombels}
+          assignedCount={assignedOnlyStudentsCount}
+          totalSchoolCount={totalSchoolStudentsCount}
+        />
+      )}
 
       {/* Search, Filter Tabs & Grouping Toggle */}
       <div className="bg-white rounded-2xl border border-[#bcc9c6]/45 p-4 sm:p-5 shadow-2xs space-y-3.5">

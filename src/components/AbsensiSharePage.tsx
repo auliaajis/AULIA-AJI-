@@ -27,6 +27,9 @@ import {
 } from '../types';
 import { deriveSchoolCode, normalizeSchoolCode, sanitizeSchoolId } from '../utils/schoolConfig';
 import { compareClassNames, compareStudentNamesAZ } from '../utils/classNormalizer';
+import { getUserDocFromFirestore } from '../utils/firestoreSync';
+import { getAssignedRombelList, isClassAllowed } from '../utils/accessControl';
+import RombelScopeToggle from './RombelScopeToggle';
 import { SCHOOLS_BY_SLUG, getSchoolFromSlug } from './PiketPage';
 import { showToast } from '../utils/toast';
 import {
@@ -280,6 +283,11 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
   const [teachersError, setTeachersError] = useState<string | null>(null);
   const [teachersRetryKey, setTeachersRetryKey] = useState<number>(0);
   const [guestUsesVersion, setGuestUsesVersion] = useState<number>(0);
+
+  // Logged-in Guru BK assigned rombels (anonymous share links remain unrestricted)
+  const [assignedRombels, setAssignedRombels] = useState<string[]>([]);
+  const [isGuruBkSession, setIsGuruBkSession] = useState<boolean>(false);
+  const [showAllSchoolStudents, setShowAllSchoolStudents] = useState<boolean>(false);
 
   // Live attendances from Firestore `attendances` collection
   const [cloudAttendances, setCloudAttendances] = useState<AttendanceDoc[]>([]);
@@ -615,6 +623,60 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
     return () => unsub();
   }, [schoolInfo.schoolId]);
 
+  // 3B. Detect logged-in Guru BK session to apply Siswa Ampu default filter (share links without login remain full school)
+  useEffect(() => {
+    let active = true;
+    const detectLoggedInGuruBk = async () => {
+      let uid = '';
+      try {
+        const cu = auth.currentUser;
+        if (cu && !cu.isAnonymous) {
+          uid = cu.uid;
+        } else {
+          uid = sessionStorage.getItem('bk_active_tab_uid') || '';
+        }
+      } catch {
+        uid = '';
+      }
+      if (!uid) {
+        if (active) {
+          setIsGuruBkSession(false);
+          setAssignedRombels([]);
+        }
+        return;
+      }
+      let storedRole = '';
+      try {
+        storedRole = localStorage.getItem('sikap_activeRole') || '';
+      } catch {}
+      if (storedRole === 'admin_sekolah' || storedRole === 'super_admin') {
+        if (active) {
+          setIsGuruBkSession(false);
+          setAssignedRombels([]);
+        }
+        return;
+      }
+      try {
+        const userDoc = await getUserDocFromFirestore(uid);
+        if (!active || !userDoc) return;
+        const rawRole = String(userDoc.role || '').toLowerCase();
+        const isBkMode = storedRole === 'guru_bk' || (!storedRole && rawRole !== 'admin_sekolah' && rawRole !== 'super_admin');
+        const rombels = getAssignedRombelList(userDoc);
+        if (isBkMode && rombels.length > 0) {
+          setIsGuruBkSession(true);
+          setAssignedRombels(rombels);
+        } else {
+          setIsGuruBkSession(false);
+          setAssignedRombels([]);
+        }
+      } catch {}
+    };
+    void detectLoggedInGuruBk();
+    return () => {
+      active = false;
+    };
+  }, []);
+
   // Merge teachers + frequent guest teachers (identik dengan PiketPage)
   const dropdownTeachers = useMemo(() => {
     const merged = [...teachers];
@@ -653,26 +715,41 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
     return selectedTeacherName.trim();
   }, [useCustomTeacher, customTeacherName, selectedTeacherName]);
 
+  const isAmpuFilterActive = isGuruBkSession && assignedRombels.length > 0 && !showAllSchoolStudents;
+
+  const scopedStudents = useMemo(() => {
+    if (!isAmpuFilterActive) return students;
+    return students.filter((s) => isClassAllowed(s.className, assignedRombels));
+  }, [students, isAmpuFilterActive, assignedRombels]);
+
+  const assignedStudentsCount = useMemo(() => {
+    if (assignedRombels.length === 0) return students.length;
+    return students.filter((s) => isClassAllowed(s.className, assignedRombels)).length;
+  }, [students, assignedRombels]);
+
   // Classes list sorted naturally
   const availableClasses = useMemo(() => {
     const set = new Set<string>();
-    students.forEach((s) => {
+    scopedStudents.forEach((s) => {
       if (s.className) set.add(s.className);
     });
     const list = Array.from(set).sort(compareClassNames);
     if (list.length > 0) return list;
+    if (isAmpuFilterActive) {
+      return assignedRombels.map((c) => formatClassLabelDisplay(c)).sort(compareClassNames);
+    }
     return [
       'Kelas 7A', 'Kelas 7B', 'Kelas 7C', 'Kelas 7D', 'Kelas 7E', 'Kelas 7F',
       'Kelas 8A', 'Kelas 8B', 'Kelas 8C', 'Kelas 8D', 'Kelas 8E', 'Kelas 8F', 'Kelas 8G',
       'Kelas 9A', 'Kelas 9B', 'Kelas 9C', 'Kelas 9D', 'Kelas 9E', 'Kelas 9F', 'Kelas 9G',
     ];
-  }, [students]);
+  }, [scopedStudents, isAmpuFilterActive, assignedRombels]);
 
   useEffect(() => {
     if (availableClasses.length > 0 && (!absClass || !availableClasses.includes(absClass))) {
       setAbsClass(availableClasses[0]);
     }
-  }, [availableClasses]);
+  }, [availableClasses, absClass]);
 
   // Reset draft edits when changing date or class
   useEffect(() => {
@@ -685,8 +762,8 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
 
   const allStudentsInClass = useMemo(() => {
     const targetKey = normalizeAttendanceClassKey(absClass);
-    return students.filter((s) => normalizeAttendanceClassKey(s.className) === targetKey);
-  }, [students, absClass]);
+    return scopedStudents.filter((s) => normalizeAttendanceClassKey(s.className) === targetKey);
+  }, [scopedStudents, absClass]);
 
   const filteredClassStudents = useMemo(() => {
     const q = studentSearch.trim().toLowerCase();
@@ -1271,13 +1348,25 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
 
           {/* BAGIAN 2 - ABSENSI */}
           <section className="bg-white rounded-2xl border border-[#bcc9c6]/45 shadow-2xs p-4 sm:p-5 space-y-3.5">
-            <div>
-              <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#00685f]">
-                Bagian 2
-              </p>
-              <h2 className="text-sm sm:text-base font-black text-[#0b1c30]">
-                Absensi Kelas / Rombel
-              </h2>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div>
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#00685f]">
+                  Bagian 2
+                </p>
+                <h2 className="text-sm sm:text-base font-black text-[#0b1c30]">
+                  Absensi Kelas / Rombel
+                </h2>
+              </div>
+              {isGuruBkSession && assignedRombels.length > 0 && (
+                <RombelScopeToggle
+                  showAllSchoolStudents={showAllSchoolStudents}
+                  onToggle={setShowAllSchoolStudents}
+                  assignedRombels={assignedRombels}
+                  assignedCount={assignedStudentsCount}
+                  totalSchoolCount={students.length}
+                  compact
+                />
+              )}
             </div>
 
             {/* 3. Tanggal Absensi & 4. Kelas / Rombel */}

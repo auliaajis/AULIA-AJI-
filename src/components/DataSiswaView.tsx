@@ -1,7 +1,9 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { jsPDF } from 'jspdf';
-import { Student, ViolationRecord, CounselingService, Counselor, StudentAchievement } from '../types';
+import { Student, ViolationRecord, CounselingService, Counselor, StudentAchievement, ActiveRoleMode } from '../types';
 import { addToGoogleCalendar } from '../utils/calendarSync';
+import { getAssignedRombelList, shouldFilterByAssignedClasses } from '../utils/accessControl';
+import RombelScopeToggle from './RombelScopeToggle';
 import {
   UserPlus,
   Search,
@@ -81,6 +83,11 @@ interface DataSiswaViewProps {
   onNavigateToTab?: (tab: string, searchQuery?: string) => void;
   searchQuery: string;
   setSearchQuery: (query: string) => void;
+  activeRole?: ActiveRoleMode;
+  showAllSchoolStudents?: boolean;
+  onToggleShowAllSchoolStudents?: (showAll: boolean) => void;
+  totalSchoolStudentsCount?: number;
+  assignedOnlyStudentsCount?: number;
 }
 
 export default function DataSiswaView({
@@ -106,6 +113,11 @@ export default function DataSiswaView({
   onNavigateToTab,
   searchQuery,
   setSearchQuery,
+  activeRole,
+  showAllSchoolStudents = false,
+  onToggleShowAllSchoolStudents,
+  totalSchoolStudentsCount,
+  assignedOnlyStudentsCount,
 }: DataSiswaViewProps) {
   // Filters & Sorting state
   const [filterClass, setFilterClass] = useState('Semua Kelas');
@@ -656,6 +668,15 @@ export default function DataSiswaView({
       ...sortedRombels
     ];
   }, [students]);
+
+  const assignedRombels = useMemo(() => getAssignedRombelList(activeCounselor), [activeCounselor]);
+  const isAmpuFilterActive = shouldFilterByAssignedClasses(activeCounselor, activeRole, showAllSchoolStudents);
+
+  useEffect(() => {
+    if (filterClass !== 'Semua Kelas' && !classesList.includes(filterClass)) {
+      setFilterClass('Semua Kelas');
+    }
+  }, [classesList, filterClass]);
 
   // Nomor urut absensi (1, 2, 3...) dihitung permanen per kelas berdasarkan abjad A-Z (selaras dengan AbsensiView)
   const absenNumberMap = useMemo(() => {
@@ -2174,6 +2195,16 @@ export default function DataSiswaView({
         );
       })()}
 
+      {activeRole === 'guru_bk' && assignedRombels.length > 0 && onToggleShowAllSchoolStudents && (
+        <RombelScopeToggle
+          showAllSchoolStudents={Boolean(showAllSchoolStudents)}
+          onToggle={onToggleShowAllSchoolStudents}
+          assignedRombels={assignedRombels}
+          assignedCount={assignedOnlyStudentsCount ?? students.length}
+          totalSchoolCount={totalSchoolStudentsCount ?? students.length}
+        />
+      )}
+
       {/* Header Ringkas Menu Siswa (Hanya 3 tombol aman + 1 baris statistik) */}
       <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-2xs p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -2183,6 +2214,11 @@ export default function DataSiswaView({
             <span className={studentStats.kritisCount > 0 ? 'text-rose-600 font-extrabold' : 'text-[#1A5C4A] font-bold'}>
               {studentStats.kritisCount}
             </span>
+            {isAmpuFilterActive && typeof totalSchoolStudentsCount === 'number' && totalSchoolStudentsCount > studentStats.total && (
+              <span className="text-[#00685f] font-bold">
+                {' '}&bull; dari total {totalSchoolStudentsCount} siswa sekolah ({assignedRombels.length} rombel ampu)
+              </span>
+            )}
           </p>
         </div>
 

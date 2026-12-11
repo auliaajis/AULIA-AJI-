@@ -27,6 +27,9 @@ import {
   X,
 } from 'lucide-react';
 import { showToast } from '../utils/toast';
+import { getUserDocFromFirestore } from '../utils/firestoreSync';
+import { getAssignedRombelList, isClassAllowed } from '../utils/accessControl';
+import RombelScopeToggle from './RombelScopeToggle';
 
 export const SCHOOLS_BY_SLUG: Record<string, { id: string; name: string }> = {
   'smpn-2-susukan': { id: 'sch_20320123', name: 'SMP N 2 Susukan' },
@@ -295,6 +298,9 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
   const [showManualStudentForm, setShowManualStudentForm] = useState(false);
   const [manualStudentName, setManualStudentName] = useState('');
   const [manualStudentClass, setManualStudentClass] = useState<string>('7A');
+  const [assignedRombels, setAssignedRombels] = useState<string[]>([]);
+  const [isGuruBkSession, setIsGuruBkSession] = useState<boolean>(false);
+  const [showAllSchoolStudents, setShowAllSchoolStudents] = useState<boolean>(false);
 
   // Form 2 Tingkat (6 Kategori PPKSP & Perilaku Spesifik)
   const categories: ViolationCategory[] = PRESET_KURIKULUM_MERDEKA_PPKSP;
@@ -565,7 +571,76 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
     );
   }, [dropdownTeachers, teacherSearchQuery]);
 
-  // Hasil pencarian siswa: HANYA tampil jika query >= 2 karakter, difilter sekolah aktif, maksimal 10 hasil
+  // Deteksi sesi login Guru BK (link anonim guru piket tetap tampil semua siswa sekolah)
+  useEffect(() => {
+    let active = true;
+    const detectLoggedInGuruBk = async () => {
+      let uid = '';
+      try {
+        const cu = auth.currentUser;
+        if (cu && !cu.isAnonymous) {
+          uid = cu.uid;
+        } else {
+          uid = sessionStorage.getItem('bk_active_tab_uid') || '';
+        }
+      } catch {
+        uid = '';
+      }
+      if (!uid) {
+        if (active) {
+          setIsGuruBkSession(false);
+          setAssignedRombels([]);
+        }
+        return;
+      }
+      let storedRole = '';
+      try {
+        storedRole = localStorage.getItem('sikap_activeRole') || '';
+      } catch {}
+      if (storedRole === 'admin_sekolah' || storedRole === 'super_admin') {
+        if (active) {
+          setIsGuruBkSession(false);
+          setAssignedRombels([]);
+        }
+        return;
+      }
+      try {
+        const userDoc = await getUserDocFromFirestore(uid);
+        if (!active || !userDoc) return;
+        const rawRole = String(userDoc.role || '').toLowerCase();
+        const isBkMode = storedRole === 'guru_bk' || (!storedRole && rawRole !== 'admin_sekolah' && rawRole !== 'super_admin');
+        const rombels = getAssignedRombelList(userDoc);
+        if (isBkMode && rombels.length > 0) {
+          setIsGuruBkSession(true);
+          setAssignedRombels(rombels);
+          setManualStudentClass(rombels[0]);
+        } else {
+          setIsGuruBkSession(false);
+          setAssignedRombels([]);
+        }
+      } catch {}
+    };
+    void detectLoggedInGuruBk();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const isAmpuFilterActive = isGuruBkSession && assignedRombels.length > 0 && !showAllSchoolStudents;
+
+  const schoolStudentsTotalCount = useMemo(
+    () => searchableStudents.filter((s) => s.schoolId === school.id).length,
+    [searchableStudents, school.id]
+  );
+
+  const assignedStudentsCount = useMemo(() => {
+    if (assignedRombels.length === 0) return schoolStudentsTotalCount;
+    return searchableStudents.filter(
+      (s) => s.schoolId === school.id && isClassAllowed(s.className, assignedRombels)
+    ).length;
+  }, [searchableStudents, school.id, assignedRombels, schoolStudentsTotalCount]);
+
+  // Hasil pencarian siswa: HANYA tampil jika query >= 2 karakter, difilter sekolah aktif & rombel ampu jika Guru BK, maksimal 10 hasil
   const filteredStudentResults = useMemo(() => {
     const q = studentQuery.trim().toLowerCase();
     if (q.length < 2) return [];
@@ -573,6 +648,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
     return searchableStudents
       .filter((s) => {
         if (s.schoolId !== school.id) return false;
+        if (isAmpuFilterActive && !isClassAllowed(s.className, assignedRombels)) return false;
         if (selectedIds.has(s.id)) return false;
         return (
           s.name.toLowerCase().includes(q) ||
@@ -580,7 +656,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
         );
       })
       .slice(0, 10);
-  }, [studentQuery, searchableStudents, selectedStudents, school.id]);
+  }, [studentQuery, searchableStudents, selectedStudents, school.id, isAmpuFilterActive, assignedRombels]);
 
   const handleSelectCategory = (catId: string) => {
     setSelectedCategoryId(catId);
@@ -1160,7 +1236,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
 
             {/* 3. Pilih Siswa (Cari Nama / NIS, bisa banyak; hanya tampilkan Nama + Kelas + Foto kecil dari hasil pencarian) */}
             <section className="bg-white border border-[#bcc9c6]/50 rounded-2xl p-4 sm:p-5 shadow-2xs space-y-3">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-sm font-extrabold text-[#0b1c30] flex items-center gap-2">
                   <Users className="w-4 h-4 text-[#00685f]" />
                   <span>Pilih Siswa (bisa lebih dari 1)</span>
@@ -1171,6 +1247,17 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
                   </span>
                 )}
               </div>
+
+              {isGuruBkSession && assignedRombels.length > 0 && (
+                <RombelScopeToggle
+                  showAllSchoolStudents={showAllSchoolStudents}
+                  onToggle={setShowAllSchoolStudents}
+                  assignedRombels={assignedRombels}
+                  assignedCount={assignedStudentsCount}
+                  totalSchoolCount={schoolStudentsTotalCount}
+                  compact
+                />
+              )}
 
               {/* Siswa terpilih */}
               {selectedStudents.length > 0 && (

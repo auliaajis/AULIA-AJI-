@@ -114,16 +114,26 @@ function buildCounselorFromUserDoc(uid: string, userDoc: UserAccountDoc, fallbac
       rawDisplayName && rawDisplayName.toLowerCase() !== 'super admin sikap-bk'
         ? rawDisplayName.replace(/\s*\(Super Admin\)/gi, '').trim()
         : 'Aulia Aji Sasongko';
+    const saClasses =
+      Array.isArray(userDoc.assignedClassIds) && userDoc.assignedClassIds.length > 0
+        ? userDoc.assignedClassIds
+        : Array.isArray(userDoc.assignedRombel) && userDoc.assignedRombel.length > 0
+          ? userDoc.assignedRombel
+          : Array.isArray(userDoc.allowedClasses)
+            ? userDoc.allowedClasses
+            : [];
     return {
       id: uid,
       uid,
-      counselorId: 'c1',
+      counselorId: userDoc.counselorId || 'c1',
       name: cleanDisplayName || 'Aulia Aji Sasongko',
       role: userDoc.role || 'Koordinator BK & Administrator Sekolah',
       jabatan: userDoc.jabatan || 'Koordinator BK & Administrator Sekolah',
       nip: userDoc.nip || '-',
       avatar: userDoc.avatar || '',
-      allowedClasses: Array.isArray(userDoc.allowedClasses) ? userDoc.allowedClasses : [],
+      allowedClasses: saClasses,
+      assignedClassIds: Array.isArray(userDoc.assignedClassIds) ? userDoc.assignedClassIds : saClasses,
+      assignedRombel: Array.isArray(userDoc.assignedRombel) ? userDoc.assignedRombel : saClasses,
       email: userDoc.email || fallbackEmail || SUPER_ADMIN_EMAILS[0],
       phone: userDoc.phone || '',
       username: userDoc.username || 'auliasasongko12',
@@ -149,16 +159,27 @@ function buildCounselorFromUserDoc(uid: string, userDoc: UserAccountDoc, fallbac
     rawRole.toLowerCase() === 'admin' ||
     rawRole.toLowerCase() === 'koordinator_bk';
 
+  const userClasses =
+    Array.isArray(userDoc.assignedClassIds) && userDoc.assignedClassIds.length > 0
+      ? userDoc.assignedClassIds
+      : Array.isArray(userDoc.assignedRombel) && userDoc.assignedRombel.length > 0
+        ? userDoc.assignedRombel
+        : Array.isArray(userDoc.allowedClasses)
+          ? userDoc.allowedClasses
+          : [];
+
   return {
     id: uid,
     uid,
-    counselorId: getEffectiveCounselorId({ id: uid, uid, username: userDoc.username }),
+    counselorId: userDoc.counselorId || getEffectiveCounselorId({ id: uid, uid, username: userDoc.username }),
     name: userDoc.name || userDoc.displayName || fallbackName || 'Guru Pembimbing BK',
     role: rawRole || 'GURU_BK',
     jabatan: userDoc.jabatan || (isAdmin ? 'Admin Sekolah & Koordinator BK' : 'Guru Pembimbing BK'),
     nip: userDoc.nip || '-',
     avatar: userDoc.avatar || '',
-    allowedClasses: Array.isArray(userDoc.allowedClasses) ? userDoc.allowedClasses : [],
+    allowedClasses: userClasses,
+    assignedClassIds: Array.isArray(userDoc.assignedClassIds) ? userDoc.assignedClassIds : userClasses,
+    assignedRombel: Array.isArray(userDoc.assignedRombel) ? userDoc.assignedRombel : userClasses,
     email: userDoc.email || fallbackEmail || '',
     phone: userDoc.phone || '',
     username: userDoc.username || (userDoc.email ? userDoc.email.split('@')[0] : ''),

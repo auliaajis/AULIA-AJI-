@@ -470,6 +470,8 @@ export interface Counselor {
   nip: string;
   avatar: string;
   allowedClasses: string[];
+  assignedClassIds?: string[];
+  assignedRombel?: string[];
   email?: string;
   phone?: string;
   username?: string;

@@ -21,7 +21,7 @@ import KabupatenLogo from './KabupatenLogo';
 import { getAutoJournalSettings, saveAutoJournalSettings, AutoJournalSettings } from '../utils/journalAutoLink';
 import { purgeDummyData } from '../utils/purgeDummyData';
 import { restoreOriginalUserData } from '../utils/multiSchoolMigration';
-import { isAdministrator, getRoleDisplayLabel, isSchoolAdmin } from '../utils/accessControl';
+import { isAdministrator, getRoleDisplayLabel, isSchoolAdmin, getAssignedRombelList, getClassStudentCountMap, normalizeRombelCode } from '../utils/accessControl';
 import { isSuperAdmin, getSafeUserDisplayName } from '../utils/superAdminConfig';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { auth } from '../firebase';
@@ -192,10 +192,8 @@ export default function PengaturanView({
   useEffect(() => {
     if (isSuperAdminViewActive && activeTab !== 'profil') {
       setActiveTab('profil');
-    } else if (isUserSuperAdmin && effectiveActiveRole === 'admin_sekolah' && activeTab === 'profil') {
-      setActiveTab('identitas');
     }
-  }, [isSuperAdminViewActive, isUserSuperAdmin, effectiveActiveRole]);
+  }, [isSuperAdminViewActive]);
 
   const [pendingDeleteCounselor, setPendingDeleteCounselor] = useState<Counselor | null>(null);
   const [pendingRejectUser, setPendingRejectUser] = useState<any | null>(null);
@@ -219,27 +217,23 @@ export default function PengaturanView({
   
   // Class selection and filter mode states
   const [classFilterMode, setClassFilterMode] = useState<'all' | 'custom'>(() => {
-    if (!activeCounselor?.allowedClasses || activeCounselor.allowedClasses.length === 0) return 'all';
-    const classes = Array.isArray(activeCounselor.allowedClasses) ? activeCounselor.allowedClasses : [];
-    if (classes.includes('ALL') || classes.includes('SEMUA') || classes.length >= 19) return 'all';
-    return 'custom';
+    const assigned = getAssignedRombelList(activeCounselor);
+    return assigned.length > 0 ? 'custom' : 'all';
   });
 
   const [selectedClassesList, setSelectedClassesList] = useState<string[]>(() => {
-    if (Array.isArray(activeCounselor?.allowedClasses)) {
-      return activeCounselor.allowedClasses
-        .map(c => c.trim().toUpperCase())
-        .filter(c => c && c !== 'ALL' && c !== 'SEMUA');
-    }
-    return [];
+    return getAssignedRombelList(activeCounselor);
   });
 
   const [customClassInput, setCustomClassInput] = useState('');
   const [profileAllowedClasses, setProfileAllowedClasses] = useState<string>(() => {
-    return Array.isArray(activeCounselor?.allowedClasses) ? activeCounselor.allowedClasses.join(', ') : '';
+    return getAssignedRombelList(activeCounselor).join(', ');
   });
   const [profileSaved, setProfileSaved] = useState(false);
+  const [showEmptyRombelConfirm, setShowEmptyRombelConfirm] = useState(false);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
+
+  const classStudentCounts = React.useMemo(() => getClassStudentCountMap(students || []), [students]);
 
   // Modals for Username + Password account management
   const [passwordTargetUser, setPasswordTargetUser] = useState<{ uid: string; name: string; username?: string } | null>(null);
@@ -338,15 +332,16 @@ export default function PengaturanView({
       setProfileEmail(activeCounselor.email || '');
       setProfilePhone(activeCounselor.phone || '');
       
-      const classes = Array.isArray(activeCounselor.allowedClasses) ? activeCounselor.allowedClasses : [];
-      setProfileAllowedClasses(classes.join(', '));
-      
-      if (!classes || classes.length === 0 || classes.includes('ALL') || classes.includes('SEMUA') || classes.length >= 19) {
+      const assigned = getAssignedRombelList(activeCounselor);
+      setProfileAllowedClasses(assigned.join(', '));
+      setShowEmptyRombelConfirm(false);
+
+      if (assigned.length === 0) {
         setClassFilterMode('all');
         setSelectedClassesList([]);
       } else {
         setClassFilterMode('custom');
-        setSelectedClassesList(classes.map(c => c.trim().toUpperCase()));
+        setSelectedClassesList(assigned);
       }
     }
   }, [activeCounselor]);
@@ -489,6 +484,35 @@ export default function PengaturanView({
     return Array.from(map.values());
   }, [allCounselors, realtimeSchoolUsers.all, config.schoolId, config.npsn, config.schoolName]);
 
+  const commitProfileSave = (parsedClasses: string[]) => {
+    const cleanList = Array.from(
+      new Set(parsedClasses.map(c => normalizeRombelCode(c)).filter(Boolean))
+    );
+    if (activeCounselor && onUpdateCounselor) {
+      onUpdateCounselor({
+        ...activeCounselor,
+        name: profileName.trim(),
+        nip: profileNip.trim(),
+        jabatan: profileRole.trim() || activeCounselor.jabatan || 'Guru Pembimbing BK',
+        email: profileEmail.trim(),
+        phone: profilePhone.trim(),
+        allowedClasses: cleanList,
+        assignedClassIds: cleanList,
+        assignedRombel: cleanList
+      });
+      if (cleanList.length > 0) {
+        localStorage.setItem('bk_filter_scope_pref', 'assigned');
+      } else {
+        localStorage.setItem('bk_filter_scope_pref', 'all');
+      }
+      window.dispatchEvent(new Event('storage'));
+      setShowEmptyRombelConfirm(false);
+      setProfileSaved(true);
+      showToast('Profil akun & rombel ampu berhasil disimpan ke Firestore.', 'success');
+      setTimeout(() => setProfileSaved(false), 3000);
+    }
+  };
+
   const handleSavePersonalProfile = (e: React.FormEvent) => {
     e.preventDefault();
     if (!profileName.trim()) {
@@ -503,30 +527,20 @@ export default function PengaturanView({
         ? selectedClassesList
         : profileAllowedClasses
             .split(/[,;\s]+/)
-            .map(c => c.trim().toUpperCase())
-            .filter(c => c.length > 0 && c !== 'ALL' && c !== 'SEMUA');
+            .map(c => normalizeRombelCode(c))
+            .filter(Boolean);
     }
 
-    if (activeCounselor && onUpdateCounselor) {
-      onUpdateCounselor({
-        ...activeCounselor,
-        name: profileName.trim(),
-        nip: profileNip.trim(),
-        jabatan: profileRole.trim() || activeCounselor.jabatan || 'Guru Pembimbing BK',
-        email: profileEmail.trim(),
-        phone: profilePhone.trim(),
-        allowedClasses: parsedClasses
-      });
-      if (classFilterMode === 'custom' && parsedClasses.length > 0) {
-        localStorage.setItem('bk_filter_scope_pref', 'assigned');
-      } else {
-        localStorage.setItem('bk_filter_scope_pref', 'all');
-      }
-      window.dispatchEvent(new Event('storage'));
-      setProfileSaved(true);
-      showToast('Profil akun berhasil disimpan ke Firestore.', 'success');
-      setTimeout(() => setProfileSaved(false), 3000);
+    if (
+      parsedClasses.length === 0 &&
+      (effectiveActiveRole === 'guru_bk' || classFilterMode === 'custom') &&
+      !showEmptyRombelConfirm
+    ) {
+      setShowEmptyRombelConfirm(true);
+      return;
     }
+
+    commitProfileSave(parsedClasses);
   };
 
   const handleSendMyPasswordReset = async () => {
@@ -1901,28 +1915,37 @@ export default function PengaturanView({
                       {/* Checkable Class Chips Grid */}
                       <div>
                         <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-2">
-                          Klik kelas untuk menambah atau membatalkan pilihan:
+                          Checklist 20 Rombel Aktif (klik untuk centang / lepas):
                         </p>
-                        <div className="grid grid-cols-3 sm:grid-cols-6 md:grid-cols-7 gap-1.5 max-h-48 overflow-y-auto pr-1">
+                        <div className="grid grid-cols-3 sm:grid-cols-6 md:grid-cols-7 gap-1.5 max-h-52 overflow-y-auto pr-1">
                           {detectedClasses.map((cls) => {
                             const isSelected = selectedClassesList.includes(cls);
+                            const count = classStudentCounts[normalizeRombelCode(cls)] || 0;
                             return (
                               <button
                                 key={cls}
                                 type="button"
-                                onClick={() => handleToggleClassSelect(cls)}
-                                className={`p-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-between border ${
+                                onClick={() => {
+                                  setShowEmptyRombelConfirm(false);
+                                  handleToggleClassSelect(cls);
+                                }}
+                                className={`p-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-between gap-1 border ${
                                   isSelected
-                                    ? 'bg-[#00685f] text-white border-[#00685f] shadow-xs scale-102'
+                                    ? 'bg-[#00685f] text-white border-[#00685f] shadow-xs'
                                     : 'bg-white hover:bg-gray-100 text-gray-700 border-gray-200'
                                 }`}
                               >
-                                <span>{cls}</span>
-                                {isSelected ? (
-                                  <Check className="w-3.5 h-3.5 text-white" />
-                                ) : (
-                                  <span className="w-3 h-3 rounded-full border border-gray-300"></span>
-                                )}
+                                <span className="truncate">{cls}</span>
+                                <span className="inline-flex items-center gap-1 shrink-0">
+                                  <span className={`text-[9px] px-1 rounded ${isSelected ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-600'}`}>
+                                    {count}
+                                  </span>
+                                  {isSelected ? (
+                                    <Check className="w-3 h-3 text-white" />
+                                  ) : (
+                                    <span className="w-3 h-3 rounded-full border border-gray-300"></span>
+                                  )}
+                                </span>
                               </button>
                             );
                           })}
@@ -1968,6 +1991,41 @@ export default function PengaturanView({
                 </div>
                 )}
               </div>
+
+              {showEmptyRombelConfirm && (
+                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="text-xs font-extrabold text-amber-900">
+                        Belum setting rombel ampu, tampilkan semua dulu?
+                      </p>
+                      <p className="text-[11px] text-amber-800 mt-0.5">
+                        Jika belum ada rombel yang dicentang, Dashboard Guru BK akan menampilkan semua siswa sekolah sementara sampai rombel dipilih.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowEmptyRombelConfirm(false);
+                        setClassFilterMode('custom');
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-amber-900 text-xs font-bold hover:bg-amber-100 cursor-pointer"
+                    >
+                      Pilih Rombel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => commitProfileSave([])}
+                      className="px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 cursor-pointer"
+                    >
+                      Ya, Tampilkan Semua Dulu
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div className="flex justify-end gap-2 pt-4 border-t border-gray-100">
                 <button

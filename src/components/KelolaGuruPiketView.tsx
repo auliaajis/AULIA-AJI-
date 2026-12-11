@@ -23,9 +23,10 @@ import {
 } from 'lucide-react';
 import { db } from '../firebase';
 import { ensureFirebaseAuth } from '../utils/firestoreSync';
-import { Counselor } from '../types';
+import { Counselor, Student } from '../types';
 import { getActiveSchoolId, sanitizeSchoolId } from '../utils/schoolConfig';
 import { showToast } from '../utils/toast';
+import RombelAmpuSettingCard from './RombelAmpuSettingCard';
 
 interface TeacherItem {
   id: string;
@@ -49,6 +50,8 @@ interface ParsedCsvRow {
 
 interface KelolaGuruPiketViewProps {
   activeCounselor?: Counselor;
+  students?: Student[];
+  onUpdateCounselor?: (counselor: Counselor) => void;
   onBack?: () => void;
 }
 
@@ -106,6 +109,8 @@ function downloadCsvFile(filename: string, content: string) {
 
 export default function KelolaGuruPiketView({
   activeCounselor,
+  students = [],
+  onUpdateCounselor,
   onBack,
 }: KelolaGuruPiketViewProps) {
   const schoolId = sanitizeSchoolId(activeCounselor?.schoolId || getActiveSchoolId());
@@ -491,6 +496,28 @@ export default function KelolaGuruPiketView({
             <span>Kembali</span>
           </button>
         </div>
+      )}
+
+      {/* Setting Rombel Ampu Guru BK (Checklist 20 Rombel Aktif) */}
+      {activeCounselor && onUpdateCounselor && (
+        <RombelAmpuSettingCard
+          activeCounselor={activeCounselor}
+          students={students}
+          onSaveAssignedClasses={(nextClasses) => {
+            onUpdateCounselor({
+              ...activeCounselor,
+              allowedClasses: nextClasses,
+              assignedClassIds: nextClasses,
+              assignedRombel: nextClasses,
+            });
+            showToast(
+              nextClasses.length > 0
+                ? `Rombel ampu disimpan (${nextClasses.length} rombel).`
+                : 'Rombel ampu dikosongkan — menampilkan semua siswa sekolah sementara.',
+              'success'
+            );
+          }}
+        />
       )}
 
       {/* Header + 3 Tombol Utama */}

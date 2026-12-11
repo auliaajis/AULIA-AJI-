@@ -259,6 +259,7 @@ function AuthenticatedBkApp() {
     } catch {}
     return 'guru_bk';
   });
+  const [showAllSchoolStudents, setShowAllSchoolStudents] = useState<boolean>(false);
 
   // Authentication states: Strictly Firebase Auth + Firestore users/{uid} approval (no localStorage sessions)
   const [authChecked, setAuthChecked] = useState<boolean>(false);
@@ -325,7 +326,14 @@ function AuthenticatedBkApp() {
     }
 
     const { password: _ignored, ...safeCounselor } = counselor as any;
-    const effectiveCid = getEffectiveCounselorId({ ...safeCounselor, id: uid, uid });
+    const effectiveCid = safeCounselor.counselorId || getEffectiveCounselorId({ ...safeCounselor, id: uid, uid });
+    const syncedClasses = Array.isArray(counselor.assignedClassIds) && counselor.assignedClassIds.length > 0
+      ? counselor.assignedClassIds
+      : Array.isArray(counselor.assignedRombel) && counselor.assignedRombel.length > 0
+        ? counselor.assignedRombel
+        : Array.isArray(counselor.allowedClasses)
+          ? counselor.allowedClasses
+          : [];
     const finalizedCounselor: Counselor = {
       ...safeCounselor,
       id: uid,
@@ -337,7 +345,9 @@ function AuthenticatedBkApp() {
       schoolId: finalSchoolId,
       schoolNpsn: cleanNpsn || counselor.schoolNpsn || getSchoolConfig(finalSchoolId).npsn || '',
       schoolName: counselor.schoolName || getSchoolConfig(finalSchoolId).schoolName || '',
-      allowedClasses: Array.isArray(counselor.allowedClasses) ? counselor.allowedClasses : []
+      allowedClasses: syncedClasses,
+      assignedClassIds: Array.isArray(counselor.assignedClassIds) ? counselor.assignedClassIds : syncedClasses,
+      assignedRombel: Array.isArray(counselor.assignedRombel) ? counselor.assignedRombel : syncedClasses
     };
 
     let resolvedRole: ActiveRoleMode = isAdministrator(finalizedCounselor) ? 'admin_sekolah' : 'guru_bk';
@@ -414,20 +424,32 @@ function AuthenticatedBkApp() {
   const handleUpdateCounselor = (updatedRaw: Counselor) => {
     const { password: _ignored, ...cleanRaw } = updatedRaw as any;
     const isSuper = isSuperAdmin(cleanRaw) || isSuperAdminIdentity(cleanRaw);
+    const resolvedAssigned = Array.isArray(cleanRaw.assignedClassIds)
+      ? cleanRaw.assignedClassIds
+      : Array.isArray(cleanRaw.assignedRombel)
+        ? cleanRaw.assignedRombel
+        : Array.isArray(cleanRaw.allowedClasses)
+          ? cleanRaw.allowedClasses
+          : [];
+
     if (isSuper) {
       const uid = cleanRaw.uid || cleanRaw.id;
       const preservedSchoolId = cleanRaw.schoolId ?? activeCounselor?.schoolId ?? 'sch_20320123';
+      const resolvedCid = cleanRaw.counselorId || activeCounselor?.counselorId || 'c1';
       const updatedSuper: Counselor = {
         ...cleanRaw,
         id: uid,
         uid,
+        counselorId: resolvedCid,
         isSuperAdmin: true,
         role: cleanRaw.role || activeCounselor?.role || 'Koordinator BK & Administrator Sekolah',
         jabatan: cleanRaw.jabatan || activeCounselor?.jabatan || 'Koordinator BK & Administrator Sekolah',
         schoolId: preservedSchoolId,
         schoolNpsn: cleanRaw.schoolNpsn ?? activeCounselor?.schoolNpsn ?? '20320123',
         schoolName: cleanRaw.schoolName ?? activeCounselor?.schoolName ?? 'SMP N 2 Susukan',
-        allowedClasses: Array.isArray(cleanRaw.allowedClasses) ? cleanRaw.allowedClasses : [],
+        allowedClasses: resolvedAssigned,
+        assignedClassIds: resolvedAssigned,
+        assignedRombel: resolvedAssigned,
         nip: cleanRaw.nip || '-',
         avatar: cleanRaw.avatar || ''
       };
@@ -436,7 +458,7 @@ function AuthenticatedBkApp() {
         activeCounselorRef.current = updatedSuper;
         setCurrentAuthCounselorProfile(updatedSuper);
       }
-      // Jangan timpa isSuperAdmin, role, schoolId, schoolName, schoolNpsn, atau status di Firestore
+      // Jangan timpa isSuperAdmin, role, schoolId, schoolName, schoolNpsn, atau status di Firestore; mirror ke counselors/c1
       updateUserDocInFirestore(uid, {
         name: updatedSuper.name,
         username: updatedSuper.username,
@@ -444,7 +466,11 @@ function AuthenticatedBkApp() {
         jabatan: updatedSuper.jabatan,
         email: updatedSuper.email,
         phone: updatedSuper.phone,
-        allowedClasses: updatedSuper.allowedClasses
+        counselorId: resolvedCid,
+        schoolId: preservedSchoolId || undefined,
+        allowedClasses: resolvedAssigned,
+        assignedClassIds: resolvedAssigned,
+        assignedRombel: resolvedAssigned
       }).catch(console.warn);
       return;
     }
@@ -453,12 +479,16 @@ function AuthenticatedBkApp() {
     const currentSchoolId = getActiveSchoolId();
     const targetSchoolId = (cleanNpsn ? sanitizeSchoolId(cleanNpsn) : '') ||
                            (cleanRaw.schoolId ? sanitizeSchoolId(cleanRaw.schoolId) : currentSchoolId);
+    const resolvedCid = cleanRaw.counselorId || getEffectiveCounselorId(cleanRaw);
 
     const updated: Counselor = {
       ...cleanRaw,
+      counselorId: resolvedCid,
       schoolId: targetSchoolId,
       schoolNpsn: cleanNpsn || cleanRaw.schoolNpsn,
-      allowedClasses: Array.isArray(cleanRaw.allowedClasses) ? cleanRaw.allowedClasses : [],
+      allowedClasses: resolvedAssigned,
+      assignedClassIds: resolvedAssigned,
+      assignedRombel: resolvedAssigned,
       role: cleanRaw.role || 'GURU_BK',
       nip: cleanRaw.nip || '-',
       avatar: cleanRaw.avatar || ''
@@ -498,7 +528,10 @@ function AuthenticatedBkApp() {
       jabatan: updated.jabatan,
       email: updated.email,
       phone: updated.phone,
-      allowedClasses: updated.allowedClasses,
+      counselorId: resolvedCid,
+      allowedClasses: resolvedAssigned,
+      assignedClassIds: resolvedAssigned,
+      assignedRombel: resolvedAssigned,
       isBlocked: updated.isBlocked,
       schoolId: targetSchoolId,
       schoolName: updated.schoolName,
@@ -874,7 +907,7 @@ function AuthenticatedBkApp() {
           await activateAuthenticatedSession({
             id: tabUid,
             uid: tabUid,
-            counselorId: 'c1',
+            counselorId: userDoc?.counselorId || 'c1',
             name: (() => {
               const raw = String(userDoc?.name || userDoc?.displayName || '').trim();
               if (!raw || raw.toLowerCase() === 'super admin sikap-bk') return 'Aulia Aji Sasongko';
@@ -885,6 +918,8 @@ function AuthenticatedBkApp() {
             nip: userDoc?.nip || '-',
             avatar: userDoc?.avatar || '',
             allowedClasses: Array.isArray(userDoc?.allowedClasses) ? userDoc.allowedClasses : [],
+            assignedClassIds: Array.isArray(userDoc?.assignedClassIds) ? userDoc.assignedClassIds : undefined,
+            assignedRombel: Array.isArray(userDoc?.assignedRombel) ? userDoc.assignedRombel : undefined,
             email: userDoc?.email || '',
             phone: userDoc?.phone || '',
             username: userDoc?.username || 'auliasasongko12',
@@ -917,12 +952,15 @@ function AuthenticatedBkApp() {
           await activateAuthenticatedSession({
             id: tabUid,
             uid: tabUid,
+            counselorId: userDoc.counselorId,
             name: userDoc.name || userDoc.displayName || 'Guru Pembimbing BK',
             role: userDoc.role || 'GURU_BK',
             jabatan: userDoc.jabatan || ((userDoc.role === 'admin' || userDoc.role === 'ADMIN_SEKOLAH') ? 'Admin Sekolah / Koordinator BK' : 'Guru Pembimbing BK'),
             nip: userDoc.nip || '-',
             avatar: userDoc.avatar || '',
             allowedClasses: Array.isArray(userDoc.allowedClasses) ? userDoc.allowedClasses : [],
+            assignedClassIds: Array.isArray(userDoc.assignedClassIds) ? userDoc.assignedClassIds : undefined,
+            assignedRombel: Array.isArray(userDoc.assignedRombel) ? userDoc.assignedRombel : undefined,
             email: userDoc.email || '',
             phone: userDoc.phone || '',
             username: userDoc.username || '',
@@ -1013,6 +1051,7 @@ function AuthenticatedBkApp() {
           await activateAuthenticatedSession({
             id: fbUser.uid,
             uid: fbUser.uid,
+            counselorId: userDoc?.counselorId || 'c1',
             name: (() => {
               const raw = String(userDoc?.name || userDoc?.displayName || fbUser.displayName || '').trim();
               if (!raw || raw.toLowerCase() === 'super admin sikap-bk') return 'Aulia Aji Sasongko';
@@ -1023,6 +1062,8 @@ function AuthenticatedBkApp() {
             nip: userDoc?.nip || '-',
             avatar: userDoc?.avatar || fbUser.photoURL || '',
             allowedClasses: Array.isArray(userDoc?.allowedClasses) ? userDoc.allowedClasses : [],
+            assignedClassIds: Array.isArray(userDoc?.assignedClassIds) ? userDoc.assignedClassIds : undefined,
+            assignedRombel: Array.isArray(userDoc?.assignedRombel) ? userDoc.assignedRombel : undefined,
             email: userDoc?.email || fbUser.email || '',
             phone: userDoc?.phone || '',
             username: userDoc?.username || 'auliasasongko12',
@@ -1095,12 +1136,15 @@ function AuthenticatedBkApp() {
         const counselorProfile: Counselor = {
           id: fbUser.uid,
           uid: fbUser.uid,
+          counselorId: userDoc.counselorId,
           name: userDoc.name || userDoc.displayName || fbUser.displayName || 'Guru Pembimbing BK',
           role: userDoc.role || 'GURU_BK',
           jabatan: userDoc.jabatan || ((userDoc.role === 'admin' || userDoc.role === 'ADMIN_SEKOLAH') ? 'Admin Sekolah / Koordinator BK' : 'Guru Pembimbing BK'),
           nip: userDoc.nip || '-',
           avatar: userDoc.avatar || fbUser.photoURL || '',
           allowedClasses: Array.isArray(userDoc.allowedClasses) ? userDoc.allowedClasses : [],
+          assignedClassIds: Array.isArray(userDoc.assignedClassIds) ? userDoc.assignedClassIds : undefined,
+          assignedRombel: Array.isArray(userDoc.assignedRombel) ? userDoc.assignedRombel : undefined,
           email: userDoc.email || fbUser.email || '',
           phone: userDoc.phone || '',
           username: userDoc.username || (fbUser.email ? fbUser.email.split('@')[0] : ''),
@@ -2982,13 +3026,51 @@ function AuthenticatedBkApp() {
     pushActivityLog(syncLog);
   };
 
-  // Rigorous Role-Based & School-Partitioned Filtered States (Zero Data-Leakage)
-  const filteredStudents = useMemo(() => filterStudents(students, activeCounselor), [students, activeCounselor]);
-  const filteredViolations = useMemo(() => filterViolations(violations, activeCounselor), [violations, activeCounselor]);
-  const filteredServices = useMemo(() => filterServices(services, activeCounselor), [services, activeCounselor]);
-  const filteredAchievements = useMemo(() => filterAchievements(achievements, activeCounselor), [achievements, activeCounselor]);
-  const filteredHomeVisits = useMemo(() => filterHomeVisits(homeVisits, activeCounselor), [homeVisits, activeCounselor]);
-  const filteredLogs = useMemo(() => filterLogs(logs, activeCounselor), [logs, activeCounselor]);
+  const isUserSuperAdmin = isSuperAdmin(activeCounselor);
+  const effectiveActiveRole: ActiveRoleMode = isUserSuperAdmin
+    ? activeRole
+    : (isAdministrator(activeCounselor) ? 'admin_sekolah' : 'guru_bk');
+  const isSuperAdminViewActive = isUserSuperAdmin && effectiveActiveRole === 'super_admin';
+
+  // Reset temporary "Semua Siswa Sekolah" toggle whenever user leaves page or changes role
+  useEffect(() => {
+    setShowAllSchoolStudents(false);
+  }, [currentView, effectiveActiveRole]);
+
+  // Rigorous Role-Based & School-Partitioned Filtered States (Zero Data-Leakage, DB students stays intact)
+  const schoolAllStudents = useMemo(
+    () => filterStudents(students, activeCounselor, 'admin_sekolah'),
+    [students, activeCounselor]
+  );
+  const assignedOnlyStudentsCount = useMemo(
+    () => filterStudents(students, activeCounselor, 'guru_bk', { showAllSchoolStudents: false }).length,
+    [students, activeCounselor]
+  );
+
+  const filteredStudents = useMemo(
+    () => filterStudents(students, activeCounselor, effectiveActiveRole, { showAllSchoolStudents }),
+    [students, activeCounselor, effectiveActiveRole, showAllSchoolStudents]
+  );
+  const filteredViolations = useMemo(
+    () => filterViolations(violations, activeCounselor, effectiveActiveRole, { showAllSchoolStudents }),
+    [violations, activeCounselor, effectiveActiveRole, showAllSchoolStudents]
+  );
+  const filteredServices = useMemo(
+    () => filterServices(services, activeCounselor, effectiveActiveRole, { showAllSchoolStudents }),
+    [services, activeCounselor, effectiveActiveRole, showAllSchoolStudents]
+  );
+  const filteredAchievements = useMemo(
+    () => filterAchievements(achievements, activeCounselor, effectiveActiveRole, { showAllSchoolStudents }),
+    [achievements, activeCounselor, effectiveActiveRole, showAllSchoolStudents]
+  );
+  const filteredHomeVisits = useMemo(
+    () => filterHomeVisits(homeVisits, activeCounselor, effectiveActiveRole, { showAllSchoolStudents }),
+    [homeVisits, activeCounselor, effectiveActiveRole, showAllSchoolStudents]
+  );
+  const filteredLogs = useMemo(
+    () => filterLogs(logs, activeCounselor, effectiveActiveRole, { showAllSchoolStudents }),
+    [logs, activeCounselor, effectiveActiveRole, showAllSchoolStudents]
+  );
 
   const rujukanBaruCount = useMemo(
     () =>
@@ -3017,11 +3099,12 @@ function AuthenticatedBkApp() {
 
   const siBecikBadgeCount = unseenOverdueCount + (siBecikUnread ? 1 : 0);
 
-  const isUserSuperAdmin = isSuperAdmin(activeCounselor);
-  const effectiveActiveRole: ActiveRoleMode = isUserSuperAdmin
-    ? activeRole
-    : (isAdministrator(activeCounselor) ? 'admin_sekolah' : 'guru_bk');
-  const isSuperAdminViewActive = isUserSuperAdmin && effectiveActiveRole === 'super_admin';
+  const handleOpenRombelAmpuSetting = () => {
+    try {
+      sessionStorage.setItem('bk_settings_subtab', 'profil');
+    } catch {}
+    setCurrentView('kelola-guru-piket');
+  };
 
   const handleSwitchActiveRole = (nextRole: ActiveRoleMode) => {
     if (!isUserSuperAdmin) return;
@@ -3061,6 +3144,11 @@ function AuthenticatedBkApp() {
         return (
           <DashboardView
             students={filteredStudents}
+            totalSchoolStudentsCount={schoolAllStudents.length}
+            assignedOnlyStudentsCount={assignedOnlyStudentsCount}
+            showAllSchoolStudents={showAllSchoolStudents}
+            onToggleShowAllSchoolStudents={setShowAllSchoolStudents}
+            onOpenRombelAmpuSetting={handleOpenRombelAmpuSetting}
             violations={filteredViolations}
             services={filteredServices}
             logs={filteredLogs}
@@ -3090,6 +3178,10 @@ function AuthenticatedBkApp() {
         return (
           <AbsensiView
             students={filteredStudents}
+            totalSchoolStudentsCount={schoolAllStudents.length}
+            assignedOnlyStudentsCount={assignedOnlyStudentsCount}
+            showAllSchoolStudents={showAllSchoolStudents}
+            onToggleShowAllSchoolStudents={setShowAllSchoolStudents}
             activeCounselor={activeCounselor}
             activeRole={effectiveActiveRole}
             initialClass={selectedAbsensiClass}
@@ -3103,6 +3195,11 @@ function AuthenticatedBkApp() {
         return (
           <DataSiswaView
             students={filteredStudents}
+            totalSchoolStudentsCount={schoolAllStudents.length}
+            assignedOnlyStudentsCount={assignedOnlyStudentsCount}
+            showAllSchoolStudents={showAllSchoolStudents}
+            onToggleShowAllSchoolStudents={setShowAllSchoolStudents}
+            activeRole={effectiveActiveRole}
             violations={filteredViolations}
             services={filteredServices}
             achievements={filteredAchievements}
@@ -3131,6 +3228,8 @@ function AuthenticatedBkApp() {
         return (
           <KelolaGuruPiketView
             activeCounselor={activeCounselor}
+            students={schoolAllStudents}
+            onUpdateCounselor={handleUpdateCounselor}
             onBack={() => setCurrentView('dashboard')}
           />
         );
@@ -3143,6 +3242,12 @@ function AuthenticatedBkApp() {
           <RujukanPiketView
             violations={filteredViolations}
             activeSchoolId={activeCounselor?.schoolId}
+            activeCounselor={activeCounselor}
+            activeRole={effectiveActiveRole}
+            showAllSchoolStudents={showAllSchoolStudents}
+            onToggleShowAllSchoolStudents={setShowAllSchoolStudents}
+            totalSchoolStudentsCount={schoolAllStudents.length}
+            assignedOnlyStudentsCount={assignedOnlyStudentsCount}
             initialSearch={rujukanInitialSearch}
             onTindakLanjuti={(v) => setPembinaanTargetViolation(v)}
             onNavigateToProfile={handleNavigateToProfile}
@@ -3160,6 +3265,11 @@ function AuthenticatedBkApp() {
             students={filteredStudents}
             violations={filteredViolations}
             activeCounselor={activeCounselor}
+            activeRole={effectiveActiveRole}
+            showAllSchoolStudents={showAllSchoolStudents}
+            onToggleShowAllSchoolStudents={setShowAllSchoolStudents}
+            totalSchoolStudentsCount={schoolAllStudents.length}
+            assignedOnlyStudentsCount={assignedOnlyStudentsCount}
             preSelectedStudentId={preSelectedStudentId}
             initialTab="arsip"
             initialArchiveSearch={violationInitialSearch}
@@ -3474,6 +3584,11 @@ function AuthenticatedBkApp() {
             students={filteredStudents}
             violations={filteredViolations}
             activeCounselor={activeCounselor}
+            activeRole={effectiveActiveRole}
+            showAllSchoolStudents={showAllSchoolStudents}
+            onToggleShowAllSchoolStudents={setShowAllSchoolStudents}
+            totalSchoolStudentsCount={schoolAllStudents.length}
+            assignedOnlyStudentsCount={assignedOnlyStudentsCount}
             onNavigateToTab={(v) => setCurrentView(v)}
           />
         );
@@ -3482,6 +3597,11 @@ function AuthenticatedBkApp() {
         return (
           <JurnalHarianView
             activeCounselor={activeCounselor}
+            activeRole={effectiveActiveRole}
+            showAllSchoolStudents={showAllSchoolStudents}
+            onToggleShowAllSchoolStudents={setShowAllSchoolStudents}
+            totalSchoolStudentsCount={schoolAllStudents.length}
+            assignedOnlyStudentsCount={assignedOnlyStudentsCount}
             services={filteredServices}
             violations={filteredViolations}
             students={filteredStudents}
@@ -3566,6 +3686,11 @@ function AuthenticatedBkApp() {
         ) : (
           <DashboardView
             students={filteredStudents}
+            totalSchoolStudentsCount={schoolAllStudents.length}
+            assignedOnlyStudentsCount={assignedOnlyStudentsCount}
+            showAllSchoolStudents={showAllSchoolStudents}
+            onToggleShowAllSchoolStudents={setShowAllSchoolStudents}
+            onOpenRombelAmpuSetting={handleOpenRombelAmpuSetting}
             violations={filteredViolations}
             services={filteredServices}
             logs={filteredLogs}
@@ -3721,6 +3846,11 @@ function AuthenticatedBkApp() {
         return (
           <DashboardView
             students={filteredStudents}
+            totalSchoolStudentsCount={schoolAllStudents.length}
+            assignedOnlyStudentsCount={assignedOnlyStudentsCount}
+            showAllSchoolStudents={showAllSchoolStudents}
+            onToggleShowAllSchoolStudents={setShowAllSchoolStudents}
+            onOpenRombelAmpuSetting={handleOpenRombelAmpuSetting}
             violations={filteredViolations}
             services={filteredServices}
             logs={filteredLogs}
@@ -4187,7 +4317,7 @@ function AuthenticatedBkApp() {
       <EditLayananModal
         key={editingService?.id || 'edit-layanan-empty'}
         service={editingService}
-        students={filterStudents(students, activeCounselor)}
+        students={filteredStudents}
         onSave={(updated) => {
           handleUpdateService(updated);
           setEditingService(null);

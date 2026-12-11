@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Counselor, BKJournalEntry, CounselingService, ViolationRecord, Student, AttendanceDoc } from '../types';
+import { Counselor, BKJournalEntry, CounselingService, ViolationRecord, Student, AttendanceDoc, ActiveRoleMode } from '../types';
 import { 
   Calendar, 
   Clock, 
@@ -42,14 +42,28 @@ import {
 } from '../utils/attendanceSync';
 import { showToast } from '../utils/toast';
 import { isValidDeleteId, safeFilterSingleDelete } from '../utils/safeDelete';
+import {
+  filterAttendanceHistory,
+  getAssignedRombelList,
+  isClassAllowed,
+  normalizeRombelCode,
+  shouldFilterByAssignedClasses,
+} from '../utils/accessControl';
+import { compareClassNames } from '../utils/classNormalizer';
 import PageHeaderBanner from './PageHeaderBanner';
 import JurnalWizardModal, { JurnalWizardPresetData } from './JurnalWizardModal';
+import RombelScopeToggle from './RombelScopeToggle';
 
 interface JurnalHarianViewProps {
   activeCounselor: Counselor;
   services: CounselingService[];
   violations: ViolationRecord[];
   students?: Student[];
+  activeRole?: ActiveRoleMode;
+  showAllSchoolStudents?: boolean;
+  onToggleShowAllSchoolStudents?: (showAll: boolean) => void;
+  totalSchoolStudentsCount?: number;
+  assignedOnlyStudentsCount?: number;
   onAddActivityLog?: (log: any) => void;
   presetJournalData?: {
     className?: string;
@@ -83,10 +97,48 @@ export default function JurnalHarianView({
   services,
   violations,
   students,
+  activeRole,
+  showAllSchoolStudents = false,
+  onToggleShowAllSchoolStudents,
+  totalSchoolStudentsCount,
+  assignedOnlyStudentsCount,
   onAddActivityLog,
   presetJournalData,
   onClearPresetJournalData
 }: JurnalHarianViewProps) {
+  const assignedRombels = useMemo(() => getAssignedRombelList(activeCounselor), [activeCounselor]);
+  const isAmpuFilterActive = shouldFilterByAssignedClasses(
+    activeCounselor,
+    activeRole,
+    showAllSchoolStudents
+  );
+  const allowedStudentIdSet = useMemo(() => {
+    const set = new Set<string>();
+    (students || []).forEach((s) => {
+      if (s?.id) set.add(String(s.id));
+    });
+    return set;
+  }, [students]);
+
+  const isTargetAllowedByAmpu = (targetOrClass?: string, studentId?: string): boolean => {
+    if (!isAmpuFilterActive || assignedRombels.length === 0) return true;
+    if (studentId && allowedStudentIdSet.size > 0 && allowedStudentIdSet.has(String(studentId))) {
+      return true;
+    }
+    const raw = String(targetOrClass || '').trim();
+    if (!raw) return true;
+    const low = raw.toLowerCase();
+    if (low.includes('semua kelas') || low === 'umum' || low === 'sekolah' || low === '-') {
+      return true;
+    }
+    // Extract rombel tokens such as 7A, 8B, 9C from strings like "Kelas 7A", "Siswa X (8B)", "7A"
+    const matches = raw.toUpperCase().match(/\b(?:[789]|VII|VIII|IX)\s*[A-Z]\b/g);
+    if (matches && matches.length > 0) {
+      return matches.some((token) => isClassAllowed(normalizeRombelCode(token), assignedRombels));
+    }
+    // Direct check if it's a single class string
+    return isClassAllowed(raw, assignedRombels);
+  };
   const isInitialMountJournal = useRef(true);
 
   // View Mode: 'daily' (Tanggal Terpilih) vs 'history' (Riwayat Semua Jurnal)
@@ -137,13 +189,22 @@ export default function JurnalHarianView({
     const rangeViolations = violations.filter(v => v.date >= start && v.date <= end);
 
     const homeVisits = readCloudArray('bk_home_visits');
-    const rangeHomeVisits = homeVisits.filter(hv => hv.date >= start && hv.date <= end);
+    const rangeHomeVisits = homeVisits.filter(
+      hv => hv.date >= start && hv.date <= end && isTargetAllowedByAmpu(hv.studentClass, hv.studentId)
+    );
 
     const summons = readCloudArray('bk_parent_summons');
-    const rangeSummons = summons.filter(sm => (sm.summonDate || sm.date) >= start && (sm.summonDate || sm.date) <= end);
+    const rangeSummons = summons.filter(
+      sm =>
+        (sm.summonDate || sm.date) >= start &&
+        (sm.summonDate || sm.date) <= end &&
+        isTargetAllowedByAmpu(sm.studentClass, sm.studentId)
+    );
 
     const achievements = readCloudArray('bk_achievements', 'bk_student_achievements');
-    const rangeAch = achievements.filter(a => a.date >= start && a.date <= end);
+    const rangeAch = achievements.filter(
+      a => a.date >= start && a.date <= end && isTargetAllowedByAmpu(a.studentClass, a.studentId)
+    );
 
     const attendanceHistory = mergedAttendanceHistory;
     const rangeAtt = attendanceHistory.filter(att => {
@@ -248,9 +309,11 @@ export default function JurnalHarianView({
         entry.date >= rangeStartDate &&
         entry.date <= rangeEndDate &&
         (activeCounselor.id === 'admin' ||
+          activeCounselor.id === 'c1' ||
           entry.counselorId === activeCounselor.id ||
           entry.source === 'form_share' ||
-          entry.source === 'manual_wizard')
+          entry.source === 'manual_wizard') &&
+        isTargetAllowedByAmpu(entry.target)
     );
 
     const rangeAuto = getRangeAutoActivities(rangeStartDate, rangeEndDate);
@@ -280,8 +343,11 @@ export default function JurnalHarianView({
 
   const mergedAttendanceHistory = useMemo(() => {
     const legacy = readCloudArray('bk_attendance_history');
-    return mergeAttendancesToClassRecords(cloudAttendances, legacy, students || []);
-  }, [cloudAttendances, cloudTick, students, activeCounselor?.schoolId]);
+    const merged = mergeAttendancesToClassRecords(cloudAttendances, legacy, students || []);
+    return filterAttendanceHistory(merged, activeCounselor, activeRole, {
+      showAllSchoolStudents,
+    });
+  }, [cloudAttendances, cloudTick, students, activeCounselor, activeRole, showAllSchoolStudents]);
 
   // Wizard Modal State
   const [isWizardOpen, setIsWizardOpen] = useState(false);
@@ -293,14 +359,19 @@ export default function JurnalHarianView({
   // List of classes for quick selection helper
   const classList = React.useMemo(() => {
     if (students && students.length > 0) {
-      return Array.from(new Set(students.map(s => s.class))).filter(Boolean).sort();
+      return Array.from(new Set(students.map(s => s.class))).filter(Boolean).sort(compareClassNames);
+    }
+    if (isAmpuFilterActive && assignedRombels.length > 0) {
+      return assignedRombels
+        .map((c) => (c.startsWith('Kelas') ? c : `Kelas ${c}`))
+        .sort(compareClassNames);
     }
     return [
       'Kelas 7A', 'Kelas 7B', 'Kelas 7C', 'Kelas 7D', 'Kelas 7E', 'Kelas 7F',
       'Kelas 8A', 'Kelas 8B', 'Kelas 8C', 'Kelas 8D', 'Kelas 8E', 'Kelas 8F', 'Kelas 8G',
       'Kelas 9A', 'Kelas 9B', 'Kelas 9C', 'Kelas 9D', 'Kelas 9E', 'Kelas 9F', 'Kelas 9G'
     ];
-  }, [students]);
+  }, [students, isAmpuFilterActive, assignedRombels]);
 
   // AI Jurnal Analyzer States
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -466,13 +537,19 @@ export default function JurnalHarianView({
   const currentSchoolId = activeCounselor?.schoolId;
 
   const homeVisits: any[] = getCloudCollectionData('bk_home_visits', currentSchoolId);
-  const currentDayHomeVisits = homeVisits.filter(hv => hv.date === selectedDate);
+  const currentDayHomeVisits = homeVisits.filter(
+    hv => hv.date === selectedDate && isTargetAllowedByAmpu(hv.studentClass, hv.studentId)
+  );
 
   const summons: any[] = getCloudCollectionData('bk_parent_summons', currentSchoolId);
-  const currentDaySummons = summons.filter(sm => (sm.summonDate || sm.date) === selectedDate);
+  const currentDaySummons = summons.filter(
+    sm => (sm.summonDate || sm.date) === selectedDate && isTargetAllowedByAmpu(sm.studentClass, sm.studentId)
+  );
 
   const achievements: any[] = getCloudCollectionData('bk_achievements', currentSchoolId);
-  const currentDayAchievements = achievements.filter(a => a.date === selectedDate);
+  const currentDayAchievements = achievements.filter(
+    a => a.date === selectedDate && isTargetAllowedByAmpu(a.studentClass, a.studentId)
+  );
 
   const attendanceHistory: any[] = mergedAttendanceHistory;
   const currentDayAttendance = attendanceHistory.filter(att => normalizeDateStr(att.date) === normalizeDateStr(selectedDate));
@@ -640,9 +717,11 @@ export default function JurnalHarianView({
     entry =>
       entry.date === selectedDate &&
       (activeCounselor.id === 'admin' ||
+        activeCounselor.id === 'c1' ||
         entry.counselorId === activeCounselor.id ||
         entry.source === 'form_share' ||
-        entry.source === 'manual_wizard')
+        entry.source === 'manual_wizard') &&
+      isTargetAllowedByAmpu(entry.target)
   );
 
   // Total events on this day
@@ -772,10 +851,12 @@ export default function JurnalHarianView({
     const manual = journalEntries
       .filter(
         e =>
-          activeCounselor.id === 'admin' ||
-          e.counselorId === activeCounselor.id ||
-          e.source === 'form_share' ||
-          e.source === 'manual_wizard'
+          (activeCounselor.id === 'admin' ||
+            activeCounselor.id === 'c1' ||
+            e.counselorId === activeCounselor.id ||
+            e.source === 'form_share' ||
+            e.source === 'manual_wizard') &&
+          isTargetAllowedByAmpu(e.target)
       )
       .map(e => ({
         id: e.id,
@@ -817,7 +898,7 @@ export default function JurnalHarianView({
     }
 
     return list.sort((a, b) => b.date.localeCompare(a.date) || b.time.localeCompare(a.time));
-  }, [journalEntries, services, violations, activeCounselor, includeAutoInPrint]);
+  }, [journalEntries, services, violations, activeCounselor, includeAutoInPrint, isAmpuFilterActive, assignedRombels, mergedAttendanceHistory]);
 
   const filteredHistoryEntries = useMemo(() => {
     const q = historySearch.toLowerCase().trim();
@@ -898,6 +979,16 @@ export default function JurnalHarianView({
           </div>
         }
       />
+
+      {activeRole === 'guru_bk' && assignedRombels.length > 0 && onToggleShowAllSchoolStudents && (
+        <RombelScopeToggle
+          showAllSchoolStudents={Boolean(showAllSchoolStudents)}
+          onToggle={onToggleShowAllSchoolStudents}
+          assignedRombels={assignedRombels}
+          assignedCount={assignedOnlyStudentsCount ?? students?.length ?? 0}
+          totalSchoolCount={totalSchoolStudentsCount ?? students?.length ?? 0}
+        />
+      )}
 
       {/* Mode Switcher Navigation Tabs */}
       <div className="flex items-center gap-2 border-b border-[#bcc9c6]/30 pb-2 overflow-x-auto">
