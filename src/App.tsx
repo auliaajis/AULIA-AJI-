@@ -875,7 +875,11 @@ function AuthenticatedBkApp() {
             id: tabUid,
             uid: tabUid,
             counselorId: 'c1',
-            name: userDoc?.name || userDoc?.displayName || 'Aulia Sasongko (Super Admin)',
+            name: (() => {
+              const raw = String(userDoc?.name || userDoc?.displayName || '').trim();
+              if (!raw || raw.toLowerCase() === 'super admin sikap-bk') return 'Aulia Aji Sasongko';
+              return raw.replace(/\s*\(Super Admin\)/gi, '').trim() || 'Aulia Aji Sasongko';
+            })(),
             role: userDoc?.role || 'Koordinator BK & Administrator Sekolah',
             jabatan: userDoc?.jabatan || 'Koordinator BK & Administrator Sekolah',
             nip: userDoc?.nip || '-',
@@ -1009,7 +1013,11 @@ function AuthenticatedBkApp() {
           await activateAuthenticatedSession({
             id: fbUser.uid,
             uid: fbUser.uid,
-            name: userDoc?.name || userDoc?.displayName || fbUser.displayName || 'Aulia Sasongko (Super Admin)',
+            name: (() => {
+              const raw = String(userDoc?.name || userDoc?.displayName || fbUser.displayName || '').trim();
+              if (!raw || raw.toLowerCase() === 'super admin sikap-bk') return 'Aulia Aji Sasongko';
+              return raw.replace(/\s*\(Super Admin\)/gi, '').trim() || 'Aulia Aji Sasongko';
+            })(),
             role: userDoc?.role || 'Koordinator BK & Administrator Sekolah',
             jabatan: userDoc?.jabatan || 'Koordinator BK & Administrator Sekolah',
             nip: userDoc?.nip || '-',

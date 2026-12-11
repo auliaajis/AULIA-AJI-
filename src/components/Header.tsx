@@ -10,7 +10,7 @@ import { getIsDarkMode, toggleDarkMode } from '../utils/theme';
 import { getCloudConnectionInfo, initRealtimeFirestoreSync, forceFullCloudSync, CloudConnectionInfo, syncPreviewDataToAuliaAccount } from '../utils/firestoreSync';
 import { getActiveSchoolId, getSchoolConfig } from '../utils/schoolConfig';
 import { isAdministrator, getRoleDisplayLabel } from '../utils/accessControl';
-import { isSuperAdmin } from '../utils/superAdminConfig';
+import { isSuperAdmin, getSafeUserDisplayName } from '../utils/superAdminConfig';
 import { showToast } from '../utils/toast';
 import { formatCardDate, formatCardTime, formatCardDateTime } from '../utils/dateFormatter';
 
@@ -59,11 +59,16 @@ export default function Header({
   const [isHeaderVisible, setIsHeaderVisible] = useState(true);
 
   // References for Click-Outside & Auto-Hide Dismissal
+  const headerRef = useRef<HTMLElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
+  const mobileNotifRef = useRef<HTMLDivElement>(null);
   const quickActionRef = useRef<HTMLDivElement>(null);
+  const mobileQuickActionRef = useRef<HTMLDivElement>(null);
   const earlyWarningRef = useRef<HTMLDivElement>(null);
   const cloudPopoverRef = useRef<HTMLDivElement>(null);
   const mobileMoreRef = useRef<HTMLDivElement>(null);
+  const mobileRoleRef = useRef<HTMLDivElement>(null);
+  const desktopRoleRef = useRef<HTMLDivElement>(null);
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const lastScrollYRef = useRef(0);
 
@@ -76,6 +81,8 @@ export default function Header({
   const [showQuickActionMenu, setShowQuickActionMenu] = useState(false);
   const [showEarlyWarningMenu, setShowEarlyWarningMenu] = useState(false);
   const [showMobileMoreMenu, setShowMobileMoreMenu] = useState(false);
+  const [showMobileRoleMenu, setShowMobileRoleMenu] = useState(false);
+  const [showDesktopRoleMenu, setShowDesktopRoleMenu] = useState(false);
   const [showCloudPopover, setShowCloudPopover] = useState(false);
   const [hasClearedNotifications, setHasClearedNotifications] = useState(false);
 
@@ -121,6 +128,8 @@ export default function Header({
             setShowEarlyWarningMenu(false);
             setShowCloudPopover(false);
             setShowMobileMoreMenu(false);
+            setShowMobileRoleMenu(false);
+            setShowDesktopRoleMenu(false);
           } else if (delta < -8) {
             // Scroll ke atas: Seek / Tampilkan kembali Top Bar
             setIsHeaderVisible(true);
@@ -153,20 +162,37 @@ export default function Header({
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent | TouchEvent) => {
       const target = event.target as Node;
-      if (showNotifications && notifRef.current && !notifRef.current.contains(target)) {
+      if (
+        showNotifications &&
+        !notifRef.current?.contains(target) &&
+        !mobileNotifRef.current?.contains(target)
+      ) {
         setShowNotifications(false);
       }
-      if (showQuickActionMenu && quickActionRef.current && !quickActionRef.current.contains(target)) {
+      if (
+        showQuickActionMenu &&
+        !quickActionRef.current?.contains(target) &&
+        !mobileQuickActionRef.current?.contains(target)
+      ) {
         setShowQuickActionMenu(false);
       }
       if (showEarlyWarningMenu && earlyWarningRef.current && !earlyWarningRef.current.contains(target)) {
-        setShowEarlyWarningMenu(false);
+        // On mobile (< md), early warning uses a backdrop modal that handles its own close
+        if (window.innerWidth >= 768) {
+          setShowEarlyWarningMenu(false);
+        }
       }
       if (showCloudPopover && cloudPopoverRef.current && !cloudPopoverRef.current.contains(target)) {
         setShowCloudPopover(false);
       }
       if (showMobileMoreMenu && mobileMoreRef.current && !mobileMoreRef.current.contains(target)) {
         setShowMobileMoreMenu(false);
+      }
+      if (showMobileRoleMenu && mobileRoleRef.current && !mobileRoleRef.current.contains(target)) {
+        setShowMobileRoleMenu(false);
+      }
+      if (showDesktopRoleMenu && desktopRoleRef.current && !desktopRoleRef.current.contains(target)) {
+        setShowDesktopRoleMenu(false);
       }
       if (searchContainerRef.current && !searchContainerRef.current.contains(target)) {
         setIsSearchOpen(false);
@@ -180,6 +206,8 @@ export default function Header({
         setShowEarlyWarningMenu(false);
         setShowCloudPopover(false);
         setShowMobileMoreMenu(false);
+        setShowMobileRoleMenu(false);
+        setShowDesktopRoleMenu(false);
         setIsSearchOpen(false);
       }
     };
@@ -193,29 +221,107 @@ export default function Header({
       document.removeEventListener('touchstart', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [showNotifications, showQuickActionMenu, showEarlyWarningMenu, showCloudPopover, showMobileMoreMenu]);
+  }, [
+    showNotifications,
+    showQuickActionMenu,
+    showEarlyWarningMenu,
+    showCloudPopover,
+    showMobileMoreMenu,
+    showMobileRoleMenu,
+    showDesktopRoleMenu,
+  ]);
 
   const isUserSuperAdmin = isSuperAdmin(activeCounselor);
   const effectiveActiveRole: ActiveRoleMode = isUserSuperAdmin ? (activeRole || 'guru_bk') : 'guru_bk';
   const isSuperAdminViewActive = isUserSuperAdmin && effectiveActiveRole === 'super_admin';
   const roleDisplayLabel = getRoleDisplayLabel(activeCounselor, effectiveActiveRole);
+  const safeDisplayName = getSafeUserDisplayName(activeCounselor);
 
   const schoolConfig = useMemo(() => {
     if (isSuperAdminViewActive) return null;
     return getSchoolConfig(activeCounselor?.schoolId || getActiveSchoolId());
   }, [activeCounselor?.schoolId, isSuperAdminViewActive]);
 
-  const userSchoolLabel =
-    activeCounselor?.schoolName ||
-    getSchoolConfig(activeCounselor?.schoolId || getActiveSchoolId())?.schoolName ||
-    'SMP N 2 Susukan';
+  const rawCounselorSchool = String(activeCounselor?.schoolName || '').trim();
+  const safeCounselorSchool =
+    rawCounselorSchool && !rawCounselorSchool.toLowerCase().includes('global')
+      ? rawCounselorSchool
+      : '';
+  const configSchoolName = String(
+    getSchoolConfig(activeCounselor?.schoolId || getActiveSchoolId())?.schoolName || ''
+  ).trim();
+  const safeConfigSchool =
+    configSchoolName && !configSchoolName.toLowerCase().includes('global')
+      ? configSchoolName
+      : '';
+  const userSchoolLabel = safeCounselorSchool || safeConfigSchool || 'SMP N 2 Susukan';
+
+  const isNonSuperAdminSchoolAdmin =
+    !isUserSuperAdmin && isAdministrator(activeCounselor, effectiveActiveRole);
+
+  const activeRoleTitleShort = isSuperAdminViewActive
+    ? 'Super Admin'
+    : (isUserSuperAdmin ? effectiveActiveRole === 'admin_sekolah' : isNonSuperAdminSchoolAdmin)
+    ? 'Admin Sekolah'
+    : 'Guru BK';
+
+  const activeRoleButtonLabel = isSuperAdminViewActive
+    ? 'Super Admin - Global'
+    : `${activeRoleTitleShort} - ${userSchoolLabel}`;
+
+  const activeRolePillClass = isSuperAdminViewActive
+    ? 'bg-purple-600 hover:bg-purple-700 text-white'
+    : (isUserSuperAdmin ? effectiveActiveRole === 'admin_sekolah' : isNonSuperAdminSchoolAdmin)
+    ? 'bg-blue-600 hover:bg-blue-700 text-white'
+    : 'bg-[#00685f] hover:bg-[#005049] text-white';
+
+  const activeRoleSubtleBadgeClass = isSuperAdminViewActive
+    ? 'bg-purple-50 text-purple-800 border-purple-200'
+    : (isUserSuperAdmin ? effectiveActiveRole === 'admin_sekolah' : isNonSuperAdminSchoolAdmin)
+    ? 'bg-blue-50 text-blue-800 border-blue-200'
+    : 'bg-emerald-50 text-emerald-800 border-emerald-200';
+
+  const activeRoleTextClass = isSuperAdminViewActive
+    ? 'text-purple-700'
+    : (isUserSuperAdmin ? effectiveActiveRole === 'admin_sekolah' : isNonSuperAdminSchoolAdmin)
+    ? 'text-blue-700'
+    : 'text-[#00685f]';
 
   const currentSchoolName = isSuperAdminViewActive
-    ? 'Global Platform (Semua Sekolah)'
+    ? 'Global (Semua Sekolah)'
     : userSchoolLabel;
   const currentNpsn = isSuperAdminViewActive
     ? ''
     : (schoolConfig?.npsn || (typeof activeCounselor?.schoolId === 'string' ? activeCounselor.schoolId.replace(/^sch_/, '') : ''));
+
+  // Sync mobile header height variable so main workspace never overlaps 2-row header
+  useEffect(() => {
+    const syncHeaderHeight = () => {
+      if (typeof window === 'undefined') return;
+      if (window.innerWidth < 768 && headerRef.current) {
+        const h = headerRef.current.offsetHeight;
+        if (h > 0) {
+          document.documentElement.style.setProperty('--mobile-header-height', `${h}px`);
+        }
+      } else {
+        document.documentElement.style.removeProperty('--mobile-header-height');
+      }
+    };
+
+    syncHeaderHeight();
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && headerRef.current) {
+      observer = new ResizeObserver(syncHeaderHeight);
+      observer.observe(headerRef.current);
+    }
+    window.addEventListener('resize', syncHeaderHeight);
+
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', syncHeaderHeight);
+      document.documentElement.style.removeProperty('--mobile-header-height');
+    };
+  }, [isSuperAdminViewActive, activeRoleButtonLabel]);
 
   // High Risk Students for Early Warning Notification
   const highRiskStudents = useMemo(() => {
@@ -428,130 +534,880 @@ export default function Header({
       setShowEarlyWarningMenu(false);
       setShowCloudPopover(false);
       setShowMobileMoreMenu(false);
+      setShowMobileRoleMenu(false);
+      setShowDesktopRoleMenu(false);
     }
     setHasClearedNotifications(true);
   };
 
+  const renderQuickActionDropdown = (isMobileFull = false) => (
+    <AnimatePresence>
+      {showQuickActionMenu && (
+        <motion.div
+          initial={{ opacity: 0, scale: 0.94, y: 8 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.94, y: 8 }}
+          transition={{ type: 'spring', stiffness: 450, damping: 28 }}
+          className={`absolute mt-2 bg-white border border-[#bcc9c6]/40 rounded-2xl shadow-2xl z-50 p-3 max-h-[75vh] overflow-y-auto ${
+            isMobileFull ? 'left-0 right-0 w-full' : 'right-0 w-80 sm:w-96'
+          }`}
+        >
+          {/* Header */}
+          <div className="flex items-center justify-between pb-2 mb-2 border-b border-gray-100 px-1">
+            <div>
+              <span className="text-xs font-extrabold text-[#0b1c30] block">Aksi Cepat &amp; Pembinaan BK</span>
+              <span className="text-[10px] text-gray-500 font-semibold">Pilih menu layanan, rujukan, atau panduan</span>
+            </div>
+            <span className="text-[9px] font-extrabold bg-[#00685f]/10 text-[#00685f] px-2 py-0.5 rounded-md border border-[#00685f]/20 shrink-0">
+              Permendikbud 46/2023
+            </span>
+          </div>
+
+          {/* Menu Utama Aksi BK */}
+          <div className="space-y-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setShowQuickActionMenu(false);
+                if (onNavigateToTab) onNavigateToTab('rujukan-piket');
+              }}
+              className="w-full p-2.5 rounded-xl text-left transition-all hover:bg-amber-50/80 border border-transparent hover:border-amber-200/80 group flex items-start gap-3 cursor-pointer"
+            >
+              <div className="p-2 bg-amber-100 text-amber-700 rounded-lg shrink-0 group-hover:scale-105 transition-transform">
+                <Inbox className="w-4 h-4" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-[#0b1c30] group-hover:text-amber-900">Rujukan dari Catatan Kedisiplinan</span>
+                  <span className="text-[9px] text-amber-800 font-bold bg-amber-50 px-1.5 py-0.5 rounded shrink-0">Tindak Lanjut</span>
+                </div>
+                <p className="text-[10px] text-gray-500 leading-tight mt-0.5">Lihat rujukan masuk dari Guru Pencatat &amp; isi pembinaan</p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowQuickActionMenu(false);
+                if (onNavigateToTab) onNavigateToTab('arsip-pembinaan');
+              }}
+              className="w-full p-2.5 rounded-xl text-left transition-all hover:bg-slate-50 border border-transparent hover:border-slate-200 group flex items-start gap-3 cursor-pointer"
+            >
+              <div className="p-2 bg-slate-100 text-slate-700 rounded-lg shrink-0 group-hover:scale-105 transition-transform">
+                <Archive className="w-4 h-4" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-[#0b1c30] group-hover:text-[#00685f]">Arsip Pembinaan</span>
+                  <span className="text-[9px] text-slate-700 font-bold bg-slate-100 px-1.5 py-0.5 rounded shrink-0">Riwayat</span>
+                </div>
+                <p className="text-[10px] text-gray-500 leading-tight mt-0.5">Arsip pembinaan rujukan &amp; riwayat lama siswa</p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowQuickActionMenu(false);
+                if (onNavigateToTab) onNavigateToTab('absensi');
+              }}
+              className="w-full p-2.5 rounded-xl text-left transition-all hover:bg-teal-50/80 border border-transparent hover:border-teal-200/80 group flex items-start gap-3 cursor-pointer"
+            >
+              <div className="p-2 bg-teal-100 text-teal-700 rounded-lg shrink-0 group-hover:scale-105 transition-transform">
+                <CheckCircle2 className="w-4 h-4" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-[#0b1c30] group-hover:text-[#00685f]">Absen Kelas</span>
+                  <span className="text-[9px] text-teal-700 font-bold bg-teal-50 px-1.5 py-0.5 rounded shrink-0">Harian</span>
+                </div>
+                <p className="text-[10px] text-gray-500 leading-tight mt-0.5">Presensi harian: Hadir, Sakit, Izin, Alpa</p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowQuickActionMenu(false);
+                if (onNavigateToTab) onNavigateToTab('tambah-layanan');
+              }}
+              className="w-full p-2.5 rounded-xl text-left transition-all hover:bg-blue-50/80 border border-transparent hover:border-blue-200/80 group flex items-start gap-3 cursor-pointer"
+            >
+              <div className="p-2 bg-blue-100 text-blue-700 rounded-lg shrink-0 group-hover:scale-105 transition-transform">
+                <HeartHandshake className="w-4 h-4" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-[#0b1c30] group-hover:text-blue-900">Input Layanan</span>
+                  <span className="text-[9px] text-blue-700 font-bold bg-blue-50 px-1.5 py-0.5 rounded shrink-0">Wizard BK</span>
+                </div>
+                <p className="text-[10px] text-gray-500 leading-tight mt-0.5">Semua layanan BK: Konseling, Bimbingan, Home Visit, Rapat Kasus, dll</p>
+              </div>
+            </button>
+
+            <div className="p-2.5 rounded-xl text-left transition-all bg-gray-50/80 border border-gray-100 hover:border-purple-200 group flex flex-col gap-2">
+              <div className="flex items-start gap-3">
+                <div className="p-2 bg-purple-100 text-purple-700 rounded-lg shrink-0">
+                  <Home className="w-4 h-4" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <span className="text-xs font-extrabold text-[#0b1c30]">Pemanggilan Ortu / Home Visit</span>
+                  <p className="text-[10px] text-gray-500 leading-tight mt-0.5">Surat panggilan orang tua atau kunjungan rumah</p>
+                </div>
+              </div>
+              <div className="flex gap-2 pt-1 border-t border-gray-200/60 ml-11">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowQuickActionMenu(false);
+                    if (onNavigateToTab) onNavigateToTab('panggilan-ortu');
+                  }}
+                  className="flex-1 py-1.5 px-2 bg-white hover:bg-purple-100 text-purple-800 text-[10px] font-extrabold rounded-md border border-purple-200 text-center transition-colors cursor-pointer shadow-2xs"
+                >
+                  ✉️ Surat Panggilan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowQuickActionMenu(false);
+                    if (onNavigateToTab) onNavigateToTab('home-visit');
+                  }}
+                  className="flex-1 py-1.5 px-2 bg-white hover:bg-purple-100 text-purple-800 text-[10px] font-extrabold rounded-md border border-purple-200 text-center transition-colors cursor-pointer shadow-2xs"
+                >
+                  🏡 Home Visit
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowQuickActionMenu(false);
+                if (onNavigateToTab) onNavigateToTab('jurnal-harian');
+              }}
+              className="w-full p-2.5 rounded-xl text-left transition-all hover:bg-emerald-50/80 border border-transparent hover:border-emerald-200/80 group flex items-start gap-3 cursor-pointer"
+            >
+              <div className="p-2 bg-emerald-100 text-emerald-700 rounded-lg shrink-0 group-hover:scale-105 transition-transform">
+                <BookOpen className="w-4 h-4" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-[#0b1c30] group-hover:text-emerald-900">Jurnal Harian / Kegiatan</span>
+                  <span className="text-[9px] text-emerald-700 font-bold bg-emerald-50 px-1.5 py-0.5 rounded shrink-0">Manajemen Agenda</span>
+                </div>
+                <p className="text-[10px] text-gray-500 leading-tight mt-0.5">Lihat atau catat manual kegiatan harian &amp; tugas Guru BK</p>
+              </div>
+            </button>
+          </div>
+
+          <div className="mt-2.5 pt-2.5 border-t border-gray-100 grid grid-cols-3 gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setShowQuickActionMenu(false);
+                setShowBskapModal(true);
+              }}
+              className="flex items-center justify-center gap-1 py-2 px-2 bg-gradient-to-r from-teal-600 to-[#00685f] hover:from-teal-700 hover:to-[#005049] text-white rounded-xl text-[10px] font-extrabold transition-all cursor-pointer shadow-2xs"
+              title="Buka Panduan BK Kurikulum Merdeka Terkini & SOP PPKSP (Permendikbudristek No. 46/2023)"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-teal-100 shrink-0" />
+              <span>Panduan BK</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowQuickActionMenu(false);
+                setShowManualModal(true);
+              }}
+              className="flex items-center justify-center gap-1 py-2 px-2 bg-[#e6f4f1] hover:bg-teal-100 text-[#00685f] rounded-xl text-[10px] font-extrabold transition-all cursor-pointer border border-[#00685f]/25 shadow-2xs"
+              title="Buka Buku Panduan & Dokumentasi Fitur (PDF)"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-[#00685f] shrink-0" />
+              <span>Panduan PDF</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowQuickActionMenu(false);
+                if (onNavigateToTab) onNavigateToTab('si-becik');
+              }}
+              className="flex items-center justify-center gap-1 py-2 px-2 bg-amber-50 hover:bg-amber-100 text-amber-900 rounded-xl text-[10px] font-extrabold transition-all cursor-pointer border border-amber-300 shadow-2xs"
+              title="Buka Chat Si Becik 🦉"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-600 animate-pulse shrink-0" />
+              <span>Si Becik 🦉</span>
+            </button>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+
+  const renderNotificationsDropdown = (isMobile = false) => (
+    <AnimatePresence>
+      {showNotifications && (
+        <motion.div
+          initial={{ opacity: 0, scale: 0.95, y: -6 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{
+            opacity: 0,
+            scale: 0.95,
+            y: -6,
+            transition: { duration: 0.35, ease: 'easeOut' }
+          }}
+          transition={{ duration: 0.2 }}
+          onMouseEnter={() => setIsNotifHovered(true)}
+          onMouseLeave={() => {
+            setIsNotifHovered(false);
+            setNotifKey((prev) => prev + 1);
+          }}
+          className={`absolute mt-2 bg-white border border-[#bcc9c6]/40 rounded-2xl shadow-xl z-50 overflow-hidden text-left ${
+            isMobile ? '-right-12 w-[calc(100vw-1.5rem)] max-w-80' : 'right-0 w-80'
+          }`}
+        >
+          {/* Indikator Animasi Countdown Fade-Out Otomatis (3 Detik) */}
+          <div className="w-full bg-teal-100/50 h-1 overflow-hidden">
+            <motion.div
+              key={notifKey}
+              initial={{ width: '100%' }}
+              animate={{ width: isNotifHovered ? '100%' : '0%' }}
+              transition={{ duration: isNotifHovered ? 0 : 3, ease: 'linear' }}
+              className={`h-full ${isNotifHovered ? 'bg-amber-500' : 'bg-[#00685f]'}`}
+            />
+          </div>
+
+          <div className="p-2">
+            <div className="flex items-center justify-between px-3 py-2 border-b border-[#bcc9c6]/20 mb-1.5">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-xs font-extrabold text-[#0b1c30]">Notifikasi BK Terkini</span>
+                {isNotifHovered ? (
+                  <span className="text-[9px] font-bold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 shrink-0">
+                    ⏸️ Jeda
+                  </span>
+                ) : (
+                  <span className="text-[9px] font-bold text-[#00685f] bg-teal-50 px-1.5 py-0.5 rounded border border-[#00685f]/20 shrink-0">
+                    ⏳ 3d
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <span className="text-[10px] font-bold text-[#00685f] bg-[#f4fffc] px-2 py-0.5 rounded-lg border border-[#00685f]/20">
+                  {dynamicNotifications.length} Pesan
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowNotifications(false)}
+                  className="p-1 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg text-xs transition-colors cursor-pointer"
+                  title="Tutup Sekarang"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 max-h-80 overflow-y-auto pr-0.5 custom-scrollbar">
+              {dynamicNotifications.length === 0 ? (
+                <div className="p-4 text-center text-xs text-gray-500 font-semibold">
+                  Belum ada notifikasi baru.
+                </div>
+              ) : (
+                dynamicNotifications.map((n) => (
+                  <div
+                    key={n.id}
+                    onClick={() => {
+                      if (n.targetTab && onNavigateToTab) {
+                        onNavigateToTab(n.targetTab, n.targetQuery);
+                        setShowNotifications(false);
+                      }
+                    }}
+                    className={`p-2.5 rounded-xl text-xs transition-all cursor-pointer hover:bg-[#eff4ff] ${
+                      n.unread
+                        ? 'bg-[#f4fffc] border-l-3 border-[#00685f] shadow-2xs'
+                        : 'bg-gray-50/50'
+                    }`}
+                  >
+                    <div className="flex justify-between items-start gap-1">
+                      <span className="font-extrabold text-[#0b1c30] text-xs">{n.title}</span>
+                      {n.unread && <span className="w-2 h-2 bg-[#00685f] rounded-full mt-1 shrink-0"></span>}
+                    </div>
+                    <p className="text-gray-600 mt-1 leading-relaxed text-[11px] line-clamp-2">
+                      {n.body}
+                    </p>
+                    <div className="flex justify-between items-center mt-1.5 pt-1 border-t border-gray-100">
+                      <span className="text-[9px] text-[#00685f] font-bold">
+                        {n.time}
+                      </span>
+                      <span className="text-[9px] text-gray-400 font-bold hover:underline">
+                        Lihat Detail &rarr;
+                      </span>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+
   return (
     <>
       <header
-        className={`fixed top-0 inset-x-0 w-full z-40 bg-white/95 backdrop-blur-md border-b border-[#bcc9c6]/30 h-16 px-3 sm:px-6 flex justify-between items-center transition-transform duration-300 ease-in-out app-header ${
+        ref={headerRef}
+        className={`fixed top-0 inset-x-0 w-full z-40 bg-white/95 backdrop-blur-md border-b border-[#bcc9c6]/30 h-auto md:h-16 px-3 sm:px-6 transition-transform duration-300 ease-in-out app-header ${
           isHeaderVisible ? 'translate-y-0 shadow-xs' : '-translate-y-full shadow-none pointer-events-none'
         }`}
       >
-        <div className="flex items-center flex-1 mr-2 sm:mr-3 min-w-0 gap-1.5 sm:gap-2">
-          {isSuperAdminViewActive ? (
+        {/* MOBILE HEADER (< md): 2 Baris Rapi, Tanpa Ikon Cloud yang Menumpuk, Pill Lengkap Tanpa Potongan */}
+        <div className="flex md:hidden flex-col gap-2 py-2 w-full">
+          {/* Baris 1: [☰] [Guru BK - SMP N 2 Susukan] [🔔 N] [⋮] */}
+          <div className="flex items-center justify-between gap-2 w-full">
             <button
               type="button"
-              onClick={() => onNavigateToTab && onNavigateToTab('persetujuan-sekolah')}
-              className="flex items-center gap-2 px-2 sm:px-3 py-1.5 bg-[#e6f4f1] hover:bg-teal-100 border border-[#00685f]/25 rounded-xl cursor-pointer transition-colors shrink-0"
-              title="Buka Dashboard Super Admin"
+              onClick={() =>
+                isSuperAdminViewActive
+                  ? onNavigateToTab && onNavigateToTab('persetujuan-sekolah')
+                  : onNavigateToTab
+                  ? onNavigateToTab('lainnya')
+                  : onToggleSidebar && onToggleSidebar()
+              }
+              className="w-10 h-10 flex items-center justify-center text-[#0b1c30] hover:bg-gray-100 bg-white border border-[#bcc9c6]/50 shadow-2xs rounded-xl transition-colors cursor-pointer shrink-0"
+              title={isSuperAdminViewActive ? 'Buka Dashboard Super Admin' : 'Buka Menu Lainnya'}
+              aria-label="Menu Navigasi"
             >
-              <Building2 className="w-4 h-4 text-[#00685f] shrink-0" />
-              <div className="text-left min-w-0 hidden sm:block">
-                <span className="text-xs font-black text-[#0b1c30] block leading-tight truncate max-w-[140px]">
-                  {userSchoolLabel}
-                </span>
-                <span className="text-[10px] font-extrabold text-[#00685f] uppercase tracking-wider block leading-tight">
-                  Super Admin - Global
+              {isSuperAdminViewActive ? (
+                <Building2 className="w-5 h-5 text-[#00685f]" />
+              ) : (
+                <Menu className="w-5 h-5 text-[#00685f]" />
+              )}
+            </button>
+
+            {/* Role & School Pill — 1 Badge Aktif Saja, Teks Lengkap, Warna Sesuai Peran */}
+            {isUserSuperAdmin && onSwitchActiveRole ? (
+              <div ref={mobileRoleRef} className="relative flex-1 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMobileRoleMenu((prev) => !prev);
+                    setShowNotifications(false);
+                    setShowQuickActionMenu(false);
+                    setShowMobileMoreMenu(false);
+                  }}
+                  aria-expanded={showMobileRoleMenu}
+                  aria-label="Pilih Peran Aktif"
+                  className={`w-full min-h-[40px] px-2.5 py-1.5 rounded-2xl shadow-xs cursor-pointer transition-colors flex items-center justify-between gap-1.5 text-left ${activeRolePillClass}`}
+                >
+                  <span className="text-[11px] font-extrabold leading-tight whitespace-normal break-words">
+                    {activeRoleButtonLabel}
+                  </span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
+                      showMobileRoleMenu ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                <AnimatePresence>
+                  {showMobileRoleMenu && (
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.96, y: 6 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.96, y: 6 }}
+                      transition={{ duration: 0.15 }}
+                      className="absolute left-0 right-0 mt-1.5 bg-white border border-[#bcc9c6]/50 rounded-2xl shadow-xl z-50 p-1.5 space-y-1"
+                    >
+                      {([
+                        { id: 'guru_bk', label: `Guru BK - ${userSchoolLabel}`, activeCls: 'bg-[#00685f] text-white' },
+                        { id: 'admin_sekolah', label: `Admin Sekolah - ${userSchoolLabel}`, activeCls: 'bg-blue-600 text-white' },
+                        { id: 'super_admin', label: 'Super Admin - Global', activeCls: 'bg-purple-600 text-white' },
+                      ] as const).map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            setShowMobileRoleMenu(false);
+                            onSwitchActiveRole(item.id);
+                          }}
+                          className={`w-full px-3 py-2 rounded-xl text-xs font-extrabold text-left flex items-center gap-2 cursor-pointer transition-colors ${
+                            effectiveActiveRole === item.id
+                              ? item.activeCls
+                              : 'text-[#0b1c30] hover:bg-gray-100'
+                          }`}
+                        >
+                          <span className="font-mono shrink-0">{effectiveActiveRole === item.id ? '[✓]' : '[ ]'}</span>
+                          <span className="whitespace-normal break-words leading-snug">{item.label}</span>
+                        </button>
+                      ))}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            ) : (
+              <div
+                className={`flex-1 min-w-0 min-h-[40px] px-2.5 py-1.5 rounded-2xl flex items-center border ${activeRoleSubtleBadgeClass}`}
+                title={`${currentSchoolName} ${currentNpsn ? `(NPSN: ${currentNpsn})` : ''}`}
+              >
+                <span className="text-[11px] font-extrabold leading-tight whitespace-normal break-words">
+                  {activeRoleButtonLabel}
                 </span>
               </div>
-            </button>
-          ) : (
-            <>
-              {/* Logo / Menu Quick Jump */}
+            )}
+
+            {/* Right Mobile Icons: [🔔 N] dan [⋮] dengan jarak minimal 8px (gap-2) */}
+            <div className="flex items-center gap-2 shrink-0">
+              {!isSuperAdminViewActive && (
+                <div ref={mobileNotifRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={handleNotificationClick}
+                    className="relative w-10 h-10 flex items-center justify-center text-[#3d4947] hover:bg-[#eff4ff] bg-white border border-[#bcc9c6]/50 rounded-full transition-colors cursor-pointer active:scale-95 shadow-2xs"
+                    title="Notifikasi Sistem"
+                    aria-label="Notifikasi"
+                  >
+                    <Bell className="w-5 h-5" />
+                    {unreadCount > 0 && (
+                      <span className="absolute -top-1 -right-1 px-1 min-w-[18px] h-4 bg-[#ba1a1a] text-white text-[9px] font-extrabold rounded-full flex items-center justify-center border-2 border-white">
+                        {unreadCount}
+                      </span>
+                    )}
+                  </button>
+                  {renderNotificationsDropdown(true)}
+                </div>
+              )}
+
+              {/* Mobile Consolidated More Menu Button (Cloud Status & Sync berada di dalam menu ⋮) */}
+              <div ref={mobileMoreRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMobileMoreMenu((prev) => !prev);
+                    setShowNotifications(false);
+                    setShowQuickActionMenu(false);
+                    setShowMobileRoleMenu(false);
+                  }}
+                  className={`w-10 h-10 rounded-full transition-all cursor-pointer active:scale-95 flex items-center justify-center border relative ${
+                    highRiskStudents.length > 0
+                      ? 'bg-rose-50 text-rose-700 border-rose-300'
+                      : 'bg-white hover:bg-gray-100 text-[#0b1c30] border-[#bcc9c6]/50 shadow-2xs'
+                  }`}
+                  title="Menu Opsi, Status Cloud & Alat Cepat"
+                  aria-label="Menu Lainnya"
+                >
+                  <MoreVertical className="w-4 h-4" />
+                  {highRiskStudents.length > 0 ? (
+                    <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-rose-600 rounded-full border-2 border-white"></span>
+                  ) : cloudInfo.status === 'connected' ? (
+                    <span className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-emerald-500 rounded-full border border-white"></span>
+                  ) : null}
+                </button>
+
+                <AnimatePresence>
+                  {showMobileMoreMenu && (
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.92, y: 8 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.92, y: 8 }}
+                      transition={{ type: 'spring', stiffness: 450, damping: 28 }}
+                      className="absolute right-0 mt-2 w-72 bg-white border border-[#bcc9c6]/40 rounded-2xl shadow-2xl z-50 p-3 text-left space-y-2 max-h-[78vh] overflow-y-auto"
+                    >
+                      {/* Bagian Profil Atas Menu: Baris 1 Nama, Baris 2 Email, Baris 3 Badge Peran Aktif Saja */}
+                      <div className="flex items-start gap-2.5 pb-2.5 border-b border-gray-100">
+                        <div className="w-9 h-9 rounded-full bg-[#00685f]/10 border border-[#89f5e7] text-[#00685f] flex items-center justify-center shrink-0 mt-0.5">
+                          <User className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <p className="font-extrabold text-xs text-[#0b1c30] truncate">{safeDisplayName}</p>
+                          {(activeCounselor.email || activeCounselor.username) && (
+                            <p className="text-[10px] text-[#3d4947] font-medium truncate">
+                              {activeCounselor.email || activeCounselor.username}
+                            </p>
+                          )}
+                          <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${activeRoleSubtleBadgeClass}`}>
+                            Sedang aktif sebagai: {activeRoleTitleShort}
+                          </span>
+                        </div>
+                      </div>
+
+                      {!isSuperAdminViewActive && (
+                        <>
+                          {/* Status Cloud & Sinkronisasi (dipindahkan dari header bar agar header HP bersih) */}
+                          <div className="flex items-center justify-between p-2 rounded-xl bg-[#f8faf9] border border-[#bcc9c6]/20 text-xs gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <Cloud className="w-4 h-4 text-[#00685f] shrink-0" />
+                              <div className="min-w-0">
+                                <p className="text-[10px] text-gray-500 font-bold leading-tight truncate">
+                                  Database Cloud ({cloudInfo.dbName}):
+                                </p>
+                                <p
+                                  className={`text-xs font-black truncate ${
+                                    cloudInfo.status === 'error' || cloudInfo.status === 'quota_exceeded'
+                                      ? 'text-rose-700'
+                                      : 'text-[#00685f]'
+                                  }`}
+                                >
+                                  {cloudInfo.status === 'error' || cloudInfo.status === 'quota_exceeded'
+                                    ? cloudInfo.lastError || 'Gagal Konek Firebase'
+                                    : cloudInfo.status === 'syncing'
+                                    ? 'Menyinkronkan...'
+                                    : 'TERHUBUNG'}
+                                </p>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={handleRefreshConnection}
+                              disabled={isRefreshingCloud}
+                              className="p-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-lg transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+                              title="Sinkronkan Cloud"
+                            >
+                              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingCloud ? 'animate-spin' : ''}`} />
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowMobileMoreMenu(false);
+                                if (onNavigateToTab) onNavigateToTab('data-siswa');
+                              }}
+                              className="p-2 rounded-xl bg-gray-50 hover:bg-teal-50 border border-gray-200 hover:border-teal-200 text-[#0b1c30] text-left flex flex-col justify-between transition-colors cursor-pointer"
+                            >
+                              <Search className="w-4 h-4 text-[#00685f]" />
+                              <span className="text-[11px] font-extrabold mt-1">Cari Siswa</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowMobileMoreMenu(false);
+                                setShowEarlyWarningMenu(true);
+                              }}
+                              className={`p-2 rounded-xl border text-left flex flex-col justify-between transition-colors cursor-pointer ${
+                                highRiskStudents.length > 0
+                                  ? 'bg-rose-50 border-rose-200 text-rose-800'
+                                  : 'bg-gray-50 border-gray-200 text-gray-700'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between">
+                                <AlertTriangle className={`w-4 h-4 ${highRiskStudents.length > 0 ? 'text-rose-600' : 'text-gray-400'}`} />
+                                {highRiskStudents.length > 0 && (
+                                  <span className="text-[9px] font-black bg-rose-600 text-white px-1.5 py-0.5 rounded-full">
+                                    {highRiskStudents.length}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="text-[11px] font-extrabold mt-1">Siswa High Risk</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowMobileMoreMenu(false);
+                                setShowCalendarModal(true);
+                              }}
+                              className="p-2 rounded-xl bg-gray-50 hover:bg-teal-50 border border-gray-200 hover:border-teal-200 text-[#0b1c30] text-left flex flex-col justify-between transition-colors cursor-pointer"
+                            >
+                              <CalendarIcon className="w-4 h-4 text-[#00685f]" />
+                              <span className="text-[11px] font-extrabold mt-1">Kalender BK</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowMobileMoreMenu(false);
+                                setShowShareModal(true);
+                              }}
+                              className="p-2 rounded-xl bg-gray-50 hover:bg-teal-50 border border-gray-200 hover:border-teal-200 text-[#0b1c30] text-left flex flex-col justify-between transition-colors cursor-pointer"
+                            >
+                              <Share2 className="w-4 h-4 text-[#00685f]" />
+                              <span className="text-[11px] font-extrabold mt-1">Bagikan Link</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const newMode = toggleDarkMode();
+                                setIsDarkMode(newMode);
+                              }}
+                              className="col-span-2 p-2 rounded-xl bg-gray-50 hover:bg-amber-50 border border-gray-200 hover:border-amber-200 text-[#0b1c30] text-left flex items-center gap-2 transition-colors cursor-pointer"
+                            >
+                              {isDarkMode ? <Sun className="w-4 h-4 text-amber-500" /> : <Moon className="w-4 h-4 text-[#3d4947]" />}
+                              <span className="text-[11px] font-extrabold">{isDarkMode ? 'Beralih ke Mode Siang' : 'Beralih ke Mode Malam'}</span>
+                            </button>
+                          </div>
+
+                          <div className="pt-2 border-t border-gray-100 flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowMobileMoreMenu(false);
+                                setShowManualModal(true);
+                              }}
+                              className="flex-1 py-1.5 px-2 bg-[#e6f4f1] hover:bg-teal-100 text-[#00685f] rounded-lg text-[10px] font-extrabold text-center transition-colors cursor-pointer"
+                            >
+                              📖 Panduan PDF
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowMobileMoreMenu(false);
+                                if (onNavigateToTab) onNavigateToTab('si-becik');
+                              }}
+                              className="flex-1 py-1.5 px-2 bg-amber-50 hover:bg-amber-100 text-amber-900 rounded-lg text-[10px] font-extrabold text-center transition-colors cursor-pointer"
+                            >
+                              🦉 Si Becik
+                            </button>
+                          </div>
+                        </>
+                      )}
+
+                      {isUserSuperAdmin && (
+                        <div className="space-y-1.5 pt-1 border-t border-gray-100">
+                          {onSwitchActiveRole && (
+                            <div className="grid grid-cols-1 gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowMobileMoreMenu(false);
+                                  onSwitchActiveRole('guru_bk');
+                                }}
+                                className={`py-2 px-2.5 rounded-xl text-[11px] font-extrabold text-left cursor-pointer border flex items-center gap-2 ${
+                                  effectiveActiveRole === 'guru_bk'
+                                    ? 'bg-[#00685f] text-white border-[#00685f]'
+                                    : 'bg-gray-50 text-[#0b1c30] border-gray-200 hover:bg-gray-100'
+                                }`}
+                              >
+                                <span className="font-mono shrink-0">{effectiveActiveRole === 'guru_bk' ? '[✓]' : '[ ]'}</span>
+                                <span>Guru BK - {userSchoolLabel}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowMobileMoreMenu(false);
+                                  onSwitchActiveRole('admin_sekolah');
+                                }}
+                                className={`py-2 px-2.5 rounded-xl text-[11px] font-extrabold text-left cursor-pointer border flex items-center gap-2 ${
+                                  effectiveActiveRole === 'admin_sekolah'
+                                    ? 'bg-blue-600 text-white border-blue-600'
+                                    : 'bg-gray-50 text-[#0b1c30] border-gray-200 hover:bg-gray-100'
+                                }`}
+                              >
+                                <span className="font-mono shrink-0">{effectiveActiveRole === 'admin_sekolah' ? '[✓]' : '[ ]'}</span>
+                                <span>Admin Sekolah - {userSchoolLabel}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowMobileMoreMenu(false);
+                                  onSwitchActiveRole('super_admin');
+                                }}
+                                className={`py-2 px-2.5 rounded-xl text-[11px] font-extrabold text-left cursor-pointer border flex items-center gap-2 ${
+                                  effectiveActiveRole === 'super_admin'
+                                    ? 'bg-purple-600 text-white border-purple-600'
+                                    : 'bg-gray-50 text-[#0b1c30] border-gray-200 hover:bg-gray-100'
+                                }`}
+                              >
+                                <span className="font-mono shrink-0">{effectiveActiveRole === 'super_admin' ? '[✓]' : '[ ]'}</span>
+                                <span>Super Admin - Global</span>
+                              </button>
+                            </div>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowMobileMoreMenu(false);
+                              if (onNavigateToTab) onNavigateToTab('pengaturan');
+                            }}
+                            className="w-full py-2 px-3 bg-gray-50 hover:bg-gray-100 text-[#0b1c30] rounded-xl text-xs font-bold text-left cursor-pointer"
+                          >
+                            Profil Saya
+                          </button>
+                        </div>
+                      )}
+
+                      {onLogout && (
+                        <div className="pt-2 border-t border-gray-100">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowMobileMoreMenu(false);
+                              onLogout();
+                            }}
+                            className="w-full py-2 px-3 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            <LogOut className="w-3.5 h-3.5" />
+                            <span>Keluar / Ganti Akun</span>
+                          </button>
+                        </div>
+                      )}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            </div>
+          </div>
+
+          {/* Baris 2: [Tombol + Aksi] Full Width di Bawahnya */}
+          {!isSuperAdminViewActive && (
+            <div ref={mobileQuickActionRef} className="relative w-full">
               <button
                 type="button"
-                onClick={() => onNavigateToTab ? onNavigateToTab('lainnya') : (onToggleSidebar && onToggleSidebar())}
-                className="p-2 text-[#0b1c30] hover:bg-gray-100 bg-white border border-[#bcc9c6]/50 shadow-2xs rounded-xl transition-colors cursor-pointer shrink-0 z-20"
-                title="Buka Menu Lainnya"
+                onClick={() => {
+                  setShowQuickActionMenu((prev) => !prev);
+                  setShowNotifications(false);
+                  setShowEarlyWarningMenu(false);
+                  setShowMobileMoreMenu(false);
+                  setShowMobileRoleMenu(false);
+                }}
+                className="w-full min-h-[40px] bg-[#00685f] hover:bg-[#005049] text-white text-xs font-extrabold px-4 py-2 rounded-xl flex items-center justify-center gap-2 shadow-xs cursor-pointer transition-all active:scale-[0.99]"
+                title="Aksi Cepat BK, Rujukan & Panduan PDF"
               >
-                <Menu className="w-5 h-5 text-[#00685f]" />
+                <PlusCircle className="w-4 h-4 text-emerald-200 shrink-0" />
+                <span>Aksi</span>
+                <ChevronDown
+                  className={`w-4 h-4 transition-transform duration-200 ${
+                    showQuickActionMenu ? 'rotate-180' : ''
+                  }`}
+                />
               </button>
+              {renderQuickActionDropdown(true)}
+            </div>
+          )}
+        </div>
 
-              {/* School Brand Badge — selalu tampil di samping Role Switcher */}
-              <div className={`${isUserSuperAdmin ? 'hidden sm:flex' : 'hidden sm:flex lg:hidden'} items-center shrink-0`}>
+        {/* DESKTOP & TABLET HEADER (>= md): Single Row Rapi, Hanya 1 Badge Aktif */}
+        <div className="hidden md:flex justify-between items-center w-full h-16">
+          <div className="flex items-center flex-1 mr-3 min-w-0 gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                isSuperAdminViewActive
+                  ? onNavigateToTab && onNavigateToTab('persetujuan-sekolah')
+                  : onNavigateToTab
+                  ? onNavigateToTab('lainnya')
+                  : onToggleSidebar && onToggleSidebar()
+              }
+              className="p-2 text-[#0b1c30] hover:bg-gray-100 bg-white border border-[#bcc9c6]/50 shadow-2xs rounded-xl transition-colors cursor-pointer shrink-0 z-20"
+              title={isSuperAdminViewActive ? 'Buka Dashboard Super Admin' : 'Buka Menu Lainnya'}
+            >
+              {isSuperAdminViewActive ? (
+                <Building2 className="w-5 h-5 text-purple-600" />
+              ) : (
+                <Menu className="w-5 h-5 text-[#00685f]" />
+              )}
+            </button>
+
+            {/* Hanya 1 Badge / Switcher Aktif di Header Utama */}
+            {isUserSuperAdmin && onSwitchActiveRole ? (
+              <>
+                <div
+                  role="group"
+                  aria-label="Role Switcher"
+                  className="hidden xl:inline-flex items-center p-1 rounded-full bg-gray-100 border border-[#bcc9c6]/60 shadow-2xs shrink-0"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSwitchActiveRole('guru_bk')}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                      effectiveActiveRole === 'guru_bk'
+                        ? 'bg-[#00685f] text-white shadow-xs'
+                        : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/70'
+                    }`}
+                  >
+                    <span>Guru BK - {userSchoolLabel}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSwitchActiveRole('admin_sekolah')}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                      effectiveActiveRole === 'admin_sekolah'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/70'
+                    }`}
+                  >
+                    <span>Admin Sekolah - {userSchoolLabel}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSwitchActiveRole('super_admin')}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                      effectiveActiveRole === 'super_admin'
+                        ? 'bg-purple-600 text-white shadow-xs'
+                        : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/70'
+                    }`}
+                  >
+                    <span>Super Admin - Global</span>
+                  </button>
+                </div>
+
+                <div ref={desktopRoleRef} className="inline-flex xl:hidden items-center relative shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowDesktopRoleMenu((prev) => !prev);
+                      setShowNotifications(false);
+                      setShowQuickActionMenu(false);
+                      setShowCloudPopover(false);
+                      setShowEarlyWarningMenu(false);
+                    }}
+                    className={`text-xs font-extrabold px-3 py-1.5 rounded-full shadow-xs cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${activeRolePillClass}`}
+                  >
+                    <span>{activeRoleButtonLabel}</span>
+                    <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showDesktopRoleMenu ? 'rotate-180' : ''}`} />
+                  </button>
+                  <AnimatePresence>
+                    {showDesktopRoleMenu && (
+                      <motion.div
+                        initial={{ opacity: 0, scale: 0.96, y: 6 }}
+                        animate={{ opacity: 1, scale: 1, y: 0 }}
+                        exit={{ opacity: 0, scale: 0.96, y: 6 }}
+                        transition={{ duration: 0.15 }}
+                        className="absolute left-0 top-full mt-1.5 w-64 bg-white border border-[#bcc9c6]/50 rounded-2xl shadow-xl z-50 p-1.5 space-y-1"
+                      >
+                        {([
+                          { id: 'guru_bk', label: `Guru BK - ${userSchoolLabel}`, activeCls: 'bg-[#00685f] text-white' },
+                          { id: 'admin_sekolah', label: `Admin Sekolah - ${userSchoolLabel}`, activeCls: 'bg-blue-600 text-white' },
+                          { id: 'super_admin', label: 'Super Admin - Global', activeCls: 'bg-purple-600 text-white' },
+                        ] as const).map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              setShowDesktopRoleMenu(false);
+                              onSwitchActiveRole(item.id);
+                            }}
+                            className={`w-full px-3 py-2 rounded-xl text-xs font-extrabold text-left flex items-center gap-2 cursor-pointer transition-colors ${
+                              effectiveActiveRole === item.id
+                                ? item.activeCls
+                                : 'text-[#0b1c30] hover:bg-gray-100'
+                            }`}
+                          >
+                            <span className="font-mono shrink-0">{effectiveActiveRole === item.id ? '[✓]' : '[ ]'}</span>
+                            <span>{item.label}</span>
+                          </button>
+                        ))}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              </>
+            ) : (
+              <div className="flex lg:hidden items-center shrink-0">
                 <span
-                  className="text-xs font-black text-[#00685f] tracking-tight bg-teal-50 px-2.5 py-1 rounded-lg border border-teal-200/60 max-w-[140px] md:max-w-[175px] truncate"
+                  className={`text-xs font-extrabold px-3 py-1 rounded-full border whitespace-nowrap ${activeRoleSubtleBadgeClass}`}
                   title={`${currentSchoolName} ${currentNpsn ? `(NPSN: ${currentNpsn})` : ''}`}
                 >
-                  {currentSchoolName}
+                  {activeRoleButtonLabel}
                 </span>
               </div>
-            </>
-          )}
+            )}
 
-          {/* 3-ROLE SWITCHER — SELALU terlihat di header atas di SEMUA halaman, di samping nama sekolah */}
-          {isUserSuperAdmin && onSwitchActiveRole && (
-            <>
-              {/* Desktop Wide: 3 Tombol Pill Eksplisit */}
-              <div
-                role="group"
-                aria-label="Role Switcher"
-                className="hidden xl:inline-flex items-center p-1 rounded-full bg-gray-100 border border-[#bcc9c6]/60 shadow-2xs shrink-0"
-              >
-                <button
-                  type="button"
-                  onClick={() => onSwitchActiveRole('guru_bk')}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
-                    effectiveActiveRole === 'guru_bk'
-                      ? 'bg-[#00685f] text-white shadow-xs'
-                      : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/70'
-                  }`}
-                >
-                  <span>Guru BK - {userSchoolLabel}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onSwitchActiveRole('admin_sekolah')}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
-                    effectiveActiveRole === 'admin_sekolah'
-                      ? 'bg-[#00685f] text-white shadow-xs'
-                      : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/70'
-                  }`}
-                >
-                  <span>Admin Sekolah - {userSchoolLabel}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onSwitchActiveRole('super_admin')}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
-                    effectiveActiveRole === 'super_admin'
-                      ? 'bg-[#00685f] text-white shadow-xs'
-                      : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/70'
-                  }`}
-                >
-                  <span>Super Admin - Global</span>
-                </button>
-              </div>
-
-              {/* Mobile / Tablet / Compact Laptop: Dropdown Pill Eksplisit Selalu Terlihat */}
-              <div className="inline-flex xl:hidden items-center relative shrink-0 max-w-[195px] sm:max-w-[240px]">
-                <select
-                  aria-label="Pilih Peran Aktif"
-                  value={effectiveActiveRole}
-                  onChange={(e) => onSwitchActiveRole(e.target.value as ActiveRoleMode)}
-                  className="w-full appearance-none bg-[#00685f] hover:bg-[#005049] text-white text-[11px] sm:text-xs font-extrabold pl-3 pr-7 py-1.5 rounded-full shadow-xs cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#00685f]/30 truncate"
-                >
-                  <option value="guru_bk" className="bg-white text-[#0b1c30]">
-                    Guru BK - {userSchoolLabel}
-                  </option>
-                  <option value="admin_sekolah" className="bg-white text-[#0b1c30]">
-                    Admin Sekolah - {userSchoolLabel}
-                  </option>
-                  <option value="super_admin" className="bg-white text-[#0b1c30]">
-                    Super Admin - Global
-                  </option>
-                </select>
-                <ChevronDown className="w-3.5 h-3.5 text-white pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
-              </div>
-            </>
-          )}
-
-          {!isSuperAdminViewActive && (
-            <>
-              {/* Global Student Search Bar with Instant Direct Actions */}
-              <div ref={searchContainerRef} className={`relative flex-1 min-w-0 ${isUserSuperAdmin ? 'hidden sm:block max-w-[170px] md:max-w-[220px] xl:max-w-xs' : 'max-w-[210px] xs:max-w-[260px] sm:max-w-sm md:max-w-md'}`}>
+            {!isSuperAdminViewActive && (
+              <div ref={searchContainerRef} className={`relative flex-1 min-w-0 ${isUserSuperAdmin ? 'max-w-[180px] xl:max-w-xs' : 'max-w-sm md:max-w-md'}`}>
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -562,9 +1418,9 @@ export default function Header({
                       setIsSearchOpen(true);
                     }
                   }}
-                  className="flex items-center bg-[#f8f9ff] border border-[#bcc9c6]/50 rounded-full px-2.5 sm:px-3 py-1 sm:py-1.5 w-full transition-all focus-within:border-[#00685f] focus-within:ring-2 focus-within:ring-[#00685f]/15 shadow-2xs"
+                  className="flex items-center bg-[#f8f9ff] border border-[#bcc9c6]/50 rounded-full px-3 py-1.5 w-full transition-all focus-within:border-[#00685f] focus-within:ring-2 focus-within:ring-[#00685f]/15 shadow-2xs"
                 >
-                  <Search className="text-[#00685f] w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                  <Search className="text-[#00685f] w-4 h-4 shrink-0" />
                   <input
                     type="text"
                     value={searchQuery}
@@ -574,7 +1430,7 @@ export default function Header({
                       setIsSearchOpen(true);
                     }}
                     placeholder="Cari siswa langsung..."
-                    className="bg-transparent border-none focus:outline-none focus:ring-0 text-xs sm:text-sm w-full placeholder:text-[#3d4947]/50 ml-1.5 sm:ml-2 text-[#0b1c30] font-medium"
+                    className="bg-transparent border-none focus:outline-none focus:ring-0 text-sm w-full placeholder:text-[#3d4947]/50 ml-2 text-[#0b1c30] font-medium"
                   />
                   {searchQuery ? (
                     <button
@@ -592,116 +1448,113 @@ export default function Header({
                   <button
                     type="submit"
                     onClick={() => setIsSearchOpen(true)}
-                    className="text-[11px] font-black text-white bg-[#00685f] hover:bg-[#005049] px-2.5 sm:px-3 py-1 rounded-full transition-all cursor-pointer ml-1 shrink-0 shadow-2xs active:scale-95"
+                    className="text-[11px] font-black text-white bg-[#00685f] hover:bg-[#005049] px-3 py-1 rounded-full transition-all cursor-pointer ml-1 shrink-0 shadow-2xs active:scale-95"
                   >
                     Cari
                   </button>
                 </form>
 
-            {/* Live Search Instant Dropdown (Bisa cari & tindak lanjut langsung tanpa harus buka menu Data Siswa) */}
-            <AnimatePresence>
-              {isSearchOpen && (
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.95, y: 6 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.95, y: 6 }}
-                  transition={{ duration: 0.15 }}
-                  className="absolute left-0 right-0 sm:left-auto sm:right-0 sm:w-[380px] mt-2 bg-white rounded-2xl border border-[#bcc9c6]/60 shadow-2xl z-50 p-3 max-h-[75vh] overflow-y-auto"
-                >
-                  <div className="flex items-center justify-between pb-2 mb-2 border-b border-gray-100">
-                    <span className="text-xs font-black text-[#0b1c30]">
-                      {searchQuery.trim() ? `Hasil Pencarian Siswa (${matchingStudents.length})` : 'Pencarian Cepat Siswa'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setIsSearchOpen(false)}
-                      className="text-gray-400 hover:text-gray-600 text-xs font-bold p-1 cursor-pointer"
+                <AnimatePresence>
+                  {isSearchOpen && (
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.95, y: 6 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.95, y: 6 }}
+                      transition={{ duration: 0.15 }}
+                      className="absolute left-0 right-0 sm:left-auto sm:right-0 sm:w-[380px] mt-2 bg-white rounded-2xl border border-[#bcc9c6]/60 shadow-2xl z-50 p-3 max-h-[75vh] overflow-y-auto"
                     >
-                      ✕
-                    </button>
-                  </div>
-
-                  {matchingStudents.length > 0 ? (
-                    <div className="space-y-2">
-                      {matchingStudents.map((st) => (
-                        <div
-                          key={st.id}
-                          className="p-2.5 rounded-xl border border-gray-100 bg-[#f8faf9] hover:bg-white hover:border-[#00685f]/40 transition-all shadow-2xs space-y-2"
+                      <div className="flex items-center justify-between pb-2 mb-2 border-b border-gray-100">
+                        <span className="text-xs font-black text-[#0b1c30]">
+                          {searchQuery.trim() ? `Hasil Pencarian Siswa (${matchingStudents.length})` : 'Pencarian Cepat Siswa'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setIsSearchOpen(false)}
+                          className="text-gray-400 hover:text-gray-600 text-xs font-bold p-1 cursor-pointer"
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <div className="w-7 h-7 rounded-lg bg-[#00685f]/10 text-[#00685f] flex items-center justify-center font-bold text-xs shrink-0">
-                                {st.initials || st.name.charAt(0)}
+                          ✕
+                        </button>
+                      </div>
+
+                      {matchingStudents.length > 0 ? (
+                        <div className="space-y-2">
+                          {matchingStudents.map((st) => (
+                            <div
+                              key={st.id}
+                              className="p-2.5 rounded-xl border border-gray-100 bg-[#f8faf9] hover:bg-white hover:border-[#00685f]/40 transition-all shadow-2xs space-y-2"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <div className="w-7 h-7 rounded-lg bg-[#00685f]/10 text-[#00685f] flex items-center justify-center font-bold text-xs shrink-0">
+                                    {st.initials || st.name.charAt(0)}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-black text-[#0b1c30] truncate">{st.name}</p>
+                                    <p className="text-[10px] text-gray-500 truncate">
+                                      Kelas {st.class} {st.nis ? `• NIS: ${st.nis}` : ''}
+                                    </p>
+                                  </div>
+                                </div>
+                                <span className={`text-[10px] font-black px-1.5 py-0.5 rounded-md shrink-0 ${(st.violationPoints || 0) > 0 ? 'bg-amber-100 text-amber-900 border border-amber-300' : 'bg-emerald-100 text-emerald-900 border border-emerald-300'}`}>
+                                  {st.violationPoints || 0} Poin
+                                </span>
                               </div>
-                              <div className="min-w-0">
-                                <p className="text-xs font-black text-[#0b1c30] truncate">{st.name}</p>
-                                <p className="text-[10px] text-gray-500 truncate">
-                                  Kelas {st.class} {st.nis ? `• NIS: ${st.nis}` : ''}
-                                </p>
+
+                              <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-gray-200/60">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setIsSearchOpen(false);
+                                    if (onNavigateToTab) onNavigateToTab('data-siswa', st.name);
+                                  }}
+                                  className="py-1 px-1.5 bg-white hover:bg-teal-50 text-[#00685f] text-[10px] font-bold rounded-lg border border-teal-200 text-center cursor-pointer transition-colors shadow-2xs"
+                                >
+                                  👤 Profil
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setIsSearchOpen(false);
+                                    if (onNavigateToForm) {
+                                      onNavigateToForm('tambah-layanan', st.id);
+                                    } else if (onNavigateToTab) {
+                                      onNavigateToTab('tambah-layanan', st.id);
+                                    }
+                                  }}
+                                  className="py-1 px-1.5 bg-white hover:bg-blue-50 text-blue-700 text-[10px] font-bold rounded-lg border border-blue-200 text-center cursor-pointer transition-colors shadow-2xs"
+                                >
+                                  🤝 Konseling
+                                </button>
                               </div>
                             </div>
-                            <span className={`text-[10px] font-black px-1.5 py-0.5 rounded-md shrink-0 ${(st.violationPoints || 0) > 0 ? 'bg-amber-100 text-amber-900 border border-amber-300' : 'bg-emerald-100 text-emerald-900 border border-emerald-300'}`}>
-                              {st.violationPoints || 0} Poin
-                            </span>
-                          </div>
-
-                          {/* 2 Quick Action Buttons: Profil, Konseling (Catat Kasus disembunyikan) */}
-                          <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-gray-200/60">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setIsSearchOpen(false);
-                                if (onNavigateToTab) onNavigateToTab('data-siswa', st.name);
-                              }}
-                              className="py-1 px-1.5 bg-white hover:bg-teal-50 text-[#00685f] text-[10px] font-bold rounded-lg border border-teal-200 text-center cursor-pointer transition-colors shadow-2xs"
-                            >
-                              👤 Profil
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setIsSearchOpen(false);
-                                if (onNavigateToForm) {
-                                  onNavigateToForm('tambah-layanan', st.id);
-                                } else if (onNavigateToTab) {
-                                  onNavigateToTab('tambah-layanan', st.id);
-                                }
-                              }}
-                              className="py-1 px-1.5 bg-white hover:bg-blue-50 text-blue-700 text-[10px] font-bold rounded-lg border border-blue-200 text-center cursor-pointer transition-colors shadow-2xs"
-                            >
-                              🤝 Konseling
-                            </button>
-                          </div>
+                          ))}
                         </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="p-4 text-center space-y-2">
-                      <p className="text-xs text-gray-500 font-medium">
-                        Tidak ada siswa dengan nama "{searchQuery}"
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsSearchOpen(false);
-                          if (onNavigateToTab) onNavigateToTab('data-siswa');
-                        }}
-                        className="text-xs font-bold text-[#00685f] hover:underline cursor-pointer"
-                      >
-                        Buka Seluruh Data Siswa →
-                      </button>
-                    </div>
+                      ) : (
+                        <div className="p-4 text-center space-y-2">
+                          <p className="text-xs text-gray-500 font-medium">
+                            Tidak ada siswa dengan nama "{searchQuery}"
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsSearchOpen(false);
+                              if (onNavigateToTab) onNavigateToTab('data-siswa');
+                            }}
+                            className="text-xs font-bold text-[#00685f] hover:underline cursor-pointer"
+                          >
+                            Buka Seluruh Data Siswa →
+                          </button>
+                        </div>
+                      )}
+                    </motion.div>
                   )}
-                </motion.div>
-              )}
-            </AnimatePresence>
+                </AnimatePresence>
+              </div>
+            )}
           </div>
-            </>
-          )}
-        </div>
 
-        {/* Action Items - Responsive layout */}
-        <div className="flex items-center gap-1 sm:gap-1.5 md:gap-2 shrink-0">
+          {/* Action Items - Desktop & Tablet (>= md) dengan jarak minimal 8px (gap-2) */}
+          <div className="flex items-center gap-2 shrink-0">
           {/* Cloud-First Realtime Connection Indicator & Details Popover */}
           {(() => {
             const isErrorState =
@@ -912,232 +1765,25 @@ export default function Header({
           {/* Satu Tombol Utama: Aksi BK (disembunyikan saat mode Super Admin Global) */}
           {!isSuperAdminViewActive && (
             <div ref={quickActionRef} className="relative">
-            <motion.button
-              type="button"
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.96 }}
-              onClick={() => {
-                setShowQuickActionMenu(!showQuickActionMenu);
-                if (showNotifications) setShowNotifications(false);
-                if (showEarlyWarningMenu) setShowEarlyWarningMenu(false);
-              }}
-              className="bg-[#00685f] hover:bg-[#005049] text-white text-xs font-bold px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-xl flex items-center gap-1 sm:gap-1.5 shadow-xs cursor-pointer transition-all shrink-0"
-              title="Aksi Cepat BK, Rujukan & Panduan PDF"
-            >
-              <PlusCircle className="w-4 h-4 text-emerald-200 shrink-0" />
-              <span className="hidden sm:inline">Aksi BK</span>
-              <span className="sm:hidden">Aksi</span>
-              <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${showQuickActionMenu ? 'rotate-180' : ''}`} />
-            </motion.button>
-
-            {/* Quick Action Dropdown Menu */}
-            <AnimatePresence>
-              {showQuickActionMenu && (
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.92, y: 8 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.92, y: 8 }}
-                  transition={{ type: 'spring', stiffness: 450, damping: 28 }}
-                  className="absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-[#bcc9c6]/40 rounded-2xl shadow-2xl z-50 p-3"
-                >
-                {/* Header */}
-                <div className="flex items-center justify-between pb-2 mb-2 border-b border-gray-100 px-1">
-                  <div>
-                    <span className="text-xs font-extrabold text-[#0b1c30] block">Aksi Cepat &amp; Pembinaan BK</span>
-                    <span className="text-[10px] text-gray-500 font-semibold">Pilih menu layanan, rujukan, atau panduan</span>
-                  </div>
-                  <span className="text-[9px] font-extrabold bg-[#00685f]/10 text-[#00685f] px-2 py-0.5 rounded-md border border-[#00685f]/20">
-                    Permendikbud 46/2023
-                  </span>
-                </div>
-
-                {/* Menu Utama Aksi BK */}
-                <div className="space-y-1.5">
-                  {/* 0. Rujukan dari Piket */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowQuickActionMenu(false);
-                      if (onNavigateToTab) onNavigateToTab('rujukan-piket');
-                    }}
-                    className="w-full p-2.5 rounded-xl text-left transition-all hover:bg-amber-50/80 border border-transparent hover:border-amber-200/80 group flex items-start gap-3 cursor-pointer"
-                  >
-                    <div className="p-2 bg-amber-100 text-amber-700 rounded-lg shrink-0 group-hover:scale-105 transition-transform">
-                      <Inbox className="w-4 h-4" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-extrabold text-[#0b1c30] group-hover:text-amber-900">Rujukan dari Catatan Kedisiplinan</span>
-                        <span className="text-[9px] text-amber-800 font-bold bg-amber-50 px-1.5 py-0.5 rounded">Tindak Lanjut</span>
-                      </div>
-                      <p className="text-[10px] text-gray-500 leading-tight mt-0.5">Lihat rujukan masuk dari Guru Pencatat &amp; isi pembinaan</p>
-                    </div>
-                  </button>
-
-                  {/* Arsip Pembinaan */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowQuickActionMenu(false);
-                      if (onNavigateToTab) onNavigateToTab('arsip-pembinaan');
-                    }}
-                    className="w-full p-2.5 rounded-xl text-left transition-all hover:bg-slate-50 border border-transparent hover:border-slate-200 group flex items-start gap-3 cursor-pointer"
-                  >
-                    <div className="p-2 bg-slate-100 text-slate-700 rounded-lg shrink-0 group-hover:scale-105 transition-transform">
-                      <Archive className="w-4 h-4" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-extrabold text-[#0b1c30] group-hover:text-[#00685f]">Arsip Pembinaan</span>
-                        <span className="text-[9px] text-slate-700 font-bold bg-slate-100 px-1.5 py-0.5 rounded">Riwayat</span>
-                      </div>
-                      <p className="text-[10px] text-gray-500 leading-tight mt-0.5">Arsip pembinaan rujukan &amp; riwayat lama siswa</p>
-                    </div>
-                  </button>
-                  {/* 1. Absen Kelas */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowQuickActionMenu(false);
-                      if (onNavigateToTab) onNavigateToTab('absensi');
-                    }}
-                    className="w-full p-2.5 rounded-xl text-left transition-all hover:bg-teal-50/80 border border-transparent hover:border-teal-200/80 group flex items-start gap-3 cursor-pointer"
-                  >
-                    <div className="p-2 bg-teal-100 text-teal-700 rounded-lg shrink-0 group-hover:scale-105 transition-transform">
-                      <CheckCircle2 className="w-4 h-4" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-extrabold text-[#0b1c30] group-hover:text-[#00685f]">Absen Kelas</span>
-                        <span className="text-[9px] text-teal-700 font-bold bg-teal-50 px-1.5 py-0.5 rounded">Harian</span>
-                      </div>
-                      <p className="text-[10px] text-gray-500 leading-tight mt-0.5">Presensi harian: Hadir, Sakit, Izin, Alpa</p>
-                    </div>
-                  </button>
-
-                  {/* 3. Input Layanan */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowQuickActionMenu(false);
-                      if (onNavigateToTab) onNavigateToTab('tambah-layanan');
-                    }}
-                    className="w-full p-2.5 rounded-xl text-left transition-all hover:bg-blue-50/80 border border-transparent hover:border-blue-200/80 group flex items-start gap-3 cursor-pointer"
-                  >
-                    <div className="p-2 bg-blue-100 text-blue-700 rounded-lg shrink-0 group-hover:scale-105 transition-transform">
-                      <HeartHandshake className="w-4 h-4" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-extrabold text-[#0b1c30] group-hover:text-blue-900">Input Layanan</span>
-                        <span className="text-[9px] text-blue-700 font-bold bg-blue-50 px-1.5 py-0.5 rounded">Wizard BK</span>
-                      </div>
-                      <p className="text-[10px] text-gray-500 leading-tight mt-0.5">Semua layanan BK: Konseling, Bimbingan, Home Visit, Rapat Kasus, dll</p>
-                    </div>
-                  </button>
-
-                  {/* 3. Pemanggilan Ortu / Home Visit */}
-                  <div className="p-2.5 rounded-xl text-left transition-all bg-gray-50/80 border border-gray-100 hover:border-purple-200 group flex flex-col gap-2">
-                    <div className="flex items-start gap-3">
-                      <div className="p-2 bg-purple-100 text-purple-700 rounded-lg shrink-0">
-                        <Home className="w-4 h-4" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <span className="text-xs font-extrabold text-[#0b1c30]">Pemanggilan Ortu / Home Visit</span>
-                        <p className="text-[10px] text-gray-500 leading-tight mt-0.5">Surat panggilan orang tua atau kunjungan rumah</p>
-                      </div>
-                    </div>
-                    <div className="flex gap-2 pt-1 border-t border-gray-200/60 ml-11">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowQuickActionMenu(false);
-                          if (onNavigateToTab) onNavigateToTab('panggilan-ortu');
-                        }}
-                        className="flex-1 py-1.5 px-2 bg-white hover:bg-purple-100 text-purple-800 text-[10px] font-extrabold rounded-md border border-purple-200 text-center transition-colors cursor-pointer shadow-2xs"
-                      >
-                        ✉️ Surat Panggilan
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowQuickActionMenu(false);
-                          if (onNavigateToTab) onNavigateToTab('home-visit');
-                        }}
-                        className="flex-1 py-1.5 px-2 bg-white hover:bg-purple-100 text-purple-800 text-[10px] font-extrabold rounded-md border border-purple-200 text-center transition-colors cursor-pointer shadow-2xs"
-                      >
-                        🏡 Home Visit
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* 4. Jurnal Harian / Kegiatan */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowQuickActionMenu(false);
-                      if (onNavigateToTab) onNavigateToTab('jurnal-harian');
-                    }}
-                    className="w-full p-2.5 rounded-xl text-left transition-all hover:bg-emerald-50/80 border border-transparent hover:border-emerald-200/80 group flex items-start gap-3 cursor-pointer"
-                  >
-                    <div className="p-2 bg-emerald-100 text-emerald-700 rounded-lg shrink-0 group-hover:scale-105 transition-transform">
-                      <BookOpen className="w-4 h-4" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-extrabold text-[#0b1c30] group-hover:text-emerald-900">Jurnal Harian / Kegiatan</span>
-                        <span className="text-[9px] text-emerald-700 font-bold bg-emerald-50 px-1.5 py-0.5 rounded">Manajemen Agenda</span>
-                      </div>
-                      <p className="text-[10px] text-gray-500 leading-tight mt-0.5">Lihat atau catat manual kegiatan harian & tugas Guru BK</p>
-                    </div>
-                  </button>
-                </div>
-
-                {/* Ringkas: Quick Tools (Panduan PDF, Juknis BSKAP 2022 & AI Assistant) */}
-                <div className="mt-2.5 pt-2.5 border-t border-gray-100 grid grid-cols-3 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowQuickActionMenu(false);
-                      setShowBskapModal(true);
-                    }}
-                    className="flex items-center justify-center gap-1 py-2 px-2 bg-gradient-to-r from-teal-600 to-[#00685f] hover:from-teal-700 hover:to-[#005049] text-white rounded-xl text-[10px] font-extrabold transition-all cursor-pointer shadow-2xs"
-                    title="Buka Panduan BK Kurikulum Merdeka Terkini & SOP PPKSP (Permendikbudristek No. 46/2023)"
-                  >
-                    <BookOpen className="w-3.5 h-3.5 text-teal-100 shrink-0" />
-                    <span>Panduan BK</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowQuickActionMenu(false);
-                      setShowManualModal(true);
-                    }}
-                    className="flex items-center justify-center gap-1 py-2 px-2 bg-[#e6f4f1] hover:bg-teal-100 text-[#00685f] rounded-xl text-[10px] font-extrabold transition-all cursor-pointer border border-[#00685f]/25 shadow-2xs"
-                    title="Buka Buku Panduan & Dokumentasi Fitur (PDF)"
-                  >
-                    <BookOpen className="w-3.5 h-3.5 text-[#00685f] shrink-0" />
-                    <span>Panduan PDF</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowQuickActionMenu(false);
-                      if (onNavigateToTab) onNavigateToTab('si-becik');
-                    }}
-                    className="flex items-center justify-center gap-1 py-2 px-2 bg-amber-50 hover:bg-amber-100 text-amber-900 rounded-xl text-[10px] font-extrabold transition-all cursor-pointer border border-amber-300 shadow-2xs"
-                    title="Buka Chat Si Becik 🦉"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-amber-600 animate-pulse shrink-0" />
-                    <span>Si Becik 🦉</span>
-                  </button>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-          </div>
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.96 }}
+                onClick={() => {
+                  setShowQuickActionMenu(!showQuickActionMenu);
+                  if (showNotifications) setShowNotifications(false);
+                  if (showEarlyWarningMenu) setShowEarlyWarningMenu(false);
+                  if (showDesktopRoleMenu) setShowDesktopRoleMenu(false);
+                }}
+                className="bg-[#00685f] hover:bg-[#005049] text-white text-xs font-bold px-3 py-2 rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition-all shrink-0"
+                title="Aksi Cepat BK, Rujukan & Panduan PDF"
+              >
+                <PlusCircle className="w-4 h-4 text-emerald-200 shrink-0" />
+                <span>Aksi BK</span>
+                <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${showQuickActionMenu ? 'rotate-180' : ''}`} />
+              </motion.button>
+              {renderQuickActionDropdown(false)}
+            </div>
           )}
 
           {/* Early Warning High Point Violations Icon & Popup (disembunyikan saat mode Super Admin Global) */}
@@ -1254,128 +1900,26 @@ export default function Header({
 
           {/* Notifications Icon with Dynamic Popup (disembunyikan saat mode Super Admin Global) */}
           {!isSuperAdminViewActive && (
-          <div ref={notifRef} className="relative">
-            <button
-              onClick={handleNotificationClick}
-              className="relative p-2 text-[#3d4947] hover:bg-[#eff4ff] rounded-full transition-colors cursor-pointer active:scale-95"
-              title="Notifikasi Sistem (Otomatis Fade-Out 3 Detik)"
-            >
-              <Bell className="w-5 h-5" />
-              {unreadCount > 0 && (
-                <span className="absolute top-1 right-1 px-1 min-w-[18px] h-4 bg-[#ba1a1a] text-white text-[9px] font-extrabold rounded-full flex items-center justify-center border-2 border-white animate-pulse">
-                  {unreadCount}
-                </span>
-              )}
-            </button>
-
-            <AnimatePresence>
-              {showNotifications && (
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.95, y: -6 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{
-                    opacity: 0,
-                    scale: 0.95,
-                    y: -6,
-                    transition: { duration: 0.35, ease: 'easeOut' }
-                  }}
-                  transition={{ duration: 0.2 }}
-                  onMouseEnter={() => setIsNotifHovered(true)}
-                  onMouseLeave={() => {
-                    setIsNotifHovered(false);
-                    setNotifKey((prev) => prev + 1);
-                  }}
-                  className="absolute right-0 mt-2 w-80 bg-white border border-[#bcc9c6]/40 rounded-2xl shadow-xl z-50 overflow-hidden text-left"
-                >
-                  {/* Indikator Animasi Countdown Fade-Out Otomatis (3 Detik) */}
-                  <div className="w-full bg-teal-100/50 h-1 overflow-hidden">
-                    <motion.div
-                      key={notifKey}
-                      initial={{ width: '100%' }}
-                      animate={{ width: isNotifHovered ? '100%' : '0%' }}
-                      transition={{ duration: isNotifHovered ? 0 : 3, ease: 'linear' }}
-                      className={`h-full ${isNotifHovered ? 'bg-amber-500' : 'bg-[#00685f]'}`}
-                    />
-                  </div>
-
-                  <div className="p-2">
-                    <div className="flex items-center justify-between px-3 py-2 border-b border-[#bcc9c6]/20 mb-1.5">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-xs font-extrabold text-[#0b1c30]">Notifikasi BK Terkini</span>
-                        {isNotifHovered ? (
-                          <span className="text-[9px] font-bold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 shrink-0">
-                            ⏸️ Jeda
-                          </span>
-                        ) : (
-                          <span className="text-[9px] font-bold text-[#00685f] bg-teal-50 px-1.5 py-0.5 rounded border border-[#00685f]/20 shrink-0">
-                            ⏳ 3d
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <span className="text-[10px] font-bold text-[#00685f] bg-[#f4fffc] px-2 py-0.5 rounded-lg border border-[#00685f]/20">
-                          {dynamicNotifications.length} Pesan
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setShowNotifications(false)}
-                          className="p-1 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg text-xs transition-colors cursor-pointer"
-                          title="Tutup Sekarang"
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5 max-h-80 overflow-y-auto pr-0.5 custom-scrollbar">
-                      {dynamicNotifications.length === 0 ? (
-                        <div className="p-4 text-center text-xs text-gray-500 font-semibold">
-                          Belum ada notifikasi baru.
-                        </div>
-                      ) : (
-                        dynamicNotifications.map((n) => (
-                          <div
-                            key={n.id}
-                            onClick={() => {
-                              if (n.targetTab && onNavigateToTab) {
-                                onNavigateToTab(n.targetTab, n.targetQuery);
-                                setShowNotifications(false);
-                              }
-                            }}
-                            className={`p-2.5 rounded-xl text-xs transition-all cursor-pointer hover:bg-[#eff4ff] ${
-                              n.unread
-                                ? 'bg-[#f4fffc] border-l-3 border-[#00685f] shadow-2xs'
-                                : 'bg-gray-50/50'
-                            }`}
-                          >
-                            <div className="flex justify-between items-start gap-1">
-                              <span className="font-extrabold text-[#0b1c30] text-xs">{n.title}</span>
-                              {n.unread && <span className="w-2 h-2 bg-[#00685f] rounded-full mt-1 shrink-0"></span>}
-                            </div>
-                            <p className="text-gray-600 mt-1 leading-relaxed text-[11px] line-clamp-2">
-                              {n.body}
-                            </p>
-                            <div className="flex justify-between items-center mt-1.5 pt-1 border-t border-gray-100">
-                              <span className="text-[9px] text-[#00685f] font-bold">
-                                {n.time}
-                              </span>
-                              <span className="text-[9px] text-gray-400 font-bold hover:underline">
-                                Lihat Detail &rarr;
-                              </span>
-                            </div>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
+            <div ref={notifRef} className="relative">
+              <button
+                type="button"
+                onClick={handleNotificationClick}
+                className="relative p-2 text-[#3d4947] hover:bg-[#eff4ff] rounded-full transition-colors cursor-pointer active:scale-95"
+                title="Notifikasi Sistem (Otomatis Fade-Out 3 Detik)"
+              >
+                <Bell className="w-5 h-5" />
+                {unreadCount > 0 && (
+                  <span className="absolute top-1 right-1 px-1 min-w-[18px] h-4 bg-[#ba1a1a] text-white text-[9px] font-extrabold rounded-full flex items-center justify-center border-2 border-white animate-pulse">
+                    {unreadCount}
+                  </span>
+                )}
+              </button>
+              {renderNotificationsDropdown(false)}
+            </div>
           )}
 
           {/* Desktop Direct Utility Buttons (Share, Calendar, Dark Mode - Hidden on mobile) */}
-          <div className="hidden md:flex items-center gap-1">
+          <div className="hidden md:flex items-center gap-2">
             {!isSuperAdminViewActive && (
               <>
                 {/* Share / Bagikan Link Button */}
@@ -1442,255 +1986,8 @@ export default function Header({
             </button>
           </div>
 
-          {/* Mobile Consolidated More Menu Button (Shows only on mobile < md) */}
-          <div ref={mobileMoreRef} className="relative md:hidden">
-            <button
-              type="button"
-              onClick={() => {
-                setShowMobileMoreMenu(!showMobileMoreMenu);
-                if (showNotifications) setShowNotifications(false);
-                if (showQuickActionMenu) setShowQuickActionMenu(false);
-              }}
-              className={`p-1.5 rounded-full transition-all cursor-pointer active:scale-95 flex items-center justify-center border relative ${
-                highRiskStudents.length > 0
-                  ? 'bg-rose-50 text-rose-700 border-rose-300'
-                  : 'bg-white hover:bg-gray-100 text-[#0b1c30] border-gray-200 shadow-2xs'
-              }`}
-              title="Menu Opsi & Alat Cepat"
-            >
-              <MoreVertical className="w-4 h-4" />
-              {/* Status indicator dot */}
-              {highRiskStudents.length > 0 ? (
-                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-rose-600 rounded-full border-2 border-white"></span>
-              ) : cloudInfo.status === 'connected' ? (
-                <span className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-emerald-500 rounded-full border border-white"></span>
-              ) : null}
-            </button>
-
-            {/* Mobile Consolidated Menu Popover Card */}
-            <AnimatePresence>
-              {showMobileMoreMenu && (
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.92, y: 8 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.92, y: 8 }}
-                  transition={{ type: 'spring', stiffness: 450, damping: 28 }}
-                  className="absolute right-0 mt-2 w-72 bg-white border border-[#bcc9c6]/40 rounded-2xl shadow-2xl z-50 p-3 text-left space-y-2"
-                >
-                  {/* Active Counselor info */}
-                  <div className="flex items-center gap-2.5 pb-2.5 border-b border-gray-100">
-                    <div className="w-8 h-8 rounded-full bg-[#00685f]/10 border border-[#89f5e7] text-[#00685f] flex items-center justify-center shrink-0">
-                      <User className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="font-extrabold text-xs text-[#0b1c30] truncate">{activeCounselor.name}</p>
-                      <p className="text-[9px] uppercase tracking-wider text-[#00685f] font-black truncate">{roleDisplayLabel}</p>
-                    </div>
-                  </div>
-
-                  {!isSuperAdminViewActive && (
-                    <>
-                      {/* Cloud Status */}
-                      <div className="flex items-center justify-between p-2 rounded-xl bg-[#f8faf9] border border-[#bcc9c6]/20 text-xs">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <Cloud className="w-4 h-4 text-[#00685f] shrink-0" />
-                          <div>
-                            <p className="text-[10px] text-gray-500 font-bold leading-tight">Database Cloud ({cloudInfo.dbName}):</p>
-                            <p className={`text-xs font-black truncate ${cloudInfo.status === 'error' || cloudInfo.status === 'quota_exceeded' ? 'text-rose-700' : 'text-[#00685f]'}`}>
-                              {cloudInfo.status === 'error' || cloudInfo.status === 'quota_exceeded'
-                                ? cloudInfo.lastError || 'Gagal Konek Firebase'
-                                : cloudInfo.status === 'syncing'
-                                ? 'Menyinkronkan...'
-                                : 'TERHUBUNG'}
-                            </p>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={handleRefreshConnection}
-                          disabled={isRefreshingCloud}
-                          className="p-1.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-lg transition-colors cursor-pointer shrink-0 disabled:opacity-50"
-                          title="Sinkronkan Cloud"
-                        >
-                          <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingCloud ? 'animate-spin' : ''}`} />
-                        </button>
-                      </div>
-
-                      {/* Action items grid */}
-                      <div className="grid grid-cols-2 gap-1.5">
-                        {/* Early Warning */}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowMobileMoreMenu(false);
-                            setShowEarlyWarningMenu(true);
-                          }}
-                          className={`p-2 rounded-xl border text-left flex flex-col justify-between transition-colors cursor-pointer ${
-                            highRiskStudents.length > 0 ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-gray-50 border-gray-200 text-gray-700'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between">
-                            <AlertTriangle className={`w-4 h-4 ${highRiskStudents.length > 0 ? 'text-rose-600' : 'text-gray-400'}`} />
-                            {highRiskStudents.length > 0 && (
-                              <span className="text-[9px] font-black bg-rose-600 text-white px-1.5 py-0.2 rounded-full">
-                                {highRiskStudents.length}
-                              </span>
-                            )}
-                          </div>
-                          <span className="text-[11px] font-extrabold mt-1">Siswa High Risk</span>
-                        </button>
-
-                        {/* Kalender BK */}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowMobileMoreMenu(false);
-                            setShowCalendarModal(true);
-                          }}
-                          className="p-2 rounded-xl bg-gray-50 hover:bg-teal-50 border border-gray-200 hover:border-teal-200 text-[#0b1c30] text-left flex flex-col justify-between transition-colors cursor-pointer"
-                        >
-                          <CalendarIcon className="w-4 h-4 text-[#00685f]" />
-                          <span className="text-[11px] font-extrabold mt-1">Kalender BK</span>
-                        </button>
-
-                        {/* Bagikan Link */}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowMobileMoreMenu(false);
-                            setShowShareModal(true);
-                          }}
-                          className="p-2 rounded-xl bg-gray-50 hover:bg-teal-50 border border-gray-200 hover:border-teal-200 text-[#0b1c30] text-left flex flex-col justify-between transition-colors cursor-pointer"
-                        >
-                          <Share2 className="w-4 h-4 text-[#00685f]" />
-                          <span className="text-[11px] font-extrabold mt-1">Bagikan Link</span>
-                        </button>
-
-                        {/* Dark Mode */}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const newMode = toggleDarkMode();
-                            setIsDarkMode(newMode);
-                          }}
-                          className="p-2 rounded-xl bg-gray-50 hover:bg-amber-50 border border-gray-200 hover:border-amber-200 text-[#0b1c30] text-left flex flex-col justify-between transition-colors cursor-pointer"
-                        >
-                          {isDarkMode ? <Sun className="w-4 h-4 text-amber-500" /> : <Moon className="w-4 h-4 text-[#3d4947]" />}
-                          <span className="text-[11px] font-extrabold mt-1">{isDarkMode ? 'Mode Siang' : 'Mode Malam'}</span>
-                        </button>
-                      </div>
-
-                      {/* Panduan PDF & Si Becik */}
-                      <div className="pt-2 border-t border-gray-100 flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowMobileMoreMenu(false);
-                            setShowManualModal(true);
-                          }}
-                          className="flex-1 py-1.5 px-2 bg-[#e6f4f1] hover:bg-teal-100 text-[#00685f] rounded-lg text-[10px] font-extrabold text-center transition-colors cursor-pointer"
-                        >
-                          📖 Panduan PDF
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowMobileMoreMenu(false);
-                            if (onNavigateToTab) onNavigateToTab('si-becik');
-                          }}
-                          className="flex-1 py-1.5 px-2 bg-amber-50 hover:bg-amber-100 text-amber-900 rounded-lg text-[10px] font-extrabold text-center transition-colors cursor-pointer"
-                        >
-                          🦉 Si Becik
-                        </button>
-                      </div>
-                    </>
-                  )}
-
-                  {isUserSuperAdmin && (
-                    <div className="space-y-1.5 pt-1 border-t border-gray-100">
-                      {onSwitchActiveRole && (
-                        <div className="grid grid-cols-1 gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowMobileMoreMenu(false);
-                              onSwitchActiveRole('guru_bk');
-                            }}
-                            className={`py-2 px-2.5 rounded-xl text-[11px] font-extrabold text-left cursor-pointer border ${
-                              effectiveActiveRole === 'guru_bk'
-                                ? 'bg-[#00685f] text-white border-[#00685f]'
-                                : 'bg-gray-50 text-[#0b1c30] border-gray-200'
-                            }`}
-                          >
-                            Guru BK - {userSchoolLabel}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowMobileMoreMenu(false);
-                              onSwitchActiveRole('admin_sekolah');
-                            }}
-                            className={`py-2 px-2.5 rounded-xl text-[11px] font-extrabold text-left cursor-pointer border ${
-                              effectiveActiveRole === 'admin_sekolah'
-                                ? 'bg-[#00685f] text-white border-[#00685f]'
-                                : 'bg-gray-50 text-[#0b1c30] border-gray-200'
-                            }`}
-                          >
-                            Admin Sekolah - {userSchoolLabel}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowMobileMoreMenu(false);
-                              onSwitchActiveRole('super_admin');
-                            }}
-                            className={`py-2 px-2.5 rounded-xl text-[11px] font-extrabold text-left cursor-pointer border ${
-                              effectiveActiveRole === 'super_admin'
-                                ? 'bg-[#00685f] text-white border-[#00685f]'
-                                : 'bg-gray-50 text-[#0b1c30] border-gray-200'
-                            }`}
-                          >
-                            Super Admin - Global
-                          </button>
-                        </div>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowMobileMoreMenu(false);
-                          if (onNavigateToTab) onNavigateToTab('pengaturan');
-                        }}
-                        className="w-full py-2 px-3 bg-gray-50 hover:bg-gray-100 text-[#0b1c30] rounded-xl text-xs font-bold text-left cursor-pointer"
-                      >
-                        Profil Saya
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Tombol Keluar / Ganti Akun (Mobile) */}
-                  {onLogout && (
-                    <div className="pt-2 border-t border-gray-100">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowMobileMoreMenu(false);
-                          onLogout();
-                        }}
-                        className="w-full py-2 px-3 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                      >
-                        <LogOut className="w-3.5 h-3.5" />
-                        <span>Keluar / Ganti Akun</span>
-                      </button>
-                    </div>
-                  )}
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-
           <div className="hidden md:block h-7 w-[1px] bg-[#bcc9c6]/30 mx-0.5"></div>
 
-          {/* User Card */}
           {/* User Card (Desktop & Tablet) */}
           <button
             type="button"
@@ -1699,11 +1996,11 @@ export default function Header({
             title="Buka Profil & Pengaturan Akun Saya"
           >
             <div className="text-right hidden xl:block">
-              <p className="font-semibold text-xs text-[#0b1c30] group-hover:text-[#00685f] transition-colors leading-tight truncate max-w-[130px]">
-                {activeCounselor.name}
+              <p className="font-semibold text-xs text-[#0b1c30] group-hover:text-[#00685f] transition-colors leading-tight truncate max-w-[140px]">
+                {safeDisplayName}
               </p>
-              <p className="text-[9px] uppercase tracking-wider text-[#00685f] font-black truncate max-w-[130px]">
-                {roleDisplayLabel}
+              <p className={`text-[9px] uppercase tracking-wider font-black truncate max-w-[140px] ${activeRoleTextClass}`}>
+                {activeRoleTitleShort}
               </p>
             </div>
             <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#00685f]/10 border-2 border-[#89f5e7] text-[#00685f] flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform overflow-hidden">
@@ -1711,13 +2008,13 @@ export default function Header({
                 <img 
                   referrerPolicy="no-referrer" 
                   src={activeCounselor.avatar} 
-                  alt={activeCounselor.name} 
+                  alt={safeDisplayName} 
                   className="w-full h-full object-cover" 
                   onError={(e) => { (e.currentTarget as HTMLElement).style.display = 'none'; }}
                 />
               ) : null}
               <span className="font-extrabold text-xs text-[#00685f]">
-                {activeCounselor.name ? activeCounselor.name.split(' ').slice(0, 2).map(n => n[0]).join('') : 'BK'}
+                {safeDisplayName ? safeDisplayName.split(' ').slice(0, 2).map(n => n[0]).join('') : 'BK'}
               </span>
             </div>
           </button>
@@ -1734,8 +2031,79 @@ export default function Header({
               <span className="hidden lg:inline">Keluar / Logout</span>
             </button>
           )}
+          </div>
         </div>
       </header>
+
+      {/* Mobile High Risk Early Warning Modal (< md, triggered from menu ⋮) */}
+      {showEarlyWarningMenu && (
+        <div
+          className="fixed inset-0 z-50 md:hidden flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs"
+          onClick={() => setShowEarlyWarningMenu(false)}
+        >
+          <div
+            className="bg-white border border-rose-200 rounded-2xl shadow-2xl w-full max-w-md p-4 text-left space-y-3 max-h-[82vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-rose-100">
+              <div className="flex items-center gap-1.5 text-rose-700">
+                <ShieldAlert className="w-4 h-4 text-rose-600" />
+                <span className="text-xs font-black">Peringatan Dini Bobot Siswa</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowEarlyWarningMenu(false)}
+                className="text-gray-400 hover:text-gray-600 p-1 text-xs font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            {highRiskStudents.length === 0 ? (
+              <div className="p-4 bg-emerald-50 text-emerald-800 rounded-xl text-center text-xs font-bold border border-emerald-200">
+                👍 Semua siswa dalam batas aman (Bobot &lt; 30).
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {highRiskStudents.map((st) => (
+                  <div key={st.id} className="p-2.5 bg-rose-50/50 border border-rose-100 rounded-xl space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <span className="text-xs font-extrabold text-[#0b1c30]">{st.name}</span>
+                        <span className="text-[10px] text-gray-500 ml-1.5 font-bold">({st.class})</span>
+                      </div>
+                      <span className="text-xs font-black text-rose-700 bg-rose-100 px-2 py-0.5 rounded-lg border border-rose-200">
+                        {st.violationPoints} Bobot
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowEarlyWarningMenu(false);
+                          if (onNavigateToTab) onNavigateToTab('panggilan-ortu', st.name);
+                        }}
+                        className="flex-1 py-1.5 px-2 bg-rose-600 text-white rounded-lg text-[10px] font-extrabold cursor-pointer"
+                      >
+                        ✉️ Panggil Ortu
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowEarlyWarningMenu(false);
+                          if (onNavigateToTab) onNavigateToTab('tambah-layanan');
+                        }}
+                        className="flex-1 py-1.5 px-2 bg-white text-[#00685f] border border-[#00685f]/30 rounded-lg text-[10px] font-extrabold cursor-pointer"
+                      >
+                        🤝 Konseling BK
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Interactive Calendar Agenda Modal */}
       <CalendarModal
@@ -1781,7 +2149,7 @@ export default function Header({
                     {cloudSyncResultModal.success ? 'Sinkronisasi Cloud Berhasil!' : 'Sinkronisasi Gagal'}
                   </h3>
                   <p className="text-xs text-gray-500 font-semibold">
-                    Akun: {activeCounselor?.name || 'Guru Pembimbing BK'}
+                    Akun: {safeDisplayName}
                   </p>
                 </div>
               </div>

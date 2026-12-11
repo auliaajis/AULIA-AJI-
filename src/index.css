@@ -594,10 +594,9 @@ html.dark .custom-scrollbar::-webkit-scrollbar-thumb:hover {
     -webkit-text-size-adjust: 100%;
   }
 
-  /* Main workspace padding to prevent obstruction by bottom navigation bar */
-  main,
+  /* Main workspace padding to accommodate 2-row mobile header and bottom navigation bar */
   .app-workspace {
-    margin-top: 3.75rem !important;
+    margin-top: var(--mobile-header-height, 7.25rem) !important;
     padding-left: 0.75rem !important;
     padding-right: 0.75rem !important;
     padding-top: 0.75rem !important;
@@ -609,12 +608,12 @@ html.dark .custom-scrollbar::-webkit-scrollbar-thumb:hover {
     width: 100% !important;
   }
 
-  /* Header adjustments on mobile */
-  header,
+  /* Header adjustments on mobile (allow 2-row layout cleanly) */
   .app-header {
     width: 100% !important;
-    height: 3.75rem !important;
-    padding-inline: 0.625rem !important;
+    height: auto !important;
+    min-height: 3.75rem;
+    padding-inline: 0.75rem !important;
   }
 
   /* Interactive touch targets >= 44px */
@@ -705,12 +704,6 @@ html.dark .custom-scrollbar::-webkit-scrollbar-thumb:hover {
   .btn-group-responsive > a {
     width: 100% !important;
     justify-content: center !important;
-  }
-
-  /* Header compact items */
-  header .max-w-xs,
-  header .max-w-md {
-    max-width: 150px !important;
   }
 }
 

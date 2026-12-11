@@ -117,3 +117,28 @@ export function isSuperAdmin(user?: Partial<Counselor> | SuperAdminCandidate | n
 
   return false;
 }
+
+/**
+ * Mengembalikan nama asli pengguna tanpa embel-embel placeholder peran seperti
+ * "Super Admin SIKAP-BK" atau "(Super Admin)" agar judul profil tidak bertabrakan dengan peran aktif.
+ */
+export function getSafeUserDisplayName(user?: Partial<Counselor> | SuperAdminCandidate | null): string {
+  if (!user) return 'Guru Pembimbing BK';
+  const rawName = String((user as any).name || (user as any).displayName || '').trim();
+  const lower = rawName.toLowerCase();
+  const isPlaceholderRoleName =
+    !rawName ||
+    lower === 'super admin sikap-bk' ||
+    lower === 'super admin' ||
+    lower === 'superadmin';
+
+  if (isPlaceholderRoleName && isSuperAdminIdentity(user)) {
+    return 'Aulia Aji Sasongko';
+  }
+
+  const cleaned = rawName.replace(/\s*\(Super Admin\)/gi, '').trim();
+  if (!cleaned) {
+    return isSuperAdminIdentity(user) ? 'Aulia Aji Sasongko' : 'Guru Pembimbing BK';
+  }
+  return cleaned;
+}

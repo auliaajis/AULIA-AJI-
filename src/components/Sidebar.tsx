@@ -44,7 +44,7 @@ import PanduanBskap2022Modal from './PanduanBskap2022Modal';
 import { Counselor, ActiveRoleMode } from '../types';
 import { getSchoolConfig } from '../utils/schoolConfig';
 import { isAdministrator, getRoleDisplayLabel } from '../utils/accessControl';
-import { isSuperAdmin } from '../utils/superAdminConfig';
+import { isSuperAdmin, getSafeUserDisplayName } from '../utils/superAdminConfig';
 import { listenToAccountRequests, listenToSchoolRequests } from '../utils/firestoreSync';
 
 interface SidebarProps {
@@ -90,10 +90,17 @@ export default function Sidebar({
   const isUserAdmin = isAdministrator(activeCounselor, effectiveActiveRole);
   const roleDisplayLabel = getRoleDisplayLabel(activeCounselor, effectiveActiveRole);
 
+  const safeDisplayName = getSafeUserDisplayName(activeCounselor);
+  const activeRoleShort = isSuperAdminGlobalView
+    ? 'Super Admin'
+    : (isUserSuperAdmin ? effectiveActiveRole === 'admin_sekolah' : isUserAdmin)
+    ? 'Admin Sekolah'
+    : 'Guru BK';
+
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
   const [isBskapModalOpen, setIsBskapModalOpen] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
-  const [name, setName] = useState(activeCounselor.name);
+  const [name, setName] = useState(safeDisplayName);
   const [nip, setNip] = useState(activeCounselor.nip);
   const [role, setRole] = useState(activeCounselor.role);
   const [avatar, setAvatar] = useState(activeCounselor.avatar);
@@ -103,9 +110,15 @@ export default function Sidebar({
   const [showPassword, setShowPassword] = useState(false);
   const [allowedClassesStr, setAllowedClassesStr] = useState(activeCounselor.allowedClasses.join(', '));
   const resolveSchoolName = () => {
-    if (isSuperAdminGlobalView) return 'Global Platform (Super Admin)';
+    if (isSuperAdminGlobalView) return 'Super Admin - Global';
+    const rawCounselorSchool = String(activeCounselor?.schoolName || '').trim();
+    const safeCounselorSchool =
+      rawCounselorSchool && !rawCounselorSchool.toLowerCase().includes('global') ? rawCounselorSchool : '';
     const config = getSchoolConfig(activeCounselor?.schoolId);
-    return activeCounselor?.schoolName || config.schoolName || 'SMP N 2 Susukan';
+    const rawCfgSchool = String(config.schoolName || '').trim();
+    const safeCfgSchool =
+      rawCfgSchool && !rawCfgSchool.toLowerCase().includes('global') ? rawCfgSchool : '';
+    return safeCounselorSchool || safeCfgSchool || 'SMP N 2 Susukan';
   };
 
   const [schoolName, setSchoolName] = useState<string>(resolveSchoolName);
@@ -158,7 +171,7 @@ export default function Sidebar({
 
   useEffect(() => {
     setSchoolName(resolveSchoolName());
-  }, [activeCounselor]);
+  }, [activeCounselor, isSuperAdminGlobalView]);
 
   useEffect(() => {
     const handleConfigUpdate = () => {
@@ -172,10 +185,10 @@ export default function Sidebar({
       window.removeEventListener('bk_school_changed', handleConfigUpdate);
       window.removeEventListener('storage', handleConfigUpdate);
     };
-  }, [activeCounselor]);
+  }, [activeCounselor, isSuperAdminGlobalView]);
 
   useEffect(() => {
-    setName(activeCounselor.name);
+    setName(getSafeUserDisplayName(activeCounselor));
     setNip(activeCounselor.nip);
     setRole(activeCounselor.role);
     setAvatar(activeCounselor.avatar);
@@ -278,9 +291,9 @@ export default function Sidebar({
               </span>
               <p className="text-[11px] font-extrabold text-[#00685f] truncate" title={isSuperAdminGlobalView ? 'Semua Sekolah' : activeCounselor.allowedClasses.join(', ')}>
                 {isSuperAdminGlobalView
-                  ? 'Semua Sekolah (Platform)'
+                  ? 'Semua Sekolah (Global)'
                   : activeCounselor.allowedClasses.length === 0
-                  ? `Seluruh Rombel (${roleDisplayLabel})`
+                  ? `Seluruh Rombel (${activeRoleShort})`
                   : activeCounselor.allowedClasses.length > 5
                   ? `Semua Rombel (${activeCounselor.allowedClasses[0]} - ${activeCounselor.allowedClasses[activeCounselor.allowedClasses.length - 1]})`
                   : `Kelas: ${activeCounselor.allowedClasses.join(', ')}`}
@@ -853,27 +866,27 @@ export default function Sidebar({
                 />
               ) : null}
               <span className="font-extrabold text-xs text-[#00685f]">
-                {activeCounselor.name ? activeCounselor.name.split(' ').slice(0, 2).map(n => n[0]).join('') : 'BK'}
+                {safeDisplayName ? safeDisplayName.split(' ').slice(0, 2).map(n => n[0]).join('') : 'BK'}
               </span>
             </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center justify-between gap-1">
-                <p className="text-[11px] font-bold text-[#0b1c30] truncate">
-                  {activeCounselor.name}
-                </p>
-                <span className={`text-[8px] font-extrabold px-1.5 py-0.2 rounded uppercase shrink-0 ${
-                  isUserSuperAdmin
-                    ? 'bg-emerald-100 text-emerald-800'
-                    : isUserAdmin
-                    ? 'bg-purple-100 text-purple-700'
-                    : 'bg-teal-100 text-teal-800'
-                }`}>
-                  {roleDisplayLabel}
-                </span>
-              </div>
-              <p className="text-[9px] text-[#3d4947] truncate uppercase font-semibold opacity-70">
-                {activeCounselor.jabatan || roleDisplayLabel}
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <p className="text-[11px] font-extrabold text-[#0b1c30] truncate">
+                {safeDisplayName}
               </p>
+              {(activeCounselor.email || activeCounselor.username) && (
+                <p className="text-[9px] text-[#3d4947] truncate opacity-80">
+                  {activeCounselor.email || activeCounselor.username}
+                </p>
+              )}
+              <span className={`inline-flex items-center text-[9px] font-extrabold px-1.5 py-0.5 rounded-full border ${
+                isSuperAdminGlobalView
+                  ? 'bg-purple-50 text-purple-800 border-purple-200'
+                  : (isUserSuperAdmin ? effectiveActiveRole === 'admin_sekolah' : isUserAdmin)
+                  ? 'bg-blue-50 text-blue-800 border-blue-200'
+                  : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+              }`}>
+                Sedang aktif sebagai: {activeRoleShort}
+              </span>
             </div>
           </button>
 
@@ -909,14 +922,16 @@ export default function Sidebar({
                       <User className="w-8 h-8 font-bold text-white" />
                     )}
                   </div>
-                  <div className="absolute -bottom-1 -right-1 bg-teal-500 text-white px-1.5 py-0.5 rounded-full text-[8px] border border-white font-extrabold uppercase">
-                    {roleDisplayLabel}
+                  <div className={`absolute -bottom-1 -right-1 text-white px-1.5 py-0.5 rounded-full text-[8px] border border-white font-extrabold uppercase ${
+                    isSuperAdminGlobalView ? 'bg-purple-600' : (isUserSuperAdmin ? effectiveActiveRole === 'admin_sekolah' : isUserAdmin) ? 'bg-blue-600' : 'bg-[#00685f]'
+                  }`}>
+                    {activeRoleShort}
                   </div>
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-base font-extrabold tracking-tight truncate max-w-[240px]">{name || 'Nama Belum Diisi'}</h3>
-                  <p className="text-xs text-teal-100 font-semibold uppercase tracking-wider truncate max-w-[240px]">{roleDisplayLabel}</p>
-                  <p className="text-[10px] text-teal-200/80 font-mono mt-0.5 truncate">{activeCounselor.email || activeCounselor.username}</p>
+                  <h3 className="text-base font-extrabold tracking-tight truncate max-w-[240px]">{name || safeDisplayName}</h3>
+                  <p className="text-[11px] text-teal-100/90 mt-0.5 truncate max-w-[240px]">{activeCounselor.email || activeCounselor.username}</p>
+                  <p className="text-[10px] text-white font-extrabold mt-1 truncate max-w-[240px]">Sedang aktif sebagai: {activeRoleShort}</p>
                 </div>
               </div>
             </div>

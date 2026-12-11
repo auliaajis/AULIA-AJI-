@@ -22,7 +22,7 @@ import { getAutoJournalSettings, saveAutoJournalSettings, AutoJournalSettings } 
 import { purgeDummyData } from '../utils/purgeDummyData';
 import { restoreOriginalUserData } from '../utils/multiSchoolMigration';
 import { isAdministrator, getRoleDisplayLabel, isSchoolAdmin } from '../utils/accessControl';
-import { isSuperAdmin } from '../utils/superAdminConfig';
+import { isSuperAdmin, getSafeUserDisplayName } from '../utils/superAdminConfig';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { auth } from '../firebase';
 import {
@@ -144,11 +144,24 @@ export default function PengaturanView({
   const isUserAdmin = isAdministrator(activeCounselor, effectiveActiveRole);
   const activeRoleLabel = getRoleDisplayLabel(activeCounselor, effectiveActiveRole);
 
+  const safeDisplayName = getSafeUserDisplayName(activeCounselor);
   const [config, setConfig] = useState<SchoolConfig>(() => getSchoolConfig());
-  const userSchoolLabel =
-    activeCounselor?.schoolName ||
-    config?.schoolName ||
-    'SMP N 2 Susukan';
+  const rawCounselorSchool = String(activeCounselor?.schoolName || '').trim();
+  const safeCounselorSchool =
+    rawCounselorSchool && !rawCounselorSchool.toLowerCase().includes('global')
+      ? rawCounselorSchool
+      : '';
+  const rawConfigSchool = String(config?.schoolName || '').trim();
+  const safeConfigSchool =
+    rawConfigSchool && !rawConfigSchool.toLowerCase().includes('global')
+      ? rawConfigSchool
+      : '';
+  const userSchoolLabel = safeCounselorSchool || safeConfigSchool || 'SMP N 2 Susukan';
+  const activeRoleButtonText = isSuperAdminViewActive
+    ? 'Super Admin - Global'
+    : (isUserSuperAdmin ? effectiveActiveRole === 'admin_sekolah' : isUserAdmin)
+    ? `Admin Sekolah - ${userSchoolLabel}`
+    : `Guru BK - ${userSchoolLabel}`;
 
   const [activeTab, setActiveTab] = useState<'identitas' | 'walikelas' | 'tata-tertib' | 'database' | 'akses' | 'otomatisasi' | 'profil' | 'database-personal' | 'panduan'>(() => {
     if (isSuperAdminViewActive) return 'profil';
@@ -1520,15 +1533,15 @@ export default function PengaturanView({
                 </p>
               </div>
 
-              <span className={`inline-flex items-center gap-1.5 text-[10px] font-black px-3 py-1 rounded-full uppercase border ${
+              <span className={`inline-flex items-center gap-1.5 text-[10px] font-black px-3 py-1 rounded-full border ${
                 isSuperAdminViewActive
-                  ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
-                  : isUserAdmin
                   ? 'bg-purple-100 text-purple-800 border-purple-200'
-                  : 'bg-teal-100 text-teal-800 border-teal-200'
+                  : (isUserSuperAdmin ? effectiveActiveRole === 'admin_sekolah' : isUserAdmin)
+                  ? 'bg-blue-100 text-blue-800 border-blue-200'
+                  : 'bg-emerald-100 text-emerald-900 border-emerald-300'
               }`}>
                 <ShieldCheck className="w-3.5 h-3.5" />
-                <span>{activeRoleLabel}</span>
+                <span>{activeRoleButtonText}</span>
               </span>
             </div>
 
@@ -1536,13 +1549,13 @@ export default function PengaturanView({
               <div className="p-4 rounded-2xl bg-[#f8faf9] border border-[#00685f]/25 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                 <div>
                   <p className="text-xs font-extrabold text-[#0b1c30]">
-                    Mode Peran Aktif (3 Peran dalam 1 Akun)
+                    Ganti Peran Aktif
                   </p>
                   <p className="text-[11px] text-[#3d4947] mt-0.5">
-                    Beralih cepat antara Guru BK, Admin Sekolah ({userSchoolLabel}), dan Super Admin Global tanpa keluar akun.
+                    Pilih peran kerja aktif Anda saat ini tanpa keluar akun.
                   </p>
                 </div>
-                <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-2xl bg-gray-100 border border-[#bcc9c6]/60 shadow-2xs shrink-0 self-start lg:self-auto">
+                <div className="inline-flex flex-wrap items-center gap-1.5 p-1 rounded-2xl bg-gray-100 border border-[#bcc9c6]/60 shadow-2xs shrink-0 self-start lg:self-auto">
                   <button
                     type="button"
                     onClick={() => onSwitchActiveRole('guru_bk')}
@@ -1552,6 +1565,7 @@ export default function PengaturanView({
                         : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/70'
                     }`}
                   >
+                    <span className="font-mono">{effectiveActiveRole === 'guru_bk' ? '[✓]' : '[ ]'}</span>
                     <span>Guru BK - {userSchoolLabel}</span>
                   </button>
                   <button
@@ -1559,10 +1573,11 @@ export default function PengaturanView({
                     onClick={() => onSwitchActiveRole('admin_sekolah')}
                     className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
                       effectiveActiveRole === 'admin_sekolah'
-                        ? 'bg-[#00685f] text-white shadow-xs'
+                        ? 'bg-blue-600 text-white shadow-xs'
                         : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/70'
                     }`}
                   >
+                    <span className="font-mono">{effectiveActiveRole === 'admin_sekolah' ? '[✓]' : '[ ]'}</span>
                     <span>Admin Sekolah - {userSchoolLabel}</span>
                   </button>
                   <button
@@ -1570,10 +1585,11 @@ export default function PengaturanView({
                     onClick={() => onSwitchActiveRole('super_admin')}
                     className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
                       effectiveActiveRole === 'super_admin'
-                        ? 'bg-[#00685f] text-white shadow-xs'
+                        ? 'bg-purple-600 text-white shadow-xs'
                         : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/70'
                     }`}
                   >
+                    <span className="font-mono">{effectiveActiveRole === 'super_admin' ? '[✓]' : '[ ]'}</span>
                     <span>Super Admin - Global</span>
                   </button>
                 </div>
@@ -1598,9 +1614,11 @@ export default function PengaturanView({
                   )}
                 </div>
                 <div className="space-y-0.5 flex-1 min-w-[200px]">
-                  <p className="font-extrabold text-sm text-[#0b1c30]">{profileName || 'Nama Belum Diisi'}</p>
-                  <p className="text-xs text-gray-600 font-semibold">{profileRole || 'Guru Pembimbing BK'}</p>
-                  <p className="text-[11px] text-gray-500 font-medium">NIP: {profileNip || '-'}</p>
+                  <p className="font-extrabold text-sm text-[#0b1c30]">{safeDisplayName}</p>
+                  {(activeCounselor?.email || activeCounselor?.username) && (
+                    <p className="text-xs text-gray-600 font-medium">{activeCounselor.email || activeCounselor.username}</p>
+                  )}
+                  <p className="text-[11px] font-bold text-[#00685f]">Sedang aktif sebagai: {activeRoleLabel}</p>
                 </div>
                 <div className="bg-white p-3 rounded-xl border border-gray-200 shrink-0 text-right min-w-[160px]">
                   <p className="text-[10px] font-black uppercase tracking-wider text-gray-400">

@@ -5237,7 +5237,11 @@ export async function ensureDefaultSuperAdminDoc(
 ): Promise<UserAccountDoc> {
   const cleanEmail = String(email || 'auliasasongko12@guru.smp.belajar.id').trim().toLowerCase();
   const cleanUsername = normalizeUsername(username || (cleanEmail ? cleanEmail.split('@')[0] : 'auliasasongko12'));
-  const cleanName = String(displayName || '').trim() || 'Super Admin SIKAP-BK';
+  const rawDisplay = String(displayName || '').trim();
+  const cleanName =
+    rawDisplay && rawDisplay.toLowerCase() !== 'super admin sikap-bk'
+      ? rawDisplay.replace(/\s*\(Super Admin\)/gi, '').trim()
+      : 'Aulia Aji Sasongko';
 
   const defaultSuperAdminPayload: Record<string, any> = {
     uid,
@@ -5269,12 +5273,19 @@ export async function ensureDefaultSuperAdminDoc(
     } else {
       const existingData = existingSnap.data() as any;
       // Jangan pernah menimpa isSuperAdmin, role, schoolId, schoolName, schoolNpsn, atau status yang sudah ada!
+      const existingRawName = String(existingData.name || '').trim();
+      const resolvedExistingName =
+        existingRawName && existingRawName.toLowerCase() !== 'super admin sikap-bk'
+          ? existingRawName.replace(/\s*\(Super Admin\)/gi, '').trim()
+          : cleanName;
       return {
         id: uid,
         uid,
         ...existingData,
-        name: existingData.name || cleanName,
-        displayName: existingData.displayName || existingData.name || cleanName,
+        name: resolvedExistingName,
+        displayName: existingData.displayName && String(existingData.displayName).toLowerCase() !== 'super admin sikap-bk'
+          ? existingData.displayName
+          : resolvedExistingName,
         email: existingData.email || cleanEmail,
         username: existingData.username || cleanUsername || 'auliasasongko12',
         isSuperAdmin: existingData.isSuperAdmin ?? true,

@@ -109,11 +109,16 @@ function buildCounselorFromUserDoc(uid: string, userDoc: UserAccountDoc, fallbac
       (userDoc.schoolId ? sanitizeSchoolId(userDoc.schoolId) : '') ||
       (cleanNpsn ? sanitizeSchoolId(cleanNpsn) : 'sch_20320123');
     const resolvedSchoolCfg = getSchoolConfig(resolvedSchoolId);
+    const rawDisplayName = String(userDoc.name || userDoc.displayName || fallbackName || '').trim();
+    const cleanDisplayName =
+      rawDisplayName && rawDisplayName.toLowerCase() !== 'super admin sikap-bk'
+        ? rawDisplayName.replace(/\s*\(Super Admin\)/gi, '').trim()
+        : 'Aulia Aji Sasongko';
     return {
       id: uid,
       uid,
       counselorId: 'c1',
-      name: userDoc.name || userDoc.displayName || fallbackName || 'Super Admin SIKAP-BK',
+      name: cleanDisplayName || 'Aulia Aji Sasongko',
       role: userDoc.role || 'Koordinator BK & Administrator Sekolah',
       jabatan: userDoc.jabatan || 'Koordinator BK & Administrator Sekolah',
       nip: userDoc.nip || '-',
