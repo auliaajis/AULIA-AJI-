@@ -523,6 +523,7 @@ export interface BKJournalEntry {
   title: string;
   description: string;
   target: string;
+  location?: string;
   status: 'Selesai' | 'Perlu Tindak Lanjut' | 'Dalam Proses';
   counselorId: string;
   inputBy?: string;
@@ -534,6 +535,7 @@ export interface BKJournalEntry {
   createdAt: string;
   proofPhotoUrl?: string;
   proofPhotoName?: string;
+  proofPhotos?: { url: string; name: string }[];
   absentStudents?: string;
   schoolId?: string;
   isDeleted?: boolean;

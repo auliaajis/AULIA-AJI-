@@ -7,35 +7,25 @@ import {
   Check, 
   Plus, 
   BookOpen, 
-  FileText, 
   Printer, 
   Trash2, 
   Edit3, 
-  ArrowRight, 
   AlertCircle, 
-  CheckCircle, 
-  HelpCircle, 
   Sparkles, 
-  ArrowLeft,
   ChevronRight,
   ClipboardList,
-  User,
-  Users,
-  Settings,
   Camera,
-  ImageIcon,
   X,
   RefreshCw,
   History,
   Search,
-  Filter,
   Eye,
   Download,
-  ChevronDown,
-  SlidersHorizontal as Sliders
+  Users,
+  MapPin
 } from 'lucide-react';
 import { downloadJournalPDF, downloadJournalRangePDF, formatIndonesianDate } from '../utils/pdfGenerator';
-import { formatCardDate, formatCardTime, formatCardDateTime } from '../utils/dateFormatter';
+import { formatCardTime } from '../utils/dateFormatter';
 import { triggerBackgroundAutoSync } from '../utils/googleSync';
 import { getDeletedIds, registerDeletedId } from '../utils/deletionTracker';
 import {
@@ -45,15 +35,15 @@ import {
   softDeleteFromFirestore,
   saveToFirestore,
 } from '../utils/firestoreSync';
-import { getValidatedSchoolIdentity, buildSchoolStamp } from '../utils/schoolConfig';
 import {
   subscribeSchoolAttendances,
   mergeAttendancesToClassRecords,
   getAbsensiShareUrl,
 } from '../utils/attendanceSync';
 import { showToast } from '../utils/toast';
-import { isValidDeleteId, safeFilterSingleDelete, generateUniqueId } from '../utils/safeDelete';
+import { isValidDeleteId, safeFilterSingleDelete } from '../utils/safeDelete';
 import PageHeaderBanner from './PageHeaderBanner';
+import JurnalWizardModal, { JurnalWizardPresetData } from './JurnalWizardModal';
 
 interface JurnalHarianViewProps {
   activeCounselor: Counselor;
@@ -254,7 +244,13 @@ export default function JurnalHarianView({
     }
 
     const filteredRangeManual = journalEntries.filter(
-      entry => entry.date >= rangeStartDate && entry.date <= rangeEndDate && (activeCounselor.id === 'admin' || entry.counselorId === activeCounselor.id || entry.source === 'form_share')
+      entry =>
+        entry.date >= rangeStartDate &&
+        entry.date <= rangeEndDate &&
+        (activeCounselor.id === 'admin' ||
+          entry.counselorId === activeCounselor.id ||
+          entry.source === 'form_share' ||
+          entry.source === 'manual_wizard')
     );
 
     const rangeAuto = getRangeAutoActivities(rangeStartDate, rangeEndDate);
@@ -287,9 +283,10 @@ export default function JurnalHarianView({
     return mergeAttendancesToClassRecords(cloudAttendances, legacy, students || []);
   }, [cloudAttendances, cloudTick, students, activeCounselor?.schoolId]);
 
-  // Form State
-  const [isFormOpen, setIsFormOpen] = useState(false);
+  // Wizard Modal State
+  const [isWizardOpen, setIsWizardOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState<BKJournalEntry | null>(null);
+  const [wizardPresetData, setWizardPresetData] = useState<JurnalWizardPresetData | null>(null);
   const [includeAutoInPrint, setIncludeAutoInPrint] = useState(true);
   const [pendingDeleteJournalId, setPendingDeleteJournalId] = useState<string | null>(null);
 
@@ -315,78 +312,12 @@ export default function JurnalHarianView({
   } | string | null>(null);
   const [offlineAnalysisObj, setOfflineAnalysisObj] = useState<any | null>(null);
 
-  // Preset filter & AI Narasi generation state
-  const [presetCategoryFilter, setPresetCategoryFilter] = useState<'semua' | 'mapel' | 'bk' | 'wali'>('semua');
-  const [isGeneratingNarasi, setIsGeneratingNarasi] = useState(false);
-
-  // Form Field States
-  const [startTime, setStartTime] = useState('07:30');
-  const [endTime, setEndTime] = useState('08:15');
-  const [activityType, setActivityType] = useState<BKJournalEntry['activityType']>('Bimbingan Klasikal');
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [target, setTarget] = useState('');
-  const [status, setStatus] = useState<BKJournalEntry['status']>('Selesai');
-  const [absentStudents, setAbsentStudents] = useState('');
-  const [showOptionalFields, setShowOptionalFields] = useState(false);
-
-  // Helper to find selected class from target text or classList
-  const findSelectedClass = (): string | null => {
-    if (!target) return null;
-    const targetNorm = normalizeClassStr(target);
-    if (!targetNorm) return null;
-
-    for (const cls of classList) {
-      const clsNorm = normalizeClassStr(cls);
-      if (clsNorm && (targetNorm.includes(clsNorm) || clsNorm.includes(targetNorm))) {
-        return cls;
-      }
-    }
-
-    // Regex check for 7A, 8B, 9C, VII-A, VIII B etc.
-    const match = target.match(/(?:kelas|kls|siswa)?\s*([789]|vii|viii|ix)\s*[-_ ]?\s*([a-i])/i);
-    if (match) {
-      const grade = match[1].toUpperCase();
-      const sec = match[2].toUpperCase();
-      const synthesized = `Kelas ${grade}${sec}`;
-      const found = classList.find(c => normalizeClassStr(c) === normalizeClassStr(synthesized));
-      return found || synthesized;
-    }
-    return null;
-  };
-
-  const detectedClass = findSelectedClass();
-  const classProgressInfo = useMemo(() => {
-    if (!detectedClass) return null;
-    const rawList = getCloudCollectionData<any>('bk_class_teaching_progress', activeCounselor?.schoolId);
-    const found = rawList.find((p: any) => p && (p.className === detectedClass || p.id === detectedClass));
-    return found || null;
-  }, [target, classList, activeCounselor?.schoolId, cloudTick]);
-
   // Handle incoming journal preset navigation from Jadwal Mengajar Widget
   useEffect(() => {
     if (presetJournalData) {
-      setIsFormOpen(true);
-      setActivityType('Bimbingan Klasikal');
-      if (presetJournalData.className) {
-        setTarget(presetJournalData.className);
-      }
-      if (presetJournalData.startTime) {
-        setStartTime(presetJournalData.startTime);
-      }
-      if (presetJournalData.endTime) {
-        setEndTime(presetJournalData.endTime);
-      }
-      const titleVal = presetJournalData.subject || (presetJournalData.className ? `Bimbingan Klasikal - ${presetJournalData.className}` : 'Bimbingan Klasikal');
-      setTitle(titleVal);
-
-      const periodText = presetJournalData.period ? ` (${presetJournalData.period})` : '';
-      const timeText = (presetJournalData.startTime && presetJournalData.endTime) ? ` jam ${presetJournalData.startTime} - ${presetJournalData.endTime} WIB` : '';
-      if (presetJournalData.topic) {
-        setDescription(`Pelaksanaan Bimbingan Klasikal${periodText}${timeText} di ${presetJournalData.className || 'kelas'}.\nCatatan Materi / Topik: ${presetJournalData.topic}`);
-      } else {
-        setDescription(`Pelaksanaan Bimbingan Klasikal tatap muka${periodText}${timeText} di ${presetJournalData.className || 'kelas'}.`);
-      }
+      setEditingEntry(null);
+      setWizardPresetData({ ...presetJournalData, activityType: 'Bimbingan Klasikal' });
+      setIsWizardOpen(true);
       if (onClearPresetJournalData) {
         onClearPresetJournalData();
       }
@@ -405,193 +336,7 @@ export default function JurnalHarianView({
   const daySchedules = useMemo(() => {
     const list = getCloudCollectionData<any>('bk_teaching_schedule', activeCounselor?.schoolId);
     return list.filter((s: any) => s && s.day === selectedDayName);
-  }, [selectedDayName, isFormOpen, activeCounselor?.schoolId, cloudTick]);
-
-  // Fast apply scheduled class to journal form
-  const handleApplyScheduleItem = (sch: any) => {
-    let sTime = '07:30';
-    let eTime = '08:50';
-    if (sch.timeRange) {
-      const parts = sch.timeRange.split('-').map((p: string) => p.trim());
-      if (parts.length === 2 && parts[0] && parts[1]) {
-        sTime = parts[0];
-        eTime = parts[1];
-      }
-    }
-    setStartTime(sTime);
-    setEndTime(eTime);
-    setActivityType('Bimbingan Klasikal');
-    setTarget(sch.className || '');
-    setTitle(sch.subject || `Bimbingan Klasikal - ${sch.className}`);
-
-    let lastProgText = '';
-    const progList = getCloudCollectionData<any>('bk_class_teaching_progress', activeCounselor?.schoolId);
-    const foundProg = progList.find((p: any) => p && (p.className === sch.className || p.id === sch.className));
-    if (foundProg?.lastTopic) {
-      lastProgText = `\nProgress Catatan Sebelumnya: ${foundProg.lastTopic}`;
-    }
-
-    setDescription(`Pelaksanaan KBM / Bimbingan Klasikal (${sch.period || 'Jam KBM'}) pukul ${sTime} - ${eTime} WIB di ${sch.className}.\nMateri / Topik: ${sch.subject || 'Bimbingan Klasikal'}.${lastProgText}`);
-  };
-
-
-  // Automatically load absent students from attendance logs
-  const handleAutoLoadAbsensi = (customClassTarget?: string) => {
-    let detected = customClassTarget || findSelectedClass();
-
-    const attendanceHistory: any[] = mergedAttendanceHistory;
-    const dateNorm = normalizeDateStr(selectedDate);
-
-    // If still not detected, and there is attendance on this date, check if there's only 1 record or suggest
-    if (!detected && attendanceHistory.length > 0) {
-      const dateRecords = attendanceHistory.filter(r => normalizeDateStr(r.date) === dateNorm);
-      if (dateRecords.length === 1) {
-        detected = dateRecords[0].class;
-        setTarget(detected);
-      }
-    }
-
-    if (!detected) {
-      showToast('Pilih kelas dari "Pilih Kelas Cepat" atau isi kolom Sasaran terlebih dahulu.', 'error');
-      return;
-    }
-
-    const targetNorm = normalizeClassStr(detected);
-
-    // Find record by normalized class and date
-    let record = attendanceHistory.find((r: any) => {
-      const rClassNorm = normalizeClassStr(r.class || r.className || r.kelas || '');
-      const rDateNorm = normalizeDateStr(r.date);
-      return rClassNorm === targetNorm && rDateNorm === dateNorm;
-    });
-
-    // Fallback: search most recent record for this class if current date isn't found
-    if (!record) {
-      const classRecords = attendanceHistory.filter((r: any) => {
-        const rClassNorm = normalizeClassStr(r.class || r.className || r.kelas || '');
-        return rClassNorm === targetNorm;
-      }).sort((a: any, b: any) => normalizeDateStr(b.date).localeCompare(normalizeDateStr(a.date)));
-
-      if (classRecords.length > 0) {
-        record = classRecords[0];
-      }
-    }
-
-    if (!record) {
-      showToast(`Data absensi belum ditemukan untuk ${detected} pada ${formatIndonesianDate(selectedDate)}.`, 'info');
-      return;
-    }
-
-    const recDate = normalizeDateStr(record.date) || selectedDate;
-    const records = record.records || [];
-    const absentList = records.filter((r: any) => r.status && r.status !== 'H');
-    const hadirCount = records.filter((r: any) => r.status === 'H').length;
-
-    if (absentList.length === 0) {
-      const hadirText = `Nihil (Semua ${hadirCount > 0 ? `${hadirCount} ` : ''}siswa hadir)`;
-      setAbsentStudents(hadirText);
-      showToast(`Semua siswa ${detected} tercatat Hadir pada ${formatIndonesianDate(recDate)}.`, 'success');
-      return;
-    }
-
-    const statusLabels: Record<string, string> = {
-      'S': 'Sakit',
-      'I': 'Izin',
-      'A': 'Alpa',
-      'T': 'Terlambat',
-    };
-
-    const formattedAbsent = absentList
-      .map((r: any) => {
-        const sLabel = statusLabels[r.status] || r.status;
-        const note = r.notes ? ` - ${r.notes}` : '';
-        return `${r.studentName || 'Siswa'} (${sLabel}${note})`;
-      })
-      .join(', ');
-
-    setAbsentStudents(formattedAbsent);
-    setShowOptionalFields(true);
-    showToast(`Memuat ${absentList.length} siswa dari absensi ${detected} (${formatIndonesianDate(recDate)}).`, 'success');
-  };
-
-  // Verification Proof Photo states & camera setup
-  const [proofPhotoUrl, setProofPhotoUrl] = useState<string | undefined>(undefined);
-  const [proofPhotoName, setProofPhotoName] = useState<string | undefined>(undefined);
-  const [showCamera, setShowCamera] = useState(false);
-  const [cameraError, setCameraError] = useState<string | null>(null);
-  const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
-
-  const videoRef = useRef<HTMLVideoElement>(null);
-
-  // Auto clean up camera stream on unmount
-  useEffect(() => {
-    return () => {
-      if (cameraStream) {
-        cameraStream.getTracks().forEach((track) => track.stop());
-      }
-    };
-  }, [cameraStream]);
-
-  const startCamera = async () => {
-    setShowCamera(true);
-    setCameraError(null);
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' },
-        audio: false,
-      });
-      setCameraStream(stream);
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        videoRef.current.play();
-      }
-    } catch (err) {
-      console.error('Camera access error:', err);
-      setCameraError('Gagal mengakses kamera. Pastikan izin kamera diberikan.');
-    }
-  };
-
-  const capturePhoto = () => {
-    if (!videoRef.current) return;
-    try {
-      const canvas = document.createElement('canvas');
-      canvas.width = videoRef.current.videoWidth || 640;
-      canvas.height = videoRef.current.videoHeight || 480;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
-        const dataUrl = canvas.toDataURL('image/jpeg');
-        setProofPhotoUrl(dataUrl);
-        setProofPhotoName(`Kamera_Jurnal_${new Date().toISOString().slice(0,10)}_${Math.floor(Math.random() * 1000)}.jpg`);
-        stopCamera();
-      }
-    } catch (err) {
-      console.error('Capture error:', err);
-      setCameraError('Gagal mengambil gambar dari kamera.');
-    }
-  };
-
-  const stopCamera = () => {
-    if (cameraStream) {
-      cameraStream.getTracks().forEach((track) => track.stop());
-      setCameraStream(null);
-    }
-    setShowCamera(false);
-  };
-
-  const handleProofFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    
-    setProofPhotoName(file.name);
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      if (event.target?.result) {
-        setProofPhotoUrl(event.target.result as string);
-      }
-    };
-    reader.readAsDataURL(file);
-  };
+  }, [selectedDayName, isWizardOpen, activeCounselor?.schoolId, cloudTick]);
 
   // Background Google sync trigger on journal edits
   useEffect(() => {
@@ -637,122 +382,54 @@ export default function JurnalHarianView({
     };
   }, [activeCounselor?.schoolId]);
 
-  // Load editing values
+  // Open wizard when editing an existing manual entry
   useEffect(() => {
     if (editingEntry) {
-      setStartTime(editingEntry.startTime);
-      setEndTime(editingEntry.endTime);
-      setActivityType(editingEntry.activityType);
-      setTitle(editingEntry.title);
-      setDescription(editingEntry.description);
-      setTarget(editingEntry.target);
-      setStatus(editingEntry.status);
-      setProofPhotoUrl(editingEntry.proofPhotoUrl);
-      setProofPhotoName(editingEntry.proofPhotoName);
-      setAbsentStudents(editingEntry.absentStudents || '');
-      setShowOptionalFields(Boolean(editingEntry.absentStudents || editingEntry.proofPhotoUrl));
-      setIsFormOpen(true);
+      setWizardPresetData(null);
+      setIsWizardOpen(true);
     }
   }, [editingEntry]);
 
-  const handleResetForm = () => {
-    setStartTime('07:30');
-    setEndTime('08:15');
-    setActivityType('Bimbingan Klasikal');
-    setTitle('');
-    setDescription('');
-    setTarget('');
-    setStatus('Selesai');
-    setProofPhotoUrl(undefined);
-    setProofPhotoName(undefined);
-    setAbsentStudents('');
+  const handleOpenNewWizard = () => {
     setEditingEntry(null);
-    setIsFormOpen(false);
+    setWizardPresetData(null);
+    setIsWizardOpen(true);
   };
 
-  // Save manual journal entry
-  const handleSaveEntry = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!title.trim() || !description.trim() || !target.trim()) {
-      showToast('Mohon lengkapi semua field yang wajib diisi.', 'error');
-      return;
-    }
+  const handleCloseWizard = () => {
+    setIsWizardOpen(false);
+    setEditingEntry(null);
+    setWizardPresetData(null);
+  };
 
-    if (editingEntry) {
-      // Edit
-      const updatedEntry: BKJournalEntry = {
-        ...editingEntry,
-        startTime,
-        endTime,
-        activityType,
-        title,
-        description,
-        target,
-        status,
-        date: selectedDate, // update to currently viewed date
-        proofPhotoUrl,
-        proofPhotoName,
-        absentStudents: absentStudents.trim() || undefined,
-      };
-      setJournalEntries(prev => prev.map(item => item.id === editingEntry.id ? updatedEntry : item));
-      saveToFirestore('bk_daily_journals', updatedEntry);
+  const handleWizardSaved = (savedEntry: BKJournalEntry, savedAttendancesCount: number) => {
+    const isEdit = Boolean(editingEntry && editingEntry.id === savedEntry.id);
+    if (isEdit) {
+      setJournalEntries((prev) =>
+        prev.map((item) => (item.id === savedEntry.id ? savedEntry : item))
+      );
     } else {
-      // Add New
-      const schoolValidation = getValidatedSchoolIdentity(activeCounselor);
-      if (!schoolValidation.ok) {
-        showToast('Gagal: Sekolah belum diatur', 'error');
-        return;
-      }
-      const stamp = buildSchoolStamp(schoolValidation, activeCounselor?.name || 'Guru BK');
-      const newEntry: BKJournalEntry = {
-        ...stamp,
-        id: generateUniqueId('j'),
-        date: selectedDate,
-        startTime,
-        endTime,
-        activityType,
-        title,
-        description,
-        target,
-        status,
-        counselorId: activeCounselor.id,
-        createdAt: stamp.createdAt,
-        proofPhotoUrl,
-        proofPhotoName,
-        absentStudents: absentStudents.trim() || undefined,
-      };
-      setJournalEntries(prev => [newEntry, ...prev]);
-      saveToFirestore('bk_daily_journals', newEntry, schoolValidation.schoolId);
-
-      // Add to global Activity Log if handler is provided
+      setJournalEntries((prev) => [savedEntry, ...prev.filter((item) => item.id !== savedEntry.id)]);
       if (onAddActivityLog) {
         onAddActivityLog({
-          type: 'attendance', // standard category
-          title: `Log Jurnal: ${activityType}`,
-          description: `${title} (${target})`,
+          type: 'attendance',
+          title: `Log Jurnal: ${savedEntry.activityType}`,
+          description: `${savedEntry.title} (${savedEntry.target})`,
           studentName: '-',
-          studentClass: '-'
+          studentClass: '-',
         });
       }
     }
-
-    // Auto-linkage: Update Class Teaching Progress directly in Firestore
-    if (detectedClass) {
-      const progressItem = {
-        id: detectedClass,
-        className: detectedClass,
-        lastDate: selectedDate,
-        lastTopic: title.trim(),
-        notes: description.trim(),
-        updatedAt: new Date().toISOString()
-      };
-      const curList = getCloudCollectionData<any>('bk_class_teaching_progress', activeCounselor?.schoolId);
-      const nextList = [progressItem, ...curList.filter((p: any) => p && p.className !== detectedClass && p.id !== detectedClass)];
-      setCloudCollectionData('bk_class_teaching_progress', nextList, activeCounselor?.schoolId);
-      saveToFirestore('bk_class_teaching_progress', progressItem, activeCounselor?.schoolId);
+    if (savedEntry.date && savedEntry.date !== selectedDate) {
+      setSelectedDate(savedEntry.date);
     }
-
-    handleResetForm();
+    handleCloseWizard();
+    showToast(
+      savedAttendancesCount > 0
+        ? `Jurnal & absensi (${savedAttendancesCount} siswa) berhasil disimpan`
+        : 'Jurnal berhasil disimpan',
+      'success'
+    );
   };
 
   const handleDeleteEntry = (id: string) => {
@@ -886,41 +563,34 @@ export default function JurnalHarianView({
     })
   ];
 
-  // Fast quick-add from auto activities to formal manual list
+  // Fast quick-add from auto activities to wizard modal
   const handleImportAutoToManual = (auto: typeof mappedAutoActivities[0]) => {
-    // Generate times
     const times = auto.time.split(' - ');
     const sTime = times[0] || '08:00';
     const eTime = times[1] || '08:45';
 
-    // Map auto type to manual activityType
     let manualActType: BKJournalEntry['activityType'] = 'Lain-lain';
     if (auto.type.includes('Layanan')) {
-      manualActType = 'Bimbingan Klasikal'; // or close
-      if (auto.title.includes('Konseling')) {
-        manualActType = 'Lain-lain';
-      }
+      manualActType = auto.title.includes('Konseling') ? 'Lain-lain' : 'Bimbingan Klasikal';
     } else if (auto.type.includes('Disiplin') || auto.type.includes('Pembinaan')) {
       manualActType = 'Kasus Mendesak';
     } else if (auto.type.includes('Presensi') || auto.type.includes('Absensi')) {
       manualActType = 'Bimbingan Klasikal';
     }
 
-    // Populate form and open it
-    setStartTime(sTime);
-    setEndTime(eTime);
-    setActivityType(manualActType);
-    setTitle(auto.title);
-    setDescription(auto.notes);
-    setTarget(auto.target);
-    if (auto.absentStudents) {
-      setAbsentStudents(auto.absentStudents);
-    }
-    setStatus(auto.status as BKJournalEntry['status']);
-    setIsFormOpen(true);
-    
-    // Scroll to form smoothly
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setEditingEntry(null);
+    setWizardPresetData({
+      startTime: sTime,
+      endTime: eTime,
+      activityType: manualActType,
+      title: auto.title,
+      description: auto.notes,
+      target: auto.target,
+      className: auto.target,
+      absentStudents: auto.absentStudents,
+      status: auto.status as BKJournalEntry['status'],
+    });
+    setIsWizardOpen(true);
   };
 
   // Batch import all auto activities for selected date into manual journal
@@ -965,197 +635,14 @@ export default function JurnalHarianView({
     showToast(`Berhasil mengimpor ${mappedAutoActivities.length} kegiatan otomatis ke Jurnal Harian permanen!`, 'success');
   };
 
-  // Multi-Role RPL & Journal Presets (Guru Mapel, Guru BK, Wali Kelas)
-  const quickJournalPresets = [
-    // --- GURU MATA PELAJARAN (MAPEL) ---
-    {
-      category: 'mapel' as const,
-      label: '📚 KBM Mapel & Diskusi Interaktif',
-      actType: 'Kegiatan Mengajar Mata Pelajaran' as const,
-      sTime: '07:30',
-      eTime: '09:00',
-      presetTitle: 'Pembelajaran Interaktif & Diskusi Kelompok Mata Pelajaran',
-      presetTarget: 'Siswa Kelas VIII-B',
-      presetDesc: 'Pelaksanaan Kegiatan Belajar Mengajar (KBM) mata pelajaran. Penyampaian materi apersepsi, diskusi kelompok memecahkan soal studi kasus, presentasi hasil karya siswa, serta refleksi dan kuis singkat pemahaman materi.'
-    },
-    {
-      category: 'mapel' as const,
-      label: '🔬 Praktikum / Proyek Belajar (PBL/P5)',
-      actType: 'Kegiatan Mengajar Mata Pelajaran' as const,
-      sTime: '09:15',
-      eTime: '10:45',
-      presetTitle: 'Praktikum Laboratorium / Pembelajaran Berbasis Proyek (PBL)',
-      presetTarget: 'Siswa Kelas IX-A',
-      presetDesc: 'Pendampingan siswa dalam praktikum dan pengerjaan proyek kelompok. Guru memberikan arahan prosedur K3 laboratorium, membimbing pengamatan eksperimen, serta mengevaluasi laporan kerja praktikum.'
-    },
-    {
-      category: 'mapel' as const,
-      label: '📝 Asesmen / Ujian Formatif-Sumatif',
-      actType: 'Kegiatan Mengajar Mata Pelajaran' as const,
-      sTime: '11:00',
-      eTime: '12:15',
-      presetTitle: 'Pelaksanaan Asesmen / Kuis Harian Evaluasi Pembelajaran',
-      presetTarget: 'Siswa Kelas VII-C',
-      presetDesc: 'Mengawasi dan memfasilitasi pelaksanaan asesmen formatif/sumatif mata pelajaran. Pengumpulan hasil lembar jawaban, pemberian umpan balik (feedback) langsung, serta pengolahan nilai Kriteria Ketercapaian Tujuan Pembelajaran (KKTP).'
-    },
-    {
-      category: 'mapel' as const,
-      label: '🔄 Remedial & Pengayaan Akademik',
-      actType: 'Kegiatan Mengajar Mata Pelajaran' as const,
-      sTime: '13:00',
-      eTime: '14:00',
-      presetTitle: 'Bimbingan Remedial & Pengayaan Ketercapaian Belajar',
-      presetTarget: 'Kelompok Siswa Perlu Pendampingan',
-      presetDesc: 'Sesi bimbingan remedial bagi siswa yang belum mencapai KKTP serta pemberian materi pengayaan/soal HOTS bagi siswa yang telah tuntas. Dilanjutkan dengan evaluasi ulangan perbaikan.'
-    },
-
-    // --- GURU BK / KONSELOR ---
-    {
-      category: 'bk' as const,
-      label: '🏫 Bimbingan Klasikal (Pengembangan Diri)',
-      actType: 'Bimbingan Klasikal' as const,
-      sTime: '08:00',
-      eTime: '09:30',
-      presetTitle: 'Bimbingan Klasikal: Motivasi Belajar & Pemetaan Cita-Cita',
-      presetTarget: 'Siswa Kelas VIII-A',
-      presetDesc: 'Pelaksanaan bimbingan klasikal bertema pengembangan potensi dan motivasi belajar. Guru BK memberikan ceramah interaktif, pemutaran video inspiratif, diskusi kelompok, serta pengisian lembar komitmen belajar mandiri.'
-    },
-    {
-      category: 'bk' as const,
-      label: '👥 Bimbingan Kelompok (Keterampilan Sosial)',
-      actType: 'Bimbingan Klasikal' as const,
-      sTime: '10:00',
-      eTime: '11:00',
-      presetTitle: 'Bimbingan Kelompok: Manajemen Stres & Pembagian Waktu',
-      presetTarget: 'Kelompok Siswa Kelas 9',
-      presetDesc: 'Diskusi kelompok terarah membahas strategi menghadapi kecemasan ujian, manajemen penggunaan gawai, serta penyusunan jadwal harian efektif dengan teknik Pomodoro.'
-    },
-    {
-      category: 'bk' as const,
-      label: '🤝 Konseling Individual (Pendampingan)',
-      actType: 'Kasus Mendesak' as const,
-      sTime: '11:15',
-      eTime: '12:00',
-      presetTitle: 'Konseling Individual: Pendampingan Potensi & Solusi Hambatan Belajar',
-      presetTarget: 'Siswa Ybs & Guru BK',
-      presetDesc: 'Sesi konseling individual empatik untuk membantu siswa mengenali hambatan emosional/akademik, membangun kesadaran diri, serta merumuskan kontrak perilaku positif secara mandiri.'
-    },
-    {
-      category: 'bk' as const,
-      label: '📞 Konsultasi Wali Murid',
-      actType: 'Konsultasi Orang Tua' as const,
-      sTime: '13:00',
-      eTime: '14:00',
-      presetTitle: 'Konsultasi Wali Murid: Sinergi Pendampingan Karakter & Belajar',
-      presetTarget: 'Orang Tua / Wali Siswa',
-      presetDesc: 'Pertemuan konsultasi dengan orang tua murid untuk mengomunikasikan perkembangan positif dan karakter siswa di sekolah serta merumuskan kesepakatan pemantauan kegiatan di rumah.'
-    },
-    {
-      category: 'bk' as const,
-      label: '📋 Administrasi BK & RPL',
-      actType: 'Administrasi BK' as const,
-      sTime: '14:00',
-      eTime: '15:30',
-      presetTitle: 'Penyusunan RPL & Instrumen Asesmen Kebutuhan Siswa',
-      presetTarget: 'Dokumen Administrasi BK',
-      presetDesc: 'Penyusunan modul Rencana Pelaksanaan Layanan (RPL) bimbingan klasikal, rekapitulasi instrumen kebutuhan siswa (AKPD), serta pembaruan riwayat layanan bimbingan konseling.'
-    },
-
-    // --- WALI KELAS & TUGAS TAMBAHAN ---
-    {
-      category: 'wali' as const,
-      label: '🏫 Pembinaan Wali Kelas & Presensi',
-      actType: 'Rapat Koordinasi' as const,
-      sTime: '07:00',
-      eTime: '07:30',
-      presetTitle: 'Pembinaan Karakter Kelas & Pengelolaan Kebersihan Lingkungan',
-      presetTarget: 'Siswa Kelas Binaan (Wali Kelas)',
-      presetDesc: 'Pengarahan rutin wali kelas mengenai kerapian seragam, kebersihan ruang kelas, rekapitulasi kehadiran siswa, serta penguatan kedisiplinan dan kebersamaan kelas.'
-    },
-    {
-      category: 'wali' as const,
-      label: '🤝 Rapat Koordinasi Dewan Guru',
-      actType: 'Rapat Koordinasi' as const,
-      sTime: '13:30',
-      eTime: '15:00',
-      presetTitle: 'Rapat Evaluasi Pembelajaran & Penanganan Siswa Antar Guru',
-      presetTarget: 'Dewan Guru & Kepala Sekolah',
-      presetDesc: 'Mengikuti rapat koordinasi evaluasi kurikulum, penyelarasan program P5, serta pemetaan strategi penanganan siswa berkesulitan belajar bersama dewan guru.'
-    }
-  ];
-
-  const handleApplyPreset = (preset: typeof quickJournalPresets[0]) => {
-    setActivityType(preset.actType);
-    setStartTime(preset.sTime);
-    setEndTime(preset.eTime);
-    setTitle(preset.presetTitle);
-    setTarget(preset.presetTarget);
-    setDescription(preset.presetDesc);
-  };
-
-  // Smart AI Narasi Generator (Supports both Guru Mapel & Guru BK)
-  const handleSmartGenerateNarasi = async () => {
-    if (!title.trim() && !activityType) {
-      showToast('Mohon isi terlebih dahulu nama kegiatan / topik atau jenis kegiatan.', 'error');
-      return;
-    }
-
-    setIsGeneratingNarasi(true);
-
-    try {
-      const response = await fetch('/api/gemini/recommend', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          type: 'journal_narration',
-          title,
-          activityType,
-          target
-        })
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success && data.narration) {
-          const finalNarration = typeof data.narration === 'string' ? data.narration : (data.narration?.narration || String(data.narration));
-          setDescription(finalNarration);
-          setIsGeneratingNarasi(false);
-          return;
-        }
-      }
-    } catch (e) {
-      console.warn('API call failed or server offline. Using fallback narrator.');
-    }
-
-    // Dynamic non-monotonous fallback narrator
-    const tText = target.trim() ? `sasaran ${target.trim()}` : 'peserta didik';
-    let fallbackNarrative = '';
-
-    if (activityType.includes('Mengajar') || activityType.includes('Mata Pelajaran')) {
-      fallbackNarrative = `Pelaksanaan Kegiatan Belajar Mengajar (KBM) mata pelajaran dengan topik "${title || 'Materi Pembelajaran'}" untuk ${tText}. Guru memberikan apersepsi, memfasilitasi diskusi interaktif dan latihan soal mandiri/kelompok, serta menutup kegiatan dengan refleksi dan evaluasi pemahaman siswa. Suasana kelas berlangsung tertib dan kondusif.`;
-    } else if (activityType === 'Bimbingan Klasikal') {
-      fallbackNarrative = `Pelaksanaan bimbingan klasikal tatap muka bertema "${title || 'Pengembangan Diri'}" untuk ${tText}. Guru membimbing pemahaman materi, memfasilitasi diskusi interaktif, serta memberikan lembar refleksi pribadi. Peserta didik antusias dan aktif merumuskan komitmen bersama.`;
-    } else if (activityType === 'Konsultasi Orang Tua') {
-      fallbackNarrative = `Pelaksanaan konsultasi tatap muka bersama ${target || 'orang tua / wali murid'} membahas topik "${title || 'Sinergi Pendampingan Belajar'}". Mendiskusikan perkembangan positif siswa serta menyepakati pola pemantauan bersama di sekolah dan rumah.`;
-    } else if (activityType === 'Rapat Koordinasi') {
-      fallbackNarrative = `Pelaksanaan rapat koordinasi profesional bertema "${title || 'Koordinasi Pembelajaran & Kurikulum'}" bersama ${target || 'dewan guru'}. Menghasilkan kesepakatan langkah kerja, pembagian peran, dan rencana tindak lanjut yang terukur.`;
-    } else if (activityType === 'Administrasi BK') {
-      fallbackNarrative = `Kegiatan administrasi dan pengarsipan perangkat layanan: "${title || 'Penyusunan Perangkat & Admin BK'}". Meliputi penyusunan RPL/Modul, rekapitulasi data instrumen siswa, serta penataan arsip harian secara rapi dan sistematis.`;
-    } else if (activityType === 'Kasus Mendesak') {
-      fallbackNarrative = `Penanganan responsif terhadap kebutuhan pendampingan "${title || 'Krisis Perilaku & Mediasi'}" untuk ${tText}. Dilakukan pengumpulan informasi, penenangan emosi, perumusan kesepakatan solusi (restitusi), serta penjadwalan evaluasi tindak lanjut.`;
-    } else {
-      fallbackNarrative = `Pelaksanaan kegiatan profesional pendidik: "${title || 'Kegiatan Sekolah'}" untuk ${tText}. Seluruh alur kegiatan terlaksana dengan baik, lancar, dan terdokumentasi sesuai rencana.`;
-    }
-
-    setDescription(fallbackNarrative);
-    setIsGeneratingNarasi(false);
-  };
-
-  // Filter journal manual entries for selected date (include Guru/Wali entries via Form Share)
+  // Filter journal manual entries for selected date (include Guru/Wali entries via Form Share & Wizard)
   const filteredManualEntries = journalEntries.filter(
     entry =>
       entry.date === selectedDate &&
-      (activeCounselor.id === 'admin' || entry.counselorId === activeCounselor.id || entry.source === 'form_share')
+      (activeCounselor.id === 'admin' ||
+        entry.counselorId === activeCounselor.id ||
+        entry.source === 'form_share' ||
+        entry.source === 'manual_wizard')
   );
 
   // Total events on this day
@@ -1283,7 +770,13 @@ export default function JurnalHarianView({
   // All historical entries combined (manual + auto)
   const allHistoryEntries = useMemo(() => {
     const manual = journalEntries
-      .filter(e => activeCounselor.id === 'admin' || e.counselorId === activeCounselor.id || e.source === 'form_share')
+      .filter(
+        e =>
+          activeCounselor.id === 'admin' ||
+          e.counselorId === activeCounselor.id ||
+          e.source === 'form_share' ||
+          e.source === 'manual_wizard'
+      )
       .map(e => ({
         id: e.id,
         date: e.date,
@@ -1803,493 +1296,15 @@ export default function JurnalHarianView({
             </div>
           )}
 
-          {/* Collapse/Expand Form Trigger */}
-          {!isFormOpen ? (
-            <button
-              onClick={() => setIsFormOpen(true)}
-              className="w-full flex items-center justify-center gap-2.5 py-4 px-6 bg-[#00685f]/5 border-2 border-dashed border-[#00685f]/30 hover:bg-[#00685f]/10 rounded-2xl text-[#00685f] font-bold transition-all hover:border-[#00685f]/60 active:scale-99 cursor-pointer"
-            >
-              <Plus className="w-5 h-5" />
-              <span>Input Catat Kegiatan Baru (Manual)</span>
-            </button>
-          ) : (
-            <div className="bg-white rounded-2xl p-6 border border-[#bcc9c6]/30 shadow-sm space-y-4 animate-in slide-in-from-top-4 duration-300">
-              <div className="flex justify-between items-center border-b border-gray-100 pb-3">
-                <h3 className="font-extrabold text-[#0b1c30] text-base flex items-center gap-2">
-                  <FileText className="w-5 h-5 text-[#00685f]" />
-                  <span>{editingEntry ? 'Ubah Catatan Kegiatan' : 'Catat Kegiatan Jurnal Baru'}</span>
-                </h3>
-                <button
-                  onClick={handleResetForm}
-                  className="text-gray-400 hover:text-gray-600 text-xs font-bold"
-                >
-                  Batal
-                </button>
-              </div>
-
-              {/* Automatic Schedule Reminder & Sync Panel */}
-              {daySchedules.length > 0 && (
-                <div className="bg-emerald-50/90 border border-emerald-200/90 p-3.5 rounded-2xl space-y-2 animate-in fade-in duration-300">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-                    <div className="flex items-center gap-2">
-                      <span className="relative flex h-2.5 w-2.5">
-                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                        <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-600"></span>
-                      </span>
-                      <span className="text-xs font-extrabold text-[#00685f] flex items-center gap-1.5">
-                        <Clock className="w-4 h-4 text-[#00685f]" />
-                        <span>Pengingat Jadwal Mapel Hari {selectedDayName} ({daySchedules.length} Sesi Terjadwal):</span>
-                      </span>
-                    </div>
-                    <span className="text-[10px] font-bold text-emerald-800 bg-white px-2 py-0.5 rounded-md border border-emerald-200/80 w-fit shadow-2xs">
-                      ⚡ Klik Sesi untuk Sinkron Jam & Kelas Otomatis
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-                    {daySchedules.map((sch: any, sIdx: number) => (
-                      <button
-                        key={sch.id || sIdx}
-                        type="button"
-                        onClick={() => handleApplyScheduleItem(sch)}
-                        className="px-3 py-2 bg-white hover:bg-emerald-100/80 border border-emerald-300/80 text-[#0b1c30] rounded-xl text-xs font-bold transition-all shadow-2xs shrink-0 cursor-pointer flex items-center gap-2.5 group active:scale-97"
-                        title="Klik untuk mengisi jam, kelas & materi jadwal ini ke form jurnal"
-                      >
-                        <div className="p-1.5 bg-[#00685f]/10 rounded-lg text-[#00685f] group-hover:bg-[#00685f] group-hover:text-white transition-colors">
-                          <Sparkles className="w-3.5 h-3.5" />
-                        </div>
-                        <div className="text-left">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-xs font-extrabold text-[#00685f]">{sch.className}</span>
-                            <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200">
-                              {sch.period || 'Jam KBM'} ({sch.timeRange || '07:30 - 08:50'})
-                            </span>
-                          </div>
-                          <p className="text-[10px] text-gray-600 font-medium truncate max-w-[200px]">
-                            {sch.subject || 'Bimbingan Klasikal'}
-                          </p>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Express RPL & Journal Presets Bar */}
-              <div className="bg-gray-50/80 p-3.5 rounded-2xl border border-gray-200/80 space-y-2.5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#0b1c30]">
-                    <Sparkles className="w-4 h-4 text-amber-500 animate-pulse" />
-                    <span>Template Jurnal Instan (Guru Mapel & Guru BK):</span>
-                  </div>
-
-                  {/* Category Filter Tabs */}
-                  <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-gray-200 text-[10px] font-bold">
-                    <button
-                      type="button"
-                      onClick={() => setPresetCategoryFilter('semua')}
-                      className={`px-2 py-0.5 rounded-lg transition-colors cursor-pointer ${
-                        presetCategoryFilter === 'semua' ? 'bg-[#00685f] text-white' : 'text-gray-600 hover:bg-gray-100'
-                      }`}
-                    >
-                      Semua
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPresetCategoryFilter('mapel')}
-                      className={`px-2 py-0.5 rounded-lg transition-colors cursor-pointer ${
-                        presetCategoryFilter === 'mapel' ? 'bg-[#00685f] text-white' : 'text-gray-600 hover:bg-gray-100'
-                      }`}
-                    >
-                      📚 Guru Mapel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPresetCategoryFilter('bk')}
-                      className={`px-2 py-0.5 rounded-lg transition-colors cursor-pointer ${
-                        presetCategoryFilter === 'bk' ? 'bg-[#00685f] text-white' : 'text-gray-600 hover:bg-gray-100'
-                      }`}
-                    >
-                      🧘 Guru BK
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPresetCategoryFilter('wali')}
-                      className={`px-2 py-0.5 rounded-lg transition-colors cursor-pointer ${
-                        presetCategoryFilter === 'wali' ? 'bg-[#00685f] text-white' : 'text-gray-600 hover:bg-gray-100'
-                      }`}
-                    >
-                      🏫 Wali Kelas
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-                  {quickJournalPresets
-                    .filter(preset => presetCategoryFilter === 'semua' || preset.category === presetCategoryFilter)
-                    .map((preset, pIdx) => (
-                      <button
-                        key={pIdx}
-                        type="button"
-                        onClick={() => handleApplyPreset(preset)}
-                        className="px-3 py-1.5 bg-white hover:bg-teal-50 border border-gray-200 hover:border-teal-300 text-gray-700 hover:text-[#00685f] rounded-xl text-[11px] font-bold transition-all shadow-xs shrink-0 cursor-pointer flex items-center gap-1 active:scale-97"
-                      >
-                        <span>{preset.label}</span>
-                      </button>
-                    ))}
-                </div>
-              </div>
-
-              <form onSubmit={handleSaveEntry} className="space-y-4">
-                {/* Time row */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block">Waktu Mulai</label>
-                    <div className="relative">
-                      <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
-                        <Clock className="w-3.5 h-3.5" />
-                      </span>
-                      <input
-                        type="time"
-                        required
-                        value={startTime}
-                        onChange={(e) => setStartTime(e.target.value)}
-                        className="w-full pl-9 pr-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#00685f]"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block">Waktu Selesai</label>
-                    <div className="relative">
-                      <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
-                        <Clock className="w-3.5 h-3.5" />
-                      </span>
-                      <input
-                        type="time"
-                        required
-                        value={endTime}
-                        onChange={(e) => setEndTime(e.target.value)}
-                        className="w-full pl-9 pr-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#00685f]"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Type & Target */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block">Jenis Kegiatan Jurnal</label>
-                    <select
-                      value={activityType}
-                      onChange={(e) => setActivityType(e.target.value as BKJournalEntry['activityType'])}
-                      className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#00685f] font-semibold text-gray-700"
-                    >
-                      <option value="Kegiatan Mengajar Mata Pelajaran">📚 Kegiatan Mengajar Mata Pelajaran (KBM)</option>
-                      <option value="Bimbingan Klasikal">🏫 Bimbingan Klasikal BK (Kelas)</option>
-                      <option value="Konsultasi Orang Tua">📞 Konsultasi Wali Murid / Orang Tua</option>
-                      <option value="Rapat Koordinasi">🤝 Rapat Koordinasi / Wali Kelas / Guru</option>
-                      <option value="Administrasi BK">📋 Administrasi BK / Modul Ajar</option>
-                      <option value="Kasus Mendesak">🚨 Penanganan Kasus Mendesak / Konseling</option>
-                      <option value="Lain-lain">🎒 Lain-lain / Kegiatan P5 & Ekstrakurikuler</option>
-                    </select>
-                  </div>
-
-                  <div className="space-y-1">
-                    <div className="flex justify-between items-center">
-                      <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block">Sasaran / Peserta (Wajib)</label>
-                      <select
-                        onChange={(e) => {
-                          if (e.target.value) {
-                            setTarget(`Siswa ${e.target.value}`);
-                          }
-                        }}
-                        className="text-[10px] bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded-md px-1.5 py-0.5 font-extrabold cursor-pointer transition-colors"
-                      >
-                        <option value="">-- Pilih Kelas Cepat --</option>
-                        {classList.map(cls => (
-                          <option key={cls} value={cls}>{cls}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <input
-                      type="text"
-                      required
-                      value={target}
-                      onChange={(e) => setTarget(e.target.value)}
-                      placeholder="Contoh: Siswa Kelas VIII-C / Peserta Mapel IPA / Wali Murid"
-                      className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#00685f] font-semibold"
-                    />
-
-                    {/* 💡 Smart Reminder: Pertemuan Terakhir Kelas */}
-                    {classProgressInfo && (
-                      <div className="p-3 bg-amber-50/90 border border-amber-200/80 rounded-xl space-y-1.5 text-xs mt-2 animate-in fade-in duration-200">
-                        <div className="flex items-center justify-between">
-                          <span className="font-extrabold text-amber-900 flex items-center gap-1">
-                            📌 Progress Pertemuan Terakhir ({classProgressInfo.lastDate}):
-                          </span>
-                          <span className="text-[10px] bg-amber-200/80 text-amber-900 font-extrabold px-2 py-0.5 rounded-md">
-                            {classProgressInfo.className}
-                          </span>
-                        </div>
-                        <p className="text-amber-950 font-medium leading-relaxed">
-                          {classProgressInfo.lastTopic}
-                        </p>
-                        {classProgressInfo.nextTopicPlan && (
-                          <p className="text-[11px] text-emerald-800 font-semibold pt-0.5">
-                            💡 Rencana Pertemuan Berikutnya: {classProgressInfo.nextTopicPlan}
-                          </p>
-                        )}
-                        <div className="pt-1 flex justify-end">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setTitle(`Bimbingan Klasikal - ${classProgressInfo.className}`);
-                              setDescription(
-                                `Melanjutkan pembelajaran Bimbingan Klasikal.\nTopik Terakhir: ${classProgressInfo.lastTopic}${
-                                  classProgressInfo.nextTopicPlan ? `\nRencana Materi: ${classProgressInfo.nextTopicPlan}` : ''
-                                }`
-                              );
-                            }}
-                            className="text-[11px] font-bold text-[#00685f] hover:text-[#005049] bg-white border border-[#00685f]/30 px-2.5 py-1 rounded-lg hover:bg-emerald-50 transition-colors flex items-center gap-1 cursor-pointer shadow-2xs"
-                          >
-                            <Sparkles className="w-3.5 h-3.5 text-[#00685f]" />
-                            Gunakan Topik & Rencana Ini ke Form
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Title */}
-                <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block">Nama Kegiatan / Topik Pembelajaran (Wajib)</label>
-                  <input
-                    type="text"
-                    required
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="Contoh: KBM Bab 2 Fotosintesis, Praktikum Kimia, atau Bimbingan Motivasional"
-                    className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#00685f] font-bold text-[#0b1c30]"
-                  />
-                </div>
-
-                {/* Description */}
-                <div className="space-y-1">
-                  <div className="flex justify-between items-center">
-                    <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block">Rincian Deskripsi Kegiatan & Hasil (Wajib)</label>
-                    <button
-                      type="button"
-                      disabled={isGeneratingNarasi}
-                      onClick={handleSmartGenerateNarasi}
-                      className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 disabled:opacity-50 text-amber-800 border border-amber-300 rounded-lg text-[10px] font-extrabold flex items-center gap-1 transition-all cursor-pointer shadow-2xs active:scale-95"
-                      title="Otomatis susun narasi jurnal harian profesional berdasarkan topik dan jenis kegiatan"
-                    >
-                      <Sparkles className={`w-3 h-3 text-amber-600 ${isGeneratingNarasi ? 'animate-spin' : ''}`} />
-                      <span>{isGeneratingNarasi ? 'Menyusun Narasi...' : 'Auto-Generate Narasi (AI)'}</span>
-                    </button>
-                  </div>
-                  <textarea
-                    required
-                    rows={3}
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    placeholder="Tulis alur pelaksanaan kegiatan, metode/instrumen yang digunakan, keterlibatan siswa, serta hasil atau rencana tindak lanjut."
-                    className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#00685f] leading-relaxed font-semibold text-gray-600"
-                  />
-                </div>
-
-                {/* Status Dropdown */}
-                <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block">Status Pelaksanaan</label>
-                  <select
-                    value={status}
-                    onChange={(e) => setStatus(e.target.value as BKJournalEntry['status'])}
-                    className="w-full sm:w-48 px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#00685f] font-bold text-gray-700"
-                  >
-                    <option value="Selesai">Selesai (Tuntas)</option>
-                    <option value="Perlu Tindak Lanjut">Perlu Tindak Lanjut</option>
-                    <option value="Dalam Proses">Dalam Proses (On Going)</option>
-                  </select>
-                </div>
-
-                {/* Progressive Disclosure: Opsi Tambahan (Presensi & Bukti Foto) */}
-                <div className="border border-gray-200/70 rounded-xl overflow-hidden bg-gray-50/50 transition-all">
-                  <button
-                    type="button"
-                    onClick={() => setShowOptionalFields(!showOptionalFields)}
-                    className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-gray-100/60 transition-colors cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2">
-                      <Sliders className="w-4 h-4 text-[#00685f]" />
-                      <span className="text-xs font-bold text-[#0b1c30]">
-                        Opsi Tambahan: Siswa Tidak Hadir & Foto Bukti
-                      </span>
-                      {(absentStudents || proofPhotoUrl) && (
-                        <span className="px-2 py-0.5 text-[10px] font-black rounded-full bg-[#00685f]/15 text-[#00685f]">
-                          Terisi
-                        </span>
-                      )}
-                    </div>
-                    <ChevronDown
-                      className={`w-4 h-4 text-gray-500 transition-transform duration-200 ${
-                        showOptionalFields ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </button>
-
-                  {showOptionalFields && (
-                    <div className="p-4 pt-1 space-y-4 border-t border-gray-200/50 bg-white animate-in fade-in duration-200">
-                      {/* Siswa Tidak Hadir (Optional) */}
-                      <div className="space-y-1.5 pt-2">
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-                          <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block">
-                            Siswa Tidak Berangkat / Hadir (Opsional)
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() => handleAutoLoadAbsensi()}
-                            className="text-[10px] bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded-lg px-2.5 py-1 font-extrabold flex items-center gap-1 cursor-pointer transition-colors w-fit"
-                            title="Ambil data siswa tidak berangkat dari absensi kelas ini pada tanggal jurnal"
-                          >
-                            <RefreshCw className="w-3 h-3 text-teal-700" />
-                            <span>Ambil Otomatis dari Absensi</span>
-                          </button>
-                        </div>
-                        <textarea
-                          rows={2}
-                          value={absentStudents}
-                          onChange={(e) => setAbsentStudents(e.target.value)}
-                          placeholder="Contoh: Rudi (Alpa), Siska (Sakit), Susi (Izin) atau klik tombol di atas untuk memuat otomatis dari absensi kelas."
-                          className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#00685f] leading-relaxed font-semibold text-gray-600"
-                        />
-                      </div>
-
-                      {/* Foto Bukti Layanan / Jurnal (Kamera HP / Upload File) */}
-                      <div className="space-y-2 border-t border-gray-100 pt-3">
-                        <label className="text-xs font-bold text-[#0b1c30] flex items-center gap-1.5">
-                          <Camera className="w-4 h-4 text-[#00685f]" />
-                          <span>Lampirkan Foto Bukti Kegiatan (Opsional)</span>
-                        </label>
-                        <p className="text-[11px] text-gray-500 leading-normal font-semibold">
-                          Ambil foto langsung sebagai bukti valid menggunakan kamera HP/laptop Anda atau unggah file foto dari penyimpanan.
-                        </p>
-
-                        {proofPhotoUrl ? (
-                          <div className="relative border border-gray-200 rounded-xl overflow-hidden bg-gray-50 p-3 max-w-sm text-center">
-                            <img
-                              src={proofPhotoUrl}
-                              alt="Bukti Foto Jurnal"
-                              className="max-h-48 mx-auto object-contain rounded-lg"
-                              referrerPolicy="no-referrer"
-                            />
-                            <p className="text-[10px] text-gray-500 truncate mt-2 font-bold">
-                              {proofPhotoName}
-                            </p>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setProofPhotoUrl(undefined);
-                                setProofPhotoName(undefined);
-                              }}
-                              className="absolute top-2.5 right-2.5 bg-red-600 text-white hover:bg-red-700 p-1.5 rounded-full shadow-md cursor-pointer transition-colors"
-                              title="Hapus Foto"
-                            >
-                              <X className="w-4 h-4" />
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="max-w-md">
-                            {showCamera ? (
-                              <div className="relative bg-black rounded-xl overflow-hidden border border-gray-300">
-                                {cameraError ? (
-                                  <div className="p-4 text-center text-xs text-red-600 font-semibold">
-                                    <AlertCircle className="w-6 h-6 mx-auto text-red-600 mb-1" />
-                                    <p>{cameraError}</p>
-                                    <button
-                                      type="button"
-                                      onClick={stopCamera}
-                                      className="mt-2 px-3 py-1 bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold rounded-lg text-[10px] cursor-pointer"
-                                    >
-                                      Tutup Kamera
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <>
-                                    <video
-                                      ref={videoRef}
-                                      playsInline
-                                      className="w-full h-56 object-cover"
-                                    />
-                                    <div className="absolute bottom-3 inset-x-0 flex justify-center gap-2 px-4">
-                                      <button
-                                        type="button"
-                                        onClick={capturePhoto}
-                                        className="bg-[#00685f] hover:bg-[#005049] text-white px-3.5 py-2 rounded-lg text-xs font-bold shadow-md cursor-pointer flex items-center gap-1.5"
-                                      >
-                                        <Camera className="w-4 h-4" /> Ambil Foto
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={stopCamera}
-                                        className="bg-gray-800/80 hover:bg-gray-900 text-white px-3.5 py-2 rounded-lg text-xs font-bold shadow-md cursor-pointer"
-                                      >
-                                        Batal
-                                      </button>
-                                    </div>
-                                  </>
-                                )}
-                              </div>
-                            ) : (
-                              <div className="grid grid-cols-2 gap-3">
-                                <button
-                                  type="button"
-                                  onClick={startCamera}
-                                  className="flex flex-col items-center justify-center p-4 border border-dashed border-[#bcc9c6]/60 bg-gray-50 rounded-xl hover:bg-gray-100/50 hover:border-[#00685f]/80 transition-all cursor-pointer text-center"
-                                >
-                                  <Camera className="w-5 h-5 text-[#00685f] mb-1" />
-                                  <span className="text-[11px] font-bold text-[#0b1c30]">Gunakan Kamera</span>
-                                </button>
-
-                                <label className="flex flex-col items-center justify-center p-4 border border-dashed border-[#bcc9c6]/60 bg-gray-50 rounded-xl hover:bg-gray-100/50 hover:border-[#00685f]/80 transition-all cursor-pointer text-center">
-                                  <input
-                                    type="file"
-                                    accept="image/*"
-                                    onChange={handleProofFileChange}
-                                    className="sr-only"
-                                  />
-                                  <ImageIcon className="w-5 h-5 text-[#6b38d4] mb-1" />
-                                  <span className="text-[11px] font-bold text-[#0b1c30]">Unggah Foto</span>
-                                </label>
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Action Buttons */}
-                <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
-                  <button
-                    type="button"
-                    onClick={handleResetForm}
-                    className="px-4 py-2 text-xs font-bold text-gray-500 hover:bg-gray-100 rounded-xl transition-all cursor-pointer"
-                  >
-                    Batal
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-5 py-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-extrabold transition-all shadow-md cursor-pointer active:scale-97"
-                  >
-                    {editingEntry ? 'Simpan Perubahan' : 'Tambahkan Ke Jurnal'}
-                  </button>
-                </div>
-              </form>
-            </div>
-          )}
+          {/* Trigger Button to Open 4-Step Wizard Modal */}
+          <button
+            type="button"
+            onClick={handleOpenNewWizard}
+            className="w-full flex items-center justify-center gap-2.5 py-4 px-6 bg-[#00685f]/5 border-2 border-dashed border-[#00685f]/30 hover:bg-[#00685f]/10 rounded-2xl text-[#00685f] font-bold transition-all hover:border-[#00685f]/60 active:scale-99 cursor-pointer"
+          >
+            <Plus className="w-5 h-5" />
+            <span>Input Catat Kegiatan Baru (Manual)</span>
+          </button>
 
           {/* List of Manual entries for selected date */}
           <div className="space-y-4">
@@ -2359,6 +1374,12 @@ export default function JurnalHarianView({
                             <p className="text-[10px] text-[#00685f] font-bold uppercase tracking-wider">
                               Sasaran: {entry.target}
                             </p>
+                            {entry.location && (
+                              <span className="text-[10px] font-bold bg-gray-100 text-[#3d4947] px-2 py-0.5 rounded flex items-center gap-1">
+                                <MapPin className="w-3 h-3 text-[#00685f]" />
+                                <span>{entry.location}</span>
+                              </span>
+                            )}
                             {entry.inputBy && (
                               <span className="text-[10px] font-bold bg-teal-50 text-[#00685f] px-2 py-0.5 rounded border border-teal-200">
                                 Penginput: {entry.inputBy}{entry.inputByRole ? ` (${entry.inputByRole})` : ''}
@@ -2384,19 +1405,29 @@ export default function JurnalHarianView({
                           </div>
                         )}
 
-                        {/* Proof Photo thumbnail */}
-                        {entry.proofPhotoUrl && (
-                          <div className="mt-3 p-2 bg-gray-50 border border-gray-100 rounded-xl max-w-xs">
-                            <p className="text-[9px] text-[#00685f] font-bold mb-1 uppercase tracking-wider flex items-center gap-1">
+                        {/* Proof Photos thumbnail(s) */}
+                        {((entry.proofPhotos && entry.proofPhotos.length > 0) || entry.proofPhotoUrl) && (
+                          <div className="mt-3 p-2 bg-gray-50 border border-gray-100 rounded-xl max-w-md">
+                            <p className="text-[9px] text-[#00685f] font-bold mb-1.5 uppercase tracking-wider flex items-center gap-1">
                               <Camera className="w-3 h-3" />
-                              <span>Foto Bukti Valid</span>
+                              <span>Foto Bukti Kegiatan</span>
                             </p>
-                            <img
-                              src={entry.proofPhotoUrl}
-                              alt="Bukti Jurnal"
-                              className="rounded-lg max-h-32 object-cover border border-gray-200"
-                              referrerPolicy="no-referrer"
-                            />
+                            <div className="flex flex-wrap gap-2">
+                              {(entry.proofPhotos && entry.proofPhotos.length > 0
+                                ? entry.proofPhotos
+                                : entry.proofPhotoUrl
+                                  ? [{ url: entry.proofPhotoUrl, name: entry.proofPhotoName || 'Bukti Jurnal' }]
+                                  : []
+                              ).map((photoItem, pIdx) => (
+                                <img
+                                  key={pIdx}
+                                  src={photoItem.url}
+                                  alt={photoItem.name}
+                                  className="rounded-lg h-24 w-24 object-cover border border-gray-200"
+                                  referrerPolicy="no-referrer"
+                                />
+                              ))}
+                            </div>
                           </div>
                         )}
                       </div>
@@ -2746,6 +1777,19 @@ export default function JurnalHarianView({
     </div>
     );
   })()}
+
+  <JurnalWizardModal
+    isOpen={isWizardOpen}
+    onClose={handleCloseWizard}
+    activeCounselor={activeCounselor}
+    students={students || []}
+    classList={classList}
+    initialDate={selectedDate}
+    daySchedules={daySchedules}
+    editingEntry={editingEntry}
+    presetData={wizardPresetData}
+    onSaved={handleWizardSaved}
+  />
 
 </div>
   );
