@@ -951,14 +951,14 @@ export default function JurnalHarianView({
                 showToast('Link Form Jurnal & Absensi berhasil disalin untuk dibagikan ke guru!', 'success');
                 setTimeout(() => setShareLinkCopied(false), 3000);
               }}
-              className="flex items-center gap-2 px-3.5 py-2.5 bg-[#e6f4f1] hover:bg-[#d2ece6] text-[#00685f] border border-[#00685f]/25 rounded-xl text-xs font-extrabold transition-all cursor-pointer active:scale-97"
+              className="flex items-center gap-2 px-3.5 py-2.5 liquid-glass-btn text-[#00685f] rounded-xl text-xs font-extrabold transition-all cursor-pointer active:scale-97"
               title="Salin link Form Share Jurnal & Absensi untuk Guru lain"
             >
               {shareLinkCopied ? <Check className="w-4 h-4 text-emerald-600" /> : <Share2 className="w-4 h-4" />}
               <span>{shareLinkCopied ? 'Link Tersalin' : 'Bagikan Form Jurnal'}</span>
             </button>
 
-            <label className="flex items-center gap-2 text-xs font-bold text-gray-700 bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 cursor-pointer select-none">
+            <label className="flex items-center gap-2 text-xs font-bold text-gray-700 bg-white/65 backdrop-blur-sm border border-white/80 rounded-xl px-3.5 py-2.5 cursor-pointer select-none">
               <input 
                 type="checkbox"
                 checked={includeAutoInPrint}
@@ -970,7 +970,7 @@ export default function JurnalHarianView({
 
             <button
               onClick={handlePrintPDF}
-              className="flex items-center gap-2 px-4 py-2.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-extrabold transition-all shadow-md cursor-pointer active:scale-97"
+              className="flex items-center gap-2 px-4 py-2.5 liquid-glass-primary text-white rounded-xl text-xs font-extrabold transition-all cursor-pointer active:scale-97"
               title="Cetak/Unduh Jurnal Hari Ini (PDF)"
             >
               <Printer className="w-4 h-4" />
@@ -991,13 +991,13 @@ export default function JurnalHarianView({
       )}
 
       {/* Mode Switcher Navigation Tabs */}
-      <div className="flex items-center gap-2 border-b border-[#bcc9c6]/30 pb-2 overflow-x-auto">
+      <div className="inline-flex items-center gap-1.5 bg-slate-900/5 backdrop-blur-md border border-white/65 p-1.5 rounded-2xl overflow-x-auto max-w-full">
         <button
           onClick={() => setViewMode('daily')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
             viewMode === 'daily'
-              ? 'bg-[#00685f] text-white shadow-sm'
-              : 'bg-white text-gray-700 hover:bg-gray-100 border border-gray-200'
+              ? 'liquid-glass-primary text-white'
+              : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/55'
           }`}
         >
           <Calendar className="w-4 h-4" />
@@ -1006,13 +1006,13 @@ export default function JurnalHarianView({
 
         <button
           onClick={() => setViewMode('history')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
             viewMode === 'history'
-              ? 'bg-[#00685f] text-white shadow-sm'
-              : 'bg-white text-gray-700 hover:bg-gray-100 border border-gray-200'
+              ? 'liquid-glass-primary text-white'
+              : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/55'
           }`}
         >
-          <History className="w-4 h-4 text-amber-300" />
+          <History className={`w-4 h-4 ${viewMode === 'history' ? 'text-amber-300' : 'text-amber-600'}`} />
           <span>Lihat Riwayat Semua Jurnal BK ({allHistoryEntries.length})</span>
         </button>
       </div>

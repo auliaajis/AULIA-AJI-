@@ -321,7 +321,7 @@ export default function DashboardView({
   return (
     <div className="max-w-5xl mx-auto space-y-4 pb-6">
       {/* 1. HEADER SAPAAN DINAMIS + TANGGAL + STATUS */}
-      <section className="rounded-2xl bg-gradient-to-br from-[#dff4ee] via-[#e5f5f7] to-[#e9f0fd] border border-[#00685f]/15 shadow-[0_2px_10px_rgba(11,28,48,0.04)] p-4 sm:p-5">
+      <section className="rounded-3xl liquid-hero-teal p-4 sm:p-5">
         <div className="space-y-1.5">
           <h1 className="text-lg sm:text-xl font-extrabold text-[#0b1c30] leading-snug tracking-tight">
             {greetingText}
@@ -362,7 +362,7 @@ export default function DashboardView({
               ? onOpenRombelAmpuSetting()
               : onNavigateToTab('kelola-guru-piket')
           }
-          className="w-full text-left rounded-2xl bg-amber-50 hover:bg-amber-100/90 border border-amber-300 px-4 py-3 flex items-center justify-between gap-3 shadow-2xs transition-colors cursor-pointer"
+          className="w-full text-left rounded-2xl bg-amber-50/80 hover:bg-amber-100/85 backdrop-blur-lg border border-amber-300/70 px-4 py-3 flex items-center justify-between gap-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.8),0_6px_18px_-8px_rgba(217,119,6,0.22)] transition-all cursor-pointer"
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
@@ -386,18 +386,18 @@ export default function DashboardView({
       )}
 
       {/* 2. 4 KARTU STATISTIK BERWARNA & ADA KONTEKS */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 tabular-nums">
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 tabular-nums">
         {/* Siswa */}
         <button
           type="button"
           onClick={() => onNavigateToTab('data-siswa')}
-          className="rounded-2xl bg-[#eef5ff] hover:bg-[#e2eeff] border border-blue-200/80 shadow-[0_2px_8px_rgba(11,28,48,0.04)] p-3.5 sm:p-4 text-left transition-all duration-150 active:scale-[0.98] cursor-pointer flex flex-col justify-between min-h-[104px]"
+          className="rounded-3xl liquid-tile-blue p-3.5 sm:p-4 text-left active:scale-[0.98] cursor-pointer flex flex-col justify-between min-h-[108px]"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-[15px] font-bold text-blue-950">Siswa</span>
             <span
               aria-hidden="true"
-              className="w-8 h-8 rounded-xl bg-blue-100/90 flex items-center justify-center text-base shrink-0"
+              className="w-9 h-9 rounded-2xl bg-white/65 backdrop-blur-sm border border-white/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] flex items-center justify-center text-base shrink-0"
             >
               👥
             </span>
@@ -420,13 +420,13 @@ export default function DashboardView({
         <button
           type="button"
           onClick={() => onNavigateToTab('rujukan-piket')}
-          className="rounded-2xl bg-[#fff1f2] hover:bg-[#ffe4e6] border border-rose-200/80 shadow-[0_2px_8px_rgba(11,28,48,0.04)] p-3.5 sm:p-4 text-left transition-all duration-150 active:scale-[0.98] cursor-pointer flex flex-col justify-between min-h-[104px]"
+          className="rounded-3xl liquid-tile-rose p-3.5 sm:p-4 text-left active:scale-[0.98] cursor-pointer flex flex-col justify-between min-h-[108px]"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-[15px] font-bold text-rose-950">Rujukan</span>
             <span
               aria-hidden="true"
-              className="w-8 h-8 rounded-xl bg-rose-100/90 flex items-center justify-center text-base shrink-0"
+              className="w-9 h-9 rounded-2xl bg-white/65 backdrop-blur-sm border border-white/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] flex items-center justify-center text-base shrink-0"
             >
               📩
             </span>
@@ -448,13 +448,13 @@ export default function DashboardView({
         <button
           type="button"
           onClick={() => onNavigateToTab('layanan-bk')}
-          className="rounded-2xl bg-[#ecfdf5] hover:bg-[#d1fae5]/75 border border-emerald-200/80 shadow-[0_2px_8px_rgba(11,28,48,0.04)] p-3.5 sm:p-4 text-left transition-all duration-150 active:scale-[0.98] cursor-pointer flex flex-col justify-between min-h-[104px]"
+          className="rounded-3xl liquid-tile-emerald p-3.5 sm:p-4 text-left active:scale-[0.98] cursor-pointer flex flex-col justify-between min-h-[108px]"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-[15px] font-bold text-emerald-950">Layanan</span>
             <span
               aria-hidden="true"
-              className="w-8 h-8 rounded-xl bg-emerald-100/90 flex items-center justify-center text-base shrink-0"
+              className="w-9 h-9 rounded-2xl bg-white/65 backdrop-blur-sm border border-white/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] flex items-center justify-center text-base shrink-0"
             >
               💬
             </span>
@@ -473,13 +473,13 @@ export default function DashboardView({
         <button
           type="button"
           onClick={() => onNavigateToTab('jurnal-harian')}
-          className="rounded-2xl bg-[#f5f3ff] hover:bg-[#ede9fe] border border-purple-200/80 shadow-[0_2px_8px_rgba(11,28,48,0.04)] p-3.5 sm:p-4 text-left transition-all duration-150 active:scale-[0.98] cursor-pointer flex flex-col justify-between min-h-[104px]"
+          className="rounded-3xl liquid-tile-purple p-3.5 sm:p-4 text-left active:scale-[0.98] cursor-pointer flex flex-col justify-between min-h-[108px]"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-[15px] font-bold text-purple-950">Agenda</span>
             <span
               aria-hidden="true"
-              className="w-8 h-8 rounded-xl bg-purple-100/90 flex items-center justify-center text-base shrink-0"
+              className="w-9 h-9 rounded-2xl bg-white/65 backdrop-blur-sm border border-white/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] flex items-center justify-center text-base shrink-0"
             >
               📅
             </span>
@@ -500,7 +500,7 @@ export default function DashboardView({
         <button
           type="button"
           onClick={() => onNavigateToTab('data-siswa')}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-[#e6f4f1] text-[#0b1c30] hover:text-[#00685f] border border-[#bcc9c6]/50 text-xs font-extrabold transition-colors cursor-pointer shadow-2xs"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl liquid-glass-btn text-[#0b1c30] hover:text-[#00685f] text-xs font-extrabold transition-all cursor-pointer"
         >
           <Users className="w-3.5 h-3.5 text-[#00685f]" />
           <span>Kelola Siswa</span>
@@ -508,7 +508,7 @@ export default function DashboardView({
         <button
           type="button"
           onClick={() => onNavigateToTab('kelola-guru-piket')}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-[#e6f4f1] text-[#0b1c30] hover:text-[#00685f] border border-[#bcc9c6]/50 text-xs font-extrabold transition-colors cursor-pointer shadow-2xs"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl liquid-glass-btn text-[#0b1c30] hover:text-[#00685f] text-xs font-extrabold transition-all cursor-pointer"
         >
           <UserCheck className="w-3.5 h-3.5 text-[#00685f]" />
           <span>Kelola Guru Pencatat</span>
@@ -517,7 +517,7 @@ export default function DashboardView({
           <button
             type="button"
             onClick={handleCopyTatibLink}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#00685f] hover:bg-[#005049] text-white border border-[#00685f] text-xs font-extrabold transition-colors cursor-pointer shadow-2xs"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl liquid-glass-primary text-white text-xs font-extrabold transition-all cursor-pointer"
           >
             {tatibCopied ? (
               <Check className="w-3.5 h-3.5 shrink-0" />
@@ -534,8 +534,8 @@ export default function DashboardView({
       </section>
 
       {/* 3. PERLU DIBINA HARI INI (COMPACT MAX 5 ITEM HARI INI DARI LINK PIKET) */}
-      <section className="rounded-2xl bg-white border border-[#bcc9c6]/35 shadow-[0_2px_12px_rgba(11,28,48,0.05)] overflow-hidden">
-        <div className="px-4 py-3.5 sm:px-5 border-b border-slate-100 flex items-center justify-between gap-2">
+      <section className="rounded-3xl liquid-glass overflow-hidden">
+        <div className="px-4 py-3.5 sm:px-5 border-b border-white/60 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <h2 className="text-base sm:text-lg font-extrabold text-[#0b1c30] truncate">
               Perlu Dibina Hari Ini
@@ -543,8 +543,8 @@ export default function DashboardView({
             <span
               className={`px-2.5 py-0.5 rounded-full text-xs font-black tabular-nums shrink-0 ${
                 todayCompactReferrals.length > 0
-                  ? 'bg-rose-100 text-rose-800 border border-rose-200'
-                  : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                  ? 'bg-rose-100/90 text-rose-800 border border-rose-200/80'
+                  : 'bg-emerald-100/90 text-emerald-800 border border-emerald-200/80'
               }`}
             >
               {todayCompactReferrals.length} Baru
@@ -553,21 +553,21 @@ export default function DashboardView({
         </div>
 
         {todayCompactReferrals.length === 0 ? (
-          <div className="px-4 py-6 text-center space-y-3 bg-emerald-50/30">
+          <div className="px-4 py-6 text-center space-y-3 bg-emerald-500/5">
             <p className="text-sm font-semibold text-emerald-950">
               Belum ada rujukan baru dari Link Catatan Kedisiplinan hari ini.
             </p>
             <button
               type="button"
               onClick={() => onNavigateToTab('rujukan-piket')}
-              className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-white hover:bg-[#e6f4f1] text-[#00685f] border border-[#00685f]/30 text-xs font-extrabold transition-colors cursor-pointer shadow-2xs"
+              className="inline-flex items-center gap-1 px-4 py-2 rounded-xl liquid-glass-btn text-[#00685f] text-xs font-extrabold transition-all cursor-pointer"
             >
               <span>Lihat Semua {realViolations.length} Rujukan</span>
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
         ) : (
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-white/50">
             {todayCompactReferrals.map((v) => {
               const catLabel = getRujukanCategoryLabel(v);
               const firstBehavior = getRujukanSpecificBehaviors(v)[0];
@@ -583,7 +583,7 @@ export default function DashboardView({
                   key={v.id}
                   type="button"
                   onClick={() => handleTindakLanjuti(v)}
-                  className="w-full px-4 py-3 sm:px-5 flex items-center justify-between gap-2.5 text-left hover:bg-[#f8faf9] active:bg-[#e6f4f1]/40 transition-colors cursor-pointer group"
+                  className="w-full px-4 py-3 sm:px-5 flex items-center justify-between gap-2.5 text-left hover:bg-white/60 active:bg-teal-500/10 transition-colors cursor-pointer group"
                 >
                   <div className="min-w-0 flex-1 flex items-center gap-2 text-xs sm:text-sm">
                     <span className="font-extrabold text-[#0b1c30] truncate max-w-[42%] shrink-0">
@@ -597,7 +597,7 @@ export default function DashboardView({
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-xs font-bold text-[#00685f] bg-[#e6f4f1] px-2 py-0.5 rounded-lg tabular-nums">
+                    <span className="text-xs font-bold text-[#00685f] bg-teal-500/12 border border-white/70 px-2 py-0.5 rounded-lg tabular-nums">
                       {timeDisplay}
                     </span>
                     <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-[#00685f] transition-colors" />
@@ -606,11 +606,11 @@ export default function DashboardView({
               );
             })}
 
-            <div className="p-3 sm:px-5 bg-[#f8faf9] text-center">
+            <div className="p-3 sm:px-5 bg-white/35 backdrop-blur-sm text-center">
               <button
                 type="button"
                 onClick={() => onNavigateToTab('rujukan-piket')}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-white hover:bg-[#e6f4f1] text-[#00685f] border border-[#00685f]/30 text-xs font-extrabold cursor-pointer shadow-2xs transition-colors"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl liquid-glass-btn text-[#00685f] text-xs font-extrabold cursor-pointer transition-all"
               >
                 <span>Lihat Semua {realViolations.length} Rujukan</span>
                 <ChevronRight className="w-4 h-4" />
@@ -622,7 +622,7 @@ export default function DashboardView({
 
       {/* 4. TIPS BK HARIAN (DI PALING BAWAH & BISA DI-CLOSE) */}
       {showTipBanner && (
-        <section className="rounded-2xl bg-[#fefce8] border border-amber-200/80 shadow-[0_2px_8px_rgba(11,28,48,0.03)] px-4 py-3 flex items-start justify-between gap-3">
+        <section className="rounded-2xl bg-amber-50/75 backdrop-blur-md border border-amber-200/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.8),0_6px_16px_-10px_rgba(217,119,6,0.2)] px-4 py-3 flex items-start justify-between gap-3">
           <div className="flex items-start gap-2.5 min-w-0">
             <span aria-hidden="true" className="text-base leading-none mt-0.5 shrink-0">
               💡

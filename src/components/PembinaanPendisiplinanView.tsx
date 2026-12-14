@@ -1157,21 +1157,21 @@ export default function PembinaanPendisiplinanView({
       )}
 
       {/* 2. Primary Tab Switcher (Segmented pill container following user rules) */}
-      <div className="bg-gray-100 p-1.5 rounded-2xl border border-gray-200/80 shadow-2xs">
+      <div className="bg-slate-900/5 backdrop-blur-md p-1.5 rounded-2xl border border-white/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.75)]">
         <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
           <button
             type="button"
             onClick={() => handleSwitchTab('perjanjian')}
             className={`flex-1 min-w-[150px] px-3.5 py-2.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center gap-2 ${
               activeTab === 'perjanjian'
-                ? 'bg-[#00685f] text-white shadow-sm ring-1 ring-[#00685f]/30'
+                ? 'liquid-glass-primary text-white'
                 : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/60'
             }`}
           >
             <FileText className="w-4 h-4 shrink-0" />
             <span className="whitespace-nowrap">Surat Perjanjian</span>
             <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-black ${
-              activeTab === 'perjanjian' ? 'bg-white/20 text-white' : 'bg-gray-200 text-gray-700'
+              activeTab === 'perjanjian' ? 'bg-white/20 text-white' : 'bg-white/75 text-gray-700'
             }`}>
               {perjanjianList.length}
             </span>
@@ -1182,14 +1182,14 @@ export default function PembinaanPendisiplinanView({
             onClick={() => handleSwitchTab('kontrak')}
             className={`flex-1 min-w-[150px] px-3.5 py-2.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center gap-2 ${
               activeTab === 'kontrak'
-                ? 'bg-[#00685f] text-white shadow-sm ring-1 ring-[#00685f]/30'
+                ? 'liquid-glass-primary text-white'
                 : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/60'
             }`}
           >
             <ShieldCheck className="w-4 h-4 shrink-0" />
             <span className="whitespace-nowrap">Kontrak Perilaku</span>
             <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-black ${
-              activeTab === 'kontrak' ? 'bg-white/20 text-white' : 'bg-gray-200 text-gray-700'
+              activeTab === 'kontrak' ? 'bg-white/20 text-white' : 'bg-white/75 text-gray-700'
             }`}>
               {kontrakList.length}
             </span>
@@ -1200,14 +1200,14 @@ export default function PembinaanPendisiplinanView({
             onClick={() => handleSwitchTab('jurnal-pembinaan')}
             className={`flex-1 min-w-[160px] px-3.5 py-2.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center gap-2 ${
               activeTab === 'jurnal-pembinaan'
-                ? 'bg-[#00685f] text-white shadow-sm ring-1 ring-[#00685f]/30'
+                ? 'liquid-glass-primary text-white'
                 : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/60'
             }`}
           >
             <BookOpen className="w-4 h-4 shrink-0" />
             <span className="whitespace-nowrap">Jurnal Pembinaan BK</span>
             <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-black ${
-              activeTab === 'jurnal-pembinaan' ? 'bg-white/20 text-white' : 'bg-gray-200 text-gray-700'
+              activeTab === 'jurnal-pembinaan' ? 'bg-white/20 text-white' : 'bg-white/75 text-gray-700'
             }`}>
               {jurnalList.length}
             </span>
@@ -1218,14 +1218,14 @@ export default function PembinaanPendisiplinanView({
             onClick={() => handleSwitchTab('komitmen-rtl')}
             className={`flex-1 min-w-[150px] px-3.5 py-2.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center gap-2 ${
               activeTab === 'komitmen-rtl'
-                ? 'bg-[#00685f] text-white shadow-sm ring-1 ring-[#00685f]/30'
+                ? 'liquid-glass-primary text-white'
                 : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/60'
             }`}
           >
             <Target className="w-4 h-4 shrink-0" />
             <span className="whitespace-nowrap">Komitmen & RTL</span>
             <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-black ${
-              activeTab === 'komitmen-rtl' ? 'bg-white/20 text-white' : 'bg-gray-200 text-gray-700'
+              activeTab === 'komitmen-rtl' ? 'bg-white/20 text-white' : 'bg-white/75 text-gray-700'
             }`}>
               {komitmenList.length}
             </span>
@@ -1234,10 +1234,10 @@ export default function PembinaanPendisiplinanView({
       </div>
 
       {/* 3. Real-Time Active Status Banner: Immediately visible confirmation */}
-      <div className="bg-[#e6f4f1] border border-[#00685f]/30 rounded-2xl p-4 sm:p-5 shadow-2xs">
+      <div className="liquid-hero-teal rounded-3xl p-4 sm:p-5">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-[#00685f] text-white flex items-center justify-center font-black shadow-sm shrink-0">
+            <div className="w-11 h-11 rounded-2xl liquid-glass-primary text-white flex items-center justify-center font-black shrink-0">
               {activeTab === 'perjanjian' && <FileText className="w-5 h-5" />}
               {activeTab === 'kontrak' && <ShieldCheck className="w-5 h-5" />}
               {activeTab === 'jurnal-pembinaan' && <BookOpen className="w-5 h-5" />}
@@ -1258,12 +1258,12 @@ export default function PembinaanPendisiplinanView({
               <p className="text-xs text-[#3d4947] mt-1 font-semibold flex items-center gap-2 flex-wrap">
                 <span>Siswa Aktif:</span>
                 {currentActiveStudent ? (
-                  <span className="bg-white px-2.5 py-0.5 rounded-lg border border-[#00685f]/30 text-[#00685f] font-black inline-flex items-center gap-1.5 shadow-2xs">
+                  <span className="bg-white/75 backdrop-blur-sm px-2.5 py-0.5 rounded-lg border border-white/85 text-[#00685f] font-black inline-flex items-center gap-1.5">
                     <UserCheck className="w-3.5 h-3.5" />
                     <span>{currentActiveStudent.name} (Kelas {currentActiveStudent.class})</span>
                   </span>
                 ) : (
-                  <span className="text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-lg border border-amber-200 font-bold">
+                  <span className="text-amber-700 bg-amber-50/80 px-2.5 py-0.5 rounded-lg border border-amber-200/80 font-bold">
                     Belum ada siswa dipilih
                   </span>
                 )}
@@ -1277,7 +1277,7 @@ export default function PembinaanPendisiplinanView({
               onClick={() => {
                 document.getElementById('discipline-form-section')?.scrollIntoView({ behavior: 'smooth' });
               }}
-              className="flex-1 sm:flex-initial px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white text-xs font-extrabold rounded-xl shadow-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-97"
+              className="flex-1 sm:flex-initial px-4 py-2 liquid-glass-primary text-white text-xs font-extrabold rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-97"
             >
               <FileText className="w-3.5 h-3.5" />
               <span>Isi Form Ini ↓</span>
@@ -1287,7 +1287,7 @@ export default function PembinaanPendisiplinanView({
               onClick={() => {
                 document.getElementById('discipline-history-section')?.scrollIntoView({ behavior: 'smooth' });
               }}
-              className="px-3.5 py-2 bg-white hover:bg-gray-50 text-[#0b1c30] text-xs font-bold rounded-xl border border-gray-300 shadow-2xs transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+              className="px-3.5 py-2 liquid-glass-btn text-[#0b1c30] text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <span>Arsip ({currentActiveCount})</span>
             </button>

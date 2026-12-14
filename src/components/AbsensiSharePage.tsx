@@ -1129,12 +1129,12 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
   };
 
   return (
-    <div className="min-h-screen bg-[#f8faf9] text-[#0b1c30] py-4 px-3 sm:px-6 pb-28">
+    <div className="min-h-screen liquid-canvas-bg text-[#0b1c30] py-4 px-3 sm:px-6 pb-28">
       <div className="max-w-3xl mx-auto space-y-4">
         {/* Header Bersih Tanpa Tab & Tanpa Tag <header> yang Terkena Override Height Mobile */}
         <div
           role="banner"
-          className="bg-white rounded-2xl border border-[#bcc9c6]/45 shadow-2xs p-4 sm:p-5 space-y-1.5"
+          className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-1.5"
         >
           <p className="text-xs font-extrabold text-[#00685f] flex items-center gap-1.5">
             <UserCheck className="w-4 h-4 shrink-0" />
@@ -1152,7 +1152,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
           {/* BAGIAN 1 - IDENTITAS PELAPOR (PALING ATAS) */}
           <section
             ref={reporterSectionRef}
-            className="bg-white rounded-2xl border border-[#bcc9c6]/45 shadow-2xs p-4 sm:p-5 space-y-3.5"
+            className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-3.5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -1196,7 +1196,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
                     <button
                       type="button"
                       onClick={() => setTeacherDropdownOpen((prev) => !prev)}
-                      className="w-full bg-[#f8faf9] border border-[#bcc9c6]/70 focus:border-[#00685f] hover:border-[#00685f] rounded-xl px-3.5 py-2.5 text-sm font-bold text-[#0b1c30] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors"
+                      className="w-full bg-white/65 backdrop-blur-sm border border-[#bcc9c6]/70 focus:border-[#00685f] hover:border-[#00685f] rounded-xl px-3.5 py-2.5 text-sm font-bold text-[#0b1c30] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors"
                     >
                       <span className={selectedTeacherName ? 'text-[#0b1c30] truncate' : 'text-[#3d4947] truncate'}>
                         {selectedTeacherName
@@ -1213,8 +1213,8 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
                     </button>
 
                     {teacherDropdownOpen && (
-                      <div className="border border-[#bcc9c6]/80 rounded-2xl bg-white shadow-xl overflow-hidden z-30">
-                        <div className="p-2.5 border-b border-slate-100 bg-[#f8faf9] flex items-center gap-2">
+                      <div className="liquid-glass-strong rounded-2xl overflow-hidden z-30">
+                        <div className="p-2.5 border-b border-white/60 bg-white/55 flex items-center gap-2">
                           <Search className="w-4 h-4 text-[#00685f] shrink-0" />
                           <input
                             type="text"
@@ -1321,7 +1321,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
                     value={customTeacherName}
                     onChange={(e) => setCustomTeacherName(e.target.value)}
                     placeholder="Ketik nama lengkap guru pelapor..."
-                    className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/70 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
+                    className="w-full text-sm bg-white/65 backdrop-blur-sm border border-[#bcc9c6]/70 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
                   />
                 )}
               </div>
@@ -1334,7 +1334,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
                 <select
                   value={inputByRole}
                   onChange={(e) => setInputByRole(e.target.value as AttendanceInputRole)}
-                  className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/70 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
+                  className="w-full text-sm bg-white/65 backdrop-blur-sm border border-[#bcc9c6]/70 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
                 >
                   {ATTENDANCE_ROLE_OPTIONS.map((roleOpt) => (
                     <option key={roleOpt} value={roleOpt}>
@@ -1347,7 +1347,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
           </section>
 
           {/* BAGIAN 2 - ABSENSI */}
-          <section className="bg-white rounded-2xl border border-[#bcc9c6]/45 shadow-2xs p-4 sm:p-5 space-y-3.5">
+          <section className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-3.5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div>
                 <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#00685f]">
@@ -1386,7 +1386,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
                   value={absDate}
                   onChange={(e) => setAbsDate(e.target.value)}
                   required
-                  className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/70 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
+                  className="w-full text-sm bg-white/65 backdrop-blur-sm border border-[#bcc9c6]/70 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
                 />
               </div>
 
@@ -1402,7 +1402,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
                     setStudentSearch('');
                   }}
                   required
-                  className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/70 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
+                  className="w-full text-sm bg-white/65 backdrop-blur-sm border border-[#bcc9c6]/70 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
                 >
                   {availableClasses.map((cls) => (
                     <option key={cls} value={cls}>
@@ -1415,23 +1415,23 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
 
             {/* 5. Rekap Kecil */}
             <div className="grid grid-cols-5 gap-1.5 text-center">
-              <div className="p-2 rounded-xl bg-emerald-50 border border-emerald-200">
+              <div className="p-2 rounded-xl bg-emerald-50/75 backdrop-blur-sm border border-emerald-200/80">
                 <p className="text-[10px] font-extrabold text-emerald-800">Hadir</p>
                 <p className="text-sm font-black text-emerald-900 tabular-nums">{liveClassSummary.H}</p>
               </div>
-              <div className="p-2 rounded-xl bg-amber-50 border border-amber-200">
+              <div className="p-2 rounded-xl bg-amber-50/75 backdrop-blur-sm border border-amber-200/80">
                 <p className="text-[10px] font-extrabold text-amber-800">Sakit</p>
                 <p className="text-sm font-black text-amber-900 tabular-nums">{liveClassSummary.S}</p>
               </div>
-              <div className="p-2 rounded-xl bg-blue-50 border border-blue-200">
+              <div className="p-2 rounded-xl bg-blue-50/75 backdrop-blur-sm border border-blue-200/80">
                 <p className="text-[10px] font-extrabold text-blue-800">Izin</p>
                 <p className="text-sm font-black text-blue-900 tabular-nums">{liveClassSummary.I}</p>
               </div>
-              <div className="p-2 rounded-xl bg-rose-50 border border-rose-200">
+              <div className="p-2 rounded-xl bg-rose-50/75 backdrop-blur-sm border border-rose-200/80">
                 <p className="text-[10px] font-extrabold text-rose-800">Alpa</p>
                 <p className="text-sm font-black text-rose-900 tabular-nums">{liveClassSummary.A}</p>
               </div>
-              <div className="p-2 rounded-xl bg-orange-50 border border-orange-200">
+              <div className="p-2 rounded-xl bg-orange-50/75 backdrop-blur-sm border border-orange-200/80">
                 <p className="text-[10px] font-extrabold text-orange-800">Telat</p>
                 <p className="text-sm font-black text-orange-900 tabular-nums">{liveClassSummary.T}</p>
               </div>
@@ -1446,7 +1446,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
                   value={studentSearch}
                   onChange={(e) => setStudentSearch(e.target.value)}
                   placeholder="Cari nama atau NISN siswa..."
-                  className="w-full text-xs sm:text-sm pl-9 pr-3 py-2 bg-[#f8faf9] border border-[#bcc9c6]/70 rounded-xl font-semibold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
+                  className="w-full text-xs sm:text-sm pl-9 pr-3 py-2 bg-white/65 backdrop-blur-sm border border-[#bcc9c6]/70 rounded-xl font-semibold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
                 />
               </div>
               <div className="flex items-center gap-2">
@@ -1482,7 +1482,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
             </div>
 
             {/* 8. Daftar Siswa per Kelas */}
-            <div className="border border-[#bcc9c6]/45 rounded-2xl overflow-hidden">
+            <div className="border border-white/60 bg-white/40 backdrop-blur-sm rounded-2xl overflow-hidden">
               {studentsError && students.length === 0 ? (
                 <div className="p-6 text-center space-y-2">
                   <AlertCircle className="w-8 h-8 text-amber-500 mx-auto" />
@@ -1493,7 +1493,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
                   Tidak ada siswa yang cocok dengan pencarian di {absClass}.
                 </div>
               ) : (
-                <div className="divide-y divide-gray-100">
+                <div className="divide-y divide-white/50">
                   {filteredClassStudents.map((st, idx) => {
                     const currentStatus = getStudentEffectiveStatus(st.id);
                     const currentNote = getStudentEffectiveNote(st.id);
@@ -1502,16 +1502,16 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
                     const isNoteOpen = expandedNoteStudentId === st.id;
 
                     const rowTint = isDirty
-                      ? 'bg-[#e6f4f1]/45'
+                      ? 'bg-[#e6f4f1]/60'
                       : currentStatus === 'Sakit'
-                      ? 'bg-amber-50/35'
+                      ? 'bg-amber-50/50'
                       : currentStatus === 'Izin'
-                      ? 'bg-blue-50/35'
+                      ? 'bg-blue-50/50'
                       : currentStatus === 'Alpa'
-                      ? 'bg-rose-50/35'
+                      ? 'bg-rose-50/50'
                       : currentStatus === 'Terlambat'
-                      ? 'bg-orange-50/35'
-                      : 'bg-white';
+                      ? 'bg-orange-50/50'
+                      : 'bg-white/55';
 
                     return (
                       <div key={st.id} className={`p-3 sm:px-4 sm:py-3 transition-colors ${rowTint}`}>
@@ -1617,7 +1617,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
           </section>
 
           {/* BAGIAN 3 - JURNAL KEGIATAN (DI BAWAH ABSENSI, DALAM FORM YANG SAMA) */}
-          <section className="bg-white rounded-2xl border border-[#bcc9c6]/45 shadow-2xs p-4 sm:p-5 space-y-3.5">
+          <section className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-3.5">
             <div>
               <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#00685f]">
                 Bagian 3
@@ -1642,7 +1642,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
                 value={jTitle}
                 onChange={(e) => setJTitle(e.target.value)}
                 placeholder="Contoh: Piket Pagi / KBM / Upacara / Ekstrakurikuler"
-                className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/70 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
+                className="w-full text-sm bg-white/65 backdrop-blur-sm border border-[#bcc9c6]/70 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
               />
             </div>
 
@@ -1657,7 +1657,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
                   type="time"
                   value={jStartTime}
                   onChange={(e) => setJStartTime(e.target.value)}
-                  className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/70 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
+                  className="w-full text-sm bg-white/65 backdrop-blur-sm border border-[#bcc9c6]/70 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
                 />
               </div>
 
@@ -1670,7 +1670,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
                   type="time"
                   value={jEndTime}
                   onChange={(e) => setJEndTime(e.target.value)}
-                  className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/70 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
+                  className="w-full text-sm bg-white/65 backdrop-blur-sm border border-[#bcc9c6]/70 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
                 />
               </div>
             </div>
@@ -1684,7 +1684,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
                 <button
                   type="button"
                   onClick={handleInsertAbsentToJournal}
-                  className="text-[11px] font-extrabold text-[#00685f] bg-[#e6f4f1] hover:bg-[#d2ece6] px-2.5 py-1 rounded-lg cursor-pointer transition-colors"
+                  className="text-[11px] font-extrabold text-[#00685f] bg-[#e6f4f1]/85 hover:bg-[#d2ece6] px-2.5 py-1 rounded-lg cursor-pointer transition-colors"
                 >
                   + Sisipkan Siswa Tidak Hadir
                 </button>
@@ -1694,7 +1694,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
                 value={jDescription}
                 onChange={(e) => setJDescription(e.target.value)}
                 placeholder="Tuliskan kegiatan yang dilakukan, kondisi kelas, atau catatan penting untuk Guru BK..."
-                className="w-full text-sm bg-[#f8faf9] border border-[#bcc9c6]/70 rounded-xl py-2.5 px-3 font-medium text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
+                className="w-full text-sm bg-white/65 backdrop-blur-sm border border-[#bcc9c6]/70 rounded-xl py-2.5 px-3 font-medium text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
               />
             </div>
 
@@ -1763,7 +1763,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
           )}
 
           {/* Rekap Real-time Tersimpan di Cloud */}
-          <section className="bg-white rounded-2xl border border-[#bcc9c6]/45 shadow-2xs p-4 sm:p-5 space-y-3">
+          <section className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-3">
             <div>
               <h3 className="text-sm font-black text-[#0b1c30]">
                 Tercatat di Cloud Guru BK — {absClass} ({formatDateDDMMYYYY(absDate)})
@@ -1774,15 +1774,15 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
             </div>
 
             {todayClassAttendances.length === 0 ? (
-              <p className="text-xs text-[#3d4947] bg-[#f8faf9] border border-dashed border-[#bcc9c6]/60 rounded-xl p-4 text-center font-medium">
+              <p className="text-xs text-[#3d4947] bg-white/50 backdrop-blur-sm border border-dashed border-[#bcc9c6]/60 rounded-2xl p-4 text-center font-medium">
                 Belum ada kiriman absensi untuk {absClass} pada {formatDateDDMMYYYY(absDate)}.
               </p>
             ) : (
-              <div className="divide-y divide-gray-100 border border-gray-100 rounded-xl overflow-hidden">
+              <div className="divide-y divide-white/50 border border-white/60 bg-white/45 backdrop-blur-sm rounded-2xl overflow-hidden">
                 {todayClassAttendances.map((item) => {
                   const stStyle = STATUS_STYLE_MAP[item.status] || STATUS_STYLE_MAP.Hadir;
                   return (
-                    <div key={item.id} className="p-3 bg-white flex items-start justify-between gap-3">
+                    <div key={item.id} className="p-3 bg-white/55 flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <p className="text-xs sm:text-sm font-extrabold text-[#0b1c30] break-words">
                           {item.studentName}
@@ -1809,12 +1809,12 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
           </section>
 
           {/* BAGIAN 4 - HANYA 1 TOMBOL KIRIM DI BAWAH */}
-          <div className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#bcc9c6]/50 shadow-xl px-3 py-2.5 sm:px-6">
-            <div className="max-w-3xl mx-auto">
+          <div className="fixed bottom-2.5 inset-x-2.5 sm:inset-x-4 z-30 pointer-events-none">
+            <div className="max-w-3xl mx-auto pointer-events-auto liquid-glass-dock rounded-2xl p-2 sm:p-2.5">
               <button
                 type="submit"
                 disabled={isSubmitting || allStudentsInClass.length === 0}
-                className="w-full py-3.5 px-4 bg-[#00685f] hover:bg-[#005049] disabled:opacity-50 text-white font-black text-xs sm:text-sm rounded-xl shadow-xs flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.99]"
+                className="w-full py-3.5 px-4 liquid-glass-primary disabled:opacity-50 text-white font-black text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.99]"
               >
                 <Send className="w-4 h-4 shrink-0" />
                 <span>

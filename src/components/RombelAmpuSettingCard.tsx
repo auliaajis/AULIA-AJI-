@@ -122,17 +122,17 @@ export default function RombelAmpuSettingCard({
   }, [rombelOptions]);
 
   return (
-    <div className={`bg-white rounded-2xl border border-[#bcc9c6]/60 shadow-2xs ${compact ? 'p-4' : 'p-5'}`}>
+    <div className={`liquid-glass rounded-3xl ${compact ? 'p-4' : 'p-5'}`}>
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-4">
         <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#e6f4f1] text-[#00685f] flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-teal-500/12 text-[#00685f] border border-white/75 flex items-center justify-center shrink-0">
             <Layers className="w-5 h-5" />
           </div>
           <div>
             <h3 className="text-sm sm:text-base font-extrabold text-[#0b1c30]">{title}</h3>
             <p className="text-xs text-[#3d4947] mt-0.5 leading-relaxed">{subtitle}</p>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-semibold">
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#f3f6f5] text-[#0b1c30] border border-[#bcc9c6]/50">
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/65 text-[#0b1c30] border border-white/80">
                 <Users className="w-3.5 h-3.5 text-[#00685f]" />
                 {selectedRombels.length > 0
                   ? `${selectedRombels.length} rombel dipilih • ${totalSelectedStudents} dari ${totalAllStudents} siswa`
@@ -147,7 +147,7 @@ export default function RombelAmpuSettingCard({
       </div>
 
       {/* Quick actions */}
-      <div className="flex flex-wrap items-center gap-1.5 mb-4 pb-3 border-b border-gray-100">
+      <div className="flex flex-wrap items-center gap-1.5 mb-4 pb-3 border-b border-white/60">
         {gradeGroups.filter(g => g.prefix !== 'other' && g.items.length > 0).map(g => {
           const allChecked = g.items.every(i => selectedRombels.includes(i.id));
           return (
@@ -155,10 +155,10 @@ export default function RombelAmpuSettingCard({
               key={g.prefix}
               type="button"
               onClick={() => selectGrade(g.prefix)}
-              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${
+              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
                 allChecked
-                  ? 'bg-[#00685f] text-white border-[#00685f]'
-                  : 'bg-[#f8faf9] text-[#0b1c30] border-[#bcc9c6]/60 hover:bg-[#e6f4f1]'
+                  ? 'liquid-glass-primary text-white'
+                  : 'liquid-glass-btn text-[#0b1c30]'
               }`}
             >
               {allChecked ? `✓ Semua ${g.label}` : `+ Semua ${g.label}`}
@@ -168,14 +168,14 @@ export default function RombelAmpuSettingCard({
         <button
           type="button"
           onClick={handleSelectAll}
-          className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-gray-100 text-[#0b1c30] hover:bg-gray-200 transition-colors cursor-pointer"
+          className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold liquid-glass-btn text-[#0b1c30] transition-all cursor-pointer"
         >
           Centang Semua ({rombelOptions.length})
         </button>
         <button
           type="button"
           onClick={handleClearAll}
-          className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-gray-100 text-[#3d4947] hover:bg-red-50 hover:text-red-700 transition-colors cursor-pointer"
+          className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold liquid-glass-btn text-[#3d4947] hover:text-red-700 transition-all cursor-pointer"
         >
           Kosongkan
         </button>
@@ -198,8 +198,8 @@ export default function RombelAmpuSettingCard({
                     onClick={() => toggleRombel(opt.id)}
                     className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                       isChecked
-                        ? 'bg-[#e6f4f1] border-[#00685f] text-[#0b1c30] shadow-2xs'
-                        : 'bg-[#f8faf9] border-[#bcc9c6]/60 text-[#3d4947] hover:border-[#00685f]/50 hover:bg-white'
+                        ? 'bg-teal-500/12 border-[#00685f]/60 text-[#0b1c30] shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]'
+                        : 'bg-white/55 border-white/80 text-[#3d4947] hover:border-[#00685f]/50 hover:bg-white/80'
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
@@ -212,7 +212,7 @@ export default function RombelAmpuSettingCard({
                     </div>
                     <span
                       className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md shrink-0 ${
-                        isChecked ? 'bg-[#00685f] text-white' : 'bg-white text-[#3d4947] border border-gray-200'
+                        isChecked ? 'bg-[#00685f] text-white' : 'bg-white/80 text-[#3d4947] border border-white/80'
                       }`}
                     >
                       {opt.count}
@@ -227,7 +227,7 @@ export default function RombelAmpuSettingCard({
 
       {/* Inline warning when saving empty selection */}
       {showEmptyWarning && (
-        <div className="mt-4 p-3.5 rounded-xl bg-amber-50 border border-amber-300 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="mt-4 p-3.5 rounded-2xl bg-amber-50/85 backdrop-blur-md border border-amber-300/75 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="flex items-start gap-2.5">
             <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
             <div>
@@ -243,7 +243,7 @@ export default function RombelAmpuSettingCard({
             <button
               type="button"
               onClick={() => setShowEmptyWarning(false)}
-              className="px-3 py-1.5 rounded-xl text-xs font-bold bg-white border border-amber-300 text-amber-900 hover:bg-amber-100 cursor-pointer"
+              className="px-3 py-1.5 rounded-xl text-xs font-bold bg-white/85 border border-amber-300 text-amber-900 hover:bg-amber-100 cursor-pointer"
             >
               Pilih Rombel Dulu
             </button>
@@ -260,14 +260,14 @@ export default function RombelAmpuSettingCard({
       )}
 
       {savedFeedback && (
-        <div className="mt-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center gap-2 text-xs font-bold text-emerald-800">
+        <div className="mt-4 p-3 rounded-2xl bg-emerald-50/85 backdrop-blur-md border border-emerald-200/80 flex items-center gap-2 text-xs font-bold text-emerald-800">
           <Check className="w-4 h-4 text-emerald-600 shrink-0" />
           <span>{savedFeedback}</span>
         </div>
       )}
 
       {/* Save footer */}
-      <div className="mt-4 pt-3 border-t border-gray-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+      <div className="mt-4 pt-3 border-t border-white/60 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
         <p className="text-[11px] text-[#3d4947]">
           Disimpan ke <span className="font-semibold text-[#0b1c30]">assignedClassIds</span> &amp;{' '}
           <span className="font-semibold text-[#0b1c30]">assignedRombel</span> pada profil Guru BK.
@@ -276,7 +276,7 @@ export default function RombelAmpuSettingCard({
           type="button"
           onClick={handleClickSave}
           disabled={isSaving}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#00685f] hover:bg-[#005049] text-white text-xs font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl liquid-glass-primary text-white text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
         >
           <Save className="w-4 h-4" />
           <span>{isSaving ? 'Menyimpan...' : 'Simpan Rombel Ampu'}</span>

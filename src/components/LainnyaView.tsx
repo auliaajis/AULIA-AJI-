@@ -340,9 +340,9 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
             key={item.id}
             type="button"
             onClick={item.action}
-            className="flex items-start gap-4 p-4 bg-white hover:bg-[#e6f4f1]/50 border border-[#bcc9c6]/40 hover:border-[#00685f]/50 rounded-2xl text-left transition-all cursor-pointer group active:scale-98 shadow-2xs"
+            className="flex items-start gap-4 p-4 liquid-glass hover:border-[#00685f]/40 hover:-translate-y-0.5 rounded-2xl text-left transition-all cursor-pointer group active:scale-98"
           >
-            <div className="p-3 rounded-xl bg-gray-50 group-hover:bg-[#00685f]/10 transition-colors border border-gray-200/60 shrink-0">
+            <div className="p-3 rounded-xl bg-white/65 group-hover:bg-teal-500/12 transition-colors border border-white/80 shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]">
               {item.icon}
             </div>
             <div className="min-w-0 flex-1">
@@ -350,7 +350,7 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
                 <h3 className="text-sm font-black text-[#0b1c30] group-hover:text-[#00685f] transition-colors leading-snug">
                   {item.title}
                 </h3>
-                <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-gray-100 text-gray-700 shrink-0">
+                <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-white/75 border border-white/80 text-gray-700 shrink-0">
                   {item.tag}
                 </span>
               </div>
@@ -372,7 +372,7 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
         <button
           type="button"
           onClick={() => onNavigate('dashboard')}
-          className="inline-flex items-center gap-2 px-4 py-2 bg-white hover:bg-gray-100 text-[#00685f] border border-[#bcc9c6]/50 rounded-xl text-sm font-extrabold shadow-2xs transition-all cursor-pointer active:scale-95 group"
+          className="inline-flex items-center gap-2 px-4 py-2 liquid-glass-btn text-[#00685f] rounded-xl text-sm font-extrabold transition-all cursor-pointer active:scale-95 group"
         >
           <ArrowLeft className="w-4 h-4 transition-transform group-hover:-translate-x-1" />
           <span>Kembali ke Beranda</span>
@@ -380,9 +380,9 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
       </div>
 
       {/* Judul Halaman */}
-      <div className="bg-white p-5 sm:p-6 rounded-2xl border border-[#bcc9c6]/40 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="liquid-glass p-5 sm:p-6 rounded-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#00685f] bg-[#00685f]/10 px-2.5 py-0.5 rounded-md border border-[#00685f]/15">
+          <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#00685f] bg-teal-500/10 px-2.5 py-0.5 rounded-md border border-teal-500/20">
             Administrasi &amp; Perangkat BK
           </span>
           <h1 className="text-2xl sm:text-3xl font-black text-[#0b1c30] mt-1 tracking-tight">
@@ -394,8 +394,8 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
         </div>
 
         {activeCounselor && (
-          <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-xl border border-gray-200 self-start sm:self-auto shrink-0">
-            <div className="w-10 h-10 rounded-full bg-[#00685f] text-white flex items-center justify-center font-bold text-sm">
+          <div className="flex items-center gap-3 p-3 bg-white/60 backdrop-blur-sm rounded-2xl border border-white/80 self-start sm:self-auto shrink-0">
+            <div className="w-10 h-10 rounded-full liquid-glass-primary text-white flex items-center justify-center font-bold text-sm">
               {activeCounselor.name ? activeCounselor.name.charAt(0) : 'G'}
             </div>
             <div className="min-w-0">
@@ -424,10 +424,10 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
           <button
             type="button"
             onClick={onLogout}
-            className="w-full flex items-center justify-between gap-4 p-4 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-2xl text-left transition-all cursor-pointer active:scale-99 shadow-2xs"
+            className="w-full flex items-center justify-between gap-4 p-4 bg-rose-50/75 hover:bg-rose-100/80 backdrop-blur-md border border-rose-200/80 rounded-2xl text-left transition-all cursor-pointer active:scale-99 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]"
           >
             <div className="flex items-center gap-3.5 min-w-0">
-              <div className="p-2.5 rounded-xl bg-white text-rose-600 border border-rose-200 shrink-0">
+              <div className="p-2.5 rounded-xl bg-white/80 text-rose-600 border border-rose-200/80 shrink-0">
                 <LogOut className="w-5 h-5" />
               </div>
               <div className="min-w-0">
@@ -445,11 +445,11 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
       {/* Modal Daftar Guru */}
       {showDaftarGuruModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0b1c30]/45 backdrop-blur-md"
           onClick={() => setShowDaftarGuruModal(false)}
         >
           <div
-            className="bg-white rounded-2xl max-w-2xl w-full p-5 sm:p-6 space-y-4 shadow-2xl border border-gray-200 max-h-[88vh] flex flex-col"
+            className="liquid-glass-strong rounded-3xl max-w-2xl w-full p-5 sm:p-6 space-y-4 max-h-[88vh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-3 border-b border-gray-100 shrink-0">
@@ -537,11 +537,11 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
 
       {/* Modal Alih Tangan Kasus */}
       {showAlihTanganModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl border border-gray-200 animate-in fade-in zoom-in-95 duration-200">
-            <div className="flex items-center justify-between pb-3 border-b">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0b1c30]/45 backdrop-blur-md">
+          <div className="liquid-glass-strong rounded-3xl max-w-lg w-full p-6 space-y-4 animate-in fade-in zoom-in-95 duration-200">
+            <div className="flex items-center justify-between pb-3 border-b border-white/60">
               <div className="flex items-center gap-2">
-                <div className="p-2 rounded-xl bg-rose-100 text-rose-700">
+                <div className="p-2 rounded-xl bg-rose-100/90 text-rose-700">
                   <UserCheck className="w-5 h-5" />
                 </div>
                 <div>
@@ -552,7 +552,7 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowAlihTanganModal(false)}
-                className="p-1.5 text-gray-400 hover:text-gray-700 rounded-full hover:bg-gray-100 cursor-pointer"
+                className="p-1.5 text-gray-400 hover:text-gray-700 rounded-full hover:bg-white/60 cursor-pointer"
               >
                 ✕
               </button>
@@ -564,7 +564,7 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
                 <br />
                 Dilakukan saat masalah siswa berada di luar kewenangan guru BK, seperti gangguan klinis/kejiwaan berat, kecanduan narkoba, kekerasan seksual/hukum, atau penyakit fisik kronis.
               </p>
-              <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 space-y-1">
+              <div className="p-3 bg-amber-50/80 rounded-2xl border border-amber-200/80 space-y-1">
                 <p className="font-bold text-amber-900">Alur Standar Referral:</p>
                 <ol className="list-decimal pl-4 space-y-0.5 text-amber-800">
                   <li>Konsultasi dengan Kepala Sekolah &amp; orang tua/wali.</li>
@@ -582,7 +582,7 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
                   setShowAlihTanganModal(false);
                   onNavigate('layanan-bk');
                 }}
-                className="px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-black cursor-pointer shadow-xs"
+                className="px-4 py-2 liquid-glass-primary text-white rounded-xl text-xs font-black cursor-pointer"
               >
                 Buka Format Surat Rujukan di Layanan BK
               </button>
@@ -593,8 +593,8 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
 
       {/* Modal 4 Pilar BK */}
       {showPilarModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 space-y-4 shadow-2xl border border-gray-200 animate-in fade-in zoom-in-95 duration-200 max-h-[85vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0b1c30]/45 backdrop-blur-md">
+          <div className="liquid-glass-strong rounded-3xl max-w-2xl w-full p-6 space-y-4 animate-in fade-in zoom-in-95 duration-200 max-h-[85vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b">
               <div className="flex items-center gap-2">
                 <div className="p-2 rounded-xl bg-indigo-100 text-indigo-700">

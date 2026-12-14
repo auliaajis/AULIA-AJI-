@@ -24,16 +24,19 @@ export default function FloatingSiBecik({
       title="Si Becik — Asisten AI Guru BK"
       style={{
         position: 'fixed',
-        bottom: 'calc(88px + env(safe-area-inset-bottom))',
+        bottom: 'calc(92px + env(safe-area-inset-bottom))',
         right: '16px',
         width: '56px',
         height: '56px',
         borderRadius: '50%',
         zIndex: 999,
-        boxShadow: '0 4px 12px rgba(0,0,0,0.2)',
-        background: '#1A5C4A',
+        backdropFilter: 'blur(18px) saturate(180%)',
+        WebkitBackdropFilter: 'blur(18px) saturate(180%)',
+        boxShadow:
+          'inset 0 1.5px 0 rgba(255,255,255,0.45), 0 12px 28px -6px rgba(0, 104, 95, 0.48)',
+        background: 'linear-gradient(145deg, rgba(0, 128, 114, 0.9), rgba(0, 82, 74, 0.94))',
       }}
-      className="flex items-center justify-center text-white border-2 border-teal-200/40 cursor-pointer transition-transform duration-150 hover:scale-105 active:scale-95 focus:outline-none focus:ring-2 focus:ring-[#00685f]/50"
+      className="flex items-center justify-center text-white border border-white/40 cursor-pointer transition-all duration-200 hover:scale-105 active:scale-95 focus:outline-none focus:ring-2 focus:ring-[#00685f]/50"
     >
       <Bot className="w-6 h-6 text-white" strokeWidth={2.2} />
 

@@ -887,13 +887,13 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
   };
 
   return (
-    <div className="min-h-screen bg-[#f8faf9] text-[#0b1c30] py-5 px-3.5 sm:px-6">
+    <div className="min-h-screen liquid-canvas-bg text-[#0b1c30] py-5 px-3.5 sm:px-6">
       <div className="max-w-2xl mx-auto space-y-4">
         {/* Header Publik Catatan Kedisiplinan */}
-        <header className="bg-white border border-[#bcc9c6]/50 rounded-2xl p-5 shadow-2xs">
+        <header className="liquid-glass rounded-3xl p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-1">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#e6f4f1] text-[#00685f] border border-[#00685f]/20 text-[11px] font-extrabold uppercase tracking-wider">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#e6f4f1]/85 backdrop-blur-sm text-[#00685f] border border-[#00685f]/20 text-[11px] font-extrabold uppercase tracking-wider">
                 Formulir Catatan Kedisiplinan
               </span>
               <h1 className="text-xl sm:text-2xl font-black text-[#0b1c30] tracking-tight">
@@ -903,7 +903,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
                 {todayDisplay}
               </p>
             </div>
-            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#f8faf9] border border-[#bcc9c6]/60 text-xs font-extrabold text-[#00685f]">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/65 backdrop-blur-sm border border-white/75 text-xs font-extrabold text-[#00685f]">
               <Clock className="w-3.5 h-3.5" />
               <span>{currentTime} WIB</span>
             </div>
@@ -912,8 +912,8 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
 
         {/* Layar Sukses Setelah Kirim */}
         {submittedSummary ? (
-          <section className="bg-white border border-emerald-200 rounded-2xl p-6 sm:p-8 text-center space-y-5 shadow-xs">
-            <div className="w-16 h-16 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center mx-auto">
+          <section className="liquid-glass-strong border-emerald-200/70 rounded-3xl p-6 sm:p-8 text-center space-y-5">
+            <div className="w-16 h-16 rounded-2xl bg-emerald-50/85 backdrop-blur-sm border border-emerald-200/80 text-emerald-600 flex items-center justify-center mx-auto">
               <CheckCircle2 className="w-9 h-9" />
             </div>
 
@@ -928,7 +928,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
                 {submittedSummary.studentNames.map((nameLabel, i) => (
                   <span
                     key={`${nameLabel}-${i}`}
-                    className="px-2.5 py-1 rounded-xl bg-[#e6f4f1] text-[#00685f] border border-[#00685f]/20 text-xs font-bold"
+                    className="px-2.5 py-1 rounded-xl bg-[#e6f4f1]/85 text-[#00685f] border border-[#00685f]/20 text-xs font-bold"
                   >
                     {nameLabel}
                   </span>
@@ -940,14 +940,14 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
               <button
                 type="button"
                 onClick={handleCatatLagi}
-                className="w-full py-3.5 px-4 rounded-xl bg-[#00685f] hover:bg-[#005049] text-white font-extrabold text-sm transition-all cursor-pointer"
+                className="w-full py-3.5 px-4 rounded-xl liquid-glass-primary text-white font-extrabold text-sm transition-all cursor-pointer"
               >
                 Catat Lagi
               </button>
               <button
                 type="button"
                 onClick={handleCatatSiswaLain}
-                className="w-full py-3.5 px-4 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-extrabold text-sm transition-all cursor-pointer"
+                className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-br from-orange-500 to-orange-600 hover:brightness-105 text-white font-extrabold text-sm border border-white/30 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_8px_20px_-6px_rgba(249,115,22,0.4)] transition-all cursor-pointer"
               >
                 Catat Siswa Lain
               </button>
@@ -962,7 +962,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
             className="space-y-4"
           >
             {/* 1. Bertugas: Pilih Nama Guru Piket dari koleksi `teachers` + [+ Nama Lain] */}
-            <section className="bg-white border border-[#bcc9c6]/50 rounded-2xl p-4 sm:p-5 shadow-2xs space-y-3">
+            <section className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-sm font-extrabold text-[#0b1c30] flex items-center gap-2">
                   <UserCheck className="w-4 h-4 text-[#00685f]" />
@@ -975,7 +975,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
                     setUseCustomTeacher((prev) => !prev);
                     setSubmitError(null);
                   }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-extrabold border border-[#00685f]/30 bg-[#e6f4f1] text-[#00685f] hover:bg-[#00685f] hover:text-white transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-extrabold border border-[#00685f]/30 bg-[#e6f4f1]/85 text-[#00685f] hover:bg-[#00685f] hover:text-white transition-colors cursor-pointer"
                 >
                   {useCustomTeacher ? (
                     <span>Pilih dari Daftar Guru</span>
@@ -993,7 +993,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
                   <button
                     type="button"
                     onClick={() => setTeacherDropdownOpen((prev) => !prev)}
-                    className="w-full bg-[#f8faf9] border border-[#bcc9c6]/70 focus:border-[#00685f] hover:border-[#00685f] rounded-xl px-3.5 py-3 text-sm font-bold text-[#0b1c30] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors"
+                    className="w-full bg-white/65 backdrop-blur-sm border border-[#bcc9c6]/70 focus:border-[#00685f] hover:border-[#00685f] rounded-xl px-3.5 py-3 text-sm font-bold text-[#0b1c30] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors"
                   >
                     <span className={selectedTeacherName ? 'text-[#0b1c30] truncate' : 'text-[#3d4947] truncate'}>
                       {selectedTeacherName
@@ -1010,9 +1010,9 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
                   </button>
 
                   {teacherDropdownOpen && (
-                    <div className="border border-[#bcc9c6]/80 rounded-2xl bg-white shadow-lg overflow-hidden z-30">
+                    <div className="liquid-glass-strong rounded-2xl overflow-hidden z-30">
                       {/* Kolom pencarian di dalam dropdown */}
-                      <div className="p-2.5 border-b border-slate-100 bg-[#f8faf9] flex items-center gap-2">
+                      <div className="p-2.5 border-b border-white/60 bg-white/55 flex items-center gap-2">
                         <Search className="w-4 h-4 text-[#00685f] shrink-0" />
                         <input
                           type="text"
@@ -1128,13 +1128,13 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
                     setSubmitError(null);
                   }}
                   placeholder="Ketik nama Guru Pencatat tamu yang bertugas..."
-                  className="w-full bg-[#f8faf9] border border-[#bcc9c6]/70 focus:border-[#00685f] focus:bg-white rounded-xl px-3.5 py-3 text-sm font-bold text-[#0b1c30] focus:outline-none"
+                  className="w-full bg-white/65 backdrop-blur-sm border border-[#bcc9c6]/70 focus:border-[#00685f] focus:bg-white rounded-xl px-3.5 py-3 text-sm font-bold text-[#0b1c30] focus:outline-none"
                 />
               )}
             </section>
 
             {/* 2. Form 2 Tingkat: Kategori (6) & Chip Perilaku Spesifik */}
-            <section className="bg-white border border-[#bcc9c6]/50 rounded-2xl p-4 sm:p-5 shadow-2xs space-y-4">
+            <section className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-4">
               <div className="space-y-2">
                 <h2 className="text-sm font-extrabold text-[#0b1c30]">
                   Tingkat 1 — Pilih Kategori Perilaku
@@ -1156,7 +1156,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
                         className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
                           active
                             ? style.activeBg
-                            : `bg-[#f8faf9] text-[#0b1c30] ${style.border}`
+                            : `bg-white/60 backdrop-blur-sm hover:bg-white/85 text-[#0b1c30] ${style.border}`
                         }`}
                       >
                         <span className="text-xs sm:text-sm font-extrabold leading-snug">
@@ -1219,7 +1219,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
                               className={`px-3 py-2 rounded-xl border text-xs font-bold text-left transition-all cursor-pointer flex items-center gap-1.5 ${
                                 selected
                                   ? 'bg-[#00685f] text-white border-[#00685f] shadow-2xs'
-                                  : 'bg-[#f8faf9] text-[#0b1c30] border-[#bcc9c6]/70 hover:border-[#00685f]'
+                                  : 'bg-white/60 backdrop-blur-sm text-[#0b1c30] border-[#bcc9c6]/70 hover:border-[#00685f] hover:bg-white/85'
                               }`}
                             >
                               {selected && <Check className="w-3.5 h-3.5 shrink-0" />}
@@ -1235,7 +1235,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
             </section>
 
             {/* 3. Pilih Siswa (Cari Nama / NIS, bisa banyak; hanya tampilkan Nama + Kelas + Foto kecil dari hasil pencarian) */}
-            <section className="bg-white border border-[#bcc9c6]/50 rounded-2xl p-4 sm:p-5 shadow-2xs space-y-3">
+            <section className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-sm font-extrabold text-[#0b1c30] flex items-center gap-2">
                   <Users className="w-4 h-4 text-[#00685f]" />
@@ -1303,7 +1303,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
                   value={studentQuery}
                   onChange={(e) => setStudentQuery(e.target.value)}
                   placeholder="Cari Nama / NIS siswa (ketik minimal 2 huruf)..."
-                  className="w-full bg-[#f8faf9] border border-[#bcc9c6]/70 focus:border-[#00685f] focus:bg-white rounded-xl pl-10 pr-10 py-3 text-sm font-semibold text-[#0b1c30] focus:outline-none"
+                  className="w-full bg-white/65 backdrop-blur-sm border border-[#bcc9c6]/70 focus:border-[#00685f] focus:bg-white rounded-xl pl-10 pr-10 py-3 text-sm font-semibold text-[#0b1c30] focus:outline-none"
                 />
                 {studentQuery && (
                   <button
@@ -1318,7 +1318,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
 
               {/* Hasil pencarian: HANYA Nama + Kelas + Foto kecil (tidak tampilkan daftar semua siswa) */}
               {studentQuery.trim().length >= 2 && (
-                <div className="border border-gray-200 rounded-xl divide-y divide-gray-100 overflow-hidden bg-white max-h-64 overflow-y-auto">
+                <div className="liquid-glass-strong rounded-2xl divide-y divide-white/50 overflow-hidden max-h-64 overflow-y-auto">
                   {studentsLoading ? (
                     <div className="p-3 text-xs text-[#3d4947] font-medium">
                       Mencari data siswa...
@@ -1463,7 +1463,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
             </section>
 
             {/* 4. Lokasi & Waktu + Catatan & Foto Opsional */}
-            <section className="bg-white border border-[#bcc9c6]/50 rounded-2xl p-4 sm:p-5 shadow-2xs space-y-4">
+            <section className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <label className="text-xs font-extrabold text-[#0b1c30] flex items-center gap-1.5">
@@ -1473,7 +1473,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
                   <select
                     value={locationChoice}
                     onChange={(e) => setLocationChoice(e.target.value)}
-                    className="w-full bg-[#f8faf9] border border-[#bcc9c6]/70 focus:border-[#00685f] focus:bg-white rounded-xl px-3.5 py-2.5 text-sm font-bold text-[#0b1c30] focus:outline-none"
+                    className="w-full bg-white/65 backdrop-blur-sm border border-[#bcc9c6]/70 focus:border-[#00685f] focus:bg-white rounded-xl px-3.5 py-2.5 text-sm font-bold text-[#0b1c30] focus:outline-none"
                   >
                     {LOCATION_OPTIONS.map((loc) => (
                       <option key={loc} value={loc}>
@@ -1487,7 +1487,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
                       value={customLocation}
                       onChange={(e) => setCustomLocation(e.target.value)}
                       placeholder="Sebutkan lokasi (opsional)..."
-                      className="w-full mt-1.5 bg-[#f8faf9] border border-[#bcc9c6]/70 focus:border-[#00685f] rounded-xl px-3 py-2 text-xs font-semibold text-[#0b1c30] focus:outline-none"
+                      className="w-full mt-1.5 bg-white/65 backdrop-blur-sm border border-[#bcc9c6]/70 focus:border-[#00685f] rounded-xl px-3 py-2 text-xs font-semibold text-[#0b1c30] focus:outline-none"
                     />
                   )}
                 </div>
@@ -1497,7 +1497,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
                     <Clock className="w-3.5 h-3.5 text-[#00685f]" />
                     <span>Waktu Kejadian (Otomatis)</span>
                   </label>
-                  <div className="w-full bg-[#f8faf9] border border-[#bcc9c6]/70 rounded-xl px-3.5 py-2.5 text-sm font-extrabold text-[#00685f] flex items-center justify-between">
+                  <div className="w-full bg-white/65 backdrop-blur-sm border border-[#bcc9c6]/70 rounded-xl px-3.5 py-2.5 text-sm font-extrabold text-[#00685f] flex items-center justify-between">
                     <span>{currentTime} WIB</span>
                     <span className="text-[11px] font-semibold text-[#3d4947]">
                       Jam Sekarang
@@ -1518,16 +1518,16 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Tuliskan keterangan singkat kejadian jika diperlukan..."
-                  className="w-full bg-[#f8faf9] border border-[#bcc9c6]/70 focus:border-[#00685f] focus:bg-white rounded-xl px-3.5 py-2.5 text-sm text-[#0b1c30] focus:outline-none resize-none"
+                  className="w-full bg-white/65 backdrop-blur-sm border border-[#bcc9c6]/70 focus:border-[#00685f] focus:bg-white rounded-xl px-3.5 py-2.5 text-sm text-[#0b1c30] focus:outline-none resize-none"
                 />
               </div>
 
               {/* Foto (Opsional, tertutup default) */}
-              <div className="border border-gray-200 rounded-xl overflow-hidden">
+              <div className="border border-white/65 rounded-2xl overflow-hidden bg-white/45 backdrop-blur-sm">
                 <button
                   type="button"
                   onClick={() => setIsPhotoOpen((prev) => !prev)}
-                  className="w-full px-3.5 py-2.5 bg-[#f8faf9] hover:bg-gray-100 flex items-center justify-between text-xs font-extrabold text-[#3d4947] cursor-pointer"
+                  className="w-full px-3.5 py-2.5 bg-white/50 hover:bg-white/80 flex items-center justify-between text-xs font-extrabold text-[#3d4947] cursor-pointer transition-colors"
                 >
                   <span className="inline-flex items-center gap-2">
                     <Camera className="w-4 h-4 text-[#00685f]" />
@@ -1591,7 +1591,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-full py-4 px-5 rounded-2xl bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-black text-base shadow-sm transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-[0.99]"
+              className="w-full py-4 px-5 rounded-2xl bg-gradient-to-br from-orange-500 to-orange-600 hover:brightness-105 disabled:opacity-60 text-white font-black text-base border border-white/30 shadow-[inset_0_1px_0_rgba(255,255,255,0.38),0_10px_24px_-6px_rgba(249,115,22,0.42)] transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-[0.99]"
             >
               <Send className="w-5 h-5" />
               <span>

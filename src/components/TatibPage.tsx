@@ -499,12 +499,12 @@ export default function TatibPage({ schoolCode }: TatibPageProps) {
   };
 
   return (
-    <div className="min-h-screen bg-[#f8faf9] text-[#0b1c30] py-6 px-4 sm:py-10">
+    <div className="min-h-screen liquid-canvas-bg text-[#0b1c30] py-6 px-4 sm:py-10">
       <div className="max-w-xl mx-auto space-y-5">
         {/* Header Card */}
-        <header className="rounded-2xl bg-white border border-[#bcc9c6]/50 shadow-[0_2px_12px_rgba(11,28,48,0.05)] p-5 sm:p-6">
+        <header className="liquid-glass rounded-3xl p-5 sm:p-6">
           <div className="flex items-start gap-3.5">
-            <div className="w-11 h-11 rounded-xl bg-[#e6f4f1] text-[#00685f] flex items-center justify-center shrink-0">
+            <div className="w-11 h-11 rounded-2xl bg-[#e6f4f1]/85 backdrop-blur-sm border border-white/80 text-[#00685f] flex items-center justify-center shrink-0">
               <ClipboardList className="w-6 h-6" />
             </div>
             <div className="min-w-0 flex-1">
@@ -524,14 +524,14 @@ export default function TatibPage({ schoolCode }: TatibPageProps) {
 
         {/* Loading / Invalid School States */}
         {schoolLoading ? (
-          <div className="rounded-2xl bg-white border border-[#bcc9c6]/45 p-8 text-center shadow-2xs">
+          <div className="liquid-glass rounded-3xl p-8 text-center">
             <div className="w-8 h-8 border-2 border-[#00685f] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
             <p className="text-sm font-semibold text-[#3d4947]">Memuat data sekolah...</p>
           </div>
         ) : schoolError || !schoolInfo ? (
           <div
             role="alert"
-            className="rounded-2xl bg-red-50 border border-red-200 p-5 flex items-start gap-3 text-red-900"
+            className="liquid-glass rounded-3xl bg-red-50/80 border-red-200/80 p-5 flex items-start gap-3 text-red-900"
           >
             <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
             <div className="text-sm leading-relaxed">
@@ -540,11 +540,11 @@ export default function TatibPage({ schoolCode }: TatibPageProps) {
             </div>
           </div>
         ) : (
-          <main className="rounded-2xl bg-white border border-[#bcc9c6]/50 shadow-[0_2px_12px_rgba(11,28,48,0.05)] p-5 sm:p-6">
+          <main className="liquid-glass rounded-3xl p-5 sm:p-6">
             {submitSuccess && (
               <div
                 role="status"
-                className="mb-5 rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3.5 flex items-center gap-3 text-emerald-900"
+                className="mb-5 rounded-2xl bg-emerald-50/80 backdrop-blur-sm border border-emerald-200/80 px-4 py-3.5 flex items-center gap-3 text-emerald-900"
               >
                 <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
                 <p className="text-sm font-bold">Laporan berhasil dikirim</p>
@@ -554,7 +554,7 @@ export default function TatibPage({ schoolCode }: TatibPageProps) {
             {submitError && (
               <div
                 role="alert"
-                className="mb-5 rounded-xl bg-red-50 border border-red-200 px-4 py-3.5 flex items-start gap-3 text-red-900"
+                className="mb-5 rounded-2xl bg-red-50/80 backdrop-blur-sm border border-red-200/80 px-4 py-3.5 flex items-start gap-3 text-red-900"
               >
                 <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
                 <p className="text-sm font-semibold">{submitError}</p>
@@ -564,7 +564,7 @@ export default function TatibPage({ schoolCode }: TatibPageProps) {
             {studentsError && (
               <div
                 role="alert"
-                className="mb-5 rounded-xl bg-amber-50 border border-amber-200 px-4 py-3.5 flex items-start gap-3 text-amber-900"
+                className="mb-5 rounded-2xl bg-amber-50/80 backdrop-blur-sm border border-amber-200/80 px-4 py-3.5 flex items-start gap-3 text-amber-900"
               >
                 <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
                 <p className="text-sm font-semibold">{studentsError}</p>
@@ -586,7 +586,7 @@ export default function TatibPage({ schoolCode }: TatibPageProps) {
                   onChange={(e) => handleClassChange(e.target.value)}
                   disabled={studentsLoading || classOptions.length === 0}
                   required
-                  className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border border-[#bcc9c6] bg-[#f8faf9] text-sm font-semibold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f] focus:border-[#00685f] disabled:opacity-60"
+                  className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border border-[#bcc9c6]/70 bg-white/65 backdrop-blur-sm text-sm font-semibold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f] focus:border-[#00685f] disabled:opacity-60"
                 >
                   <option value="">
                     {studentsLoading
@@ -621,7 +621,7 @@ export default function TatibPage({ schoolCode }: TatibPageProps) {
                   }}
                   disabled={!selectedClass || filteredStudents.length === 0}
                   required
-                  className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border border-[#bcc9c6] bg-[#f8faf9] text-sm font-semibold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f] focus:border-[#00685f] disabled:opacity-60"
+                  className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border border-[#bcc9c6]/70 bg-white/65 backdrop-blur-sm text-sm font-semibold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f] focus:border-[#00685f] disabled:opacity-60"
                 >
                   <option value="">
                     {!selectedClass
@@ -655,7 +655,7 @@ export default function TatibPage({ schoolCode }: TatibPageProps) {
                     setSubmitError(null);
                   }}
                   required
-                  className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border border-[#bcc9c6] bg-[#f8faf9] text-sm font-semibold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f] focus:border-[#00685f]"
+                  className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border border-[#bcc9c6]/70 bg-white/65 backdrop-blur-sm text-sm font-semibold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f] focus:border-[#00685f]"
                 >
                   <option value="">-- Pilih Kategori Pelanggaran --</option>
                   {groupedCategories.map(([groupName, items]) => (
@@ -688,7 +688,7 @@ export default function TatibPage({ schoolCode }: TatibPageProps) {
                     setSubmitSuccess(false);
                   }}
                   placeholder="Tuliskan kronologi singkat atau keterangan pelanggaran (opsional)..."
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#bcc9c6] bg-[#f8faf9] text-sm text-[#0b1c30] placeholder:text-[#3d4947]/55 focus:outline-none focus:ring-2 focus:ring-[#00685f] focus:border-[#00685f]"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#bcc9c6]/70 bg-white/65 backdrop-blur-sm text-sm text-[#0b1c30] placeholder:text-[#3d4947]/55 focus:outline-none focus:ring-2 focus:ring-[#00685f] focus:border-[#00685f]"
                 />
               </div>
 
@@ -697,7 +697,7 @@ export default function TatibPage({ schoolCode }: TatibPageProps) {
                 <button
                   type="submit"
                   disabled={isSubmitting || studentsLoading || classOptions.length === 0}
-                  className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#00685f] hover:bg-[#005049] disabled:opacity-50 text-white text-sm font-extrabold flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs"
+                  className="w-full min-h-[48px] px-5 py-3 rounded-xl liquid-glass-primary disabled:opacity-50 text-white text-sm font-extrabold flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
                   <Send className="w-4 h-4 shrink-0" />
                   <span className="whitespace-nowrap">

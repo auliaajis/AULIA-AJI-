@@ -60,9 +60,9 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
     return (
       <nav
         aria-label="Navigasi Super Admin"
-        className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#bcc9c6]/40 shadow-xl"
+        className="fixed bottom-2.5 inset-x-3 z-40 pointer-events-none"
       >
-        <div className="max-w-xl mx-auto grid grid-cols-3 items-center h-16 sm:h-18 px-2">
+        <div className="max-w-xl mx-auto grid grid-cols-3 items-center h-16 px-2 rounded-[26px] liquid-glass-dock pointer-events-auto">
           {superAdminItems.map((item) => {
             const IconComponent = item.icon;
             const isLogout = item.key === 'logout';
@@ -71,20 +71,22 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
                 key={item.key}
                 type="button"
                 onClick={item.onClick}
-                className={`flex flex-col items-center justify-center py-1.5 transition-all cursor-pointer select-none active:scale-95 min-w-0 ${
+                className={`flex flex-col items-center justify-center py-1 transition-all cursor-pointer select-none active:scale-95 min-w-0 ${
                   isLogout
                     ? 'text-rose-600 hover:text-rose-700'
                     : item.active
                     ? 'text-[#00685f]'
-                    : 'text-gray-500 hover:text-gray-800'
+                    : 'text-[#3d4947] hover:text-[#0b1c30]'
                 }`}
               >
                 <div
-                  className={`p-1.5 rounded-xl transition-colors ${
-                    item.active ? 'bg-[#00685f]/10 text-[#00685f]' : ''
+                  className={`px-3 py-1 rounded-2xl transition-all ${
+                    item.active
+                      ? 'bg-[#00685f]/15 text-[#00685f] border border-[#00685f]/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.75)]'
+                      : 'hover:bg-white/40'
                   }`}
                 >
-                  <IconComponent className={`w-5 h-5 sm:w-5.5 sm:h-5.5 ${item.active ? 'stroke-[2.5]' : ''}`} />
+                  <IconComponent className={`w-5 h-5 ${item.active ? 'stroke-[2.5]' : ''}`} />
                 </div>
                 <span
                   className={`text-[10px] sm:text-xs mt-0.5 truncate max-w-full px-1 ${
@@ -242,9 +244,9 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   return (
     <nav
       aria-label="Navigasi Utama BK"
-      className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#bcc9c6]/40 shadow-xl"
+      className="fixed bottom-2.5 inset-x-2 sm:inset-x-4 z-40 pointer-events-none"
     >
-      <div className="max-w-4xl mx-auto grid grid-cols-7 items-center h-16 sm:h-18 px-0.5 sm:px-2">
+      <div className="max-w-4xl mx-auto grid grid-cols-7 items-center h-16 sm:h-[68px] px-0.5 sm:px-2 rounded-[26px] liquid-glass-dock pointer-events-auto">
         {navItems.map((item) => {
           const active = isNavActive(item.key);
           const IconComponent = item.icon;
@@ -253,26 +255,28 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
               key={item.key}
               type="button"
               onClick={() => onNavigate(item.target)}
-              className={`flex flex-col items-center justify-center py-1.5 transition-all cursor-pointer select-none active:scale-95 min-w-0 ${
-                active ? 'text-[#00685f]' : 'text-gray-500 hover:text-gray-800'
+              className={`flex flex-col items-center justify-center py-1 transition-all cursor-pointer select-none active:scale-95 min-w-0 ${
+                active ? 'text-[#00685f]' : 'text-[#3d4947] hover:text-[#0b1c30]'
               }`}
             >
               <div
-                className={`p-1.5 rounded-xl transition-colors relative ${
-                  active ? 'bg-[#00685f]/10 text-[#00685f]' : ''
+                className={`p-1.5 rounded-2xl transition-all relative ${
+                  active
+                    ? 'bg-[#00685f]/15 text-[#00685f] border border-[#00685f]/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]'
+                    : 'hover:bg-white/45'
                 }`}
               >
                 <IconComponent className={`w-4.5 h-4.5 sm:w-5 sm:h-5 ${active ? 'stroke-[2.5]' : ''}`} />
                 {item.badge > 0 && (
                   <span
-                    className={`absolute -top-1 -right-2 px-1 text-[9px] font-black ${item.badgeColor} text-white rounded-full min-w-[16px] h-4 flex items-center justify-center border-2 border-white shadow-2xs tabular-nums`}
+                    className={`absolute -top-1 -right-2 px-1 text-[9px] font-black ${item.badgeColor} text-white rounded-full min-w-[16px] h-4 flex items-center justify-center border-2 border-white/90 shadow-2xs tabular-nums`}
                   >
                     {item.badge > 999 ? '999+' : item.badge}
                   </span>
                 )}
               </div>
               <span
-                className={`text-[9.5px] sm:text-[11px] mt-0.5 truncate max-w-full px-0.5 ${
+                className={`text-[9px] sm:text-[11px] mt-0.5 truncate max-w-full px-0.5 ${
                   active ? 'font-extrabold text-[#00685f]' : 'font-semibold'
                 }`}
               >

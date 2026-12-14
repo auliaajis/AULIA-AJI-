@@ -24,10 +24,10 @@ export default function RombelScopeToggle({
 
   return (
     <div
-      className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 bg-white border border-[#bcc9c6]/60 rounded-2xl px-3.5 py-2.5 shadow-2xs ${className}`}
+      className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 liquid-glass rounded-2xl px-3.5 py-2.5 ${className}`}
     >
       <div className="flex items-center gap-2 min-w-0">
-        <div className="w-7 h-7 rounded-xl bg-[#e6f4f1] text-[#00685f] flex items-center justify-center shrink-0">
+        <div className="w-7 h-7 rounded-xl bg-teal-500/12 text-[#00685f] border border-white/70 flex items-center justify-center shrink-0">
           <Layers className="w-3.5 h-3.5" />
         </div>
         <div className="min-w-0">
@@ -48,7 +48,7 @@ export default function RombelScopeToggle({
         </div>
       </div>
 
-      <div className="inline-flex items-center bg-gray-100 p-1 rounded-xl shrink-0 self-start sm:self-auto">
+      <div className="inline-flex items-center bg-slate-900/5 backdrop-blur-sm border border-white/60 p-1 rounded-xl shrink-0 self-start sm:self-auto">
         <button
           type="button"
           onClick={() => onToggle(false)}
@@ -56,7 +56,7 @@ export default function RombelScopeToggle({
             compact ? 'px-2.5 py-1.5 text-[11px]' : 'px-3 py-1.5 text-xs'
           } ${
             !showAllSchoolStudents
-              ? 'bg-[#00685f] text-white shadow-2xs'
+              ? 'liquid-glass-primary text-white'
               : 'text-[#3d4947] hover:text-[#0b1c30]'
           }`}
         >
@@ -70,7 +70,7 @@ export default function RombelScopeToggle({
             compact ? 'px-2.5 py-1.5 text-[11px]' : 'px-3 py-1.5 text-xs'
           } ${
             showAllSchoolStudents
-              ? 'bg-[#0b1c30] text-white shadow-2xs'
+              ? 'bg-[#0b1c30] text-white shadow-xs'
               : 'text-[#3d4947] hover:text-[#0b1c30]'
           }`}
         >

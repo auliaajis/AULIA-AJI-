@@ -548,7 +548,7 @@ export default function Header({
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.94, y: 8 }}
           transition={{ type: 'spring', stiffness: 450, damping: 28 }}
-          className={`absolute mt-2 bg-white border border-[#bcc9c6]/40 rounded-2xl shadow-2xl z-50 p-3 max-h-[75vh] overflow-y-auto ${
+          className={`absolute mt-2 liquid-glass-strong rounded-3xl z-50 p-3.5 max-h-[75vh] overflow-y-auto ${
             isMobileFull ? 'left-0 right-0 w-full' : 'right-0 w-80 sm:w-96'
           }`}
         >
@@ -763,7 +763,7 @@ export default function Header({
             setIsNotifHovered(false);
             setNotifKey((prev) => prev + 1);
           }}
-          className={`absolute mt-2 bg-white border border-[#bcc9c6]/40 rounded-2xl shadow-xl z-50 overflow-hidden text-left ${
+          className={`absolute mt-2 liquid-glass-strong rounded-3xl z-50 overflow-hidden text-left ${
             isMobile ? '-right-12 w-[calc(100vw-1.5rem)] max-w-80' : 'right-0 w-80'
           }`}
         >
@@ -857,8 +857,8 @@ export default function Header({
     <>
       <header
         ref={headerRef}
-        className={`fixed top-0 inset-x-0 w-full z-40 bg-white/95 backdrop-blur-md border-b border-[#bcc9c6]/30 h-auto md:h-16 px-3 sm:px-6 transition-transform duration-300 ease-in-out app-header ${
-          isHeaderVisible ? 'translate-y-0 shadow-xs' : '-translate-y-full shadow-none pointer-events-none'
+        className={`fixed top-0 inset-x-0 w-full z-40 liquid-glass-strong border-b border-white/75 h-auto md:h-16 px-3 sm:px-6 transition-transform duration-300 ease-in-out app-header ${
+          isHeaderVisible ? 'translate-y-0' : '-translate-y-full shadow-none pointer-events-none'
         }`}
       >
         {/* MOBILE HEADER (< md): 2 Baris Rapi, Tanpa Ikon Cloud yang Menumpuk, Pill Lengkap Tanpa Potongan */}
@@ -874,7 +874,7 @@ export default function Header({
                   ? onNavigateToTab('lainnya')
                   : onToggleSidebar && onToggleSidebar()
               }
-              className="w-10 h-10 flex items-center justify-center text-[#0b1c30] hover:bg-gray-100 bg-white border border-[#bcc9c6]/50 shadow-2xs rounded-xl transition-colors cursor-pointer shrink-0"
+              className="w-10 h-10 flex items-center justify-center text-[#0b1c30] liquid-glass-btn rounded-xl transition-colors cursor-pointer shrink-0"
               title={isSuperAdminViewActive ? 'Buka Dashboard Super Admin' : 'Buka Menu Lainnya'}
               aria-label="Menu Navigasi"
             >
@@ -917,7 +917,7 @@ export default function Header({
                       animate={{ opacity: 1, scale: 1, y: 0 }}
                       exit={{ opacity: 0, scale: 0.96, y: 6 }}
                       transition={{ duration: 0.15 }}
-                      className="absolute left-0 right-0 mt-1.5 bg-white border border-[#bcc9c6]/50 rounded-2xl shadow-xl z-50 p-1.5 space-y-1"
+                      className="absolute left-0 right-0 mt-1.5 liquid-glass-strong rounded-2xl z-50 p-1.5 space-y-1"
                     >
                       {([
                         { id: 'guru_bk', label: `Guru BK - ${userSchoolLabel}`, activeCls: 'bg-[#00685f] text-white' },
@@ -963,7 +963,7 @@ export default function Header({
                   <button
                     type="button"
                     onClick={handleNotificationClick}
-                    className="relative w-10 h-10 flex items-center justify-center text-[#3d4947] hover:bg-[#eff4ff] bg-white border border-[#bcc9c6]/50 rounded-full transition-colors cursor-pointer active:scale-95 shadow-2xs"
+                    className="relative w-10 h-10 flex items-center justify-center text-[#3d4947] liquid-glass-btn rounded-full transition-colors cursor-pointer active:scale-95"
                     title="Notifikasi Sistem"
                     aria-label="Notifikasi"
                   >
@@ -990,8 +990,8 @@ export default function Header({
                   }}
                   className={`w-10 h-10 rounded-full transition-all cursor-pointer active:scale-95 flex items-center justify-center border relative ${
                     highRiskStudents.length > 0
-                      ? 'bg-rose-50 text-rose-700 border-rose-300'
-                      : 'bg-white hover:bg-gray-100 text-[#0b1c30] border-[#bcc9c6]/50 shadow-2xs'
+                      ? 'bg-rose-50/85 backdrop-blur-md text-rose-700 border-rose-300/80 shadow-xs'
+                      : 'liquid-glass-btn text-[#0b1c30]'
                   }`}
                   title="Menu Opsi, Status Cloud & Alat Cepat"
                   aria-label="Menu Lainnya"
@@ -1011,7 +1011,7 @@ export default function Header({
                       animate={{ opacity: 1, scale: 1, y: 0 }}
                       exit={{ opacity: 0, scale: 0.92, y: 8 }}
                       transition={{ type: 'spring', stiffness: 450, damping: 28 }}
-                      className="absolute right-0 mt-2 w-72 bg-white border border-[#bcc9c6]/40 rounded-2xl shadow-2xl z-50 p-3 text-left space-y-2 max-h-[78vh] overflow-y-auto"
+                      className="absolute right-0 mt-2 w-72 liquid-glass-strong rounded-3xl z-50 p-3.5 text-left space-y-2 max-h-[78vh] overflow-y-auto"
                     >
                       {/* Bagian Profil Atas Menu: Baris 1 Nama, Baris 2 Email, Baris 3 Badge Peran Aktif Saja */}
                       <div className="flex items-start gap-2.5 pb-2.5 border-b border-gray-100">
@@ -1263,7 +1263,7 @@ export default function Header({
                   setShowMobileMoreMenu(false);
                   setShowMobileRoleMenu(false);
                 }}
-                className="w-full min-h-[40px] bg-[#00685f] hover:bg-[#005049] text-white text-xs font-extrabold px-4 py-2 rounded-xl flex items-center justify-center gap-2 shadow-xs cursor-pointer transition-all active:scale-[0.99]"
+                className="w-full min-h-[40px] liquid-glass-primary text-white text-xs font-extrabold px-4 py-2 rounded-2xl flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-[0.99]"
                 title="Aksi Cepat BK, Rujukan & Panduan PDF"
               >
                 <PlusCircle className="w-4 h-4 text-emerald-200 shrink-0" />
@@ -1291,7 +1291,7 @@ export default function Header({
                   ? onNavigateToTab('lainnya')
                   : onToggleSidebar && onToggleSidebar()
               }
-              className="p-2 text-[#0b1c30] hover:bg-gray-100 bg-white border border-[#bcc9c6]/50 shadow-2xs rounded-xl transition-colors cursor-pointer shrink-0 z-20"
+              className="p-2 text-[#0b1c30] liquid-glass-btn rounded-xl transition-colors cursor-pointer shrink-0 z-20"
               title={isSuperAdminViewActive ? 'Buka Dashboard Super Admin' : 'Buka Menu Lainnya'}
             >
               {isSuperAdminViewActive ? (
@@ -1307,7 +1307,7 @@ export default function Header({
                 <div
                   role="group"
                   aria-label="Role Switcher"
-                  className="hidden xl:inline-flex items-center p-1 rounded-full bg-gray-100 border border-[#bcc9c6]/60 shadow-2xs shrink-0"
+                  className="hidden xl:inline-flex items-center p-1 rounded-full bg-white/55 backdrop-blur-md border border-white/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] shrink-0"
                 >
                   <button
                     type="button"
@@ -1366,7 +1366,7 @@ export default function Header({
                         animate={{ opacity: 1, scale: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.96, y: 6 }}
                         transition={{ duration: 0.15 }}
-                        className="absolute left-0 top-full mt-1.5 w-64 bg-white border border-[#bcc9c6]/50 rounded-2xl shadow-xl z-50 p-1.5 space-y-1"
+                        className="absolute left-0 top-full mt-1.5 w-64 liquid-glass-strong rounded-2xl z-50 p-1.5 space-y-1"
                       >
                         {([
                           { id: 'guru_bk', label: `Guru BK - ${userSchoolLabel}`, activeCls: 'bg-[#00685f] text-white' },
@@ -1418,7 +1418,7 @@ export default function Header({
                       setIsSearchOpen(true);
                     }
                   }}
-                  className="flex items-center bg-[#f8f9ff] border border-[#bcc9c6]/50 rounded-full px-3 py-1.5 w-full transition-all focus-within:border-[#00685f] focus-within:ring-2 focus-within:ring-[#00685f]/15 shadow-2xs"
+                  className="flex items-center bg-white/65 backdrop-blur-md border border-white/80 rounded-full px-3 py-1.5 w-full transition-all focus-within:bg-white/90 focus-within:border-[#00685f] focus-within:ring-2 focus-within:ring-[#00685f]/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]"
                 >
                   <Search className="text-[#00685f] w-4 h-4 shrink-0" />
                   <input
@@ -1448,7 +1448,7 @@ export default function Header({
                   <button
                     type="submit"
                     onClick={() => setIsSearchOpen(true)}
-                    className="text-[11px] font-black text-white bg-[#00685f] hover:bg-[#005049] px-3 py-1 rounded-full transition-all cursor-pointer ml-1 shrink-0 shadow-2xs active:scale-95"
+                    className="text-[11px] font-black text-white liquid-glass-primary px-3 py-1 rounded-full transition-all cursor-pointer ml-1 shrink-0 active:scale-95"
                   >
                     Cari
                   </button>
@@ -1461,7 +1461,7 @@ export default function Header({
                       animate={{ opacity: 1, scale: 1, y: 0 }}
                       exit={{ opacity: 0, scale: 0.95, y: 6 }}
                       transition={{ duration: 0.15 }}
-                      className="absolute left-0 right-0 sm:left-auto sm:right-0 sm:w-[380px] mt-2 bg-white rounded-2xl border border-[#bcc9c6]/60 shadow-2xl z-50 p-3 max-h-[75vh] overflow-y-auto"
+                      className="absolute left-0 right-0 sm:left-auto sm:right-0 sm:w-[380px] mt-2 liquid-glass-strong rounded-3xl z-50 p-3.5 max-h-[75vh] overflow-y-auto"
                     >
                       <div className="flex items-center justify-between pb-2 mb-2 border-b border-gray-100">
                         <span className="text-xs font-black text-[#0b1c30]">
@@ -1625,7 +1625,7 @@ export default function Header({
                   animate={{ opacity: 1, scale: 1, y: 0 }}
                   exit={{ opacity: 0, scale: 0.95, y: 8 }}
                   transition={{ duration: 0.15 }}
-                  className="absolute right-0 mt-2 w-72 sm:w-80 bg-white border border-[#bcc9c6]/40 rounded-2xl shadow-xl z-50 p-4"
+                  className="absolute right-0 mt-2 w-72 sm:w-80 liquid-glass-strong rounded-3xl z-50 p-4"
                 >
                   <div className="flex items-center justify-between pb-3 border-b border-gray-100 mb-3">
                     <div className="flex items-center gap-2">
@@ -1753,7 +1753,7 @@ export default function Header({
               type="button"
               onClick={handleRefreshConnection}
               disabled={isRefreshingCloud}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#00685f]/10 hover:bg-[#00685f]/20 text-[#00685f] text-xs font-bold rounded-full shadow-2xs transition-all active:scale-97 cursor-pointer shrink-0 border border-[#00685f]/30"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 liquid-glass-btn text-[#00685f] text-xs font-bold rounded-full transition-all active:scale-97 cursor-pointer shrink-0"
               title="Tarik data terbaru dari Cloud agar sinkron dengan Laptop"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingCloud ? 'animate-spin text-[#00685f]' : 'text-[#00685f]'}`} />
@@ -1775,7 +1775,7 @@ export default function Header({
                   if (showEarlyWarningMenu) setShowEarlyWarningMenu(false);
                   if (showDesktopRoleMenu) setShowDesktopRoleMenu(false);
                 }}
-                className="bg-[#00685f] hover:bg-[#005049] text-white text-xs font-bold px-3 py-2 rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition-all shrink-0"
+                className="liquid-glass-primary text-white text-xs font-bold px-3.5 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer transition-all shrink-0"
                 title="Aksi Cepat BK, Rujukan & Panduan PDF"
               >
                 <PlusCircle className="w-4 h-4 text-emerald-200 shrink-0" />
@@ -1812,7 +1812,7 @@ export default function Header({
             </button>
 
             {showEarlyWarningMenu && (
-              <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-rose-200 rounded-2xl shadow-2xl z-50 p-3 text-left animate-in zoom-in-95 duration-150">
+              <div className="absolute right-0 mt-2 w-80 sm:w-96 liquid-glass-strong border-rose-300/60 rounded-3xl z-50 p-3.5 text-left animate-in zoom-in-95 duration-150">
                 <div className="flex items-center justify-between pb-2 mb-2 border-b border-rose-100">
                   <div className="flex items-center gap-1.5 text-rose-700">
                     <ShieldAlert className="w-4 h-4 text-rose-600" />
@@ -2038,11 +2038,11 @@ export default function Header({
       {/* Mobile High Risk Early Warning Modal (< md, triggered from menu ⋮) */}
       {showEarlyWarningMenu && (
         <div
-          className="fixed inset-0 z-50 md:hidden flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs"
+          className="fixed inset-0 z-50 md:hidden flex items-center justify-center p-4 bg-[#0b1c30]/45 backdrop-blur-md"
           onClick={() => setShowEarlyWarningMenu(false)}
         >
           <div
-            className="bg-white border border-rose-200 rounded-2xl shadow-2xl w-full max-w-md p-4 text-left space-y-3 max-h-[82vh] overflow-y-auto"
+            className="liquid-glass-strong border-rose-300/60 rounded-3xl w-full max-w-md p-4 text-left space-y-3 max-h-[82vh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-2 border-b border-rose-100">
@@ -2137,8 +2137,8 @@ export default function Header({
 
       {/* Modal Konfirmasi Pengiriman Data Preview ke Akun Cloud Aulia */}
       {cloudSyncResultModal && cloudSyncResultModal.open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-[#bcc9c6]/40 space-y-4 animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0b1c30]/45 backdrop-blur-md animate-in fade-in duration-150">
+          <div className="liquid-glass-strong rounded-3xl max-w-lg w-full p-6 space-y-4 animate-in zoom-in-95 duration-150">
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-3">
                 <div className={`p-3 rounded-2xl ${cloudSyncResultModal.success ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>

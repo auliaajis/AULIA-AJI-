@@ -45,14 +45,14 @@ export const ToastContainer: React.FC = () => {
   const getStyle = (type: ToastType) => {
     switch (type) {
       case 'success':
-        return 'bg-emerald-50 border-emerald-300 text-emerald-950 shadow-emerald-900/10';
+        return 'bg-emerald-50/85 border-emerald-200/80 text-emerald-950 shadow-emerald-900/12';
       case 'error':
-        return 'bg-rose-50 border-rose-300 text-rose-950 shadow-rose-900/10';
+        return 'bg-rose-50/85 border-rose-200/80 text-rose-950 shadow-rose-900/12';
       case 'warning':
-        return 'bg-amber-50 border-amber-300 text-amber-950 shadow-amber-900/10';
+        return 'bg-amber-50/85 border-amber-200/80 text-amber-950 shadow-amber-900/12';
       case 'info':
       default:
-        return 'bg-teal-50 border-teal-300 text-teal-950 shadow-teal-900/10';
+        return 'bg-teal-50/85 border-teal-200/80 text-teal-950 shadow-teal-900/12';
     }
   };
 
@@ -66,7 +66,7 @@ export const ToastContainer: React.FC = () => {
             animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
             exit={{ opacity: 0, scale: 0.92, y: -12, filter: 'blur(2px)' }}
             transition={{ type: 'spring', stiffness: 420, damping: 26 }}
-            className={`pointer-events-auto flex items-center justify-between gap-3 p-3.5 rounded-2xl border shadow-xl backdrop-blur-md ${getStyle(
+            className={`pointer-events-auto flex items-center justify-between gap-3 p-3.5 rounded-2xl border shadow-[inset_0_1px_0_rgba(255,255,255,0.85),0_16px_34px_-10px_rgba(11,28,48,0.18)] backdrop-blur-2xl ${getStyle(
               toast.type
             )}`}
           >

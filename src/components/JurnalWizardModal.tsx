@@ -1217,16 +1217,16 @@ export default function JurnalWizardModal({
 
   return (
     <div
-      className="fixed inset-0 z-[85] bg-[#0b1c30]/60 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4"
+      className="fixed inset-0 z-[85] bg-[#0b1c30]/50 backdrop-blur-md flex items-end sm:items-center justify-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="jurnal-wizard-title"
     >
-      <div className="w-full h-[100dvh] sm:h-auto sm:max-h-[92vh] sm:max-w-3xl bg-[#f8faf9] sm:rounded-2xl shadow-2xl border border-[#bcc9c6]/40 flex flex-col overflow-hidden">
+      <div className="w-full h-[100dvh] sm:h-auto sm:max-h-[92vh] sm:max-w-3xl liquid-canvas-bg sm:rounded-3xl shadow-2xl border border-white/70 dark:border-white/15 flex flex-col overflow-hidden">
         {/* Top Progress Header — using <div> instead of <header> to avoid index.css mobile height rule */}
         <div
           role="banner"
-          className="bg-white border-b border-[#bcc9c6]/40 px-4 sm:px-6 pt-3.5 pb-3.5 shrink-0 space-y-2.5"
+          className="liquid-glass-strong border-b border-white/60 dark:border-white/10 px-4 sm:px-6 pt-3.5 pb-3.5 shrink-0 space-y-2.5"
         >
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
@@ -1246,7 +1246,7 @@ export default function JurnalWizardModal({
               type="button"
               onClick={onClose}
               aria-label="Tutup Wizard"
-              className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-xl text-[#3d4947] hover:bg-gray-100 transition-colors cursor-pointer shrink-0"
+              className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-xl liquid-glass-btn text-[#3d4947] transition-colors cursor-pointer shrink-0"
             >
               <X className="w-5 h-5" />
             </button>
@@ -1254,9 +1254,9 @@ export default function JurnalWizardModal({
 
           {/* Linear Progress Bar + Step Labels */}
           <div className="space-y-1.5">
-            <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
+            <div className="w-full h-2 bg-white/65 dark:bg-slate-800/70 border border-white/60 dark:border-white/10 rounded-full overflow-hidden">
               <div
-                className="h-full bg-[#00685f] rounded-full transition-all duration-300"
+                className="h-full bg-gradient-to-r from-[#007b70] to-[#14b8a6] rounded-full transition-all duration-300"
                 style={{ width: `${progressPercent}%` }}
               />
             </div>
@@ -1288,7 +1288,7 @@ export default function JurnalWizardModal({
           {/* ================= LANGKAH 1: SIAPA YANG INPUT ================= */}
           {step === 1 && (
             <div className="space-y-4">
-              <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#bcc9c6]/40 shadow-2xs space-y-4">
+              <div className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-4">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-2">
                     <UserCheck className="w-4 h-4 text-[#00685f]" />
@@ -1348,8 +1348,8 @@ export default function JurnalWizardModal({
                       </button>
 
                       {teacherDropdownOpen && (
-                        <div className="mt-1.5 bg-white border border-[#bcc9c6]/70 rounded-xl shadow-lg overflow-hidden z-20 relative">
-                          <div className="p-2 border-b border-gray-100 flex items-center gap-2 bg-gray-50">
+                        <div className="mt-1.5 liquid-glass-strong rounded-2xl overflow-hidden z-20 relative">
+                          <div className="p-2 border-b border-white/60 flex items-center gap-2 bg-white/50">
                             <Search className="w-4 h-4 text-gray-400 shrink-0" />
                             <input
                               type="text"
@@ -1549,7 +1549,7 @@ export default function JurnalWizardModal({
           {step === 2 && (
             <div className="space-y-4">
               {daySchedules.length > 0 && (
-                <div className="bg-emerald-50/80 border border-emerald-200 rounded-2xl p-3.5 space-y-2">
+                <div className="liquid-hero-teal rounded-3xl p-3.5 space-y-2">
                   <p className="text-xs font-extrabold text-[#00685f] flex items-center gap-1.5">
                     <Clock className="w-4 h-4" />
                     <span>Isi Cepat dari Jadwal Terjadwal ({daySchedules.length}):</span>
@@ -1560,7 +1560,7 @@ export default function JurnalWizardModal({
                         key={sch.id || idx}
                         type="button"
                         onClick={() => handleApplyScheduleItem(sch)}
-                        className="px-3 py-2 bg-white hover:bg-emerald-100 border border-emerald-300 rounded-xl text-left shrink-0 cursor-pointer transition-colors"
+                        className="px-3 py-2 liquid-glass-btn rounded-xl text-left shrink-0 cursor-pointer transition-colors"
                       >
                         <p className="text-xs font-extrabold text-[#00685f]">
                           {sch.className} · {sch.timeRange || '07:30 - 08:50'}
@@ -1574,7 +1574,7 @@ export default function JurnalWizardModal({
                 </div>
               )}
 
-              <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#bcc9c6]/40 shadow-2xs space-y-4">
+              <div className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-4">
                 <div className="flex items-center gap-2">
                   <FileText className="w-4 h-4 text-[#00685f]" />
                   <h3 className="text-sm font-extrabold text-[#0b1c30]">Detail Kegiatan</h3>
@@ -1726,7 +1726,7 @@ export default function JurnalWizardModal({
           {step === 3 && (
             <div className="space-y-4">
               {/* Isi Jurnal */}
-              <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#bcc9c6]/40 shadow-2xs space-y-3">
+              <div className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <label className="text-xs font-bold text-[#0b1c30]">
                     Isi Jurnal / Apa yang Dilakukan <span className="text-rose-600">*</span>
@@ -1779,7 +1779,7 @@ export default function JurnalWizardModal({
               </div>
 
               {/* Foto Kegiatan (Multiple) */}
-              <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#bcc9c6]/40 shadow-2xs space-y-3">
+              <div className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Camera className="w-4 h-4 text-[#00685f]" />
@@ -1884,7 +1884,7 @@ export default function JurnalWizardModal({
               </div>
 
               {/* Apakah kegiatan ini sekaligus absensi? */}
-              <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#bcc9c6]/40 shadow-2xs space-y-4">
+              <div className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
                     <Users className="w-4 h-4 text-[#00685f]" />
@@ -1984,14 +1984,14 @@ export default function JurnalWizardModal({
                         Tidak ada siswa di kelas {effectiveAttendanceClass || 'terpilih'}.
                       </p>
                     ) : (
-                      <div className="divide-y divide-gray-100 border border-[#bcc9c6]/40 rounded-xl overflow-hidden max-h-72 overflow-y-auto">
+                      <div className="divide-y divide-white/50 border border-white/60 bg-white/45 backdrop-blur-sm rounded-2xl overflow-hidden max-h-72 overflow-y-auto">
                         {filteredAttendanceStudents.map((st, idx) => {
                           const currentStatus = getStudentEffectiveStatus(st.id);
                           const currentNote = getStudentEffectiveNote(st.id);
                           const isNoteOpen = expandedNoteStudentId === st.id || Boolean(currentNote);
 
                           return (
-                            <div key={st.id} className="p-2.5 sm:p-3 bg-white space-y-2">
+                            <div key={st.id} className="p-2.5 sm:p-3 bg-white/60 space-y-2">
                               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                                 <div className="min-w-0">
                                   <p className="text-xs sm:text-sm font-bold text-[#0b1c30] truncate">
@@ -2082,8 +2082,8 @@ export default function JurnalWizardModal({
           {step === 4 && (
             <div className="space-y-3.5">
               {/* Summary Card 1: Pelapor & Tanggal */}
-              <div className="bg-white rounded-2xl p-4 border border-[#bcc9c6]/40 shadow-2xs space-y-2">
-                <div className="flex items-center justify-between gap-2 border-b border-gray-100 pb-2">
+              <div className="liquid-glass rounded-3xl p-4 space-y-2">
+                <div className="flex items-center justify-between gap-2 border-b border-white/60 pb-2">
                   <span className="text-xs font-extrabold text-[#00685f]">1. Identitas & Tanggal</span>
                   <button
                     type="button"
@@ -2113,8 +2113,8 @@ export default function JurnalWizardModal({
               </div>
 
               {/* Summary Card 2: Detail Kegiatan */}
-              <div className="bg-white rounded-2xl p-4 border border-[#bcc9c6]/40 shadow-2xs space-y-2">
-                <div className="flex items-center justify-between gap-2 border-b border-gray-100 pb-2">
+              <div className="liquid-glass rounded-3xl p-4 space-y-2">
+                <div className="flex items-center justify-between gap-2 border-b border-white/60 pb-2">
                   <span className="text-xs font-extrabold text-[#00685f]">2. Detail Kegiatan</span>
                   <button
                     type="button"
@@ -2150,8 +2150,8 @@ export default function JurnalWizardModal({
               </div>
 
               {/* Summary Card 3: Isi Jurnal, Foto & Rekap Absensi */}
-              <div className="bg-white rounded-2xl p-4 border border-[#bcc9c6]/40 shadow-2xs space-y-2.5">
-                <div className="flex items-center justify-between gap-2 border-b border-gray-100 pb-2">
+              <div className="liquid-glass rounded-3xl p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 border-b border-white/60 pb-2">
                   <span className="text-xs font-extrabold text-[#00685f]">3. Isi Jurnal & Absensi</span>
                   <button
                     type="button"
@@ -2217,12 +2217,12 @@ export default function JurnalWizardModal({
         </div>
 
         {/* Sticky Bottom Footer Bar — Always Above BottomNavBar */}
-        <div className="bg-white border-t border-[#bcc9c6]/40 px-4 sm:px-6 py-3 flex items-center justify-between gap-3 shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="liquid-glass-dock border-t border-white/70 dark:border-white/10 px-4 sm:px-6 py-3 flex items-center justify-between gap-3 shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <button
             type="button"
             onClick={handleBack}
             disabled={isSubmitting}
-            className="min-h-[44px] px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-[#0b1c30] rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+            className="min-h-[44px] px-4 py-2.5 liquid-glass-btn text-[#0b1c30] rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
           >
             <ChevronLeft className="w-4 h-4" />
             <span>{step === 1 ? 'Batal' : 'Kembali'}</span>
@@ -2232,7 +2232,7 @@ export default function JurnalWizardModal({
             <button
               type="button"
               onClick={handleNext}
-              className="min-h-[44px] px-5 py-2.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs sm:text-sm font-extrabold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+              className="min-h-[44px] px-5 py-2.5 liquid-glass-primary text-white rounded-xl text-xs sm:text-sm font-extrabold flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <span>Lanjut</span>
               <ChevronRight className="w-4 h-4" />
@@ -2242,7 +2242,7 @@ export default function JurnalWizardModal({
               type="button"
               onClick={handleSubmitFinal}
               disabled={isSubmitting}
-              className="min-h-[44px] px-5 py-2.5 bg-[#00685f] hover:bg-[#005049] disabled:opacity-60 text-white rounded-xl text-xs sm:text-sm font-extrabold flex items-center gap-2 shadow-sm transition-colors cursor-pointer"
+              className="min-h-[44px] px-5 py-2.5 liquid-glass-primary disabled:opacity-60 text-white rounded-xl text-xs sm:text-sm font-extrabold flex items-center gap-2 transition-colors cursor-pointer"
             >
               {isSubmitting ? (
                 <>

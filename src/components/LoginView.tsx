@@ -683,13 +683,13 @@ export default function LoginView({
   }, [registeredSchools, schoolSearch]);
 
   return (
-    <div className="min-h-screen bg-[#f8faf9] flex flex-col justify-between py-8 px-4 sm:px-6 lg:px-8 font-sans">
+    <div className="min-h-screen liquid-canvas-bg flex flex-col justify-between py-8 px-4 sm:px-6 lg:px-8 font-sans">
       {/* Top Bar: Identitas Sekolah */}
-      <header className="w-full max-w-xl mx-auto flex items-center justify-between gap-3 pb-4">
+      <header className="w-full max-w-xl mx-auto flex items-center justify-between gap-3 px-4 py-3 rounded-2xl liquid-glass mb-4">
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
-            <KabupatenLogo size={38} className="shadow-2xs border border-amber-600/10 bg-white" />
-            <SchoolLogo size={38} className="shadow-2xs border border-[#00685f]/15" />
+            <KabupatenLogo size={38} className="shadow-2xs border border-amber-600/10 bg-white/85 rounded-xl" />
+            <SchoolLogo size={38} className="shadow-2xs border border-[#00685f]/15 rounded-xl" />
           </div>
           <div>
             <h1 className="text-lg font-black text-[#0b1c30] tracking-tight leading-none">
@@ -704,7 +704,7 @@ export default function LoginView({
         <button
           type="button"
           onClick={() => setShowSchoolModal(true)}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-gray-50 text-[#0b1c30] border border-[#bcc9c6]/60 rounded-xl text-xs font-bold transition-all shadow-2xs hover:shadow-xs cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 liquid-glass-btn text-[#0b1c30] rounded-xl text-xs font-bold cursor-pointer"
           title="Ganti database sekolah"
         >
           <Building2 className="w-3.5 h-3.5 text-[#00685f]" />
@@ -714,7 +714,7 @@ export default function LoginView({
 
       {/* Main Login Card */}
       <main className="w-full max-w-xl mx-auto my-auto">
-        <div className="bg-white p-5 sm:p-7 rounded-2xl border border-[#bcc9c6]/50 shadow-xs space-y-4">
+        <div className="liquid-glass-strong p-5 sm:p-7 rounded-3xl space-y-4">
           <div className="text-center space-y-1 pb-1">
             <h2 className="text-xl font-extrabold text-[#0b1c30] tracking-tight">
               Masuk Guru &amp; Petugas BK
@@ -725,14 +725,14 @@ export default function LoginView({
           </div>
 
           {error && (
-            <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-800 font-semibold flex gap-2 items-center">
+            <div className="p-3 bg-red-50/80 backdrop-blur-md border border-red-200/80 rounded-2xl text-xs text-red-800 font-semibold flex gap-2 items-center">
               <ShieldAlert className="w-4 h-4 text-red-600 shrink-0" />
               <span>{error}</span>
             </div>
           )}
 
           {successNotice && (
-            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 font-semibold flex gap-2 items-center">
+            <div className="p-3 bg-emerald-50/80 backdrop-blur-md border border-emerald-200/80 rounded-2xl text-xs text-emerald-800 font-semibold flex gap-2 items-center">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>{successNotice}</span>
             </div>
@@ -744,7 +744,7 @@ export default function LoginView({
                 Username
               </label>
               <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400">
+                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-500">
                   <User className="h-4 w-4" />
                 </div>
                 <input
@@ -762,7 +762,7 @@ export default function LoginView({
                     setError(null);
                     onClearExternalAuthMessage?.();
                   }}
-                  className="block w-full pl-10 pr-3 py-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl text-xs text-[#0b1c30] placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] transition-all"
+                  className="block w-full pl-10 pr-3 py-2.5 bg-white/65 backdrop-blur-md border border-white/80 rounded-xl text-xs text-[#0b1c30] placeholder-gray-400 focus:outline-none focus:bg-white/90 focus:ring-2 focus:ring-[#00685f]/25 focus:border-[#00685f]/60 shadow-[inset_0_1px_2px_rgba(11,28,48,0.05)] transition-all"
                   placeholder="Masukkan username"
                 />
               </div>
@@ -782,7 +782,7 @@ export default function LoginView({
                 </button>
               </div>
               <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400">
+                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-500">
                   <Lock className="h-4 w-4" />
                 </div>
                 <input
@@ -797,7 +797,7 @@ export default function LoginView({
                     setError(null);
                     onClearExternalAuthMessage?.();
                   }}
-                  className="block w-full pl-10 pr-10 py-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl text-xs text-[#0b1c30] placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] transition-all"
+                  className="block w-full pl-10 pr-10 py-2.5 bg-white/65 backdrop-blur-md border border-white/80 rounded-xl text-xs text-[#0b1c30] placeholder-gray-400 focus:outline-none focus:bg-white/90 focus:ring-2 focus:ring-[#00685f]/25 focus:border-[#00685f]/60 shadow-[inset_0_1px_2px_rgba(11,28,48,0.05)] transition-all"
                   placeholder="Masukkan kata sandi"
                 />
                 <button
@@ -815,7 +815,7 @@ export default function LoginView({
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full flex justify-center items-center gap-2 py-2.5 px-4 rounded-xl shadow-xs text-xs font-bold text-white bg-[#00685f] hover:bg-[#005049] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#00685f] transition-all cursor-pointer disabled:opacity-50"
+                className="w-full flex justify-center items-center gap-2 py-2.5 px-4 rounded-xl text-xs font-bold text-white liquid-glass-primary focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#00685f] cursor-pointer disabled:opacity-50"
               >
                 {loading ? (
                   <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -831,7 +831,7 @@ export default function LoginView({
                 type="button"
                 onClick={handleGoogleLogin}
                 disabled={loading}
-                className="w-full flex justify-center items-center gap-2 py-2.5 px-4 rounded-xl border border-[#bcc9c6]/70 bg-white hover:bg-gray-50 text-xs font-bold text-[#0b1c30] transition-all cursor-pointer disabled:opacity-50"
+                className="w-full flex justify-center items-center gap-2 py-2.5 px-4 rounded-xl liquid-glass-btn text-xs font-bold text-[#0b1c30] cursor-pointer disabled:opacity-50"
               >
                 <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
                   <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z" />
@@ -844,7 +844,7 @@ export default function LoginView({
             </div>
           </form>
 
-          <div className="pt-4 border-t border-gray-100 flex items-center justify-between text-xs text-[#3d4947]">
+          <div className="pt-4 border-t border-[#bcc9c6]/30 flex items-center justify-between text-xs text-[#3d4947]">
             <span className="text-gray-500 text-[11px]">Belum memiliki akun?</span>
             <button
               type="button"
@@ -856,24 +856,24 @@ export default function LoginView({
             </button>
           </div>
 
-          <div className="pt-3 border-t border-gray-100 flex items-center justify-center gap-1.5 text-[10px] text-gray-400">
+          <div className="pt-3 border-t border-[#bcc9c6]/25 flex items-center justify-center gap-1.5 text-[10px] text-gray-500">
             <ShieldCheck className="w-3.5 h-3.5 text-[#00685f]" />
             <span>Login aman dengan Username &amp; Persetujuan Admin</span>
           </div>
         </div>
       </main>
 
-      <footer className="w-full text-center text-[11px] text-gray-400 font-medium pt-4">
+      <footer className="w-full text-center text-[11px] text-[#3d4947]/70 font-semibold pt-4">
         SIKAP-BK • Sistem Informasi Konseling &amp; Bimbingan Konseling Sekolah
       </footer>
 
       {/* Modal Lupa Sandi */}
       {showForgotModal && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-2xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-[#bcc9c6]/40 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+        <div className="fixed inset-0 bg-[#0b1c30]/45 backdrop-blur-md flex items-center justify-center p-4 z-50 animate-in fade-in duration-150">
+          <div className="liquid-glass-strong rounded-3xl max-w-sm w-full p-6 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-200/50">
               <div className="flex items-center gap-2">
-                <div className="p-1.5 bg-teal-50 text-[#00685f] rounded-xl">
+                <div className="p-1.5 bg-teal-50/80 text-[#00685f] rounded-xl">
                   <Lock className="w-4 h-4" />
                 </div>
                 <h3 className="font-bold text-sm text-[#0b1c30]">Reset Kata Sandi</h3>
@@ -898,20 +898,20 @@ export default function LoginView({
                 value={forgotEmail}
                 onChange={(e) => setForgotEmail(e.target.value)}
                 placeholder="email@sekolah.sch.id"
-                className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
+                className="w-full text-xs p-2.5 bg-white/65 border border-white/80 rounded-xl focus:bg-white/90 focus:ring-2 focus:ring-[#00685f]/25 focus:border-[#00685f]/60"
               />
               <div className="pt-2 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setShowForgotModal(false)}
-                  className="px-4 py-2 border border-gray-200 text-gray-600 hover:bg-gray-50 text-xs font-bold rounded-xl cursor-pointer"
+                  className="px-4 py-2 liquid-glass-btn text-gray-600 text-xs font-bold rounded-xl cursor-pointer"
                 >
                   Tutup
                 </button>
                 <button
                   type="submit"
                   disabled={isSendingReset}
-                  className="px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white text-xs font-bold rounded-xl transition-all cursor-pointer disabled:opacity-50"
+                  className="px-4 py-2 liquid-glass-primary text-white text-xs font-bold rounded-xl cursor-pointer disabled:opacity-50"
                 >
                   {isSendingReset ? 'Mengirim...' : 'Kirim Reset'}
                 </button>
@@ -923,8 +923,8 @@ export default function LoginView({
 
       {/* Modal Switch Sekolah */}
       {showSchoolModal && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-2xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-[#bcc9c6]/40 space-y-4 max-h-[85vh] overflow-y-auto">
+        <div className="fixed inset-0 bg-[#0b1c30]/45 backdrop-blur-md flex items-center justify-center p-4 z-50 animate-in fade-in duration-150">
+          <div className="liquid-glass-strong rounded-3xl max-w-md w-full p-6 space-y-4 max-h-[85vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
               <div className="flex items-center gap-2">
                 <div className="p-1.5 bg-teal-50 text-[#00685f] rounded-xl">
@@ -958,24 +958,26 @@ export default function LoginView({
               </div>
 
               <div className="relative">
-                <Search className="w-3.5 h-3.5 absolute left-3 top-3 text-gray-400" />
+                <Search className="w-3.5 h-3.5 absolute left-3 top-3 text-[#00685f]" />
                 <input
                   type="text"
                   placeholder="Cari nama sekolah atau NPSN..."
                   value={schoolSearch}
                   onChange={(e) => setSchoolSearch(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2 text-xs bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
+                  className="w-full pl-9 pr-3 py-2 text-xs bg-white/65 backdrop-blur-sm border border-white/80 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] shadow-[inset_0_1px_2px_rgba(11,28,48,0.04)]"
                 />
               </div>
 
-              <div className="max-h-60 overflow-y-auto space-y-1.5 pr-1 divide-y divide-gray-100">
+              <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
                 {filteredSchools.map((s) => {
                   const isCurrent = (s.schoolId || s.npsn) === (currentSchool.schoolId || currentSchool.npsn);
                   return (
                     <div
                       key={s.schoolId || s.npsn || s.schoolName}
-                      className={`pt-2 first:pt-0 p-2.5 rounded-xl border transition-all flex items-center justify-between gap-3 ${
-                        isCurrent ? 'bg-[#e6f4f1] border-[#00685f]/30' : 'hover:bg-gray-50 border-gray-100'
+                      className={`p-2.5 rounded-2xl border transition-all flex items-center justify-between gap-3 ${
+                        isCurrent
+                          ? 'bg-teal-500/12 border-[#00685f]/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]'
+                          : 'bg-white/55 hover:bg-white/80 border-white/75'
                       }`}
                     >
                       <div className="min-w-0">
@@ -991,8 +993,8 @@ export default function LoginView({
                         disabled={isCurrent}
                         className={`px-3 py-1.5 text-xs font-bold rounded-xl transition-all ${
                           isCurrent
-                            ? 'bg-teal-100 text-[#00685f] cursor-default'
-                            : 'bg-[#00685f] hover:bg-[#005049] text-white cursor-pointer shadow-2xs'
+                            ? 'bg-teal-100/80 text-[#00685f] cursor-default'
+                            : 'liquid-glass-primary text-white cursor-pointer'
                         }`}
                       >
                         {isCurrent ? 'Aktif' : 'Pilih'}
@@ -1008,11 +1010,11 @@ export default function LoginView({
 
       {/* Modal Registrasi Akun Guru / Sekolah Baru */}
       {showRegisterModal && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-2xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-[#bcc9c6]/40 space-y-4 max-h-[88vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+        <div className="fixed inset-0 bg-[#0b1c30]/45 backdrop-blur-md flex items-center justify-center p-4 z-50 animate-in fade-in duration-150">
+          <div className="liquid-glass-strong rounded-3xl max-w-md w-full p-6 space-y-4 max-h-[88vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-white/60">
               <div className="flex items-center gap-2">
-                <div className="p-1.5 bg-teal-50 text-[#00685f] rounded-xl">
+                <div className="p-2 bg-teal-500/12 text-[#00685f] rounded-xl border border-white/70">
                   <UserPlus className="w-4 h-4" />
                 </div>
                 <div>
@@ -1029,14 +1031,14 @@ export default function LoginView({
               <button
                 type="button"
                 onClick={() => setShowRegisterModal(false)}
-                className="text-gray-400 hover:text-gray-600 p-1 rounded-lg cursor-pointer"
+                className="text-gray-400 hover:text-gray-700 p-1.5 rounded-xl hover:bg-white/60 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {/* Segmented Mode Switcher */}
-            <div className="grid grid-cols-2 gap-1.5 bg-gray-100 p-1 rounded-xl">
+            <div className="grid grid-cols-2 gap-1.5 bg-slate-900/5 backdrop-blur-sm border border-white/60 p-1 rounded-2xl">
               <button
                 type="button"
                 onClick={() => {
@@ -1045,10 +1047,10 @@ export default function LoginView({
                     setRegJabatan('Guru Pembimbing BK');
                   }
                 }}
-                className={`py-2 px-2.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                className={`py-2 px-2.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
                   regMode === 'existing'
-                    ? 'bg-[#00685f] text-white shadow-2xs'
-                    : 'text-gray-600 hover:text-[#0b1c30]'
+                    ? 'liquid-glass-primary text-white'
+                    : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/50'
                 }`}
               >
                 Sekolah Sudah Ada
@@ -1059,10 +1061,10 @@ export default function LoginView({
                   setRegMode('new_school');
                   setRegJabatan('Admin Sekolah & Koordinator BK');
                 }}
-                className={`py-2 px-2.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                className={`py-2 px-2.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
                   regMode === 'new_school'
-                    ? 'bg-[#00685f] text-white shadow-2xs'
-                    : 'text-gray-600 hover:text-[#0b1c30]'
+                    ? 'liquid-glass-primary text-white'
+                    : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/50'
                 }`}
               >
                 Daftarkan Sekolah Baru
@@ -1071,7 +1073,7 @@ export default function LoginView({
 
             <form onSubmit={handleSaveNewAccount} className="space-y-3" autoComplete="off">
               {regMode === 'existing' ? (
-                <div className="space-y-1.5 p-3 bg-teal-50/50 rounded-xl border border-teal-200/60">
+                <div className="space-y-1.5 p-3 bg-teal-500/8 backdrop-blur-sm rounded-2xl border border-teal-500/20">
                   <label className="text-[11px] font-bold text-gray-800 block">
                     Pilih Sekolah Aktif <span className="text-red-500">*</span>
                   </label>
@@ -1087,7 +1089,7 @@ export default function LoginView({
                         setRegSchoolNpsn(matched.npsn || '');
                       }
                     }}
-                    className="w-full text-xs p-2.5 bg-white border border-[#bcc9c6]/70 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] font-semibold text-[#0b1c30]"
+                    className="w-full text-xs p-2.5 bg-white/75 border border-white/80 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] font-semibold text-[#0b1c30]"
                   >
                     <option value="" disabled>-- Pilih Sekolah --</option>
                     {registeredSchools.map((s) => (
@@ -1105,7 +1107,7 @@ export default function LoginView({
                   </p>
                 </div>
               ) : (
-                <div className="space-y-2.5 p-3 bg-amber-50/60 rounded-xl border border-amber-200/80">
+                <div className="space-y-2.5 p-3 bg-amber-50/70 backdrop-blur-sm rounded-2xl border border-amber-300/60">
                   <p className="text-[11px] text-amber-900 font-semibold leading-snug">
                     Menunggu persetujuan Super Admin: sekolah dan akun Admin Sekolah baru hanya aktif setelah disetujui oleh Super Admin.
                   </p>
@@ -1119,7 +1121,7 @@ export default function LoginView({
                       value={newSchoolNameInput}
                       onChange={(e) => setNewSchoolNameInput(e.target.value)}
                       placeholder="Contoh: SMP Negeri 1 Bawang"
-                      className="w-full text-xs p-2.5 bg-white border border-[#bcc9c6]/70 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
+                      className="w-full text-xs p-2.5 bg-white/75 border border-white/80 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
                     />
                   </div>
                   <div className="grid grid-cols-2 gap-2.5">
@@ -1133,7 +1135,7 @@ export default function LoginView({
                         value={newSchoolNpsnInput}
                         onChange={(e) => setNewSchoolNpsnInput(e.target.value)}
                         placeholder="Contoh: 20320456"
-                        className="w-full text-xs p-2.5 bg-white border border-[#bcc9c6]/70 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] font-mono font-bold text-[#00685f]"
+                        className="w-full text-xs p-2.5 bg-white/75 border border-white/80 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] font-mono font-bold text-[#00685f]"
                       />
                     </div>
                     <div className="space-y-1">
@@ -1145,7 +1147,7 @@ export default function LoginView({
                         value={newPrincipalNameInput}
                         onChange={(e) => setNewPrincipalNameInput(e.target.value)}
                         placeholder="Opsional"
-                        className="w-full text-xs p-2.5 bg-white border border-[#bcc9c6]/70 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
+                        className="w-full text-xs p-2.5 bg-white/75 border border-white/80 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
                       />
                     </div>
                   </div>
@@ -1158,7 +1160,7 @@ export default function LoginView({
                       value={newSchoolAddressInput}
                       onChange={(e) => setNewSchoolAddressInput(e.target.value)}
                       placeholder="Jl. Raya Utama No. 12"
-                      className="w-full text-xs p-2.5 bg-white border border-[#bcc9c6]/70 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
+                      className="w-full text-xs p-2.5 bg-white/75 border border-white/80 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
                     />
                   </div>
                 </div>
@@ -1174,7 +1176,7 @@ export default function LoginView({
                   value={regName}
                   onChange={(e) => setRegName(e.target.value)}
                   placeholder="Contoh: Dra. Siti Rahayu, M.Pd."
-                  className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
+                  className="w-full text-xs p-2.5 bg-white/65 border border-white/80 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
                 />
               </div>
 
@@ -1188,7 +1190,7 @@ export default function LoginView({
                     value={regNip}
                     onChange={(e) => setRegNip(e.target.value)}
                     placeholder="NIP"
-                    className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
+                    className="w-full text-xs p-2.5 bg-white/65 border border-white/80 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
                   />
                 </div>
 
@@ -1201,7 +1203,7 @@ export default function LoginView({
                     value={regJabatan}
                     onChange={(e) => setRegJabatan(e.target.value)}
                     placeholder={regMode === 'new_school' ? 'Koordinator BK Sekolah' : 'Guru Pembimbing BK'}
-                    className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
+                    className="w-full text-xs p-2.5 bg-white/65 border border-white/80 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
                   />
                 </div>
               </div>
@@ -1222,7 +1224,7 @@ export default function LoginView({
                     value={regUsername}
                     onChange={(e) => setRegUsername(e.target.value.replace(/\s+/g, ''))}
                     placeholder="Contoh: budi_bk"
-                    className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] font-medium text-[#0b1c30]"
+                    className="w-full text-xs p-2.5 bg-white/65 border border-white/80 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] font-medium text-[#0b1c30]"
                   />
                 </div>
 
@@ -1237,7 +1239,7 @@ export default function LoginView({
                     value={regEmail}
                     onChange={(e) => setRegEmail(e.target.value)}
                     placeholder="Opsional"
-                    className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] font-medium text-[#0b1c30]"
+                    className="w-full text-xs p-2.5 bg-white/65 border border-white/80 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] font-medium text-[#0b1c30]"
                   />
                 </div>
               </div>
@@ -1256,7 +1258,7 @@ export default function LoginView({
                     value={regPassword}
                     onChange={(e) => setRegPassword(e.target.value)}
                     placeholder="Buat kata sandi minimal 6 karakter"
-                    className="w-full text-xs p-2.5 pr-8 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
+                    className="w-full text-xs p-2.5 pr-8 bg-white/65 border border-white/80 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
                   />
                   <button
                     type="button"
@@ -1278,24 +1280,24 @@ export default function LoginView({
                     value={regClasses}
                     onChange={(e) => setRegClasses(e.target.value)}
                     placeholder="Contoh: 7A, 7B, 7C (kosongkan jika semua kelas)"
-                    className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
+                    className="w-full text-xs p-2.5 bg-white/65 border border-white/80 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
                   />
                 </div>
               )}
 
-              <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
+              <div className="flex justify-end gap-2 pt-2 border-t border-white/60">
                 <button
                   type="button"
                   onClick={() => setShowRegisterModal(false)}
                   disabled={isSubmittingReg}
-                  className="px-4 py-2 border border-gray-300 text-gray-600 hover:bg-gray-50 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
+                  className="px-4 py-2 liquid-glass-btn text-[#3d4947] rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmittingReg}
-                  className="px-4 py-2 bg-[#00685f] hover:bg-[#005049] disabled:bg-gray-400 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer flex items-center gap-1.5"
+                  className="px-4 py-2 liquid-glass-primary disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
                 >
                   {isSubmittingReg ? (
                     <>

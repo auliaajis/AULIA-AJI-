@@ -3961,10 +3961,12 @@ function AuthenticatedBkApp() {
 
   if (!authChecked) {
     return (
-      <div className="min-h-screen bg-[#f8faf9] flex flex-col items-center justify-center p-6 text-center">
-        <div className="w-10 h-10 border-4 border-[#00685f]/20 border-t-[#00685f] rounded-full animate-spin mb-3" />
-        <p className="text-sm font-bold text-[#0b1c30]">Memeriksa sesi autentikasi...</p>
-        <p className="text-xs text-[#3d4947] mt-1">Menghubungkan dengan Firebase Authentication</p>
+      <div className="min-h-screen liquid-canvas-bg flex flex-col items-center justify-center p-6 text-center">
+        <div className="liquid-glass rounded-3xl px-8 py-7 flex flex-col items-center max-w-sm w-full">
+          <div className="w-10 h-10 border-4 border-[#00685f]/20 border-t-[#00685f] rounded-full animate-spin mb-3" />
+          <p className="text-sm font-bold text-[#0b1c30]">Memeriksa sesi autentikasi...</p>
+          <p className="text-xs text-[#3d4947] mt-1">Menghubungkan dengan Firebase Authentication</p>
+        </div>
       </div>
     );
   }
@@ -3972,10 +3974,10 @@ function AuthenticatedBkApp() {
   if (!isLoggedIn || !activeCounselor) {
     return (
       <>
-        <div className={`px-4 py-1.5 text-[11px] sm:text-xs font-bold flex flex-wrap items-center justify-between gap-2 border-b relative z-[1200] ${
+        <div className={`px-4 py-1.5 text-[11px] sm:text-xs font-bold flex flex-wrap items-center justify-between gap-2 border-b backdrop-blur-md relative z-[1200] ${
           firebaseConnectionError
-            ? 'bg-red-50 text-red-800 border-red-200'
-            : 'bg-[#e6f4f1] text-[#005049] border-[#00685f]/20'
+            ? 'bg-red-50/80 text-red-800 border-red-200/70'
+            : 'bg-[#e6f4f1]/75 text-[#005049] border-white/60'
         }`}>
           <div className="flex items-center gap-2">
             <span className={`w-2 h-2 rounded-full shrink-0 ${firebaseConnectionError ? 'bg-red-600' : 'bg-emerald-600 animate-pulse'}`} />
@@ -4133,7 +4135,7 @@ function AuthenticatedBkApp() {
     !isFormOrModalOpen;
 
   return (
-    <div className={`min-h-screen text-[#0b1c30] app-root ${currentView === 'dashboard' ? 'bg-[#F6F7F9]' : 'bg-[#f8fafa]'}`}>
+    <div className="min-h-screen text-[#0b1c30] app-root liquid-canvas-bg">
       {/* Main Full-Width Column (Sidebar removed for clean, focused layout) */}
       <div className="min-h-screen flex flex-col transition-all duration-300 app-main-column">
         {/* Top Header bar with direct student search */}
@@ -4157,12 +4159,12 @@ function AuthenticatedBkApp() {
           onSwitchActiveRole={handleSwitchActiveRole}
         />
 
-        {/* Central Workspace view with bottom padding 100px on both mobile and laptop for BottomNavBar */}
-        <main className="mt-16 p-4 sm:p-6 lg:p-8 pb-[100px] flex-1 app-workspace">
-          <div className={`max-w-7xl mx-auto mb-3 px-4 py-2 rounded-xl border text-xs font-bold flex flex-wrap items-center justify-between gap-2 shadow-2xs ${
+        {/* Central Workspace view with bottom padding 104px on both mobile and laptop for floating BottomNavBar */}
+        <main className="mt-[104px] md:mt-16 p-4 sm:p-6 lg:p-8 pb-[108px] flex-1 app-workspace">
+          <div className={`max-w-7xl mx-auto mb-3.5 px-4 py-2 rounded-2xl text-xs font-bold flex flex-wrap items-center justify-between gap-2 ${
             firebaseConnectionError
-              ? 'bg-red-50 text-red-800 border-red-200'
-              : 'bg-[#e6f4f1] text-[#005049] border-[#00685f]/20'
+              ? 'bg-red-50/85 backdrop-blur-md text-red-800 border border-red-200/80 shadow-xs'
+              : 'liquid-glass text-[#005049]'
           }`}>
             <div className="flex items-center gap-2">
               <span className={`w-2 h-2 rounded-full shrink-0 ${firebaseConnectionError ? 'bg-red-600' : 'bg-emerald-600'}`} />
@@ -4230,12 +4232,12 @@ function AuthenticatedBkApp() {
           <div className="max-w-7xl mx-auto app-content-container">
             {/* Tombol Kembali yang Jelas & Judul Halaman Besar di Atas */}
             {currentView !== 'dashboard' && currentView !== 'persetujuan-sekolah' && currentView !== 'lainnya' && currentView !== 'tambah-layanan' && currentView !== 'input-konseling' && currentView !== 'layanan-konseling' && currentView !== 'konseling' && currentView !== 'form-layanan' && (
-              <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 sm:p-5 rounded-2xl border border-[#bcc9c6]/40 shadow-2xs animate-in fade-in duration-200">
+              <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 liquid-glass p-4 sm:p-5 rounded-3xl animate-in fade-in duration-200">
                 <div className="flex items-center gap-3.5 min-w-0">
                   <button
                     type="button"
                     onClick={() => setCurrentView(isSuperAdminViewActive ? 'persetujuan-sekolah' : 'dashboard')}
-                    className="inline-flex items-center gap-2 px-3.5 py-2 bg-gray-50 hover:bg-[#e6f4f1] text-[#00685f] border border-[#bcc9c6]/50 rounded-xl text-xs sm:text-sm font-extrabold transition-all cursor-pointer active:scale-95 group shadow-2xs shrink-0"
+                    className="inline-flex items-center gap-2 px-3.5 py-2 liquid-glass-btn text-[#00685f] rounded-xl text-xs sm:text-sm font-extrabold transition-all cursor-pointer active:scale-95 group shrink-0"
                     title={isSuperAdminViewActive ? 'Kembali ke Dashboard Super Admin' : 'Kembali ke Beranda'}
                   >
                     <ArrowLeft className="w-4 h-4 transition-transform group-hover:-translate-x-1" />
@@ -4352,14 +4354,14 @@ function AuthenticatedBkApp() {
 
       {/* Pop-up Wajib Langsung Setelah Simpan Input Layanan */}
       {pendingPostSaveService && (
-        <div className="fixed inset-0 z-[75] bg-[#0b1c30]/60 backdrop-blur-[2px] flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-md rounded-2xl border border-[#bcc9c6]/50 shadow-2xl p-6 space-y-4">
+        <div className="fixed inset-0 z-[75] bg-[#0b1c30]/45 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="liquid-glass-strong w-full max-w-md rounded-3xl p-6 space-y-4">
             <div className="flex items-start gap-3">
-              <div className="w-11 h-11 rounded-2xl bg-[#e6f4f1] border border-[#00685f]/25 text-[#00685f] flex items-center justify-center shrink-0">
+              <div className="w-11 h-11 rounded-2xl bg-teal-500/15 border border-white/75 text-[#00685f] flex items-center justify-center shrink-0">
                 <CheckCircle2 className="w-6 h-6" />
               </div>
               <div>
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#00685f] bg-[#e6f4f1] px-2 py-0.5 rounded-md">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#00685f] bg-teal-500/10 px-2 py-0.5 rounded-md">
                   Konfirmasi Evaluasi Layanan
                 </span>
                 <h3 className="text-lg font-extrabold text-[#0b1c30] mt-1">
@@ -4375,7 +4377,7 @@ function AuthenticatedBkApp() {
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-gray-100">
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-white/60">
               <button
                 type="button"
                 onClick={() => {
@@ -4385,7 +4387,7 @@ function AuthenticatedBkApp() {
                   );
                   setPendingPostSaveService(null);
                 }}
-                className="px-3 py-2 rounded-xl text-xs font-bold text-[#3d4947] hover:bg-gray-100 cursor-pointer"
+                className="px-3.5 py-2 rounded-xl text-xs font-bold text-[#3d4947] liquid-glass-btn cursor-pointer"
               >
                 Nanti Saja
               </button>
@@ -4396,7 +4398,7 @@ function AuthenticatedBkApp() {
                   setPendingPostSaveService(null);
                   setGlobalEvalServiceTarget(target);
                 }}
-                className="px-4 py-2.5 rounded-xl bg-[#00685f] hover:bg-[#005049] text-white text-xs sm:text-sm font-extrabold cursor-pointer shadow-xs"
+                className="px-4 py-2.5 rounded-xl liquid-glass-primary text-white text-xs sm:text-sm font-extrabold cursor-pointer"
               >
                 Nilai Sekarang
               </button>
@@ -4430,7 +4432,7 @@ function AuthenticatedBkApp() {
       {/* Global Si Becik Chat Modal (Dibuka lewat FloatingSiBecik, Menu Lainnya > Si Becik, atau Header) */}
       {isSiBecikOpen && (
         <div
-          className="fixed inset-0 z-[1000] bg-[#0b1c30]/60 backdrop-blur-[2px] flex items-center justify-center p-2 sm:p-4 overflow-y-auto"
+          className="fixed inset-0 z-[1000] bg-[#0b1c30]/45 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-y-auto"
           onClick={() => setIsSiBecikOpen(false)}
         >
           <div
@@ -4470,14 +4472,14 @@ function AuthenticatedBkApp() {
 
       {/* Global 1-Item Safe Delete Confirmation Modal (Pengganti confirm() native) */}
       {deleteConfirmModal && (
-        <div className="fixed inset-0 z-[1050] bg-[#0b1c30]/65 backdrop-blur-[2px] flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-md rounded-2xl border border-red-200 shadow-2xl p-6 space-y-4">
+        <div className="fixed inset-0 z-[1050] bg-[#0b1c30]/45 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="liquid-glass-strong w-full max-w-md rounded-3xl border-red-300/60 p-6 space-y-4">
             <div className="flex items-start gap-3">
-              <div className="w-11 h-11 rounded-2xl bg-red-50 border border-red-200 text-red-600 flex items-center justify-center shrink-0">
+              <div className="w-11 h-11 rounded-2xl bg-red-500/12 border border-red-300/60 text-red-600 flex items-center justify-center shrink-0">
                 <Trash2 className="w-5 h-5" />
               </div>
               <div>
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-red-700 bg-red-50 px-2 py-0.5 rounded-md">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-red-700 bg-red-500/10 px-2 py-0.5 rounded-md">
                   Konfirmasi Hapus 1 Data
                 </span>
                 <h3 className="text-lg font-extrabold text-[#0b1c30] mt-1">
@@ -4489,11 +4491,11 @@ function AuthenticatedBkApp() {
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-gray-100">
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-white/60">
               <button
                 type="button"
                 onClick={() => setDeleteConfirmModal(null)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-[#3d4947] bg-gray-100 hover:bg-gray-200 cursor-pointer"
+                className="px-4 py-2 rounded-xl text-xs font-bold text-[#3d4947] liquid-glass-btn cursor-pointer"
               >
                 Batal
               </button>

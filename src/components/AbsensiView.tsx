@@ -951,7 +951,7 @@ export default function AbsensiView({
   return (
     <div className="space-y-4 pb-[110px]">
       {/* Header Ringkas + Tombol Bagikan Form Absensi + Tab (Input / Matriks / Riwayat / Rekap PDF) */}
-      <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-2xs p-4 space-y-3">
+      <div className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-black text-[#0b1c30] tracking-tight">Absensi Siswa Harian</h1>
@@ -964,20 +964,20 @@ export default function AbsensiView({
             <button
               type="button"
               onClick={() => setShowShareModal(true)}
-              className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-extrabold shadow-xs transition-all cursor-pointer active:scale-97"
+              className="inline-flex items-center gap-2 px-4 py-2.5 liquid-glass-primary text-white rounded-xl text-xs font-extrabold transition-all cursor-pointer active:scale-97"
             >
               <Share2 className="w-4 h-4 shrink-0" />
               <span>Bagikan Form Absensi</span>
             </button>
 
-            <div className="flex items-center gap-1 bg-gray-100 p-1 rounded-xl overflow-x-auto">
+            <div className="flex items-center gap-1 bg-slate-900/5 backdrop-blur-sm border border-white/60 p-1 rounded-2xl overflow-x-auto">
               <button
                 type="button"
                 onClick={() => setActiveTab('input')}
-                className={`px-3 py-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                className={`px-3 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
                   activeTab === 'input'
-                    ? 'bg-[#00685f] text-white shadow-2xs'
-                    : 'text-[#3d4947] hover:text-[#0b1c30]'
+                    ? 'liquid-glass-primary text-white'
+                    : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/50'
                 }`}
               >
                 Input
@@ -985,10 +985,10 @@ export default function AbsensiView({
               <button
                 type="button"
                 onClick={() => setActiveTab('matrix')}
-                className={`px-3 py-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                className={`px-3 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
                   activeTab === 'matrix'
-                    ? 'bg-[#00685f] text-white shadow-2xs'
-                    : 'text-[#3d4947] hover:text-[#0b1c30]'
+                    ? 'liquid-glass-primary text-white'
+                    : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/50'
                 }`}
               >
                 <span>Matriks</span>
@@ -999,10 +999,10 @@ export default function AbsensiView({
               <button
                 type="button"
                 onClick={() => setActiveTab('history')}
-                className={`px-3 py-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                className={`px-3 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
                   activeTab === 'history'
-                    ? 'bg-[#00685f] text-white shadow-2xs'
-                    : 'text-[#3d4947] hover:text-[#0b1c30]'
+                    ? 'liquid-glass-primary text-white'
+                    : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/50'
                 }`}
               >
                 Rekap &amp; Riwayat
@@ -1010,10 +1010,10 @@ export default function AbsensiView({
               <button
                 type="button"
                 onClick={() => setActiveTab('recap')}
-                className={`px-3 py-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                className={`px-3 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
                   activeTab === 'recap'
-                    ? 'bg-[#00685f] text-white shadow-2xs'
-                    : 'text-[#3d4947] hover:text-[#0b1c30]'
+                    ? 'liquid-glass-primary text-white'
+                    : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/50'
                 }`}
               >
                 Cetak PDF
@@ -1022,7 +1022,7 @@ export default function AbsensiView({
                 type="button"
                 onClick={handleManualCloudRefresh}
                 disabled={isCloudSyncing}
-                className="px-2.5 py-2 rounded-lg text-xs font-bold text-[#00685f] hover:bg-white transition-all cursor-pointer whitespace-nowrap flex items-center gap-1"
+                className="px-2.5 py-2 rounded-xl text-xs font-bold text-[#00685f] hover:bg-white/70 transition-all cursor-pointer whitespace-nowrap flex items-center gap-1"
                 title="Sinkronkan data absensi dengan Cloud"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isCloudSyncing ? 'animate-spin' : ''}`} />
@@ -1434,19 +1434,19 @@ export default function AbsensiView({
           </div>
 
           {/* 1 Set Tombol Simpan Nempel (Sticky) di Bawah Layar */}
-          <div className="sticky bottom-16 sm:bottom-3 z-20 bg-white/95 backdrop-blur-md border border-[#bcc9c6]/50 p-3 sm:p-4 rounded-2xl shadow-xl flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+          <div className="sticky bottom-20 sm:bottom-24 z-20 liquid-glass-dock p-3 sm:p-4 rounded-3xl flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => handleBulkSetStatus('H')}
-                className="flex-1 sm:flex-none px-3.5 py-2.5 text-xs font-extrabold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-xl border border-emerald-200 transition-all cursor-pointer"
+                className="flex-1 sm:flex-none px-3.5 py-2.5 text-xs font-extrabold text-emerald-800 bg-emerald-50/80 hover:bg-emerald-100/90 backdrop-blur-sm rounded-xl border border-emerald-200/80 transition-all cursor-pointer"
               >
                 Tandai Hadir Semua
               </button>
               <button
                 type="button"
                 onClick={() => handleBulkSetStatus('A')}
-                className="flex-1 sm:flex-none px-3.5 py-2.5 text-xs font-extrabold text-rose-800 bg-rose-50 hover:bg-rose-100 rounded-xl border border-rose-200 transition-all cursor-pointer"
+                className="flex-1 sm:flex-none px-3.5 py-2.5 text-xs font-extrabold text-rose-800 bg-rose-50/80 hover:bg-rose-100/90 backdrop-blur-sm rounded-xl border border-rose-200/80 transition-all cursor-pointer"
               >
                 Tandai Alpa Semua
               </button>
@@ -1456,10 +1456,10 @@ export default function AbsensiView({
               type="button"
               onClick={handleRequestSaveAttendance}
               disabled={filteredStudents.length === 0}
-              className={`flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-black transition-all shadow-sm cursor-pointer ${
+              className={`flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-black transition-all cursor-pointer ${
                 filteredStudents.length === 0
-                  ? 'bg-gray-200 text-gray-400 cursor-not-allowed shadow-none'
-                  : 'bg-[#1A5C4A] hover:bg-[#144739] text-white'
+                  ? 'bg-gray-200/80 text-gray-400 cursor-not-allowed shadow-none'
+                  : 'liquid-glass-primary text-white'
               }`}
             >
               <CheckCircle2 className="w-4 h-4 text-emerald-200" />
