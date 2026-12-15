@@ -7,7 +7,7 @@ import UserManualModal from './UserManualModal';
 import ShareAppModal from './ShareAppModal';
 import PanduanBskap2022Modal from './PanduanBskap2022Modal';
 import { getIsDarkMode, toggleDarkMode } from '../utils/theme';
-import { getCloudConnectionInfo, initRealtimeFirestoreSync, forceFullCloudSync, CloudConnectionInfo, syncPreviewDataToAuliaAccount } from '../utils/firestoreSync';
+import { getCloudConnectionInfo, reconnectRealtimeFirestoreSync, forceFullCloudSync, CloudConnectionInfo, syncPreviewDataToAuliaAccount } from '../utils/firestoreSync';
 import { getActiveSchoolId, getSchoolConfig } from '../utils/schoolConfig';
 import { isAdministrator, getRoleDisplayLabel } from '../utils/accessControl';
 import { isSuperAdmin, getSafeUserDisplayName } from '../utils/superAdminConfig';
@@ -411,7 +411,10 @@ export default function Header({
     setIsRefreshingCloud(true);
     try {
       await forceFullCloudSync();
-      await initRealtimeFirestoreSync();
+      const info = getCloudConnectionInfo();
+      if (info.status !== 'connected') {
+        await reconnectRealtimeFirestoreSync(500);
+      }
       setCloudInfo(getCloudConnectionInfo());
       showToast('Data berhasil disinkronkan dari Cloud! (Laptop ⇄ HP up-to-date)', 'success');
     } catch (err: any) {

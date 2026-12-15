@@ -198,6 +198,16 @@ export function isOfflineFirestoreError(err: any): boolean {
   );
 }
 
+export function isTargetAlreadyExistsError(err: any): boolean {
+  const code = String(err?.code || '').toLowerCase();
+  const msg = String(err?.message || err || '').toLowerCase();
+  return (
+    code === 'already-exists' ||
+    msg.includes('target id already exists') ||
+    msg.includes('[already-exists]')
+  );
+}
+
 export function handleFirestoreError(
   error: unknown,
   operationType: FirestoreOperationType,
@@ -421,10 +431,34 @@ export function sortCollectionData(key: string, items: any[], schoolId?: string)
 let isSyncingActive = false;
 export let isQuotaExceeded = false;
 const unsubscribes: (() => void)[] = [];
+const activeListenerMap = new Map<string, () => void>();
+let syncGeneration = 0;
+let activeInitPromise: Promise<void> | null = null;
+let activeReconnectPromise: Promise<void> | null = null;
+const inFlightFallbackFetches = new Map<string, Promise<any[]>>();
 const lastSavedRemoteMap: Record<string, string> = {};
 // Pure in-memory cloud snapshot store (NEVER populated from localStorage or mockData)
 const cloudCollectionCache: Record<string, any[]> = {};
 const loggedSnapshotCounts: Record<string, number> = {};
+
+function registerUniqueListener(listenerKey: string, attachFn: () => () => void): void {
+  if (activeListenerMap.has(listenerKey)) {
+    // Listener with the same Target/key is already active; reuse existing listener
+    return;
+  }
+  const rawUnsub = attachFn();
+  let disposed = false;
+  const safeUnsub = () => {
+    if (disposed) return;
+    disposed = true;
+    activeListenerMap.delete(listenerKey);
+    try {
+      rawUnsub();
+    } catch {}
+  };
+  activeListenerMap.set(listenerKey, safeUnsub);
+  unsubscribes.push(safeUnsub);
+}
 
 export function getCloudCollectionData<T = any>(localKey: string, schoolId?: string): T[] {
   const sid = sanitizeSchoolId(schoolId || getActiveSchoolId());
@@ -740,6 +774,11 @@ export function updateLocalDocWithRemote(localKey: string, remoteDoc: any, schoo
 }
 
 function notifyCloudStatusChange(status: CloudStatus, recordSync = false, errorMsg?: string) {
+  if (status === 'error' && errorMsg && isTargetAlreadyExistsError(errorMsg)) {
+    // Jangan tampilkan banner error merah untuk [already-exists] Target ID; pakai listener yang sudah ada
+    status = 'connected';
+    errorMsg = undefined;
+  }
   currentCloudStatus = status;
   lastSyncTimestamp = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   if (status === 'connected') {
@@ -935,10 +974,9 @@ if (typeof window !== 'undefined') {
     });
   }
 
-  // Listen to school switch events and restart sync immediately
+  // Listen to school switch events and restart sync cleanly (500ms settle gap)
   window.addEventListener('bk_school_changed', () => {
-    stopRealtimeFirestoreSync();
-    initRealtimeFirestoreSync();
+    void reconnectRealtimeFirestoreSync(500);
   });
 }
 
@@ -2893,6 +2931,113 @@ export async function fetchCloudRegisteredSchools(): Promise<SchoolConfig[]> {
 }
 
 /**
+ * One-time getDocs fallback for a Firestore collection when onSnapshot fails or has not delivered yet
+ */
+export async function fetchCollectionFallbackOnce(
+  colName: string,
+  schoolId?: string
+): Promise<any[]> {
+  const currentSchoolId = sanitizeSchoolId(schoolId || getActiveSchoolId());
+  const canonicalCols = getCanonicalRootCollections(colName);
+  const resolvedCol = canonicalCols[0] || colName;
+  const dedupeKey = `${currentSchoolId}_${resolvedCol}`;
+
+  const existingPromise = inFlightFallbackFetches.get(dedupeKey);
+  if (existingPromise) return existingPromise;
+
+  const task = (async () => {
+    try {
+      await ensureFirebaseAuth();
+      await enableNetwork(db).catch(() => {});
+
+      const localKeys = Object.entries(SYNC_MAP)
+        .filter(([, mappedCol]) => mappedCol === resolvedCol)
+        .map(([k]) => k);
+      const effectiveLocalKeys = localKeys.length > 0 ? localKeys : [`bk_${resolvedCol}`];
+
+      const deletedSet = new Set(getDeletedIds());
+      const docMap = new Map<string, any>();
+
+      const ingestSnap = (snap: any) => {
+        snap.forEach((d: any) => {
+          const item = { id: d.id, ...d.data() } as any;
+          if (!item || !isValidDeleteId(item.id)) return;
+          const rid = String(item.id).trim();
+          if (item.isDeleted === true || deletedSet.has(rid)) return;
+          if (!isDummyRecord(item, effectiveLocalKeys[0]) && matchesSchoolOrLegacy(item, currentSchoolId)) {
+            const isLegacy = isLegacyUnassignedRecord(item);
+            docMap.set(rid, isLegacy ? { ...item, isLegacyUnmigrated: true } : item);
+          }
+        });
+      };
+
+      const rootAliases = Array.from(new Set([resolvedCol, ...canonicalCols]));
+      const [subRes, ...rootResults] = await Promise.allSettled([
+        getDocs(getSchoolColRef(resolvedCol, currentSchoolId)),
+        ...rootAliases.map((rc) => getDocs(collection(db, rc))),
+      ]);
+
+      rootResults.forEach((res) => {
+        if (res.status === 'fulfilled' && !res.value.empty) {
+          ingestSnap(res.value);
+        }
+      });
+      if (subRes.status === 'fulfilled' && !subRes.value.empty) {
+        ingestSnap(subRes.value);
+      }
+
+      const rawDocs = Array.from(docMap.values());
+      let primarySorted: any[] = rawDocs;
+      effectiveLocalKeys.forEach((lk, idx) => {
+        const sortedDocs = sortCollectionData(lk, rawDocs, currentSchoolId);
+        if (idx === 0) primarySorted = sortedDocs;
+        const cacheKey = `${currentSchoolId}_${lk}`;
+        const remoteStr = JSON.stringify(sortedDocs);
+        if (lastSavedRemoteMap[cacheKey] !== remoteStr) {
+          lastSavedRemoteMap[cacheKey] = remoteStr;
+          setCloudCollectionData(lk, sortedDocs, currentSchoolId);
+          broadcastRealtimeChange({
+            type: 'sync',
+            key: lk,
+            data: sortedDocs,
+            schoolId: currentSchoolId,
+          });
+        }
+      });
+
+      return primarySorted;
+    } catch {
+      return [];
+    } finally {
+      inFlightFallbackFetches.delete(dedupeKey);
+    }
+  })();
+
+  inFlightFallbackFetches.set(dedupeKey, task);
+  return task;
+}
+
+/**
+ * Cleanly stop all listeners, wait 500ms so Firestore tears down Target IDs, then reconnect
+ */
+export async function reconnectRealtimeFirestoreSync(waitMs = 500): Promise<void> {
+  if (activeReconnectPromise) return activeReconnectPromise;
+  activeReconnectPromise = (async () => {
+    try {
+      stopRealtimeFirestoreSync();
+      if (waitMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
+      }
+      await initRealtimeFirestoreSync();
+      await forceFullCloudSync();
+    } finally {
+      activeReconnectPromise = null;
+    }
+  })();
+  return activeReconnectPromise;
+}
+
+/**
  * Initialize Realtime onSnapshot Listeners for all school-partitioned collections
  */
 export async function initRealtimeFirestoreSync(): Promise<void> {
@@ -2900,44 +3045,52 @@ export async function initRealtimeFirestoreSync(): Promise<void> {
     notifyCloudStatusChange('connected');
     return;
   }
-  if (isSyncingActive || isQuotaExceeded) return;
+  if (isQuotaExceeded) return;
+  if (activeInitPromise) return activeInitPromise;
+  if (isSyncingActive && activeListenerMap.size > 0) return;
+
+  const myGen = ++syncGeneration;
   isSyncingActive = true;
 
-  try {
-    await ensureFirebaseAuth();
-    await enableNetwork(db).catch(() => {});
-  } catch (err) {
-    if (checkAndHandleQuotaError(err)) return;
-  }
-
-  if (isQuotaExceeded) return;
-
-  const currentSchoolId = getActiveSchoolId();
-  notifyCloudStatusChange('syncing');
-
-  // Test connection on sync init so connection errors immediately surface the real Firebase error
-  testConnection().then((res) => {
-    if (res.ok) {
-      notifyCloudStatusChange('connected');
-    } else if (res.error) {
-      notifyCloudStatusChange('error', false, res.error);
+  activeInitPromise = (async () => {
+    try {
+      await ensureFirebaseAuth();
+      await enableNetwork(db).catch(() => {});
+    } catch (err) {
+      if (checkAndHandleQuotaError(err)) return;
     }
-  }).catch((err: any) => {
-    notifyCloudStatusChange('error', false, err?.message || String(err));
-  });
 
-  // Group SYNC_MAP by unique Firestore collection to eliminate duplicate onSnapshot listeners
-  const uniqueCollectionMap = new Map<string, string[]>();
-  Object.entries(SYNC_MAP).forEach(([localKey, colName]) => {
-    if (!uniqueCollectionMap.has(colName)) {
-      uniqueCollectionMap.set(colName, []);
-    }
-    uniqueCollectionMap.get(colName)!.push(localKey);
-  });
+    if (isQuotaExceeded || myGen !== syncGeneration) return;
 
-  // Listen to each unique collection in BOTH schools/{schoolId}/{colName} AND canonical root collections (e.g. siswa, pelanggaran, restitusi, layanan, agenda)
-  uniqueCollectionMap.forEach((localKeys, colName) => {
-    if (isQuotaExceeded) return;
+    const currentSchoolId = getActiveSchoolId();
+    notifyCloudStatusChange('syncing');
+
+    // Test connection on sync init so connection errors immediately surface the real Firebase error
+    testConnection().then((res) => {
+      if (res.ok) {
+        notifyCloudStatusChange('connected');
+      } else if (res.error && !isTargetAlreadyExistsError(res.error)) {
+        notifyCloudStatusChange('error', false, res.error);
+      }
+    }).catch((err: any) => {
+      const msg = err?.message || String(err);
+      if (!isTargetAlreadyExistsError(msg)) {
+        notifyCloudStatusChange('error', false, msg);
+      }
+    });
+
+    // Group SYNC_MAP by unique Firestore collection to eliminate duplicate onSnapshot listeners
+    const uniqueCollectionMap = new Map<string, string[]>();
+    Object.entries(SYNC_MAP).forEach(([localKey, colName]) => {
+      if (!uniqueCollectionMap.has(colName)) {
+        uniqueCollectionMap.set(colName, []);
+      }
+      uniqueCollectionMap.get(colName)!.push(localKey);
+    });
+
+    // Listen to each unique collection in BOTH schools/{schoolId}/{colName} AND canonical root collections
+    uniqueCollectionMap.forEach((localKeys, colName) => {
+      if (isQuotaExceeded || myGen !== syncGeneration) return;
 
     const subDocsMap = new Map<string, any>();
     const rootDocsMap = new Map<string, any>();
@@ -3121,190 +3274,211 @@ export async function initRealtimeFirestoreSync(): Promise<void> {
     };
 
     const colRef = getSchoolColRef(colName, currentSchoolId);
-    const unsubSub = onSnapshot(colRef, (snapshot) => {
-      if (isQuotaExceeded) return;
-      if (!snapshot.empty) {
-        localKeys.forEach((localKey) => {
-          const seedMarkerKey = `bk_seeded_${currentSchoolId}_${localKey}`;
-          if (typeof localStorage !== 'undefined') localStorage.setItem(seedMarkerKey, 'true');
-        });
-      }
-      ingestIntoMap(subDocsMap, snapshot);
-    }, (error) => {
-      if (!checkAndHandleQuotaError(error)) {
-        if (isOfflineFirestoreError(error)) {
-          notifyCloudStatusChange('offline', false, 'Koneksi ke cloud terputus sementara');
-          return;
+    const subListenerKey = `sub:${currentSchoolId}:${colName}`;
+    registerUniqueListener(subListenerKey, () =>
+      onSnapshot(colRef, (snapshot) => {
+        if (isQuotaExceeded || myGen !== syncGeneration) return;
+        if (!snapshot.empty) {
+          localKeys.forEach((localKey) => {
+            const seedMarkerKey = `bk_seeded_${currentSchoolId}_${localKey}`;
+            if (typeof localStorage !== 'undefined') localStorage.setItem(seedMarkerKey, 'true');
+          });
         }
-        const isUnauthViolationBeforeLogin =
-          (colName === 'violations' || colName === 'cases') &&
-          (!auth.currentUser || auth.currentUser.isAnonymous);
-        if (!isUnauthViolationBeforeLogin) {
-          const errMsg = handleFirestoreError(error, 'list', colRef.path);
-          notifyCloudStatusChange('error', false, errMsg);
+        ingestIntoMap(subDocsMap, snapshot);
+      }, (error) => {
+        if (!checkAndHandleQuotaError(error)) {
+          if (isTargetAlreadyExistsError(error)) {
+            console.warn(`[FirestoreSync] Listener already exists for ${subListenerKey}, reusing data & fallback getDocs.`);
+            void fetchCollectionFallbackOnce(colName, currentSchoolId);
+            return;
+          }
+          if (isOfflineFirestoreError(error)) {
+            notifyCloudStatusChange('offline', false, 'Koneksi ke cloud terputus sementara');
+            void fetchCollectionFallbackOnce(colName, currentSchoolId);
+            return;
+          }
+          const isUnauthViolationBeforeLogin =
+            (colName === 'violations' || colName === 'cases') &&
+            (!auth.currentUser || auth.currentUser.isAnonymous);
+          if (!isUnauthViolationBeforeLogin) {
+            const errMsg = handleFirestoreError(error, 'list', colRef.path);
+            notifyCloudStatusChange('error', false, errMsg);
+            void fetchCollectionFallbackOnce(colName, currentSchoolId);
+          }
         }
-      }
-    });
-    unsubscribes.push(unsubSub);
+      })
+    );
 
-    // Subscribe to canonical root collection(s) (e.g. siswa, pelanggaran, restitusi, layanan, agenda) + legacy root
+    // Subscribe to canonical root collection(s)
     const rootAliases = Array.from(new Set([colName, ...getCanonicalRootCollections(colName)]));
     rootAliases.forEach((rootColName) => {
       const aliasMap = new Map<string, any>();
       rootAliasMaps.set(rootColName, aliasMap);
       const rootColRef = collection(db, rootColName);
-      const unsubRoot = onSnapshot(rootColRef, (snapshot) => {
-        if (isQuotaExceeded) return;
-        ingestIntoMap(aliasMap, snapshot, rootColName);
-      }, (error) => {
-        if (!checkAndHandleQuotaError(error)) {
-          if (isOfflineFirestoreError(error)) {
-            notifyCloudStatusChange('offline', false, 'Koneksi ke cloud terputus sementara');
-            return;
+      const rootListenerKey = `root:${currentSchoolId}:${colName}:${rootColName}`;
+      registerUniqueListener(rootListenerKey, () =>
+        onSnapshot(rootColRef, (snapshot) => {
+          if (isQuotaExceeded || myGen !== syncGeneration) return;
+          ingestIntoMap(aliasMap, snapshot, rootColName);
+        }, (error) => {
+          if (!checkAndHandleQuotaError(error)) {
+            if (isTargetAlreadyExistsError(error)) {
+              console.warn(`[FirestoreSync] Listener already exists for ${rootListenerKey}, reusing data & fallback getDocs.`);
+              void fetchCollectionFallbackOnce(colName, currentSchoolId);
+              return;
+            }
+            if (isOfflineFirestoreError(error)) {
+              notifyCloudStatusChange('offline', false, 'Koneksi ke cloud terputus sementara');
+              void fetchCollectionFallbackOnce(colName, currentSchoolId);
+              return;
+            }
+            const isUnauthViolationBeforeLogin =
+              (colName === 'violations' || colName === 'cases' || rootColName === 'violations') &&
+              (!auth.currentUser || auth.currentUser.isAnonymous);
+            if (!isUnauthViolationBeforeLogin) {
+              const errMsg = handleFirestoreError(error, 'list', rootColRef.path);
+              notifyCloudStatusChange('error', false, errMsg);
+              void fetchCollectionFallbackOnce(colName, currentSchoolId);
+            }
           }
-          const isUnauthViolationBeforeLogin =
-            (colName === 'violations' || colName === 'cases' || rootColName === 'violations') &&
-            (!auth.currentUser || auth.currentUser.isAnonymous);
-          if (!isUnauthViolationBeforeLogin) {
-            const errMsg = handleFirestoreError(error, 'list', rootColRef.path);
-            notifyCloudStatusChange('error', false, errMsg);
-          }
-        }
-      });
-      unsubscribes.push(unsubRoot);
+        })
+      );
     });
   });
 
   // Real-time listener for school settings & profile in `pengaturan/{schoolId}`
   try {
     const pengaturanRef = doc(db, 'pengaturan', currentSchoolId);
-    const unsubPengaturan = onSnapshot(pengaturanRef, (docSnap) => {
-      if (isQuotaExceeded || !docSnap.exists()) return;
-      const data = docSnap.data() as any;
-      if (!data) return;
-      if (data._lastModifiedByTab === CLIENT_TAB_ID) return;
+    const pengaturanKey = `pengaturan:${currentSchoolId}`;
+    registerUniqueListener(pengaturanKey, () =>
+      onSnapshot(pengaturanRef, (docSnap) => {
+        if (isQuotaExceeded || myGen !== syncGeneration || !docSnap.exists()) return;
+        const data = docSnap.data() as any;
+        if (!data) return;
+        if (data._lastModifiedByTab === CLIENT_TAB_ID) return;
 
-      if (data.schoolName) {
-        const currentCfg = getSchoolConfig(currentSchoolId);
-        saveSchoolConfig({ ...currentCfg, ...data, schoolId: currentSchoolId });
-        window.dispatchEvent(new Event('bk_school_config_updated'));
-      }
-      if (Array.isArray(data.walikelasConfig) && data.walikelasConfig.length > 0) {
-        setCloudCollectionData('bk_walikelas_config', data.walikelasConfig, currentSchoolId);
-        broadcastRealtimeChange({ type: 'sync', key: 'bk_walikelas_config', data: data.walikelasConfig, schoolId: currentSchoolId });
-      }
-      if (Array.isArray(data.violationRules) && data.violationRules.length > 0) {
-        setCloudCollectionData('bk_violation_rules', data.violationRules, currentSchoolId);
-        window.dispatchEvent(new CustomEvent('bk_violation_rules_changed', { detail: { schoolId: currentSchoolId, categories: data.violationRules } }));
-      }
-      if (Array.isArray(data.parentSummonTemplates)) {
-        setCloudCollectionData('bk_parent_summon_templates', data.parentSummonTemplates, currentSchoolId);
-        broadcastRealtimeChange({ type: 'sync', key: 'bk_parent_summon_templates', data: data.parentSummonTemplates, schoolId: currentSchoolId });
-      }
-      notifyCloudStatusChange('connected');
-    }, (error) => {
-      if (!checkAndHandleQuotaError(error)) {
-        if (isOfflineFirestoreError(error)) {
-          notifyCloudStatusChange('offline', false, 'Koneksi ke cloud terputus sementara');
-          return;
+        if (data.schoolName) {
+          const currentCfg = getSchoolConfig(currentSchoolId);
+          saveSchoolConfig({ ...currentCfg, ...data, schoolId: currentSchoolId });
+          window.dispatchEvent(new Event('bk_school_config_updated'));
         }
-        const errMsg = handleFirestoreError(error, 'get', `pengaturan/${currentSchoolId}`);
-        notifyCloudStatusChange('error', false, errMsg);
-      }
-    });
-    unsubscribes.push(unsubPengaturan);
+        if (Array.isArray(data.walikelasConfig) && data.walikelasConfig.length > 0) {
+          setCloudCollectionData('bk_walikelas_config', data.walikelasConfig, currentSchoolId);
+          broadcastRealtimeChange({ type: 'sync', key: 'bk_walikelas_config', data: data.walikelasConfig, schoolId: currentSchoolId });
+        }
+        if (Array.isArray(data.violationRules) && data.violationRules.length > 0) {
+          setCloudCollectionData('bk_violation_rules', data.violationRules, currentSchoolId);
+          window.dispatchEvent(new CustomEvent('bk_violation_rules_changed', { detail: { schoolId: currentSchoolId, categories: data.violationRules } }));
+        }
+        if (Array.isArray(data.parentSummonTemplates)) {
+          setCloudCollectionData('bk_parent_summon_templates', data.parentSummonTemplates, currentSchoolId);
+          broadcastRealtimeChange({ type: 'sync', key: 'bk_parent_summon_templates', data: data.parentSummonTemplates, schoolId: currentSchoolId });
+        }
+        notifyCloudStatusChange('connected');
+      }, (error) => {
+        if (!checkAndHandleQuotaError(error)) {
+          if (isTargetAlreadyExistsError(error)) return;
+          if (isOfflineFirestoreError(error)) {
+            notifyCloudStatusChange('offline', false, 'Koneksi ke cloud terputus sementara');
+            return;
+          }
+          const errMsg = handleFirestoreError(error, 'get', `pengaturan/${currentSchoolId}`);
+          notifyCloudStatusChange('error', false, errMsg);
+        }
+      })
+    );
   } catch {}
 
   // Dedicated real-time listener for global account registrations (pengajuan akun baru)
   try {
     const accReqCol = collection(db, 'account_requests');
-    const accUnsub = onSnapshot(accReqCol, (snapshot) => {
-      if (isQuotaExceeded) return;
-      const deletedSet = new Set(getDeletedIds());
-      const allRequests: Counselor[] = [];
-      snapshot.forEach((d) => {
-        const item = { id: d.id, ...d.data() } as any;
-        if (item && item.id && !deletedSet.has(String(item.id))) {
-          allRequests.push(item);
-        }
-      });
-
-      // Dispatch event for UI components (Header, Sidebar, PengaturanView, LoginView)
-      window.dispatchEvent(new CustomEvent('bk_account_requests_updated', { detail: { requests: allRequests } }));
-
-      // Filter and route account requests strictly to their own school partitions
-      const activeSchoolId = getActiveSchoolId();
-      const currentCounselors = loadSchoolData<Counselor[]>('bk_counselors', [], activeSchoolId);
-      let changed = false;
-      const map = new Map<string, Counselor>();
-      currentCounselors.forEach(c => {
-        // Keep in active school map only if it belongs to activeSchoolId or has no explicit schoolId
-        const cSchoolId = c.schoolId ? sanitizeSchoolId(c.schoolId) : '';
-        const cNpsn = c.schoolNpsn ? sanitizeSchoolId(c.schoolNpsn) : '';
-        if (!cSchoolId || cSchoolId === activeSchoolId || cNpsn === activeSchoolId) {
-          map.set(c.id, c);
-        } else {
-          changed = true; // Remove leaked counselor from wrong school partition
-        }
-      });
-
-      allRequests.forEach(req => {
-        const reqCleanNpsn = req.schoolNpsn ? sanitizeSchoolId(req.schoolNpsn) : '';
-        const reqSchoolId = (reqCleanNpsn || (req.schoolId ? sanitizeSchoolId(req.schoolId) : ''));
-        
-        // Daftarkan sekolah dari account_requests ke daftar sekolah terdaftar SAJA tanpa mengubah sekolah aktif saat ini!
-        if (req.schoolName && (reqCleanNpsn || reqSchoolId)) {
-          const registered = getRegisteredSchools();
-          if (!registered.some(s => s.schoolId === reqSchoolId || (req.schoolNpsn && s.npsn === req.schoolNpsn))) {
-            const newSch: SchoolConfig = {
-              schoolId: reqSchoolId,
-              schoolName: req.schoolName,
-              npsn: req.schoolNpsn || '',
-              schoolAddress: 'Alamat Sekolah',
-              principalName: 'Kepala Sekolah',
-              principalNip: '-',
-              governmentName: 'PEMERINTAH KABUPATEN / KOTA',
-              departmentName: 'DINAS PENDIDIKAN'
-            };
-            registerSchoolConfigWithoutActivating(newSch);
+    registerUniqueListener('global:account_requests', () =>
+      onSnapshot(accReqCol, (snapshot) => {
+        if (isQuotaExceeded || myGen !== syncGeneration) return;
+        const deletedSet = new Set(getDeletedIds());
+        const allRequests: Counselor[] = [];
+        snapshot.forEach((d) => {
+          const item = { id: d.id, ...d.data() } as any;
+          if (item && item.id && !deletedSet.has(String(item.id))) {
+            allRequests.push(item);
           }
-        }
+        });
 
-        // Only add to active school list if it strictly belongs to this active school
-        if (reqSchoolId === activeSchoolId || (!reqSchoolId && activeSchoolId === 'sch_20320123')) {
-          const existing = map.get(req.id);
-          const { password: _removedPassword, ...safeReqRaw } = req as any;
-          const safeReq = { ...safeReqRaw, schoolId: activeSchoolId };
-          if (!existing || existing.approvalStatus !== req.approvalStatus || JSON.stringify(existing) !== JSON.stringify(safeReq)) {
-            map.set(req.id, { ...(existing || {}), ...safeReq });
-            changed = true;
+        // Dispatch event for UI components (Header, Sidebar, PengaturanView, LoginView)
+        window.dispatchEvent(new CustomEvent('bk_account_requests_updated', { detail: { requests: allRequests } }));
+
+        // Filter and route account requests strictly to their own school partitions
+        const activeSchoolId = getActiveSchoolId();
+        const currentCounselors = loadSchoolData<Counselor[]>('bk_counselors', [], activeSchoolId);
+        let changed = false;
+        const map = new Map<string, Counselor>();
+        currentCounselors.forEach(c => {
+          // Keep in active school map only if it belongs to activeSchoolId or has no explicit schoolId
+          const cSchoolId = c.schoolId ? sanitizeSchoolId(c.schoolId) : '';
+          const cNpsn = c.schoolNpsn ? sanitizeSchoolId(c.schoolNpsn) : '';
+          if (!cSchoolId || cSchoolId === activeSchoolId || cNpsn === activeSchoolId) {
+            map.set(c.id, c);
+          } else {
+            changed = true; // Remove leaked counselor from wrong school partition
           }
-        } else if (reqSchoolId) {
-          // Route to its respective school partition storage cleanly
-          const targetList = loadSchoolData<Counselor[]>('bk_counselors', [], reqSchoolId);
-          const tMap = new Map<string, Counselor>();
-          targetList.forEach(c => tMap.set(c.id, c));
-          const ex = tMap.get(req.id);
-          if (!ex || ex.approvalStatus !== req.approvalStatus || JSON.stringify(ex) !== JSON.stringify(req)) {
-            tMap.set(req.id, { ...(ex || {}), ...req, schoolId: reqSchoolId });
-            saveSchoolData('bk_counselors', Array.from(tMap.values()), reqSchoolId);
+        });
+
+        allRequests.forEach(req => {
+          const reqCleanNpsn = req.schoolNpsn ? sanitizeSchoolId(req.schoolNpsn) : '';
+          const reqSchoolId = (reqCleanNpsn || (req.schoolId ? sanitizeSchoolId(req.schoolId) : ''));
+          
+          // Daftarkan sekolah dari account_requests ke daftar sekolah terdaftar SAJA tanpa mengubah sekolah aktif saat ini!
+          if (req.schoolName && (reqCleanNpsn || reqSchoolId)) {
+            const registered = getRegisteredSchools();
+            if (!registered.some(s => s.schoolId === reqSchoolId || (req.schoolNpsn && s.npsn === req.schoolNpsn))) {
+              const newSch: SchoolConfig = {
+                schoolId: reqSchoolId,
+                schoolName: req.schoolName,
+                npsn: req.schoolNpsn || '',
+                schoolAddress: 'Alamat Sekolah',
+                principalName: 'Kepala Sekolah',
+                principalNip: '-',
+                governmentName: 'PEMERINTAH KABUPATEN / KOTA',
+                departmentName: 'DINAS PENDIDIKAN'
+              };
+              registerSchoolConfigWithoutActivating(newSch);
+            }
           }
+
+          // Only add to active school list if it strictly belongs to this active school
+          if (reqSchoolId === activeSchoolId || (!reqSchoolId && activeSchoolId === 'sch_20320123')) {
+            const existing = map.get(req.id);
+            const { password: _removedPassword, ...safeReqRaw } = req as any;
+            const safeReq = { ...safeReqRaw, schoolId: activeSchoolId };
+            if (!existing || existing.approvalStatus !== req.approvalStatus || JSON.stringify(existing) !== JSON.stringify(safeReq)) {
+              map.set(req.id, { ...(existing || {}), ...safeReq });
+              changed = true;
+            }
+          } else if (reqSchoolId) {
+            // Route to its respective school partition storage cleanly
+            const targetList = loadSchoolData<Counselor[]>('bk_counselors', [], reqSchoolId);
+            const tMap = new Map<string, Counselor>();
+            targetList.forEach(c => tMap.set(c.id, c));
+            const ex = tMap.get(req.id);
+            if (!ex || ex.approvalStatus !== req.approvalStatus || JSON.stringify(ex) !== JSON.stringify(req)) {
+              tMap.set(req.id, { ...(ex || {}), ...req, schoolId: reqSchoolId });
+              saveSchoolData('bk_counselors', Array.from(tMap.values()), reqSchoolId);
+            }
+          }
+        });
+
+        if (changed) {
+          const mergedList = Array.from(map.values());
+          saveSchoolData('bk_counselors', mergedList, activeSchoolId);
+          window.dispatchEvent(new CustomEvent('bk_realtime_sync', { detail: { key: 'bk_counselors', data: mergedList, schoolId: activeSchoolId } }));
+          window.dispatchEvent(new Event('storage'));
         }
-      });
-
-      if (changed) {
-        const mergedList = Array.from(map.values());
-        saveSchoolData('bk_counselors', mergedList, activeSchoolId);
-        window.dispatchEvent(new CustomEvent('bk_realtime_sync', { detail: { key: 'bk_counselors', data: mergedList, schoolId: activeSchoolId } }));
-        window.dispatchEvent(new Event('storage'));
-      }
-    }, (err) => {
-      if (!checkAndHandleQuotaError(err)) {
-        console.warn('Realtime onSnapshot listener error for account_requests:', err);
-      }
-    });
-
-    unsubscribes.push(accUnsub);
+      }, (err) => {
+        if (!checkAndHandleQuotaError(err) && !isTargetAlreadyExistsError(err)) {
+          console.warn('Realtime onSnapshot listener error for account_requests:', err);
+        }
+      })
+    );
   } catch (err) {
     console.warn('Failed to attach account_requests realtime listener:', err);
   }
@@ -3312,35 +3486,43 @@ export async function initRealtimeFirestoreSync(): Promise<void> {
   // Read-only realtime listener for `teachers` collection (for Pelapor dropdown in Arsip/Rujukan)
   try {
     const teachersCol = collection(db, 'teachers');
-    const teachersUnsub = onSnapshot(teachersCol, (snapshot) => {
-      if (isQuotaExceeded) return;
-      const list: TeacherDirectoryEntry[] = [];
-      snapshot.forEach((d) => {
-        const data = d.data() as any;
-        if (!data || data.isDeleted === true) return;
-        const rawName = String(data.name || data.nama || data.fullName || data.displayName || '').trim();
-        if (!rawName) return;
-        list.push({
-          id: d.id,
-          name: rawName,
-          nip: String(data.nip || '').trim() || undefined,
-          subject: String(data.subject || data.mapel || '').trim() || undefined,
-          phone: String(data.phone || data.telepon || '').trim() || undefined,
-          isActive: data.isActive !== false,
-          createdAt: data.createdAt,
-          role: String(data.role || data.jabatan || data.posisi || data.subject || data.mapel || '').trim() || undefined,
-          schoolId: data.schoolId ? sanitizeSchoolId(data.schoolId) : undefined,
+    registerUniqueListener('global:teachers', () =>
+      onSnapshot(teachersCol, (snapshot) => {
+        if (isQuotaExceeded || myGen !== syncGeneration) return;
+        const list: TeacherDirectoryEntry[] = [];
+        snapshot.forEach((d) => {
+          const data = d.data() as any;
+          if (!data || data.isDeleted === true) return;
+          const rawName = String(data.name || data.nama || data.fullName || data.displayName || '').trim();
+          if (!rawName) return;
+          list.push({
+            id: d.id,
+            name: rawName,
+            nip: String(data.nip || '').trim() || undefined,
+            subject: String(data.subject || data.mapel || '').trim() || undefined,
+            phone: String(data.phone || data.telepon || '').trim() || undefined,
+            isActive: data.isActive !== false,
+            createdAt: data.createdAt,
+            role: String(data.role || data.jabatan || data.posisi || data.subject || data.mapel || '').trim() || undefined,
+            schoolId: data.schoolId ? sanitizeSchoolId(data.schoolId) : undefined,
+          });
         });
-      });
-      cachedTeachersList = list;
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('bk_teachers_updated', { detail: list }));
-      }
-    }, () => {
-      // Silently ignore if teachers collection has restricted permissions or does not exist yet
-    });
-    unsubscribes.push(teachersUnsub);
+        cachedTeachersList = list;
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('bk_teachers_updated', { detail: list }));
+        }
+      }, () => {
+        // Silently ignore if teachers collection has restricted permissions or does not exist yet
+      })
+    );
   } catch {}
+  })();
+
+  try {
+    await activeInitPromise;
+  } finally {
+    activeInitPromise = null;
+  }
 }
 
 export interface TeacherDirectoryEntry {
@@ -3718,6 +3900,7 @@ export async function clearLocalCacheAndReloadFromCloud(): Promise<{
   Object.keys(cloudCollectionCache).forEach((k) => delete cloudCollectionCache[k]);
   Object.keys(loggedSnapshotCounts).forEach((k) => delete loggedSnapshotCounts[k]);
   stopRealtimeFirestoreSync();
+  await new Promise((resolve) => setTimeout(resolve, 400));
 
   const counts = {
     students: 0,
@@ -3861,7 +4044,19 @@ export async function clearLocalCacheAndReloadFromCloud(): Promise<{
  * Clean up subscriptions
  */
 export function stopRealtimeFirestoreSync(): void {
-  unsubscribes.forEach((unsub) => unsub());
+  syncGeneration++;
+  activeInitPromise = null;
+  activeListenerMap.forEach((unsub) => {
+    try {
+      unsub();
+    } catch {}
+  });
+  activeListenerMap.clear();
+  unsubscribes.forEach((unsub) => {
+    try {
+      unsub();
+    } catch {}
+  });
   unsubscribes.length = 0;
   isSyncingActive = false;
 }

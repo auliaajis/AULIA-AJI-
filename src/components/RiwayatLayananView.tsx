@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   HeartHandshake,
   Search,
@@ -49,6 +49,7 @@ import {
 import { exportServicesToIcs } from '../utils/calendarSync';
 import { showToast } from '../utils/toast';
 import { formatCardDate, formatCardTime } from '../utils/dateFormatter';
+import { fetchCollectionFallbackOnce } from '../utils/firestoreSync';
 import LayananDetailModal from './LayananDetailModal';
 
 export type ServiceTimeFilter = 'semua' | 'hari-ini' | 'minggu-ini' | 'bulan-ini';
@@ -138,7 +139,7 @@ function getSortScore(srv: CounselingService): string {
 }
 
 export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
-  services = [],
+  services: propServices = [],
   students = [],
   serviceEvaluations = [],
   activeCounselor,
@@ -152,6 +153,29 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
   onEvaluateService,
   embeddedMode = false,
 }) => {
+  const [fallbackServices, setFallbackServices] = useState<CounselingService[]>([]);
+
+  useEffect(() => {
+    if (embeddedMode) return;
+    if (propServices.length > 0) {
+      if (fallbackServices.length > 0) setFallbackServices([]);
+      return;
+    }
+    let cancelled = false;
+    fetchCollectionFallbackOnce('services', activeCounselor?.schoolId)
+      .then((docs) => {
+        if (!cancelled && Array.isArray(docs) && docs.length > 0) {
+          setFallbackServices(docs as CounselingService[]);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [embeddedMode, propServices.length, activeCounselor?.schoolId]);
+
+  const services = propServices.length > 0 ? propServices : fallbackServices;
+
   // Search & 3 Quick Filters
   const [searchTerm, setSearchTerm] = useState('');
   const [timeFilter, setTimeFilter] = useState<ServiceTimeFilter>('semua');

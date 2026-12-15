@@ -64,8 +64,10 @@ import {
 } from './data/canonicalAuliaData';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { 
-  initRealtimeFirestoreSync, 
   stopRealtimeFirestoreSync,
+  reconnectRealtimeFirestoreSync,
+  fetchCollectionFallbackOnce,
+  isTargetAlreadyExistsError,
   forceFullCloudSync,
   flushPendingCloudQueue,
   saveBulkToFirestore, 
@@ -412,12 +414,13 @@ function AuthenticatedBkApp() {
       setAllCounselors(mergedCounselors);
       saveSchoolData('bk_counselors', mergedCounselors, finalSchoolId);
 
-      stopRealtimeFirestoreSync();
-      await initRealtimeFirestoreSync();
-      await forceFullCloudSync();
+      await reconnectRealtimeFirestoreSync(350);
       await flushPendingCloudQueue();
     } catch (syncErr: any) {
-      setFirebaseConnectionError(syncErr?.message || String(syncErr));
+      const msg = syncErr?.message || String(syncErr);
+      if (!isTargetAlreadyExistsError(msg)) {
+        setFirebaseConnectionError(msg);
+      }
     }
   };
 
@@ -698,8 +701,16 @@ function AuthenticatedBkApp() {
   // Core database states fed ONLY by Firestore onSnapshot (never seeded from localStorage or mockData)
   const [firebaseConnectionError, setFirebaseConnectionError] = useState<string | null>(() => {
     const info = getCloudConnectionInfo();
-    return (info.status === 'error' || info.status === 'quota_exceeded') && info.lastError ? info.lastError : null;
+    if (
+      (info.status === 'error' || info.status === 'quota_exceeded') &&
+      info.lastError &&
+      !isTargetAlreadyExistsError(info.lastError)
+    ) {
+      return info.lastError;
+    }
+    return null;
   });
+  const [isReconnectingCloud, setIsReconnectingCloud] = useState(false);
 
   const [students, setStudents] = useState<Student[]>([]);
   const [violations, setViolations] = useState<ViolationRecord[]>([]);
@@ -853,20 +864,27 @@ function AuthenticatedBkApp() {
 
     // Verify Firebase connection immediately & listen for status errors
     testConnection().then((res) => {
-      if (!res.ok && res.error) {
+      if (!res.ok && res.error && !isTargetAlreadyExistsError(res.error)) {
         setFirebaseConnectionError(res.error);
       } else if (res.ok) {
         setFirebaseConnectionError(null);
       }
     }).catch((err: any) => {
-      setFirebaseConnectionError(err?.message || String(err));
+      const msg = err?.message || String(err);
+      if (!isTargetAlreadyExistsError(msg)) {
+        setFirebaseConnectionError(msg);
+      }
     });
 
     const handleCloudStatus = (e: any) => {
       const info = e?.detail;
       if (!info) return;
       if ((info.status === 'error' || info.status === 'quota_exceeded') && info.lastError) {
-        setFirebaseConnectionError(info.lastError);
+        if (isTargetAlreadyExistsError(info.lastError)) {
+          setFirebaseConnectionError(null);
+        } else {
+          setFirebaseConnectionError(info.lastError);
+        }
       } else if (info.status === 'connected') {
         setFirebaseConnectionError(null);
       }
@@ -1347,6 +1365,31 @@ function AuthenticatedBkApp() {
 
   // Background Auto-Sync Trigger when core data changes (debounced to avoid network spikes)
   const isInitialMount = useRef(true);
+
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    if (isSuperAdmin(activeCounselor) && !activeCounselor?.schoolId) return;
+    if (
+      (currentView === 'layanan-bk' ||
+        currentView === 'layanan' ||
+        currentView === 'riwayat-layanan' ||
+        currentView === 'riwayat' ||
+        currentView === 'riwayat-konseling') &&
+      services.length === 0
+    ) {
+      let cancelled = false;
+      fetchCollectionFallbackOnce('services', activeCounselor?.schoolId)
+        .then((docs) => {
+          if (!cancelled && Array.isArray(docs) && docs.length > 0) {
+            setServices(docs as CounselingService[]);
+          }
+        })
+        .catch(() => {});
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [isLoggedIn, currentView, services.length, activeCounselor]);
 
   useEffect(() => {
     if (isInitialMount.current) {
@@ -3999,8 +4042,11 @@ function AuthenticatedBkApp() {
               onClick={() => {
                 setFirebaseConnectionError(null);
                 testConnection().then((res) => {
-                  if (!res.ok && res.error) setFirebaseConnectionError(res.error);
-                }).catch((err: any) => setFirebaseConnectionError(err?.message || String(err)));
+                  if (!res.ok && res.error && !isTargetAlreadyExistsError(res.error)) setFirebaseConnectionError(res.error);
+                }).catch((err: any) => {
+                  const msg = err?.message || String(err);
+                  if (!isTargetAlreadyExistsError(msg)) setFirebaseConnectionError(msg);
+                });
               }}
               className="px-3 py-1 rounded-lg bg-white text-red-700 text-xs font-extrabold cursor-pointer"
             >
@@ -4199,13 +4245,14 @@ function AuthenticatedBkApp() {
                         await googleSignIn();
                         setFirebaseConnectionError(null);
                         if (!isSuperAdminViewActive || activeCounselor?.schoolId) {
-                          stopRealtimeFirestoreSync();
-                          await initRealtimeFirestoreSync();
-                          await forceFullCloudSync();
+                          await reconnectRealtimeFirestoreSync(500);
                         }
                         showToast('Sesi Cloud Firebase terverifikasi.', 'success');
                       } catch (err: any) {
-                        setFirebaseConnectionError(err?.message || String(err));
+                        const msg = err?.message || String(err);
+                        if (!isTargetAlreadyExistsError(msg)) {
+                          setFirebaseConnectionError(msg);
+                        }
                       }
                     }}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-300 text-[#0b1c30] text-xs font-extrabold hover:bg-amber-200 cursor-pointer shrink-0"
@@ -4215,18 +4262,28 @@ function AuthenticatedBkApp() {
                 )}
                 <button
                   type="button"
-                  onClick={() => {
+                  disabled={isReconnectingCloud}
+                  onClick={async () => {
+                    if (isReconnectingCloud) return;
+                    setIsReconnectingCloud(true);
                     setFirebaseConnectionError(null);
-                    if (!isSuperAdminViewActive || activeCounselor?.schoolId) {
-                      stopRealtimeFirestoreSync();
-                      initRealtimeFirestoreSync();
-                      forceFullCloudSync().catch((err: any) => setFirebaseConnectionError(err?.message || String(err)));
+                    try {
+                      if (!isSuperAdminViewActive || activeCounselor?.schoolId) {
+                        await reconnectRealtimeFirestoreSync(500);
+                      }
+                    } catch (err: any) {
+                      const msg = err?.message || String(err);
+                      if (!isTargetAlreadyExistsError(msg)) {
+                        setFirebaseConnectionError(msg);
+                      }
+                    } finally {
+                      setIsReconnectingCloud(false);
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white text-red-700 text-xs font-extrabold hover:bg-red-50 cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white text-red-700 text-xs font-extrabold hover:bg-red-50 cursor-pointer shrink-0 disabled:opacity-60"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Hubungkan Ulang</span>
+                  <RefreshCw className={`w-3.5 h-3.5 ${isReconnectingCloud ? 'animate-spin' : ''}`} />
+                  <span>{isReconnectingCloud ? 'Menghubungkan...' : 'Hubungkan Ulang'}</span>
                 </button>
               </div>
             </div>

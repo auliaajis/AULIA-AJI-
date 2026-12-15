@@ -2,10 +2,11 @@ import { useState, useEffect, useCallback } from 'react';
 import { 
   collection, 
   onSnapshot, 
+  getDocs,
   query, 
   orderBy
 } from 'firebase/firestore';
-import { db, SYNC_MAP, saveToFirestore, softDeleteFromFirestore, saveBulkToFirestore, isQuotaExceeded, getCurrentUserSchoolIdSync } from '../utils/firestoreSync';
+import { db, SYNC_MAP, saveToFirestore, softDeleteFromFirestore, saveBulkToFirestore, isQuotaExceeded, getCurrentUserSchoolIdSync, isTargetAlreadyExistsError } from '../utils/firestoreSync';
 import { matchesSchoolOrLegacy, isLegacyUnassignedRecord } from '../utils/schoolConfig';
 import { getDeletedIds, registerDeletedId } from '../utils/deletionTracker';
 import { isDummyRecord } from '../utils/purgeDummyData';
@@ -74,6 +75,18 @@ export function useRealtimeData<T = any>(
       return;
     }
 
+    let isDisposed = false;
+    let activeUnsub: (() => void) | null = null;
+
+    const cleanupActive = () => {
+      if (activeUnsub) {
+        try {
+          activeUnsub();
+        } catch {}
+        activeUnsub = null;
+      }
+    };
+
     try {
       const schoolIdUser = getCurrentUserSchoolIdSync();
       const colRef = collection(db, colName);
@@ -90,6 +103,7 @@ export function useRealtimeData<T = any>(
       }
 
       const processSnapshot = (snapshot: any) => {
+        if (isDisposed) return;
         const deletedSet = new Set(getDeletedIds());
         const remoteList: T[] = [];
         const remoteIdSet = new Set<string>();
@@ -154,26 +168,45 @@ export function useRealtimeData<T = any>(
         setIsRealtimeActive(true);
       };
 
-      const unsubscribe = onSnapshot(
+      activeUnsub = onSnapshot(
         q,
         processSnapshot,
         (error) => {
-          console.warn(`Realtime onSnapshot sync query error for [${colName}]:`, error);
-          if (sortField) {
-            try {
-              onSnapshot(colRef, processSnapshot);
-            } catch {}
+          if (isDisposed) return;
+          if (!isTargetAlreadyExistsError(error)) {
+            console.warn(`Realtime onSnapshot sync query error for [${colName}]:`, error);
           }
-          setIsRealtimeActive(false);
+          // One-time getDocs fallback so UI always shows cloud data even if listener failed
+          getDocs(colRef).then((snap) => {
+            if (!isDisposed) processSnapshot(snap);
+          }).catch(() => {});
+
+          if (sortField && !isTargetAlreadyExistsError(error)) {
+            cleanupActive();
+            try {
+              activeUnsub = onSnapshot(colRef, processSnapshot, () => {
+                if (!isDisposed) setIsRealtimeActive(false);
+              });
+            } catch {
+              setIsRealtimeActive(false);
+            }
+          } else if (!isTargetAlreadyExistsError(error)) {
+            setIsRealtimeActive(false);
+          }
         }
       );
 
       return () => {
-        unsubscribe();
+        isDisposed = true;
+        cleanupActive();
       };
     } catch (err) {
       console.error(`Failed to attach onSnapshot listener for [${colName}]:`, err);
       setIsRealtimeActive(false);
+      return () => {
+        isDisposed = true;
+        cleanupActive();
+      };
     }
   }, [colName, localKey, sortField, sortDirection]);
 
