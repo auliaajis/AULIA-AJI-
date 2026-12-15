@@ -1,9 +1,25 @@
 import { jsPDF } from 'jspdf';
-import { CounselingService, Counselor, ProgramEvaluation, RencanaTahunanData, Student, BKJournalEntry } from '../types';
-import { drawLetterhead, finalizeAndSavePdf, getActiveCounselorSigner } from './pdfGenerator';
-import { getSchoolConfig } from './schoolConfig';
 import {
+  CounselingService,
+  Counselor,
+  EvaluasiProgramAiDraft,
+  ProgramEvaluation,
+  RencanaTahunanData,
+  Student,
+  BKJournalEntry,
+} from '../types';
+import {
+  drawKabSemarangLogo,
+  drawLetterhead,
+  drawSchoolLogo,
+  finalizeAndSavePdf,
+  getActiveCounselorSigner,
+} from './pdfGenerator';
+import { getKopSuratSchoolName, getSchoolConfig } from './schoolConfig';
+import {
+  EVALUASI_BIDANG_4_COLORS,
   EVALUATION_6_SCORES_META,
+  PeriodEvaluasiAggregation,
   STANDARD_EVALUATION_BIDANG,
   computeBaselineKondisiAwal,
   computeEvaluationPercentage,
@@ -1526,3 +1542,737 @@ export function downloadKepsekReportPDF(params: {
     successToastMessage: 'Laporan PDF untuk Kepala Sekolah berhasil diunduh!',
   });
 }
+
+// ============================================================================
+// OFFICIAL A4 PORTRAIT REPORT: LAPORAN EVALUASI PROGRAM BIMBINGAN DAN KONSELING
+// ============================================================================
+
+function renderBidangBarChartCanvasDataUrl(agg: PeriodEvaluasiAggregation): string | null {
+  if (typeof document === 'undefined') return null;
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = 760;
+    canvas.height = 420;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const padL = 72;
+    const padR = 30;
+    const padT = 48;
+    const padB = 72;
+    const chartW = canvas.width - padL - padR;
+    const chartH = canvas.height - padT - padB;
+
+    // Title
+    ctx.fillStyle = '#0b1c30';
+    ctx.font = 'bold 20px Times New Roman, serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Rata-rata Skor per Bidang (Skala 1–100)', canvas.width / 2, 26);
+
+    // Horizontal grid & Y axis labels
+    ctx.font = '14px Arial, sans-serif';
+    ctx.textAlign = 'right';
+    [0, 25, 50, 75, 100].forEach((tick) => {
+      const yPos = padT + chartH - (tick / 100) * chartH;
+      ctx.strokeStyle = tick === 0 ? '#64748b' : '#e2e8f0';
+      ctx.lineWidth = tick === 0 ? 1.5 : 1;
+      ctx.beginPath();
+      ctx.moveTo(padL, yPos);
+      ctx.lineTo(padL + chartW, yPos);
+      ctx.stroke();
+
+      ctx.fillStyle = '#475569';
+      ctx.fillText(String(tick), padL - 10, yPos + 5);
+    });
+
+    // Bars
+    const slotW = chartW / agg.perBidang.length;
+    const barW = Math.min(82, slotW * 0.56);
+
+    agg.perBidang.forEach((b, idx) => {
+      const val = Math.max(0, Math.min(100, b.rataRataSkor));
+      const barH = (val / 100) * chartH;
+      const bx = padL + idx * slotW + (slotW - barW) / 2;
+      const by = padT + chartH - barH;
+      const color = EVALUASI_BIDANG_4_COLORS[b.bidang] || '#00685f';
+
+      ctx.fillStyle = color;
+      if (barH > 0) {
+        ctx.fillRect(bx, by, barW, barH);
+      } else {
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillRect(bx, padT + chartH - 3, barW, 3);
+      }
+
+      // Score value on top of bar
+      ctx.fillStyle = '#0b1c30';
+      ctx.font = 'bold 17px Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(b.evaluatedCount > 0 ? String(b.rataRataSkor) : '0', bx + barW / 2, by - 8);
+
+      // X axis label
+      ctx.fillStyle = '#0b1c30';
+      ctx.font = 'bold 16px Times New Roman, serif';
+      ctx.fillText(b.bidang, bx + barW / 2, padT + chartH + 24);
+
+      ctx.fillStyle = '#475569';
+      ctx.font = '13px Arial, sans-serif';
+      ctx.fillText(`(${b.evaluatedCount}/${b.totalLayanan} ev)`, bx + barW / 2, padT + chartH + 44);
+    });
+
+    return canvas.toDataURL('image/png');
+  } catch {
+    return null;
+  }
+}
+
+function renderKetercapaianPieCanvasDataUrl(agg: PeriodEvaluasiAggregation): string | null {
+  if (typeof document === 'undefined') return null;
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = 700;
+    canvas.height = 420;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#0b1c30';
+    ctx.font = 'bold 20px Times New Roman, serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Distribusi Status Ketercapaian Layanan', canvas.width / 2, 26);
+
+    const slices = [
+      { label: 'Tercapai', count: agg.tercapaiCount, color: '#059669' },
+      { label: 'Sebagian', count: agg.sebagianCount, color: '#d97706' },
+      { label: 'Belum', count: agg.belumCount, color: '#dc2626' },
+    ];
+    const totalEval = Math.max(1, agg.tercapaiCount + agg.sebagianCount + agg.belumCount);
+    const cx = 200;
+    const cy = 225;
+    const radius = 128;
+
+    let startAngle = -Math.PI / 2;
+    slices.forEach((s) => {
+      if (s.count <= 0) return;
+      const sliceAngle = (s.count / totalEval) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, radius, startAngle, startAngle + sliceAngle);
+      ctx.closePath();
+      ctx.fillStyle = s.color;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+      startAngle += sliceAngle;
+    });
+
+    // Donut hole for clear % Ketercapaian
+    ctx.beginPath();
+    ctx.arc(cx, cy, 62, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+
+    ctx.fillStyle = '#00685f';
+    ctx.font = 'bold 30px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${agg.persenKetercapaian}%`, cx, cy + 4);
+    ctx.fillStyle = '#475569';
+    ctx.font = 'bold 13px Arial, sans-serif';
+    ctx.fillText('Ketercapaian', cx, cy + 24);
+
+    // Legend on right
+    let ly = 140;
+    slices.forEach((s) => {
+      const pct = Math.round((s.count / totalEval) * 100);
+      ctx.fillStyle = s.color;
+      ctx.fillRect(380, ly - 14, 18, 18);
+
+      ctx.fillStyle = '#0b1c30';
+      ctx.font = 'bold 17px Times New Roman, serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(`${s.label}: ${s.count} layanan (${pct}%)`, 410, ly);
+      ly += 52;
+    });
+
+    ctx.fillStyle = '#334155';
+    ctx.font = 'italic 13px Times New Roman, serif';
+    ctx.fillText(
+      `Rumus: (${agg.tercapaiCount} Tercapai / ${agg.totalLayanan} Total Layanan) x 100%`,
+      380,
+      ly + 14
+    );
+
+    return canvas.toDataURL('image/png');
+  } catch {
+    return null;
+  }
+}
+
+function drawOfficialKopSuratTimes(doc: jsPDF) {
+  const config = getSchoolConfig();
+  const pageWidth = 210;
+  const marginX = 18;
+
+  // Left logo (Kabupaten)
+  const customKab =
+    config.customKabupatenLogo ||
+    (typeof localStorage !== 'undefined' ? localStorage.getItem('bk_custom_kabupaten_logo') : null);
+  if (customKab) {
+    try {
+      const fmt = customKab.toLowerCase().includes('image/png') ? 'PNG' : 'JPEG';
+      doc.addImage(customKab, fmt, marginX + 1, 13, 19, 19);
+    } catch {
+      drawKabSemarangLogo(doc, marginX + 10.5, 22.5, 9.5);
+    }
+  } else {
+    drawKabSemarangLogo(doc, marginX + 10.5, 22.5, 9.5);
+  }
+
+  // Right logo (Sekolah)
+  const customSchool =
+    config.customSchoolLogo ||
+    config.customLogo ||
+    (typeof localStorage !== 'undefined' ? localStorage.getItem('bk_custom_school_logo') : null);
+  if (customSchool) {
+    try {
+      const fmt = customSchool.toLowerCase().includes('image/png') ? 'PNG' : 'JPEG';
+      doc.addImage(customSchool, fmt, pageWidth - marginX - 20, 13, 19, 19);
+    } catch {
+      drawSchoolLogo(doc, pageWidth - marginX - 10.5, 22.5, 9.5);
+    }
+  } else {
+    drawSchoolLogo(doc, pageWidth - marginX - 10.5, 22.5, 9.5);
+  }
+
+  const centerX = pageWidth / 2;
+  doc.setTextColor(0, 0, 0);
+  doc.setFont('Times', 'bold');
+  doc.setFontSize(11);
+  doc.text((config.governmentName || 'PEMERINTAH KABUPATEN').toUpperCase(), centerX, 16.5, { align: 'center' });
+
+  doc.setFontSize(10);
+  doc.text((config.departmentName || 'DINAS PENDIDIKAN').toUpperCase(), centerX, 21.2, { align: 'center' });
+
+  doc.setFontSize(14);
+  doc.text(getKopSuratSchoolName(config).toUpperCase(), centerX, 26.8, { align: 'center' });
+
+  doc.setFont('Times', 'normal');
+  doc.setFontSize(9);
+  const npsnTxt = config.npsn ? `NPSN: ${config.npsn}` : '';
+  const addrLines = doc.splitTextToSize(
+    [config.schoolAddress, npsnTxt].filter(Boolean).join(' • '),
+    130
+  );
+  doc.text(addrLines.slice(0, 2), centerX, 31.2, { align: 'center' });
+
+  // Double official separator line
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.9);
+  doc.line(marginX, 38, pageWidth - marginX, 38);
+  doc.setLineWidth(0.3);
+  doc.line(marginX, 39.2, pageWidth - marginX, 39.2);
+}
+
+export interface OfficialEvaluasiProgramPdfParams {
+  aggregation: PeriodEvaluasiAggregation;
+  aiDraft: EvaluasiProgramAiDraft;
+  activeCounselor?: Counselor;
+}
+
+export function downloadOfficialEvaluasiProgramPDF(params: OfficialEvaluasiProgramPdfParams) {
+  const { aggregation, aiDraft, activeCounselor } = params;
+  const config = getSchoolConfig();
+  const schoolNameOfficial = getKopSuratSchoolName(config);
+  const signer = getActiveCounselorSigner(activeCounselor);
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+
+  const pageWidth = 210;
+  const pageHeight = 297;
+  const marginX = 18;
+  const contentWidth = pageWidth - marginX * 2;
+  const bottomLimit = pageHeight - 22;
+  let y = 18;
+
+  const ensureSpace = (needed: number) => {
+    if (y + needed > bottomLimit) {
+      doc.addPage();
+      y = 20;
+    }
+  };
+
+  // =========================================================================
+  // HALAMAN 1: COVER + IDENTITAS (KOP SURAT OTOMATIS)
+  // =========================================================================
+  drawOfficialKopSuratTimes(doc);
+
+  y = 54;
+  doc.setTextColor(0, 0, 0);
+  doc.setFont('Times', 'bold');
+  doc.setFontSize(15);
+  doc.text('LAPORAN EVALUASI PROGRAM', pageWidth / 2, y, { align: 'center' });
+  y += 6.5;
+  doc.text('BIMBINGAN DAN KONSELING', pageWidth / 2, y, { align: 'center' });
+
+  y += 10;
+  doc.setFont('Times', 'normal');
+  doc.setFontSize(11.5);
+  doc.text(`Periode Evaluasi : ${aggregation.periode.label}`, pageWidth / 2, y, { align: 'center' });
+  y += 5.5;
+  doc.text(`Tahun Ajaran : ${aggregation.periode.tahunAjaran}`, pageWidth / 2, y, { align: 'center' });
+  y += 5.5;
+  doc.text(`Disusun Oleh : ${signer.name}`, pageWidth / 2, y, { align: 'center' });
+
+  // Formal decorative box line
+  y += 10;
+  doc.setDrawColor(0, 104, 95);
+  doc.setLineWidth(0.6);
+  doc.line(marginX + 20, y, pageWidth - marginX - 20, y);
+
+  y += 12;
+  doc.setFont('Times', 'bold');
+  doc.setFontSize(12);
+  doc.setTextColor(0, 0, 0);
+  doc.text('IDENTITAS SATUAN PENDIDIKAN & PELAKSANA PROGRAM', marginX, y);
+  y += 4;
+
+  const identityRows: [string, string][] = [
+    ['Nama Satuan Pendidikan', schoolNameOfficial],
+    ['NPSN', config.npsn || '-'],
+    ['Alamat Sekolah', config.schoolAddress || '-'],
+    ['Periode Evaluasi', aggregation.periode.label],
+    [
+      'Rentang Tanggal Data',
+      `${formatTanggalIndonesia(aggregation.periode.startDate)} s.d. ${formatTanggalIndonesia(aggregation.periode.endDate)}`,
+    ],
+    ['Tahun Ajaran', aggregation.periode.tahunAjaran],
+    ['Nama Guru BK / Penyusun', signer.name],
+    ['NIP Guru BK', signer.nip || '-'],
+    ['Kepala Sekolah', config.principalName || 'Kepala Sekolah'],
+    ['NIP Kepala Sekolah', config.principalNip || '-'],
+    ['Tanggal Penyusunan Laporan', formatTanggalIndonesia(new Date().toISOString().slice(0, 10))],
+  ];
+
+  identityRows.forEach(([label, val], idx) => {
+    const wrapped = doc.splitTextToSize(val || '-', contentWidth - 62);
+    const rh = Math.max(8, wrapped.length * 4.8 + 3.2);
+    if (idx % 2 === 0) {
+      doc.setFillColor(248, 250, 249);
+      doc.rect(marginX, y, contentWidth, rh, 'F');
+    }
+    doc.setDrawColor(160, 174, 172);
+    doc.setLineWidth(0.25);
+    doc.rect(marginX, y, 58, rh, 'D');
+    doc.rect(marginX + 58, y, contentWidth - 58, rh, 'D');
+
+    doc.setFont('Times', 'bold');
+    doc.setFontSize(11);
+    doc.setTextColor(0, 0, 0);
+    doc.text(label, marginX + 3, y + 5.3);
+
+    doc.setFont('Times', 'normal');
+    doc.text(wrapped, marginX + 61, y + 5.3);
+    y += rh;
+  });
+
+  // Cover KPI Highlight Box
+  y += 12;
+  doc.setFillColor(241, 247, 246);
+  doc.setDrawColor(0, 104, 95);
+  doc.setLineWidth(0.4);
+  doc.rect(marginX, y, contentWidth, 30, 'FD');
+
+  doc.setFont('Times', 'bold');
+  doc.setFontSize(11);
+  doc.setTextColor(0, 104, 95);
+  doc.text('IKHTISAR CAPAIAN PERIODE', marginX + 4, y + 6.5);
+
+  doc.setFont('Times', 'normal');
+  doc.setFontSize(11);
+  doc.setTextColor(0, 0, 0);
+  doc.text(
+    `Total Layanan Periode Ini: ${aggregation.totalLayanan} layanan   |   Sudah Dievaluasi: ${aggregation.sudahDievaluasi}   |   Belum Dievaluasi: ${aggregation.belumDievaluasi}`,
+    marginX + 4,
+    y + 14.5
+  );
+  doc.setFont('Times', 'bold');
+  doc.text(
+    `Rata-rata Skor Keseluruhan: ${aggregation.rataRataSkorKeseluruhan} / 100   |   Persentase Ketercapaian: ${aggregation.persenKetercapaian}%`,
+    marginX + 4,
+    y + 22.5
+  );
+
+  // =========================================================================
+  // HALAMAN 2: A. PENDAHULUAN, B. TABEL REKAP PROTA, C. GRAFIK + % KETERCAPAIAN
+  // =========================================================================
+  doc.addPage();
+  y = 20;
+
+  doc.setFont('Times', 'bold');
+  doc.setFontSize(12);
+  doc.setTextColor(0, 0, 0);
+  doc.text('A. PENDAHULUAN', marginX, y);
+  y += 6;
+
+  const pendahuluanText =
+    `Laporan Evaluasi Program Bimbingan dan Konseling (BK) ini disusun sebagai bentuk pertanggungjawaban ` +
+    `profesional pelaksanaan layanan BK di ${schoolNameOfficial} pada periode ${aggregation.periode.label} ` +
+    `(${formatTanggalIndonesia(aggregation.periode.startDate)} s.d. ${formatTanggalIndonesia(aggregation.periode.endDate)}). ` +
+    `Seluruh data capaian dalam laporan ini merupakan hasil agregasi objektif dari instrumen Evaluasi Tiap Layanan ` +
+    `yang mencakup 4 bidang bimbingan (Pribadi, Sosial, Belajar, dan Karir), tingkat ketercapaian layanan, ` +
+    `serta catatan kendala di lapangan. Pada periode ini tercatat ${aggregation.totalLayanan} layanan BK, ` +
+    `dengan ${aggregation.sudahDievaluasi} layanan telah dievaluasi dan ${aggregation.belumDievaluasi} layanan belum dievaluasi.`;
+
+  doc.setFont('Times', 'normal');
+  doc.setFontSize(11);
+  const pendLines = doc.splitTextToSize(pendahuluanText, contentWidth);
+  doc.text(pendLines, marginX, y);
+  y += pendLines.length * 5 + 6;
+
+  // B. Tabel Rekap: Rencana Prota vs Terlaksana vs Dievaluasi
+  doc.setFont('Times', 'bold');
+  doc.setFontSize(12);
+  doc.text('B. TABEL REKAPITULASI: RENCANA PROTA vs TERLAKSANA vs DIEVALUASI', marginX, y);
+  y += 5;
+
+  const protaCols = [10, 62, 27, 25, 27, 23]; // sum = 174
+  doc.setFillColor(11, 28, 48);
+  doc.rect(marginX, y, contentWidth, 8.5, 'F');
+  doc.setFont('Times', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(255, 255, 255);
+  let px = marginX;
+  ['No', 'Komponen Program (Prota)', 'Rencana', 'Terlaksana', 'Dievaluasi', 'Realisasi'].forEach((h, i) => {
+    doc.text(h, px + 2, y + 5.7);
+    px += protaCols[i];
+  });
+  y += 8.5;
+
+  let sumProta = 0;
+  let sumTerlaksana = 0;
+  let sumDievaluasi = 0;
+
+  aggregation.protaComparison.forEach((row, idx) => {
+    sumProta += row.rencanaProta;
+    sumTerlaksana += row.terlaksana;
+    sumDievaluasi += row.dievaluasi;
+    const rh = 7.5;
+    if (idx % 2 === 1) {
+      doc.setFillColor(246, 248, 248);
+      doc.rect(marginX, y, contentWidth, rh, 'F');
+    }
+    doc.setDrawColor(160, 174, 172);
+    doc.setLineWidth(0.25);
+    const cells = [
+      String(idx + 1),
+      row.komponen,
+      `${row.rencanaProta} sesi`,
+      `${row.terlaksana} sesi`,
+      `${row.dievaluasi} sesi`,
+      `${row.persenRealisasi}%`,
+    ];
+    let cx = marginX;
+    doc.setFont('Times', 'normal');
+    doc.setFontSize(10.5);
+    doc.setTextColor(0, 0, 0);
+    cells.forEach((val, ci) => {
+      doc.rect(cx, y, protaCols[ci], rh, 'D');
+      doc.text(val, cx + 2, y + 5.2);
+      cx += protaCols[ci];
+    });
+    y += rh;
+  });
+
+  // Total row for Prota table
+  const totRealPct = sumProta > 0 ? Math.round((sumTerlaksana / sumProta) * 100) : 0;
+  doc.setFillColor(230, 244, 241);
+  doc.rect(marginX, y, contentWidth, 8, 'F');
+  doc.setFont('Times', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(0, 0, 0);
+  let tx = marginX;
+  [
+    '',
+    'TOTAL KESELURUHAN',
+    `${sumProta} sesi`,
+    `${sumTerlaksana} sesi`,
+    `${sumDievaluasi} sesi`,
+    `${totRealPct}%`,
+  ].forEach((val, ci) => {
+    doc.rect(tx, y, protaCols[ci], 8, 'D');
+    doc.text(val, tx + 2, y + 5.5);
+    tx += protaCols[ci];
+  });
+  y += 12;
+
+  // C. Grafik per Bidang + % Ketercapaian
+  doc.setFont('Times', 'bold');
+  doc.setFontSize(12);
+  doc.setTextColor(0, 0, 0);
+  doc.text('C. GRAFIK CAPAIAN PER BIDANG & PERSENTASE KETERCAPAIAN', marginX, y);
+  y += 4;
+
+  const barImg = renderBidangBarChartCanvasDataUrl(aggregation);
+  const pieImg = renderKetercapaianPieCanvasDataUrl(aggregation);
+  const halfChartW = (contentWidth - 4) / 2;
+  const chartImgH = 50;
+
+  if (barImg) {
+    doc.setDrawColor(180, 190, 188);
+    doc.rect(marginX, y, halfChartW, chartImgH, 'D');
+    doc.addImage(barImg, 'PNG', marginX + 1, y + 1, halfChartW - 2, chartImgH - 2);
+  }
+  if (pieImg) {
+    doc.setDrawColor(180, 190, 188);
+    doc.rect(marginX + halfChartW + 4, y, halfChartW, chartImgH, 'D');
+    doc.addImage(pieImg, 'PNG', marginX + halfChartW + 5, y + 1, halfChartW - 2, chartImgH - 2);
+  }
+  y += chartImgH + 6;
+
+  // Summary box below charts: Bidang Terkuat, Terlemah, Top 3 Kendala
+  const kuatTxt = aggregation.bidangTerkuat
+    ? `${aggregation.bidangTerkuat.bidang} (Rata-rata ${aggregation.bidangTerkuat.rataRataSkor}/100, Ketercapaian ${aggregation.bidangTerkuat.persenKetercapaian}%)`
+    : '-';
+  const lemahTxt = aggregation.bidangTerlemah
+    ? `${aggregation.bidangTerlemah.bidang} (Rata-rata ${aggregation.bidangTerlemah.rataRataSkor}/100, Ketercapaian ${aggregation.bidangTerlemah.persenKetercapaian}%)`
+    : '-';
+  const kendalaTxt =
+    aggregation.top3Kendala.length > 0
+      ? aggregation.top3Kendala.map((k, i) => `${i + 1}) ${k.kendala} (${k.count}x)`).join('   ')
+      : 'Tidak ada catatan kendala berulang.';
+
+  const sumLines = doc.splitTextToSize(
+    `• Persentase Ketercapaian Global: ${aggregation.persenKetercapaian}% (${aggregation.tercapaiCount} Tercapai dari ${aggregation.totalLayanan} total layanan)\n` +
+      `• Bidang Terkuat: ${kuatTxt}\n` +
+      `• Bidang Terlemah: ${lemahTxt}\n` +
+      `• 3 Kendala Teratas: ${kendalaTxt}`,
+    contentWidth - 6
+  );
+  const sumBoxH = Math.max(24, sumLines.length * 4.8 + 6);
+  ensureSpace(sumBoxH);
+  doc.setFillColor(248, 250, 249);
+  doc.setDrawColor(160, 174, 172);
+  doc.rect(marginX, y, contentWidth, sumBoxH, 'FD');
+  doc.setFont('Times', 'normal');
+  doc.setFontSize(10.5);
+  doc.setTextColor(0, 0, 0);
+  doc.text(sumLines, marginX + 3, y + 5.5);
+
+  // =========================================================================
+  // HALAMAN 3: D. ANALISIS HASIL (DARI AI)
+  // =========================================================================
+  doc.addPage();
+  y = 20;
+
+  doc.setFont('Times', 'bold');
+  doc.setFontSize(12);
+  doc.setTextColor(0, 0, 0);
+  doc.text('D. ANALISIS HASIL EVALUASI PROGRAM (HASIL KAJIAN AI)', marginX, y);
+  y += 8;
+
+  const drawNarrativeSection = (heading: string, content: string) => {
+    const cleanBody = String(content || '-').trim();
+    const lines = doc.splitTextToSize(cleanBody, contentWidth);
+    ensureSpace(14);
+    doc.setFont('Times', 'bold');
+    doc.setFontSize(11.5);
+    doc.setTextColor(0, 0, 0);
+    doc.text(heading, marginX, y);
+    y += 5.5;
+
+    doc.setFont('Times', 'normal');
+    doc.setFontSize(11);
+    lines.forEach((line: string) => {
+      ensureSpace(6);
+      doc.text(line, marginX, y);
+      y += 5.2;
+    });
+    y += 5;
+  };
+
+  drawNarrativeSection('1. Ringkasan Eksekutif', aiDraft.ringkasanEksekutif);
+  drawNarrativeSection('2. Analisis Kekuatan Program', aiDraft.analisisKekuatan);
+  drawNarrativeSection('3. Analisis Kelemahan Program', aiDraft.analisisKelemahan);
+  drawNarrativeSection('4. Analisis Kendala Utama di Lapangan', aiDraft.analisisKendalaUtama);
+
+  // =========================================================================
+  // HALAMAN 4: E. SARAN & RENCANA TINDAK LANJUT
+  // =========================================================================
+  doc.addPage();
+  y = 20;
+
+  doc.setFont('Times', 'bold');
+  doc.setFontSize(12);
+  doc.setTextColor(0, 0, 0);
+  doc.text('E. SARAN & RENCANA TINDAK LANJUT', marginX, y);
+  y += 6;
+
+  // Table: No | Masalah | Saran AI | Sasaran | Target Waktu  (sum = 174)
+  const rtlCols = [10, 36, 68, 32, 28];
+  const drawRtlHeader = () => {
+    doc.setFillColor(11, 28, 48);
+    doc.rect(marginX, y, contentWidth, 8.5, 'F');
+    doc.setFont('Times', 'bold');
+    doc.setFontSize(10.5);
+    doc.setTextColor(255, 255, 255);
+    let rx = marginX;
+    ['No', 'Masalah', 'Saran AI', 'Sasaran', 'Target Waktu'].forEach((h, i) => {
+      doc.text(h, rx + 2, y + 5.7);
+      rx += rtlCols[i];
+    });
+    y += 8.5;
+  };
+
+  drawRtlHeader();
+
+  const saranRows = Array.isArray(aiDraft.saranTindakLanjut) ? aiDraft.saranTindakLanjut : [];
+  if (saranRows.length === 0) {
+    doc.setDrawColor(160, 174, 172);
+    doc.rect(marginX, y, contentWidth, 9, 'D');
+    doc.setFont('Times', 'italic');
+    doc.setFontSize(10.5);
+    doc.setTextColor(0, 0, 0);
+    doc.text('Belum ada butir saran tindak lanjut yang disusun.', marginX + 3, y + 6);
+    y += 12;
+  } else {
+    saranRows.forEach((row, idx) => {
+      const mLines = doc.splitTextToSize(row.masalah || '-', rtlCols[1] - 4);
+      const sLines = doc.splitTextToSize(row.saranAi || '-', rtlCols[2] - 4);
+      const sasLines = doc.splitTextToSize(row.sasaran || '-', rtlCols[3] - 4);
+      const twLines = doc.splitTextToSize(row.targetWaktu || '-', rtlCols[4] - 4);
+      const maxLines = Math.max(mLines.length, sLines.length, sasLines.length, twLines.length, 1);
+      const rowH = Math.max(9, maxLines * 4.7 + 4);
+
+      if (y + rowH > bottomLimit) {
+        doc.addPage();
+        y = 20;
+        drawRtlHeader();
+      }
+
+      if (idx % 2 === 1) {
+        doc.setFillColor(246, 248, 248);
+        doc.rect(marginX, y, contentWidth, rowH, 'F');
+      }
+      doc.setDrawColor(160, 174, 172);
+      doc.setLineWidth(0.25);
+
+      const cellContents: (string | string[])[] = [
+        String(idx + 1),
+        mLines,
+        sLines,
+        sasLines,
+        twLines,
+      ];
+      let cx = marginX;
+      doc.setFont('Times', 'normal');
+      doc.setFontSize(10);
+      doc.setTextColor(0, 0, 0);
+      cellContents.forEach((val, ci) => {
+        doc.rect(cx, y, rtlCols[ci], rowH, 'D');
+        doc.text(val, cx + 2, y + 5.2);
+        cx += rtlCols[ci];
+      });
+      y += rowH;
+    });
+  }
+
+  y += 8;
+  drawNarrativeSection('Rekomendasi untuk Periode Berikutnya', aiDraft.rekomendasiPeriodeBerikutnya);
+
+  // =========================================================================
+  // HALAMAN TERAKHIR: PENUTUP + TANDA TANGAN (GURU BK & KEPALA SEKOLAH)
+  // =========================================================================
+  doc.addPage();
+  y = 22;
+
+  doc.setFont('Times', 'bold');
+  doc.setFontSize(12);
+  doc.setTextColor(0, 0, 0);
+  doc.text('F. PENUTUP', marginX, y);
+  y += 7;
+
+  const penutupText =
+    `Demikian Laporan Evaluasi Program Bimbingan dan Konseling ${schoolNameOfficial} untuk periode ` +
+    `${aggregation.periode.label} (Tahun Ajaran ${aggregation.periode.tahunAjaran}) ini disusun secara ` +
+    `objektif berdasarkan data evaluasi pelaksanaan layanan di lapangan. Besar harapan kami agar hasil ` +
+    `evaluasi dan rencana tindak lanjut yang tertuang dalam laporan ini dapat menjadi bahan pertimbangan ` +
+    `kebijakan pimpinan sekolah serta acuan peningkatan mutu layanan bimbingan dan konseling pada ` +
+    `periode berikutnya. Atas perhatian, dukungan, dan kerja sama seluruh pihak, kami ucapkan terima kasih.`;
+
+  doc.setFont('Times', 'normal');
+  doc.setFontSize(11.5);
+  const penutupLines = doc.splitTextToSize(penutupText, contentWidth);
+  doc.text(penutupLines, marginX, y);
+  y += penutupLines.length * 5.6 + 18;
+
+  // Signature Block (Left: Kepala Sekolah, Right: Guru BK)
+  const city = (config.schoolAddress || '').split(',')[0]?.replace(/^Jl\.?\s*/i, '').trim() || 'Susukan';
+  const printDateStr = formatTanggalIndonesia(new Date().toISOString().slice(0, 10));
+  const leftSigX = marginX + 4;
+  const rightSigX = marginX + 102;
+
+  doc.setFont('Times', 'normal');
+  doc.setFontSize(11);
+  doc.setTextColor(0, 0, 0);
+
+  doc.text('Mengetahui,', leftSigX, y);
+  doc.text(`${city}, ${printDateStr}`, rightSigX, y);
+
+  doc.setFont('Times', 'bold');
+  doc.text('Kepala Sekolah,', leftSigX, y + 5.5);
+  doc.text('Guru Bimbingan dan Konseling,', rightSigX, y + 5.5);
+
+  // Empty signature space (24mm)
+  const nameY = y + 32;
+  doc.setFont('Times', 'bold');
+  doc.setFontSize(11);
+  doc.text(config.principalName || 'Kepala Sekolah', leftSigX, nameY);
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.35);
+  doc.line(leftSigX, nameY + 1.2, leftSigX + 66, nameY + 1.2);
+  doc.setFont('Times', 'normal');
+  doc.setFontSize(10.5);
+  doc.text(`NIP. ${config.principalNip && config.principalNip !== '-' ? config.principalNip : '-'}`, leftSigX, nameY + 6);
+
+  doc.setFont('Times', 'bold');
+  doc.setFontSize(11);
+  doc.text(signer.name, rightSigX, nameY);
+  doc.line(rightSigX, nameY + 1.2, rightSigX + 66, nameY + 1.2);
+  doc.setFont('Times', 'normal');
+  doc.setFontSize(10.5);
+  doc.text(`NIP. ${signer.nip && signer.nip !== '-' ? signer.nip : '-'}`, rightSigX, nameY + 6);
+
+  // =========================================================================
+  // FOOTER ON EVERY PAGE: [Nama Sekolah] - Laporan Evaluasi Program BK - Hal [X]
+  // =========================================================================
+  const totalPages = doc.getNumberOfPages();
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    doc.setDrawColor(160, 174, 172);
+    doc.setLineWidth(0.25);
+    doc.line(marginX, pageHeight - 16, pageWidth - marginX, pageHeight - 16);
+
+    doc.setFont('Times', 'normal');
+    doc.setFontSize(9.5);
+    doc.setTextColor(60, 70, 68);
+    doc.text(
+      `${schoolNameOfficial} - Laporan Evaluasi Program BK - Hal ${p}`,
+      pageWidth / 2,
+      pageHeight - 10.5,
+      { align: 'center' }
+    );
+  }
+
+  const safeKey = (aggregation.periode.key || 'periode').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const filename = `Laporan_Evaluasi_Program_BK_${safeKey}.pdf`;
+  finalizeAndSavePdf(doc, filename, {
+    category: 'rekap',
+    successToastMessage: 'Laporan Evaluasi Program BK (A4 Resmi) berhasil dicetak!',
+  });
+}
+

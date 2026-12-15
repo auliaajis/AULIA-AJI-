@@ -3382,6 +3382,203 @@ Kembalikan hanya 2 kalimat lugas Bahasa Indonesia tentang pembagian fokus layana
   }
 });
 
+// 8f. Endpoint: Generate Saran AI Resmi Bahasa Dinas untuk Evaluasi Program BK (Interactions API)
+app.post('/api/gemini/evaluasi-program-saran', async (req, res) => {
+  const body = req.body || {};
+  const {
+    schoolName = 'SMP Negeri 2 Susukan',
+    counselorName = 'Guru BK',
+    periodeLabel = '-',
+    tahunAjaran = '2026/2027',
+    totalLayanan = 0,
+    sudahDievaluasi = 0,
+    belumDievaluasi = 0,
+    rataRataSkorKeseluruhan = 0,
+    persenKetercapaian = 0,
+    tercapaiCount = 0,
+    sebagianCount = 0,
+    belumCount = 0,
+    perBidang = [],
+    bidangTerkuat = null,
+    bidangTerlemah = null,
+    top3Kendala = [],
+    sasaranKelasList = [],
+  } = body;
+
+  if (Number(sudahDievaluasi) <= 0) {
+    return res.status(400).json({
+      success: false,
+      error: 'Belum ada layanan yang dievaluasi di periode ini. Isi Evaluasi Layanan dulu.',
+    });
+  }
+
+  const ai = getGeminiClient();
+  if (!ai) {
+    return res.status(503).json({
+      success: false,
+      error: 'GEMINI_API_KEY belum terkonfigurasi di server. Hubungi administrator sistem.',
+    });
+  }
+
+  try {
+    const bidangLines = (Array.isArray(perBidang) ? perBidang : [])
+      .map(
+        (b: any) =>
+          `- Bidang ${b.bidang}: Total Layanan ${b.totalLayanan}, Dievaluasi ${b.evaluatedCount}, Rata-rata Skor ${b.rataRataSkor}/100, Tercapai ${b.tercapaiCount}, Sebagian ${b.sebagianCount}, Belum ${b.belumCount}, Ketercapaian ${b.persenKetercapaian}%`
+      )
+      .join('\n');
+
+    const kendalaLines =
+      Array.isArray(top3Kendala) && top3Kendala.length > 0
+        ? top3Kendala.map((k: any, idx: number) => `${idx + 1}. ${k.kendala} (muncul ${k.count} kali)`).join('\n')
+        : 'Tidak ada catatan kendala khusus yang diinput pada evaluasi layanan periode ini.';
+
+    const sasaranTxt =
+      Array.isArray(sasaranKelasList) && sasaranKelasList.length > 0
+        ? sasaranKelasList.join(', ')
+        : 'Seluruh kelas binaan';
+
+    const systemInstruction =
+      'Anda adalah Koordinator & Pengawas Senior Bimbingan dan Konseling (BK) yang menyusun laporan resmi kedinasan untuk Kepala Sekolah. ' +
+      'WAJIB menggunakan BAHASA INDONESIA DINAS YANG FORMAL, BAKU, OBJEKTIF, DAN TERUKUR (setara naskah dinas pendidikan). ' +
+      'DILARANG menggunakan bahasa santai, gaul, atau mengarang angka yang tidak ada pada data. ' +
+      'Setiap saran tindak lanjut HARUS konkret, terukur, dan secara eksplisit menyebutkan Bidang (Pribadi/Sosial/Belajar/Karir), Kelas/Sasaran, serta jumlah layanan yang disarankan untuk periode berikutnya.';
+
+    const inputPrompt = `Susun naskah Evaluasi Program Bimbingan dan Konseling dalam Bahasa Dinas Formal berdasarkan data agregasi riil berikut:
+
+IDENTITAS LAPORAN:
+- Satuan Pendidikan: ${schoolName}
+- Periode Evaluasi: ${periodeLabel}
+- Tahun Ajaran: ${tahunAjaran}
+- Guru BK Penyusun: ${counselorName}
+- Kelas / Sasaran Terlayani: ${sasaranTxt}
+
+REKAPITULASI DATA PERIODE INI:
+- Total Layanan pada Periode: ${totalLayanan} layanan
+- Sudah Dievaluasi: ${sudahDievaluasi} layanan
+- Belum Dievaluasi: ${belumDievaluasi} layanan
+- Rata-rata Skor Keseluruhan: ${rataRataSkorKeseluruhan} / 100
+- Persentase Ketercapaian (Tercapai / Total Layanan x 100%): ${persenKetercapaian}% (${tercapaiCount} Tercapai, ${sebagianCount} Sebagian, ${belumCount} Belum)
+- Bidang Terkuat: ${bidangTerkuat ? `${bidangTerkuat.bidang} (rata-rata ${bidangTerkuat.rataRataSkor}/100, ketercapaian ${bidangTerkuat.persenKetercapaian}%)` : '-'}
+- Bidang Terlemah: ${bidangTerlemah ? `${bidangTerlemah.bidang} (rata-rata ${bidangTerlemah.rataRataSkor}/100, ketercapaian ${bidangTerlemah.persenKetercapaian}%)` : '-'}
+
+CAPAIAN PER BIDANG:
+${bidangLines}
+
+3 KENDALA PALING SERING MUNCUL:
+${kendalaLines}
+
+INSTRUKSI OUTPUT JSON:
+1. "ringkasanEksekutif": tepat 1 paragraf formal berbahasa dinas yang merangkum pelaksanaan, tingkat evaluasi, rata-rata skor, dan ketercapaian program pada periode ${periodeLabel}.
+2. "analisisKekuatan": uraian formal kekuatan program berbasis bidang dengan capaian dan skor terbaik.
+3. "analisisKelemahan": uraian formal area kelemahan, termasuk bidang terlemah${Number(belumDievaluasi) > 0 ? ` dan catatan bahwa masih terdapat ${belumDievaluasi} layanan yang belum dievaluasi` : ''}.
+4. "analisisKendalaUtama": analisis formal terhadap kendala yang paling sering muncul di lapangan dan dampaknya terhadap layanan.
+5. "saranTindakLanjut": daftar 3 hingga 5 butir rencana tindak lanjut konkret dan terukur. Setiap item wajib memiliki:
+   - "masalah": rumusan masalah/kendala spesifik
+   - "saranAi": rekomendasi tindakan konkret dalam bahasa dinas yang secara eksplisit menyebut Bidang, Kelas/Sasaran, serta jumlah layanan yang disarankan (contoh: "Melaksanakan 4 sesi bimbingan klasikal bidang Belajar bagi siswa kelas VIII...")
+   - "bidang": salah satu dari "Pribadi", "Sosial", "Belajar", "Karir"
+   - "sasaran": kelas atau kelompok sasaran spesifik (ambil dari ${sasaranTxt} bila relevan)
+   - "jumlahLayananDisarankan": bilangan bulat >= 1
+   - "targetWaktu": target waktu pelaksanaan yang jelas (misal "Bulan Pertama Periode Berikutnya" atau "Minggu ke-1 s.d. ke-4 Semester Genap")
+6. "rekomendasiPeriodeBerikutnya": paragraf penutup berisi rekomendasi strategis program untuk periode berikutnya kepada Kepala Sekolah dan tim BK.`;
+
+    const responseSchema = {
+      type: 'object',
+      properties: {
+        ringkasanEksekutif: { type: 'string' },
+        analisisKekuatan: { type: 'string' },
+        analisisKelemahan: { type: 'string' },
+        analisisKendalaUtama: { type: 'string' },
+        saranTindakLanjut: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              masalah: { type: 'string' },
+              saranAi: { type: 'string' },
+              bidang: { type: 'string', enum: ['Pribadi', 'Sosial', 'Belajar', 'Karir'] },
+              sasaran: { type: 'string' },
+              jumlahLayananDisarankan: { type: 'integer' },
+              targetWaktu: { type: 'string' },
+            },
+            required: ['masalah', 'saranAi', 'bidang', 'sasaran', 'jumlahLayananDisarankan', 'targetWaktu'],
+          },
+        },
+        rekomendasiPeriodeBerikutnya: { type: 'string' },
+      },
+      required: [
+        'ringkasanEksekutif',
+        'analisisKekuatan',
+        'analisisKelemahan',
+        'analisisKendalaUtama',
+        'saranTindakLanjut',
+        'rekomendasiPeriodeBerikutnya',
+      ],
+    };
+
+    const interaction = await Promise.race([
+      ai.interactions.create({
+        model: 'gemini-4-hydrogen',
+        input: inputPrompt,
+        system_instruction: systemInstruction,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: responseSchema,
+        },
+        store: false,
+      }),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('Permintaan AI melebihi batas waktu (timeout). Silakan coba lagi.')), 20000)
+      ),
+    ]);
+
+    const textOutput = (interaction as any)?.outputs?.find((o: any) => o?.type === 'text');
+    const rawJsonText = String(textOutput?.text || '').trim();
+    if (!rawJsonText) {
+      return res.status(502).json({
+        success: false,
+        error: 'Model AI tidak mengembalikan teks JSON. Silakan klik Regenerate.',
+      });
+    }
+
+    const parsed = JSON.parse(rawJsonText);
+    const validBidang = ['Pribadi', 'Sosial', 'Belajar', 'Karir'];
+    const normalizedRows = (Array.isArray(parsed.saranTindakLanjut) ? parsed.saranTindakLanjut : []).map(
+      (row: any, idx: number) => ({
+        id: `saran-${Date.now()}-${idx + 1}`,
+        masalah: String(row?.masalah || '').trim() || 'Optimalisasi layanan BK',
+        saranAi: String(row?.saranAi || '').trim(),
+        bidang: validBidang.includes(row?.bidang) ? row.bidang : 'Pribadi',
+        sasaran: String(row?.sasaran || sasaranTxt).trim(),
+        jumlahLayananDisarankan: Math.max(1, Math.round(Number(row?.jumlahLayananDisarankan) || 2)),
+        targetWaktu: String(row?.targetWaktu || 'Periode Berikutnya').trim(),
+      })
+    );
+
+    const nowIso = new Date().toISOString();
+    return res.json({
+      success: true,
+      draft: {
+        ringkasanEksekutif: String(parsed.ringkasanEksekutif || '').trim(),
+        analisisKekuatan: String(parsed.analisisKekuatan || '').trim(),
+        analisisKelemahan: String(parsed.analisisKelemahan || '').trim(),
+        analisisKendalaUtama: String(parsed.analisisKendalaUtama || '').trim(),
+        saranTindakLanjut: normalizedRows,
+        rekomendasiPeriodeBerikutnya: String(parsed.rekomendasiPeriodeBerikutnya || '').trim(),
+        generatedAt: nowIso,
+        updatedAt: nowIso,
+      },
+    });
+  } catch (error: any) {
+    console.error('[Gemini API] Error in /api/gemini/evaluasi-program-saran:', error?.message || error);
+    return res.status(502).json({
+      success: false,
+      error: error?.message || 'Gagal menghubungi layanan Gemini AI. Silakan coba beberapa saat lagi.',
+    });
+  }
+});
+
 // 9. Endpoint: Google Apps Script (GAS) Proxy to bypass browser CORS / fetch restrictions
 app.post('/api/gas/proxy', async (req, res) => {
   try {

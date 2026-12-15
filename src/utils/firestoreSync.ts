@@ -16,7 +16,11 @@ import {
   serverTimestamp,
   getDocsFromServer,
   getDocFromServer,
-  getCountFromServer
+  getDocFromCache,
+  getCountFromServer,
+  DocumentData,
+  DocumentReference,
+  DocumentSnapshot
 } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { signInAnonymously } from 'firebase/auth';
@@ -213,6 +217,35 @@ export function handleFirestoreError(
   };
   console.error('Firestore Error:', JSON.stringify(errInfo));
   return `${errCode}${rawMessage}`;
+}
+
+async function getDocResilient(
+  docRef: DocumentReference<DocumentData>
+): Promise<DocumentSnapshot<DocumentData> | null> {
+  try {
+    await enableNetwork(db).catch(() => {});
+    return await getDoc(docRef);
+  } catch (err: any) {
+    if (isOfflineFirestoreError(err)) {
+      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+        try {
+          await enableNetwork(db).catch(() => {});
+          await new Promise((resolve) => setTimeout(resolve, 350));
+          return await getDoc(docRef);
+        } catch (retryErr: any) {
+          if (!isOfflineFirestoreError(retryErr)) {
+            throw retryErr;
+          }
+        }
+      }
+      try {
+        return await getDocFromCache(docRef);
+      } catch {
+        return null;
+      }
+    }
+    throw err;
+  }
 }
 
 /**
@@ -889,7 +922,12 @@ if (typeof window !== 'undefined') {
         lastHiddenTime = Date.now();
       } else if (document.visibilityState === 'visible') {
         const backgroundDuration = Date.now() - lastHiddenTime;
-        if (lastHiddenTime > 0 && backgroundDuration > 3000) {
+        if (
+          lastHiddenTime > 0 &&
+          backgroundDuration > 3000 &&
+          isSyncingActive &&
+          (typeof navigator === 'undefined' || navigator.onLine !== false)
+        ) {
           notifyCloudStatusChange('syncing');
           forceFullCloudSync().catch(() => {});
         }
@@ -2867,6 +2905,7 @@ export async function initRealtimeFirestoreSync(): Promise<void> {
 
   try {
     await ensureFirebaseAuth();
+    await enableNetwork(db).catch(() => {});
   } catch (err) {
     if (checkAndHandleQuotaError(err)) return;
   }
@@ -3093,6 +3132,10 @@ export async function initRealtimeFirestoreSync(): Promise<void> {
       ingestIntoMap(subDocsMap, snapshot);
     }, (error) => {
       if (!checkAndHandleQuotaError(error)) {
+        if (isOfflineFirestoreError(error)) {
+          notifyCloudStatusChange('offline', false, 'Koneksi ke cloud terputus sementara');
+          return;
+        }
         const isUnauthViolationBeforeLogin =
           (colName === 'violations' || colName === 'cases') &&
           (!auth.currentUser || auth.currentUser.isAnonymous);
@@ -3115,6 +3158,10 @@ export async function initRealtimeFirestoreSync(): Promise<void> {
         ingestIntoMap(aliasMap, snapshot, rootColName);
       }, (error) => {
         if (!checkAndHandleQuotaError(error)) {
+          if (isOfflineFirestoreError(error)) {
+            notifyCloudStatusChange('offline', false, 'Koneksi ke cloud terputus sementara');
+            return;
+          }
           const isUnauthViolationBeforeLogin =
             (colName === 'violations' || colName === 'cases' || rootColName === 'violations') &&
             (!auth.currentUser || auth.currentUser.isAnonymous);
@@ -3157,6 +3204,10 @@ export async function initRealtimeFirestoreSync(): Promise<void> {
       notifyCloudStatusChange('connected');
     }, (error) => {
       if (!checkAndHandleQuotaError(error)) {
+        if (isOfflineFirestoreError(error)) {
+          notifyCloudStatusChange('offline', false, 'Koneksi ke cloud terputus sementara');
+          return;
+        }
         const errMsg = handleFirestoreError(error, 'get', `pengaturan/${currentSchoolId}`);
         notifyCloudStatusChange('error', false, errMsg);
       }
@@ -3405,8 +3456,19 @@ export async function forceFullCloudSync(): Promise<void> {
     notifyCloudStatusChange('connected', true);
     return;
   }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    notifyCloudStatusChange('offline', false, 'Perangkat sedang offline (menggunakan data lokal)');
+    return;
+  }
   const currentSchoolId = getActiveSchoolId();
   notifyCloudStatusChange('syncing');
+
+  try {
+    await ensureFirebaseAuth();
+    await enableNetwork(db).catch(() => {});
+  } catch {
+    // Non-blocking
+  }
 
   let firstError: string | undefined;
 
@@ -3427,7 +3489,7 @@ export async function forceFullCloudSync(): Promise<void> {
         window.dispatchEvent(new CustomEvent('bk_account_requests_updated', { detail: { requests: allReqs } }));
       }
     } catch (e) {
-      if (!checkAndHandleQuotaError(e)) {
+      if (!checkAndHandleQuotaError(e) && !isOfflineFirestoreError(e)) {
         console.warn('Force pull error for account_requests:', e);
       }
     }
@@ -3436,8 +3498,8 @@ export async function forceFullCloudSync(): Promise<void> {
   // 1b. Pull sekolah pengaturan/{schoolId}
   const pullPengaturan = async () => {
     try {
-      const snap = await getDoc(doc(db, 'pengaturan', currentSchoolId));
-      if (snap.exists()) {
+      const snap = await getDocResilient(doc(db, 'pengaturan', currentSchoolId));
+      if (snap && snap.exists()) {
         const data = snap.data() as any;
         if (data?.schoolName) {
           const currentCfg = getSchoolConfig(currentSchoolId);
@@ -3461,6 +3523,12 @@ export async function forceFullCloudSync(): Promise<void> {
       }
     } catch (e) {
       if (!checkAndHandleQuotaError(e)) {
+        if (isOfflineFirestoreError(e)) {
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            notifyCloudStatusChange('offline', false, 'Perangkat sedang offline');
+          }
+          return;
+        }
         firstError = firstError || handleFirestoreError(e, 'get', `pengaturan/${currentSchoolId}`);
       }
     }
@@ -3541,14 +3609,14 @@ export async function forceFullCloudSync(): Promise<void> {
       rootResults.forEach((res, idx) => {
         if (res.status === 'fulfilled') {
           if (!res.value.empty) ingestSnapshot(res.value);
-        } else if (!checkAndHandleQuotaError(res.reason)) {
+        } else if (!checkAndHandleQuotaError(res.reason) && !isOfflineFirestoreError(res.reason)) {
           firstError = firstError || handleFirestoreError(res.reason, 'list', rootAliases[idx]);
         }
       });
 
       if (subRes.status === 'fulfilled') {
         if (!subRes.value.empty) ingestSnapshot(subRes.value);
-      } else if (!checkAndHandleQuotaError(subRes.reason)) {
+      } else if (!checkAndHandleQuotaError(subRes.reason) && !isOfflineFirestoreError(subRes.reason)) {
         firstError = firstError || handleFirestoreError(subRes.reason, 'list', `schools/${currentSchoolId}/${colName}`);
       }
 
@@ -3577,7 +3645,7 @@ export async function forceFullCloudSync(): Promise<void> {
         });
       }
     } catch (e: any) {
-      if (!checkAndHandleQuotaError(e)) {
+      if (!checkAndHandleQuotaError(e) && !isOfflineFirestoreError(e)) {
         firstError = firstError || handleFirestoreError(e, 'list', colName);
       }
     }
@@ -3986,8 +4054,8 @@ export async function getUserDocFromFirestore(uid: string): Promise<UserAccountD
     }
   } catch (err: any) {
     if (err?.code === 'permission-denied') throw err;
-    const snap = await getDoc(userRef);
-    if (snap.exists()) {
+    const snap = await getDocResilient(userRef);
+    if (snap && snap.exists()) {
       docData = { id: snap.id, uid: snap.id, ...snap.data() } as UserAccountDoc;
     }
   }

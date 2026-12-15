@@ -20,6 +20,8 @@ import {
   Check,
   Search,
   X,
+  ClipboardCheck,
+  BellRing,
 } from 'lucide-react';
 import { Counselor, CounselingService, Student, ViolationRecord } from '../types';
 import PanduanGabunganModal from './PanduanGabunganModal';
@@ -194,6 +196,22 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
       icon: <Calendar className="w-5 h-5 text-teal-600" />,
       tag: 'Perencanaan',
       action: () => onNavigate('laporan-rekap'),
+    },
+    {
+      id: 'evaluasi-bk',
+      title: 'Evaluasi BK',
+      desc: 'Evaluasi layanan & program per periode, grafik 4 bidang, saran AI, & cetak PDF resmi A4',
+      icon: <ClipboardCheck className="w-5 h-5 text-[#00685f]" />,
+      tag: 'Evaluasi',
+      action: () => onNavigate('evaluasi-bk'),
+    },
+    {
+      id: 'tindak-lanjut',
+      title: 'Tindak Lanjut',
+      desc: 'Pusat pengingat restitusi kasus, layanan belum dievaluasi, & jadwal tindak lanjut BK',
+      icon: <BellRing className="w-5 h-5 text-amber-600" />,
+      tag: 'Monitoring',
+      action: () => onNavigate('peringatan'),
     },
     {
       id: 'pilar',

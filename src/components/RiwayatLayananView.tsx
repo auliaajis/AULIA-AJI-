@@ -460,11 +460,12 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
               {onNavigateToTab && (
                 <button
                   type="button"
-                  onClick={() => onNavigateToTab('evaluasi-program')}
+                  onClick={() => onNavigateToTab('evaluasi-bk')}
                   className="inline-flex items-center gap-2 px-3.5 py-2.5 bg-[#e6f4f1] hover:bg-[#d5ece7] text-[#00685f] border border-[#00685f]/30 rounded-xl text-xs sm:text-sm font-extrabold transition-all cursor-pointer active:scale-97 whitespace-nowrap"
+                  title="Shortcut ke menu Evaluasi BK di Menu Lainnya"
                 >
                   <ClipboardCheck className="w-4 h-4" />
-                  <span>Evaluasi Layanan &amp; Program BK</span>
+                  <span>Shortcut: Evaluasi BK</span>
                 </button>
               )}
 

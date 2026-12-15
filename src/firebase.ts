@@ -1,6 +1,8 @@
 import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
 import {
   getFirestore,
+  initializeFirestore,
+  enableNetwork,
   getDocsFromServer,
   collection,
   query,
@@ -40,9 +42,17 @@ console.log('Firebase Project:', firebaseConfig.projectId, 'Database:', FIRESTOR
 // Canonical singleton Firebase App
 export const app: FirebaseApp = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
-export const db: Firestore = env.VITE_FIREBASE_DATABASE_ID
-  ? getFirestore(app, env.VITE_FIREBASE_DATABASE_ID)
-  : getFirestore(app);
+let firestoreDb: Firestore;
+try {
+  firestoreDb = env.VITE_FIREBASE_DATABASE_ID
+    ? initializeFirestore(app, { experimentalAutoDetectLongPolling: true }, env.VITE_FIREBASE_DATABASE_ID)
+    : initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
+} catch {
+  firestoreDb = env.VITE_FIREBASE_DATABASE_ID
+    ? getFirestore(app, env.VITE_FIREBASE_DATABASE_ID)
+    : getFirestore(app);
+}
+export const db: Firestore = firestoreDb;
 export const auth: Auth = getAuth(app);
 export const storage: FirebaseStorage = getStorage(app);
 
@@ -130,6 +140,7 @@ try {
 export async function testConnection(): Promise<{ ok: boolean; error?: string }> {
   try {
     await waitForAnonymousAuth(2000);
+    await enableNetwork(db).catch(() => {});
     await getDocsFromServer(query(collection(db, 'students'), limit(1)));
     return { ok: true };
   } catch (error: any) {

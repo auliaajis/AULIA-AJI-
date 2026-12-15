@@ -48,6 +48,7 @@ import {
   isServiceKlasikalType,
   mapJenisMasalahToBidang,
   mapServiceToEvaluationBidang,
+  normalizeTo4Bidang,
 } from '../utils/evaluationHelpers';
 import { getActiveSchoolId, getSchoolConfig } from '../utils/schoolConfig';
 import { showToast } from '../utils/toast';
@@ -349,6 +350,14 @@ export default function EvaluasiWizardModal({
     const nowIso = new Date().toISOString();
     const realisasiCount =
       selectedService?.students?.length || initialEvaluation?.realisasi || 1;
+    const computedSkor100 = Math.max(1, Math.min(100, Math.round(scores6.rataRata * 20)));
+    const computedBidang4 = normalizeTo4Bidang(
+      selectedService?.bidangBimbingan || bidang,
+      jenisMasalah,
+      selectedService?.problem || initialEvaluation?.namaProgram
+    );
+    const computedStatusKetercapaian =
+      computedSkor100 >= 75 ? 'Tercapai' : computedSkor100 >= 50 ? 'Sebagian' : 'Belum';
 
     const finalDoc: ProgramEvaluation = {
       ...(initialEvaluation || {}),
@@ -357,6 +366,10 @@ export default function EvaluasiWizardModal({
         `eval-srv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       serviceId: selectedService?.id || initialEvaluation?.serviceId || '',
       bidang,
+      bidang4: initialEvaluation?.bidang4 || computedBidang4,
+      skor100: initialEvaluation?.skor100 ?? computedSkor100,
+      statusKetercapaian: initialEvaluation?.statusKetercapaian ?? computedStatusKetercapaian,
+      catatanKendala: kendala.trim(),
       namaProgram:
         selectedService?.problem ||
         initialEvaluation?.namaProgram ||

@@ -1006,6 +1006,45 @@ export interface CaseStatusSummary {
   tidakTertangani: number;
 }
 
+export type EvaluasiBidang4 = 'Pribadi' | 'Sosial' | 'Belajar' | 'Karir';
+export type EvaluasiKetercapaianStatus = 'Tercapai' | 'Sebagian' | 'Belum';
+export type EvaluasiPeriodeJenis = 'semester' | 'triwulan' | 'bulanan' | 'tahun-ajaran' | 'custom';
+
+export interface EvaluasiPeriodeSelection {
+  jenis: EvaluasiPeriodeJenis;
+  tahunAjaran: string;
+  semester?: 'Ganjil' | 'Genap';
+  triwulan?: 1 | 2 | 3;
+  bulan?: number; // 7-12 (Jul-Des), 1-6 (Jan-Jun)
+  customStart?: string; // YYYY-MM-DD
+  customEnd?: string; // YYYY-MM-DD
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  label: string;
+  key: string;
+}
+
+export interface EvaluasiProgramSaranRow {
+  id: string;
+  masalah: string;
+  saranAi: string;
+  bidang: EvaluasiBidang4;
+  sasaran: string;
+  jumlahLayananDisarankan: number;
+  targetWaktu: string;
+}
+
+export interface EvaluasiProgramAiDraft {
+  ringkasanEksekutif: string;
+  analisisKekuatan: string;
+  analisisKelemahan: string;
+  analisisKendalaUtama: string;
+  saranTindakLanjut: EvaluasiProgramSaranRow[];
+  rekomendasiPeriodeBerikutnya: string;
+  generatedAt: string;
+  updatedAt?: string;
+}
+
 export interface ProgramEvaluation {
   id: string;
   serviceId: string;
@@ -1079,6 +1118,16 @@ export interface ProgramEvaluation {
   aiEvaluasiStakeholder?: string;
   aiInterpretasiKasus?: string;
   aiEvaluasiRefleksi?: string;
+
+  // Evaluasi BK terstruktur (Skor 1-100, 4 Bidang Pribadi/Sosial/Belajar/Karir, Status, Kendala, Periode, AI Draft)
+  skor100?: number;
+  bidang4?: EvaluasiBidang4;
+  statusKetercapaian?: EvaluasiKetercapaianStatus;
+  catatanKendala?: string;
+  periodeKey?: string;
+  periodeLabel?: string;
+  periodeSelection?: EvaluasiPeriodeSelection;
+  evaluasiProgramAiDraft?: EvaluasiProgramAiDraft;
 
   aggregatedSummary?: {
     totalServices: number;

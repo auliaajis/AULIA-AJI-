@@ -1,76 +1,70 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
-  BookOpen,
+  BarChart3,
+  Calendar,
+  CheckCircle2,
   ClipboardCheck,
-  Clock,
   Edit3,
-  FileSpreadsheet,
   FileText,
-  Filter,
   Layers,
+  Loader2,
+  PieChart as PieChartIcon,
   Plus,
   Printer,
+  RefreshCw,
+  Save,
   Search,
   Sparkles,
-  Star,
-  Target,
   Trash2,
+  TrendingDown,
   TrendingUp,
-  Users,
+  X,
 } from 'lucide-react';
 import {
-  BKJournalEntry,
-  CaseFinalStatus,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import {
   CounselingService,
   Counselor,
-  EvaluationFollowUpStatus,
+  EvaluasiBidang4,
+  EvaluasiKetercapaianStatus,
+  EvaluasiPeriodeJenis,
+  EvaluasiProgramAiDraft,
+  EvaluasiProgramSaranRow,
   ProgramEvaluation,
   Student,
 } from '../types';
 import {
-  ALASAN_TIDAK_TERTANGANI_OPTIONS,
+  BULAN_TAHUN_AJARAN_OPTIONS,
   DEFAULT_TAHUN_AJARAN_OPTIONS,
-  EVALUATION_6_SCORES_META,
-  EVALUATION_FOLLOWUP_STATUS_OPTIONS,
-  STANDARD_EVALUATION_BIDANG,
-  STATUS_AKHIR_KASUS_OPTIONS,
-  StandardEvaluationBidang,
-  aggregateServicesForProgramPeriod,
-  computeBaselineKondisiAwal,
-  computeEvaluationPercentage,
-  computeProgramFromServiceEvaluations,
-  evaluationMatchesClassFilter,
-  extractClassesFromService,
+  EVALUASI_BIDANG_4_COLORS,
+  EVALUASI_BIDANG_4_LIST,
+  EVALUASI_STATUS_OPTIONS,
+  EvaluasiServiceRow,
+  TRIWULAN_OPTIONS,
+  computePeriodEvaluasiAggregation,
   formatTanggalIndonesia,
-  getActiveRencanaTahunan,
   getCurrentPeriodDefaults,
-  getDaysSinceDate,
-  getEffectiveServiceEvalScore,
-  getNormalizedEvidenceList,
   getSemesterFromDate,
   getTahunAjaranFromDate,
-  isEvaluationDueFor14DayFollowUp,
-  isServiceEvalFollowUpCompleted,
   mapServiceToEvaluationBidang,
-  normalizeBidangTab,
-  normalizeClassToken,
-  resolveServiceCaseFinalStatus,
-  serviceMatchesClassFilter,
+  resolveEvaluasiPeriode,
 } from '../utils/evaluationHelpers';
-import {
-  downloadGlobalEvaluationPDF,
-  downloadKepsekReportPDF,
-  downloadSingleEvaluationCardPDF,
-} from '../utils/evaluationPdfGenerator';
-import { exportBKProgramToExcel } from '../utils/bkExcelExporter';
-import { getActiveSchoolId } from '../utils/schoolConfig';
-import { getCloudCollectionData, subscribeCloudCollection } from '../utils/firestoreSync';
-import EvaluasiWizardModal from './EvaluasiWizardModal';
-import EvaluasiProgramWizardModal from './EvaluasiProgramWizardModal';
-import FollowUpCheckModal from './FollowUpCheckModal';
-import RencanaTahunanCard from './RencanaTahunanCard';
+import { downloadOfficialEvaluasiProgramPDF } from '../utils/evaluationPdfGenerator';
+import { getActiveSchoolId, getKopSuratSchoolName, getSchoolConfig } from '../utils/schoolConfig';
 import { showToast } from '../utils/toast';
 
 interface EvaluasiProgramViewProps {
@@ -86,1641 +80,1765 @@ interface EvaluasiProgramViewProps {
   onBack?: () => void;
 }
 
-const isNonArchivePlanDoc = (ev: ProgramEvaluation): boolean =>
-  ev.evaluationScope === 'kebutuhan-awal' || ev.evaluationScope === 'rencana-tahunan';
+const QUICK_KENDALA_CHIPS = [
+  'Jadwal bentrok dengan jam pelajaran',
+  'Siswa kurang terbuka saat sesi awal',
+  'Orang tua/wali sulit dihubungi',
+  'Waktu konseling terbatas',
+  'Kehadiran siswa belum konsisten',
+];
 
-const isProgramScopeEval = (ev: ProgramEvaluation): boolean => {
-  if (isNonArchivePlanDoc(ev)) return false;
-  if (ev.evaluationScope === 'program') return true;
-  if (ev.evaluationScope === 'layanan') return false;
-  if (ev.aggregatedSummary) return true;
-  return !ev.serviceId;
+const STATUS_PIE_COLORS: Record<EvaluasiKetercapaianStatus, string> = {
+  Tercapai: '#059669',
+  Sebagian: '#d97706',
+  Belum: '#dc2626',
 };
+
+function buildProgramDraftDocId(schoolId: string, periodeKey: string): string {
+  const safeSchool = (schoolId || 'sch_default').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const safeKey = (periodeKey || 'periode').replace(/[^a-zA-Z0-9_-]/g, '_');
+  return `eval-prog-draft-${safeSchool}-${safeKey}`;
+}
 
 export default function EvaluasiProgramView({
   evaluations,
   serviceEvaluations = [],
   services,
-  students,
   activeCounselor,
   onSaveEvaluation,
-  onDeleteEvaluation,
   onSaveServiceEvaluation,
   onDeleteServiceEvaluation,
   onBack,
 }: EvaluasiProgramViewProps) {
-  const [activeJalur, setActiveJalur] = useState<'program' | 'layanan'>('program');
-  const [activeTab, setActiveTab] = useState<StandardEvaluationBidang>('Layanan Dasar');
-  const [semesterFilter, setSemesterFilter] = useState<string>('Semua');
-  const [tahunAjaranFilter, setTahunAjaranFilter] = useState<string>('Semua');
-  const [classFilter, setClassFilter] = useState<string>('Semua');
-  const [searchTerm, setSearchTerm] = useState<string>('');
+  const currentDefaults = useMemo(() => getCurrentPeriodDefaults(), []);
+  const activeSchoolId = getActiveSchoolId();
+  const schoolConfig = getSchoolConfig(activeSchoolId);
+  const schoolNameOfficial = getKopSuratSchoolName(schoolConfig);
 
-  // Read-only journals state strictly from Firestore cloud store
-  const [dailyJournals, setDailyJournals] = useState<BKJournalEntry[]>(() => {
-    const sId = activeCounselor?.schoolId || getActiveSchoolId();
-    return getCloudCollectionData<BKJournalEntry>('bk_daily_journals', sId);
-  });
-
-  useEffect(() => {
-    const sId = activeCounselor?.schoolId || getActiveSchoolId();
-    return subscribeCloudCollection<BKJournalEntry>(
-      'bk_daily_journals',
-      (data) => setDailyJournals(data),
-      sId
-    );
-  }, [activeCounselor?.schoolId]);
-
-  // Jalur 1 Modal: Evaluasi Layanan
-  const [isServiceWizardOpen, setIsServiceWizardOpen] = useState(false);
-  const [editingServiceEval, setEditingServiceEval] = useState<ProgramEvaluation | null>(null);
-  const [presetServiceForWizard, setPresetServiceForWizard] = useState<CounselingService | null>(null);
-
-  // Jalur 2 Modal: Evaluasi Program BK (Mandiri)
-  const [isProgramWizardOpen, setIsProgramWizardOpen] = useState(false);
-  const [editingProgramEval, setEditingProgramEval] = useState<ProgramEvaluation | null>(null);
-
-  // Follow-up Check Modal (14 hari pasca layanan)
-  const [followUpModalEval, setFollowUpModalEval] = useState<ProgramEvaluation | null>(null);
-
-  // Separate evaluations cleanly while preserving legacy records and Rencana Tahunan docs
-  const { programEvalRecords, serviceEvalRecords, kebutuhanPlans, legacyProgramIdsForService } =
-    useMemo(() => {
-      const legacyIds = new Set<string>();
-      const progList: ProgramEvaluation[] = [];
-      const needList: ProgramEvaluation[] = [];
-      const srvMap = new Map<string, ProgramEvaluation>();
-
-      (serviceEvaluations || []).forEach((ev) => {
-        if (ev && ev.id && !isNonArchivePlanDoc(ev)) srvMap.set(ev.id, ev);
-      });
-
-      (evaluations || []).forEach((ev) => {
-        if (!ev || !ev.id) return;
-        if (isNonArchivePlanDoc(ev)) {
-          if (ev.evaluationScope === 'kebutuhan-awal') needList.push(ev);
-          return;
-        }
-        if (isProgramScopeEval(ev)) {
-          progList.push(ev);
-        } else {
-          legacyIds.add(ev.id);
-          if (!srvMap.has(ev.id)) {
-            srvMap.set(ev.id, ev);
-          }
-        }
-      });
-
-      return {
-        programEvalRecords: progList,
-        serviceEvalRecords: Array.from(srvMap.values()),
-        kebutuhanPlans: needList,
-        legacyProgramIdsForService: legacyIds,
-      };
-    }, [evaluations, serviceEvaluations]);
-
-  const combinedAllEvaluations = useMemo(() => {
-    const map = new Map<string, ProgramEvaluation>();
-    [...programEvalRecords, ...serviceEvalRecords].forEach((e) => map.set(e.id, e));
-    return Array.from(map.values());
-  }, [programEvalRecords, serviceEvalRecords]);
-
-  // Active Tahun Ajaran for Rencana Program Tahunan (Kalkulasi AI — Tanpa Asesmen Awal)
-  const periodDefaultsNow = getCurrentPeriodDefaults();
-  const activeNeedSemester: 'Ganjil' | 'Genap' | 'Semua' =
-    semesterFilter === 'Ganjil' || semesterFilter === 'Genap' ? semesterFilter : 'Semua';
-  const activeNeedTa =
-    tahunAjaranFilter !== 'Semua' ? tahunAjaranFilter : periodDefaultsNow.tahunAjaran;
-
-  const activeRencanaTahunan = useMemo(
-    () => getActiveRencanaTahunan(evaluations, activeNeedTa),
-    [evaluations, activeNeedTa]
-  );
-
-  // Filter options derived cleanly from real data
-  const availableTahunAjaran = useMemo(() => {
+  // Dynamic Tahun Ajaran options (include defaults + any years from real services)
+  const tahunAjaranOptions = useMemo(() => {
     const set = new Set<string>(DEFAULT_TAHUN_AJARAN_OPTIONS);
-    services.forEach((s) => s.date && set.add(getTahunAjaranFromDate(s.date)));
-    combinedAllEvaluations.forEach((e) => set.add(e.tahunAjaran || getTahunAjaranFromDate(e.tanggal)));
-    dailyJournals.forEach((j) => j.date && set.add(getTahunAjaranFromDate(j.date)));
-    return Array.from(set).sort().reverse();
-  }, [services, combinedAllEvaluations, dailyJournals]);
-
-  const availableClasses = useMemo(() => {
-    const set = new Set<string>();
-    students.forEach((st) => st.class && set.add(normalizeClassToken(st.class)));
-    services.forEach((srv) =>
-      (srv.students || []).forEach((st) => st.class && set.add(normalizeClassToken(st.class)))
-    );
-    return Array.from(set).filter(Boolean).sort();
-  }, [students, services]);
-
-  // Period + Class filtered real collections
-  const filteredServices = useMemo(() => {
-    return services.filter((srv) => {
-      const sem = getSemesterFromDate(srv.date);
-      const ta = getTahunAjaranFromDate(srv.date);
-      if (semesterFilter !== 'Semua' && sem !== semesterFilter) return false;
-      if (tahunAjaranFilter !== 'Semua' && ta !== tahunAjaranFilter) return false;
-      if (classFilter !== 'Semua' && !serviceMatchesClassFilter(srv, classFilter)) return false;
-      return true;
+    set.add(currentDefaults.tahunAjaran);
+    (services || []).forEach((s) => {
+      if (s?.date) set.add(getTahunAjaranFromDate(s.date));
     });
-  }, [services, semesterFilter, tahunAjaranFilter, classFilter]);
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [services, currentDefaults.tahunAjaran]);
 
-  const filteredJournals = useMemo(() => {
-    return dailyJournals.filter((j) => {
-      const sem = getSemesterFromDate(j.date);
-      const ta = getTahunAjaranFromDate(j.date);
-      if (semesterFilter !== 'Semua' && sem !== semesterFilter) return false;
-      if (tahunAjaranFilter !== 'Semua' && ta !== tahunAjaranFilter) return false;
-      if (classFilter !== 'Semua') {
-        const tgt = normalizeClassToken(j.target || '');
-        if (!tgt.includes(normalizeClassToken(classFilter))) return false;
-      }
-      return true;
-    });
-  }, [dailyJournals, semesterFilter, tahunAjaranFilter, classFilter]);
+  // Step 1: Period Selector State (WAJIB pilih periode dulu!)
+  const [periodConfirmed, setPeriodConfirmed] = useState<boolean>(false);
+  const [periodeJenis, setPeriodeJenis] = useState<EvaluasiPeriodeJenis>('semester');
+  const [selectedTahunAjaran, setSelectedTahunAjaran] = useState<string>(currentDefaults.tahunAjaran);
+  const [selectedSemester, setSelectedSemester] = useState<'Ganjil' | 'Genap'>(currentDefaults.semester);
+  const [selectedTriwulan, setSelectedTriwulan] = useState<1 | 2 | 3>(() => {
+    const m = new Date().getMonth() + 1;
+    if (m >= 7 && m <= 10) return 1;
+    if (m >= 11 || m <= 2) return 2;
+    return 3;
+  });
+  const [selectedBulan, setSelectedBulan] = useState<number>(new Date().getMonth() + 1);
+  const [customStart, setCustomStart] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(1);
+    return d.toISOString().slice(0, 10);
+  });
+  const [customEnd, setCustomEnd] = useState<string>(() => new Date().toISOString().slice(0, 10));
 
-  const filteredStudents = useMemo(() => {
-    if (classFilter === 'Semua') return students;
-    const norm = normalizeClassToken(classFilter);
-    return students.filter((st) => normalizeClassToken(st.class) === norm);
-  }, [students, classFilter]);
-
-  const filterEvalList = (list: ProgramEvaluation[]) => {
-    return list.filter((ev) => {
-      const sem = ev.semester || getSemesterFromDate(ev.tanggal);
-      const ta = ev.tahunAjaran || getTahunAjaranFromDate(ev.tanggal);
-      if (semesterFilter !== 'Semua' && sem !== semesterFilter) return false;
-      if (tahunAjaranFilter !== 'Semua' && ta !== tahunAjaranFilter) return false;
-      if (classFilter !== 'Semua' && !evaluationMatchesClassFilter(ev, classFilter)) return false;
-      if (searchTerm.trim()) {
-        const q = searchTerm.toLowerCase();
-        const hay = `${ev.namaProgram} ${ev.bidang} ${ev.kelas} ${ev.hasil} ${ev.tindakLanjut}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  };
-
-  const filteredProgramEvaluations = useMemo(
-    () => filterEvalList(programEvalRecords),
-    [programEvalRecords, semesterFilter, tahunAjaranFilter, classFilter, searchTerm]
+  const resolvedPeriode = useMemo(
+    () =>
+      resolveEvaluasiPeriode({
+        jenis: periodeJenis,
+        tahunAjaran: selectedTahunAjaran,
+        semester: selectedSemester,
+        triwulan: selectedTriwulan,
+        bulan: selectedBulan,
+        customStart,
+        customEnd,
+      }),
+    [periodeJenis, selectedTahunAjaran, selectedSemester, selectedTriwulan, selectedBulan, customStart, customEnd]
   );
 
-  const filteredServiceEvaluations = useMemo(
-    () => filterEvalList(serviceEvalRecords),
-    [serviceEvalRecords, semesterFilter, tahunAjaranFilter, classFilter, searchTerm]
-  );
-
-  const filteredAllEvaluations = useMemo(() => {
+  // Merge any legacy service evaluations stored in evaluations prop
+  const mergedServiceEvaluations = useMemo(() => {
     const map = new Map<string, ProgramEvaluation>();
-    [...filteredProgramEvaluations, ...filteredServiceEvaluations].forEach((e) => map.set(e.id, e));
+    (evaluations || []).forEach((ev) => {
+      if (
+        ev &&
+        !ev.isDeleted &&
+        ev.serviceId &&
+        ev.evaluationScope !== 'program' &&
+        ev.evaluationScope !== 'kebutuhan-awal' &&
+        ev.evaluationScope !== 'rencana-tahunan'
+      ) {
+        map.set(ev.id, ev);
+      }
+    });
+    (serviceEvaluations || []).forEach((ev) => {
+      if (ev && !ev.isDeleted) {
+        map.set(ev.id, ev);
+      }
+    });
     return Array.from(map.values());
-  }, [filteredProgramEvaluations, filteredServiceEvaluations]);
+  }, [evaluations, serviceEvaluations]);
 
-  const evaluatedServiceIds = useMemo(
-    () => new Set(serviceEvalRecords.map((e) => e.serviceId).filter(Boolean)),
-    [serviceEvalRecords]
+  // Automatic real-time aggregation for the selected period
+  const aggregation = useMemo(
+    () =>
+      computePeriodEvaluasiAggregation({
+        periode: resolvedPeriode,
+        services,
+        serviceEvaluations: mergedServiceEvaluations,
+        programEvaluations: evaluations,
+        activeCounselor,
+        activeSchoolId,
+      }),
+    [resolvedPeriode, services, mergedServiceEvaluations, evaluations, activeCounselor, activeSchoolId]
   );
 
-  // Global Summary KPIs: evaluation metrics strictly sourced from Evaluasi Layanan (`filteredServiceEvaluations`),
-  // while `filteredServices` is used ONLY for Total Layanan and Sudah vs Belum Dievaluasi.
-  const globalStats = useMemo(() => {
-    const totalServicesCount = filteredServices.length;
-    const totalStudentsCount = filteredStudents.length;
-    const totalJournalsCount = filteredJournals.length;
+  // Active tab inside Evaluasi BK (Tab 1: Evaluasi Layanan | Tab 2: Evaluasi Program)
+  const [activeTab, setActiveTab] = useState<'layanan' | 'program'>('layanan');
 
-    const evaluatedInFilterCount = filteredServices.filter((s) => evaluatedServiceIds.has(s.id)).length;
-    const unevaluatedInFilterCount = Math.max(0, totalServicesCount - evaluatedInFilterCount);
+  // If evaluated count drops to 0 while on Tab 2, force back to Tab 1
+  useEffect(() => {
+    if (aggregation.sudahDievaluasi === 0 && activeTab === 'program') {
+      setActiveTab('layanan');
+    }
+  }, [aggregation.sudahDievaluasi, activeTab]);
 
-    const scores = filteredServiceEvaluations
-      .map((e) => getEffectiveServiceEvalScore(e))
-      .filter((v) => v > 0);
-    const avg6Skor =
-      scores.length > 0
-        ? (scores.reduce((sum, v) => sum + v, 0) / scores.length).toFixed(2)
-        : '0.00';
+  // Tab 1 Filters
+  const [serviceSearch, setServiceSearch] = useState('');
+  const [evalStatusFilter, setEvalStatusFilter] = useState<'semua' | 'belum' | 'sudah'>('semua');
+  const [bidangFilter, setBidangFilter] = useState<'Semua' | EvaluasiBidang4>('Semua');
 
-    const deltas = filteredServiceEvaluations
-      .map((e) => e.followUpCheck?.delta)
-      .filter((d): d is number => typeof d === 'number');
-    const avgDelta =
-      deltas.length > 0
-        ? Number((deltas.reduce((sum, v) => sum + v, 0) / deltas.length).toFixed(2))
-        : null;
-
-    const completedFollowUps = filteredServiceEvaluations.filter((e) =>
-      isServiceEvalFollowUpCompleted(e)
-    ).length;
-    const pctTindakLanjutSelesai =
-      filteredServiceEvaluations.length > 0
-        ? Math.round((completedFollowUps / filteredServiceEvaluations.length) * 100)
-        : 0;
-    const ongoingFollowUps = Math.max(0, filteredServiceEvaluations.length - completedFollowUps);
-    const due14DaysCount = filteredServiceEvaluations.filter((e) =>
-      isEvaluationDueFor14DayFollowUp(e)
-    ).length;
-
-    return {
-      totalServicesCount,
-      evaluatedInFilterCount,
-      unevaluatedInFilterCount,
-      totalStudentsCount,
-      totalJournalsCount,
-      avg6Skor,
-      avgDelta,
-      pctTindakLanjutSelesai,
-      ongoingFollowUps,
-      due14DaysCount,
-    };
-  }, [filteredServices, filteredStudents, filteredJournals, filteredServiceEvaluations, evaluatedServiceIds]);
-
-  const activeSourceList =
-    activeJalur === 'program' ? filteredProgramEvaluations : filteredServiceEvaluations;
-
-  const isMultiBidangProgramEval = (ev: ProgramEvaluation): boolean =>
-    Boolean(
-      (Array.isArray(ev.bidangList) && ev.bidangList.length > 0) ||
-        String(ev.bidang || '').toLowerCase().includes('semua')
-    );
-
-  // Tab-specific evaluations (comprehensive 4-bidang Program evaluations appear cleanly across tabs)
-  const tabEvaluations = useMemo(() => {
-    return activeSourceList.filter((ev) => {
-      if (activeJalur === 'program' && isMultiBidangProgramEval(ev)) return true;
-      return normalizeBidangTab(ev.bidang) === activeTab;
-    });
-  }, [activeSourceList, activeTab, activeJalur]);
-
-  // Live Program BK aggregation strictly from filled Evaluasi Layanan
-  const live4BidangFromEvals = useMemo(() => {
-    const defaults = getCurrentPeriodDefaults();
-    const sem: 'Ganjil' | 'Genap' =
-      semesterFilter === 'Ganjil' || semesterFilter === 'Genap' ? semesterFilter : defaults.semester;
-    const ta = tahunAjaranFilter === 'Semua' ? defaults.tahunAjaran : tahunAjaranFilter;
-    return computeProgramFromServiceEvaluations({
-      services,
-      serviceEvaluations: serviceEvalRecords,
-      semester: sem,
-      tahunAjaran: ta,
-      classFilter,
-      activeCounselor,
-    });
-  }, [services, serviceEvalRecords, semesterFilter, tahunAjaranFilter, classFilter, activeCounselor]);
-
-  // Live direct count of real services for the active Tab + Period Filter (for header metadata only)
-  const activeTabDirectAggregation = useMemo(() => {
-    const sem: 'Ganjil' | 'Genap' | 'Semua' =
-      semesterFilter === 'Ganjil' || semesterFilter === 'Genap' ? semesterFilter : 'Semua';
-    return aggregateServicesForProgramPeriod(
-      services,
-      activeTab,
-      sem,
-      tahunAjaranFilter,
-      classFilter
-    );
-  }, [services, activeTab, semesterFilter, tahunAjaranFilter, classFilter]);
-
-  const unevaluatedTabServices = useMemo(() => {
-    return filteredServices.filter((srv) => {
-      if (mapServiceToEvaluationBidang(srv) !== activeTab) return false;
-      if (evaluatedServiceIds.has(srv.id)) return false;
-      if (searchTerm.trim()) {
-        const q = searchTerm.toLowerCase();
-        const hay = `${srv.problem || ''} ${srv.serviceType || ''} ${(srv.students || [])
-          .map((s) => `${s.name} ${s.class}`)
-          .join(' ')}`.toLowerCase();
+  const filteredServiceRows = useMemo(() => {
+    const q = serviceSearch.trim().toLowerCase();
+    return aggregation.serviceRows.filter((row) => {
+      if (evalStatusFilter === 'belum' && row.isEvaluated) return false;
+      if (evalStatusFilter === 'sudah' && !row.isEvaluated) return false;
+      if (bidangFilter !== 'Semua' && row.bidang !== bidangFilter) return false;
+      if (q) {
+        const hay = `${row.namaLayanan} ${row.siswaLabel} ${row.kelasLabel} ${row.bidang} ${row.catatanKendala}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [filteredServices, activeTab, evaluatedServiceIds, searchTerm]);
+  }, [aggregation.serviceRows, serviceSearch, evalStatusFilter, bidangFilter]);
 
-  const tabCounts = useMemo(() => {
-    const map: Record<StandardEvaluationBidang, { evals: number; services: number }> = {
-      'Layanan Dasar': { evals: 0, services: 0 },
-      'Layanan Responsif': { evals: 0, services: 0 },
-      'Perencanaan Individual': { evals: 0, services: 0 },
-      'Dukungan Sistem': { evals: 0, services: 0 },
+  // Modal State for Isi / Edit Evaluasi Layanan
+  const [modalRow, setModalRow] = useState<EvaluasiServiceRow | null>(null);
+  const [formNamaLayanan, setFormNamaLayanan] = useState('');
+  const [formTanggal, setFormTanggal] = useState('');
+  const [formBidang, setFormBidang] = useState<EvaluasiBidang4>('Pribadi');
+  const [formSkor100, setFormSkor100] = useState<number>(80);
+  const [formStatus, setFormStatus] = useState<EvaluasiKetercapaianStatus>('Tercapai');
+  const [formKendala, setFormKendala] = useState('');
+
+  const openServiceEvalModal = (row: EvaluasiServiceRow) => {
+    setModalRow(row);
+    setFormNamaLayanan(row.namaLayanan);
+    setFormTanggal(row.tanggal || new Date().toISOString().slice(0, 10));
+    setFormBidang(row.bidang);
+    setFormSkor100(row.skor100 ?? 80);
+    setFormStatus(row.status ?? 'Tercapai');
+    setFormKendala(row.catatanKendala || '');
+  };
+
+  const handleSaveServiceEvalModal = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!modalRow) return;
+    const cleanSkor = Math.max(1, Math.min(100, Math.round(Number(formSkor100) || 1)));
+    const nowIso = new Date().toISOString();
+    const srv = modalRow.service;
+    const existing = modalRow.evaluation;
+
+    const payload: ProgramEvaluation = {
+      ...(existing || {}),
+      id: existing?.id || `eval-srv-${srv.id}`,
+      serviceId: srv.id,
+      bidang: existing?.bidang || mapServiceToEvaluationBidang(srv),
+      bidang4: formBidang,
+      namaProgram: formNamaLayanan.trim() || srv.problem || srv.serviceType || 'Layanan BK',
+      kelas: modalRow.kelasLabel,
+      target: existing?.target ?? (srv.students?.length || 1),
+      realisasi: srv.students?.length || existing?.realisasi || 1,
+      kondisiAwal: existing?.kondisiAwal || '-',
+      kondisiSetelah:
+        existing?.kondisiSetelah ||
+        `Evaluasi Layanan bidang ${formBidang}: Skor ${cleanSkor}/100 (${formStatus}).`,
+      hasil:
+        existing?.hasil ||
+        `Layanan "${formNamaLayanan.trim() || srv.problem || srv.serviceType}" memperoleh skor ${cleanSkor}/100 dengan status ${formStatus}.`,
+      kendala: formKendala.trim(),
+      catatanKendala: formKendala.trim(),
+      skor100: cleanSkor,
+      statusKetercapaian: formStatus,
+      tindakLanjut: existing?.tindakLanjut || srv.followUp || 'Pemantauan perkembangan siswa',
+      tanggalTindakLanjut: existing?.tanggalTindakLanjut || formTanggal || srv.date,
+      statusTindakLanjut:
+        formStatus === 'Tercapai'
+          ? 'Selesai'
+          : existing?.statusTindakLanjut === 'Selesai'
+            ? 'Sedang Berjalan'
+            : existing?.statusTindakLanjut || 'Sedang Berjalan',
+      nilai: Math.max(1, Math.min(5, Math.round(cleanSkor / 20))),
+      feedbackSiswaNilai: existing?.feedbackSiswaNilai ?? 0,
+      feedbackSiswaKomentar: existing?.feedbackSiswaKomentar || '',
+      feedbackWaliNama: existing?.feedbackWaliNama || '',
+      feedbackWaliKomentar: existing?.feedbackWaliKomentar || '',
+      buktiFoto: existing?.buktiFoto || [],
+      tanggal: formTanggal || srv.date || nowIso.slice(0, 10),
+      createdBy: existing?.createdBy || activeCounselor.name || 'Guru BK',
+      evaluationScope: 'layanan',
+      jenisLayanan: srv.serviceType,
+      guruBk: srv.counselorName || activeCounselor.name || 'Guru BK',
+      semester: getSemesterFromDate(formTanggal || srv.date),
+      tahunAjaran: getTahunAjaranFromDate(formTanggal || srv.date),
+      schoolId: existing?.schoolId || activeSchoolId,
+      schoolName: existing?.schoolName || schoolConfig.schoolName || 'SMP N 2 Susukan',
+      counselorId: existing?.counselorId || activeCounselor.id,
+      createdAt: existing?.createdAt || nowIso,
+      updatedAt: nowIso,
     };
-    activeSourceList.forEach((ev) => {
-      if (activeJalur === 'program' && isMultiBidangProgramEval(ev)) {
-        STANDARD_EVALUATION_BIDANG.forEach((b) => {
-          map[b].evals += 1;
-        });
-      } else {
-        map[normalizeBidangTab(ev.bidang)].evals += 1;
-      }
-    });
-    filteredServices.forEach((srv) => {
-      map[mapServiceToEvaluationBidang(srv)].services += 1;
-    });
-    return map;
-  }, [activeSourceList, filteredServices, activeJalur]);
 
-  // Handlers for Jalur 1 (Evaluasi Layanan)
-  const handleOpenServiceWizard = (presetSrv?: CounselingService | null) => {
-    setActiveJalur('layanan');
-    setEditingServiceEval(null);
-    setPresetServiceForWizard(presetSrv || null);
-    setIsServiceWizardOpen(true);
-  };
-
-  const handleOpenEditServiceWizard = (ev: ProgramEvaluation) => {
-    setPresetServiceForWizard(null);
-    setEditingServiceEval(ev);
-    setIsServiceWizardOpen(true);
-  };
-
-  const handleSaveServiceFromWizard = (
-    savedEval: ProgramEvaluation,
-    printPdfAfterSave?: boolean
-  ) => {
-    const payload: ProgramEvaluation = { ...savedEval, evaluationScope: 'layanan' };
     if (onSaveServiceEvaluation) {
       onSaveServiceEvaluation(payload);
     } else {
       onSaveEvaluation(payload);
     }
-    setIsServiceWizardOpen(false);
-    setEditingServiceEval(null);
-    setPresetServiceForWizard(null);
-    setActiveJalur('layanan');
-    showToast('Evaluasi Layanan berhasil disimpan!', 'success');
-    if (printPdfAfterSave) {
-      downloadSingleEvaluationCardPDF(payload, activeCounselor);
-    }
+    showToast(`Evaluasi "${payload.namaProgram}" berhasil disimpan!`, 'success');
+    setModalRow(null);
   };
 
-  // Handlers for Jalur 2 (Evaluasi Program BK)
-  const handleOpenProgramWizard = () => {
-    setActiveJalur('program');
-    setEditingProgramEval(null);
-    setIsProgramWizardOpen(true);
-  };
-
-  const handleOpenEditProgramWizard = (ev: ProgramEvaluation) => {
-    setEditingProgramEval(ev);
-    setIsProgramWizardOpen(true);
-  };
-
-  const handleSaveProgramFromWizard = (
-    savedEval: ProgramEvaluation,
-    printPdfAfterSave?: boolean
-  ) => {
-    const payload: ProgramEvaluation = { ...savedEval, evaluationScope: 'program', serviceId: '' };
-    onSaveEvaluation(payload);
-    setIsProgramWizardOpen(false);
-    setEditingProgramEval(null);
-    setActiveJalur('program');
-    showToast('Evaluasi Program BK berhasil disimpan!', 'success');
-    if (printPdfAfterSave) {
-      downloadSingleEvaluationCardPDF(payload, activeCounselor);
-    }
-  };
-
-  const handleQuickUpdateFollowUpStatus = (
-    ev: ProgramEvaluation,
-    nextStatus: EvaluationFollowUpStatus
-  ) => {
-    const updated: ProgramEvaluation = {
-      ...ev,
-      statusTindakLanjut: nextStatus,
-      updatedAt: new Date().toISOString(),
-    };
-    const isProgramItem = isProgramScopeEval(ev);
-    if (!isProgramItem && !legacyProgramIdsForService.has(ev.id) && onSaveServiceEvaluation) {
-      onSaveServiceEvaluation(updated);
-    } else {
-      onSaveEvaluation(updated);
-    }
-    showToast(`Status tindak lanjut diperbarui ke "${nextStatus}".`, 'success');
-  };
-
-  const handleQuickUpdateCaseStatus = (
-    ev: ProgramEvaluation,
-    nextCaseStatus: CaseFinalStatus,
-    alasan?: string
-  ) => {
-    const updated: ProgramEvaluation = {
-      ...ev,
-      statusAkhirKasus: nextCaseStatus,
-      alasanTidakTertangani:
-        nextCaseStatus === 'Tidak Tertangani' ? alasan || ev.alasanTidakTertangani || 'Di Luar Kewenangan BK' : '',
-      updatedAt: new Date().toISOString(),
-    };
-    if (!legacyProgramIdsForService.has(ev.id) && onSaveServiceEvaluation) {
-      onSaveServiceEvaluation(updated);
-    } else {
-      onSaveEvaluation(updated);
-    }
-    showToast(`Status akhir kasus diperbarui: "${nextCaseStatus}".`, 'success');
-  };
-
-  const handleDeleteClick = (ev: ProgramEvaluation) => {
-    const isProgramItem = isProgramScopeEval(ev);
-    if (!isProgramItem && !legacyProgramIdsForService.has(ev.id) && onDeleteServiceEvaluation) {
-      onDeleteServiceEvaluation(ev.id);
-    } else {
-      onDeleteEvaluation(ev.id);
-    }
-  };
-
-  const handlePrintGlobalPdf = () => {
-    downloadGlobalEvaluationPDF({
-      evaluations: filteredProgramEvaluations,
-      serviceEvaluations: filteredServiceEvaluations,
-      services: filteredServices,
-      students: filteredStudents,
-      journals: filteredJournals,
-      activeCounselor,
-      semesterFilter,
-      tahunAjaranFilter,
-      classFilter,
-    });
-  };
-
-  const handleExportKepsekPdf = () => {
-    downloadKepsekReportPDF({
-      tahunAjaran: activeNeedTa,
-      semester: activeNeedSemester,
-      rencanaTahunan: activeRencanaTahunan,
-      services,
-      serviceEvaluations: serviceEvalRecords,
-      programEvaluations: programEvalRecords,
-      activeCounselor,
-    });
-  };
-
-  const handleExportExcel = () => {
-    exportBKProgramToExcel({
-      tahunAjaran: activeNeedTa,
-      semester: activeNeedSemester,
-      rencanaTahunan: activeRencanaTahunan,
-      services,
-      serviceEvaluations: serviceEvalRecords,
-      programEvaluations: programEvalRecords,
-    });
-  };
-
-  const followUpStatusClass = (status: EvaluationFollowUpStatus) => {
-    if (status === 'Selesai' || status === 'Sudah Ditindaklanjuti') {
-      return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-    }
-    if (status === 'Tidak Berhasil' || status === 'Perlu Rujukan') {
-      return 'bg-rose-50 text-rose-700 border-rose-200';
-    }
-    if (status === 'Belum Dikerjakan') {
-      return 'bg-slate-100 text-slate-700 border-slate-300';
-    }
-    return 'bg-amber-50 text-amber-700 border-amber-200';
-  };
-
-  const handleSaveFollowUpCheckModal = (updatedEval: ProgramEvaluation) => {
-    const isProgramItem = isProgramScopeEval(updatedEval);
-    if (!isProgramItem && !legacyProgramIdsForService.has(updatedEval.id) && onSaveServiceEvaluation) {
-      onSaveServiceEvaluation(updatedEval);
-    } else {
-      onSaveEvaluation(updatedEval);
-    }
-    setFollowUpModalEval(null);
-    showToast(
-      `Follow-up tersimpan! Status: ${updatedEval.statusTindakLanjut} (Delta ${
-        (updatedEval.followUpCheck?.delta ?? 0) >= 0 ? '+' : ''
-      }${updatedEval.followUpCheck?.delta?.toFixed(2) ?? '0.00'})`,
-      'success'
+  // Tab 2: AI Draft State (loaded per period from saved program evaluations)
+  const savedPeriodProgramDoc = useMemo(() => {
+    const targetId = buildProgramDraftDocId(activeSchoolId, resolvedPeriode.key);
+    return (
+      (evaluations || []).find(
+        (ev) =>
+          !ev.isDeleted &&
+          ev.evaluationScope === 'program' &&
+          (ev.id === targetId || ev.periodeKey === resolvedPeriode.key) &&
+          ev.evaluasiProgramAiDraft
+      ) || null
     );
+  }, [evaluations, activeSchoolId, resolvedPeriode.key]);
+
+  const [aiDraft, setAiDraft] = useState<EvaluasiProgramAiDraft | null>(null);
+  const [isGeneratingAi, setIsGeneratingAi] = useState(false);
+  const [aiErrorMsg, setAiErrorMsg] = useState<string | null>(null);
+  const [draftDirty, setDraftDirty] = useState(false);
+
+  // Sync AI draft when period changes or saved doc loads from Firestore
+  useEffect(() => {
+    if (savedPeriodProgramDoc?.evaluasiProgramAiDraft) {
+      setAiDraft(savedPeriodProgramDoc.evaluasiProgramAiDraft);
+      setDraftDirty(false);
+    } else {
+      setAiDraft(null);
+      setDraftDirty(false);
+    }
+    setAiErrorMsg(null);
+  }, [resolvedPeriode.key, savedPeriodProgramDoc]);
+
+  const handleGenerateAiSaran = async () => {
+    if (aggregation.sudahDievaluasi === 0) {
+      showToast('Belum ada layanan yang dievaluasi di periode ini. Isi Evaluasi Layanan dulu.', 'warning');
+      return;
+    }
+    setIsGeneratingAi(true);
+    setAiErrorMsg(null);
+    try {
+      const resp = await fetch('/api/gemini/evaluasi-program-saran', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          schoolName: schoolNameOfficial,
+          counselorName: activeCounselor?.name || 'Guru BK',
+          periodeLabel: aggregation.periode.label,
+          tahunAjaran: aggregation.periode.tahunAjaran,
+          totalLayanan: aggregation.totalLayanan,
+          sudahDievaluasi: aggregation.sudahDievaluasi,
+          belumDievaluasi: aggregation.belumDievaluasi,
+          rataRataSkorKeseluruhan: aggregation.rataRataSkorKeseluruhan,
+          persenKetercapaian: aggregation.persenKetercapaian,
+          tercapaiCount: aggregation.tercapaiCount,
+          sebagianCount: aggregation.sebagianCount,
+          belumCount: aggregation.belumCount,
+          perBidang: aggregation.perBidang,
+          bidangTerkuat: aggregation.bidangTerkuat,
+          bidangTerlemah: aggregation.bidangTerlemah,
+          top3Kendala: aggregation.top3Kendala,
+          sasaranKelasList: aggregation.sasaranKelasList,
+        }),
+      });
+      const json = await resp.json();
+      if (!resp.ok || !json?.success || !json?.draft) {
+        throw new Error(json?.error || 'Gagal menghasilkan saran AI.');
+      }
+      setAiDraft(json.draft);
+      setDraftDirty(true);
+      showToast('Saran & Analisis Resmi AI berhasil dibuat. Anda dapat menyuntingnya sebelum menyimpan atau mencetak.', 'success');
+    } catch (err: any) {
+      const msg = err?.message || 'Gagal menghubungi layanan Gemini AI.';
+      setAiErrorMsg(msg);
+      showToast(msg, 'error');
+    } finally {
+      setIsGeneratingAi(false);
+    }
   };
 
+  const handleSaveProgramDraft = () => {
+    if (!aiDraft || aggregation.sudahDievaluasi === 0) {
+      showToast('Generate Saran AI terlebih dahulu sebelum menyimpan draf.', 'warning');
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    const docId = buildProgramDraftDocId(activeSchoolId, aggregation.periode.key);
+    const updatedDraft: EvaluasiProgramAiDraft = {
+      ...aiDraft,
+      updatedAt: nowIso,
+    };
+
+    const programDoc: ProgramEvaluation = {
+      ...(savedPeriodProgramDoc || {}),
+      id: docId,
+      serviceId: '',
+      bidang: 'Semua 4 Bidang BK',
+      namaProgram: `Evaluasi Program BK - ${aggregation.periode.label}`,
+      kelas: aggregation.sasaranKelasList.join(', ') || 'Semua Kelas',
+      target: aggregation.totalLayanan,
+      realisasi: aggregation.sudahDievaluasi,
+      kondisiAwal: `Total ${aggregation.totalLayanan} layanan pada ${aggregation.periode.label}`,
+      kondisiSetelah: `Rata-rata skor ${aggregation.rataRataSkorKeseluruhan}/100, ketercapaian ${aggregation.persenKetercapaian}%`,
+      hasil: updatedDraft.ringkasanEksekutif,
+      kendala: aggregation.top3Kendala.map((k) => `${k.kendala} (${k.count}x)`).join('; '),
+      tindakLanjut: updatedDraft.rekomendasiPeriodeBerikutnya,
+      tanggalTindakLanjut: aggregation.periode.endDate,
+      statusTindakLanjut: aggregation.belumDievaluasi === 0 ? 'Selesai' : 'Sedang Berjalan',
+      nilai: Math.max(1, Math.min(5, Math.round(aggregation.rataRataSkorKeseluruhan / 20))),
+      skor100: Math.round(aggregation.rataRataSkorKeseluruhan),
+      feedbackSiswaNilai: 0,
+      feedbackSiswaKomentar: '',
+      feedbackWaliNama: '',
+      feedbackWaliKomentar: '',
+      buktiFoto: [],
+      tanggal: nowIso.slice(0, 10),
+      createdBy: savedPeriodProgramDoc?.createdBy || activeCounselor.name || 'Guru BK',
+      evaluationScope: 'program',
+      periodeKey: aggregation.periode.key,
+      periodeLabel: aggregation.periode.label,
+      periodeSelection: aggregation.periode,
+      evaluasiProgramAiDraft: updatedDraft,
+      guruBk: activeCounselor.name || 'Guru BK',
+      semester: aggregation.periode.semester || getSemesterFromDate(aggregation.periode.startDate),
+      tahunAjaran: aggregation.periode.tahunAjaran,
+      schoolId: activeSchoolId,
+      schoolName: schoolConfig.schoolName || 'SMP N 2 Susukan',
+      counselorId: activeCounselor.id,
+      createdAt: savedPeriodProgramDoc?.createdAt || nowIso,
+      updatedAt: nowIso,
+    };
+
+    setAiDraft(updatedDraft);
+    setDraftDirty(false);
+    onSaveEvaluation(programDoc);
+    showToast('Draf Evaluasi Program BK berhasil disimpan ke Cloud!', 'success');
+  };
+
+  const handlePrintOfficialPdf = () => {
+    if (aggregation.sudahDievaluasi === 0) {
+      showToast('Belum ada layanan yang dievaluasi di periode ini. Isi Evaluasi Layanan dulu.', 'warning');
+      return;
+    }
+    if (!aiDraft) {
+      showToast('Klik "Generate Saran AI" terlebih dahulu sebelum mencetak Laporan Evaluasi Program.', 'warning');
+      return;
+    }
+    downloadOfficialEvaluasiProgramPDF({
+      aggregation,
+      aiDraft,
+      activeCounselor,
+    });
+  };
+
+  const updateSaranRow = (rowId: string, patch: Partial<EvaluasiProgramSaranRow>) => {
+    if (!aiDraft) return;
+    setAiDraft({
+      ...aiDraft,
+      saranTindakLanjut: aiDraft.saranTindakLanjut.map((r) => (r.id === rowId ? { ...r, ...patch } : r)),
+    });
+    setDraftDirty(true);
+  };
+
+  const addSaranRow = () => {
+    if (!aiDraft) return;
+    const newRow: EvaluasiProgramSaranRow = {
+      id: `saran-${Date.now()}`,
+      masalah: '',
+      saranAi: '',
+      bidang: aggregation.bidangTerlemah?.bidang || 'Pribadi',
+      sasaran: aggregation.sasaranKelasList[0] || 'Seluruh Kelas Binaan',
+      jumlahLayananDisarankan: 2,
+      targetWaktu: 'Periode Berikutnya',
+    };
+    setAiDraft({
+      ...aiDraft,
+      saranTindakLanjut: [...aiDraft.saranTindakLanjut, newRow],
+    });
+    setDraftDirty(true);
+  };
+
+  const removeSaranRow = (rowId: string) => {
+    if (!aiDraft) return;
+    setAiDraft({
+      ...aiDraft,
+      saranTindakLanjut: aiDraft.saranTindakLanjut.filter((r) => r.id !== rowId),
+    });
+    setDraftDirty(true);
+  };
+
+  const barChartData = useMemo(
+    () =>
+      aggregation.perBidang.map((b) => ({
+        bidang: b.bidang,
+        skor: b.rataRataSkor,
+        ketercapaian: b.persenKetercapaian,
+        evaluated: b.evaluatedCount,
+        total: b.totalLayanan,
+      })),
+    [aggregation.perBidang]
+  );
+
+  const pieChartData = useMemo(
+    () =>
+      [
+        { name: 'Tercapai', value: aggregation.tercapaiCount, color: STATUS_PIE_COLORS.Tercapai },
+        { name: 'Sebagian', value: aggregation.sebagianCount, color: STATUS_PIE_COLORS.Sebagian },
+        { name: 'Belum', value: aggregation.belumCount, color: STATUS_PIE_COLORS.Belum },
+      ].filter((d) => d.value > 0),
+    [aggregation.tercapaiCount, aggregation.sebagianCount, aggregation.belumCount]
+  );
+
+  const canOpenProgramTab = aggregation.sudahDievaluasi > 0;
+  const canPrintPdf = aggregation.sudahDievaluasi > 0 && Boolean(aiDraft);
+
+  // ===========================================================================
+  // RENDER STEP 1: HALAMAN PILIH PERIODE (WAJIB PERTAMA KALI DIBUKA)
+  // ===========================================================================
+  if (!periodConfirmed) {
+    return (
+      <div className="space-y-5 max-w-4xl mx-auto pb-[100px] animate-in fade-in duration-200">
+        {onBack && (
+          <div>
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex items-center gap-2 px-4 py-2 liquid-glass-btn text-[#00685f] rounded-xl text-sm font-extrabold transition-all cursor-pointer active:scale-95 group"
+            >
+              <ArrowLeft className="w-4 h-4 transition-transform group-hover:-translate-x-1" />
+              <span>Kembali ke Menu Lainnya</span>
+            </button>
+          </div>
+        )}
+
+        <div className="liquid-glass rounded-3xl p-5 sm:p-7 space-y-6">
+          {/* Header */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#bcc9c6]/35">
+            <div className="flex items-start gap-3">
+              <div className="w-11 h-11 rounded-2xl liquid-glass-primary text-white flex items-center justify-center shrink-0">
+                <ClipboardCheck className="w-5 h-5" />
+              </div>
+              <div>
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#00685f] bg-teal-500/10 px-2.5 py-0.5 rounded-md border border-teal-500/20">
+                  Langkah 1 • Pilih Periode Terlebih Dahulu
+                </span>
+                <h1 className="text-xl sm:text-2xl font-black text-[#0b1c30] mt-1 tracking-tight">
+                  Evaluasi BK — {schoolNameOfficial}
+                </h1>
+                <p className="text-xs sm:text-sm text-[#3d4947] mt-0.5">
+                  Pilih periode evaluasi untuk merekap layanan yang sudah &amp; belum dievaluasi serta menyusun Evaluasi Program BK.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* 5 Period Mode Tabs */}
+          <div className="space-y-2">
+            <label className="block text-xs font-black uppercase tracking-wider text-[#0b1c30]">
+              1. Jenis Periode Evaluasi
+            </label>
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              {[
+                { id: 'semester', label: 'Per Semester', sub: 'Ganjil / Genap' },
+                { id: 'triwulan', label: 'Per Triwulan', sub: 'Triwulan 1, 2, 3' },
+                { id: 'bulanan', label: 'Per Bulanan', sub: 'Juli – Juni' },
+                { id: 'tahun-ajaran', label: 'Per Tahun Ajaran', sub: 'Full 1 Tahun' },
+                { id: 'custom', label: 'Custom', sub: 'Pilih Tanggal' },
+              ].map((opt) => {
+                const active = periodeJenis === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setPeriodeJenis(opt.id as EvaluasiPeriodeJenis)}
+                    className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                      active
+                        ? 'bg-[#00685f] text-white border-[#00685f] shadow-sm'
+                        : 'bg-white/70 hover:bg-white text-[#0b1c30] border-[#bcc9c6]/50'
+                    }`}
+                  >
+                    <p className="text-xs font-black leading-tight">{opt.label}</p>
+                    <p className={`text-[10px] mt-0.5 ${active ? 'text-teal-100' : 'text-[#3d4947]'}`}>
+                      {opt.sub}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Dynamic Sub-Controls per Period Mode */}
+          <div className="p-4 rounded-2xl bg-white/75 border border-[#bcc9c6]/45 space-y-4">
+            {periodeJenis !== 'custom' && (
+              <div>
+                <label className="block text-xs font-extrabold text-[#0b1c30] mb-1.5">
+                  Tahun Ajaran
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {tahunAjaranOptions.map((ta) => (
+                    <button
+                      key={ta}
+                      type="button"
+                      onClick={() => setSelectedTahunAjaran(ta)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-extrabold border cursor-pointer transition-all tabular-nums ${
+                        selectedTahunAjaran === ta
+                          ? 'bg-[#0b1c30] text-white border-[#0b1c30]'
+                          : 'bg-white text-[#3d4947] border-[#bcc9c6]/60 hover:bg-gray-50'
+                      }`}
+                    >
+                      {ta}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {periodeJenis === 'semester' && (
+              <div>
+                <label className="block text-xs font-extrabold text-[#0b1c30] mb-1.5">
+                  Pilih Semester
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  {(['Ganjil', 'Genap'] as const).map((sem) => (
+                    <button
+                      key={sem}
+                      type="button"
+                      onClick={() => setSelectedSemester(sem)}
+                      className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
+                        selectedSemester === sem
+                          ? 'bg-[#e6f4f1] border-[#00685f] text-[#00685f]'
+                          : 'bg-white border-[#bcc9c6]/50 text-[#0b1c30] hover:bg-gray-50'
+                      }`}
+                    >
+                      <p className="text-sm font-black">Semester {sem}</p>
+                      <p className="text-[11px] opacity-80">
+                        {sem === 'Ganjil' ? 'Juli – Desember' : 'Januari – Juni'}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {periodeJenis === 'triwulan' && (
+              <div>
+                <label className="block text-xs font-extrabold text-[#0b1c30] mb-1.5">
+                  Pilih Triwulan (1 Tahun Ajaran)
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {TRIWULAN_OPTIONS.map((tw) => (
+                    <button
+                      key={tw.value}
+                      type="button"
+                      onClick={() => setSelectedTriwulan(tw.value)}
+                      className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
+                        selectedTriwulan === tw.value
+                          ? 'bg-[#e6f4f1] border-[#00685f] text-[#00685f]'
+                          : 'bg-white border-[#bcc9c6]/50 text-[#0b1c30] hover:bg-gray-50'
+                      }`}
+                    >
+                      <p className="text-sm font-black">{tw.label}</p>
+                      <p className="text-[11px] opacity-80">{tw.rangeLabel}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {periodeJenis === 'bulanan' && (
+              <div>
+                <label className="block text-xs font-extrabold text-[#0b1c30] mb-1.5">
+                  Pilih Bulan (Juli – Juni)
+                </label>
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                  {BULAN_TAHUN_AJARAN_OPTIONS.map((m) => (
+                    <button
+                      key={m.value}
+                      type="button"
+                      onClick={() => setSelectedBulan(m.value)}
+                      className={`py-2 px-2.5 rounded-xl border text-xs font-extrabold cursor-pointer transition-all ${
+                        selectedBulan === m.value
+                          ? 'bg-[#00685f] text-white border-[#00685f]'
+                          : 'bg-white text-[#0b1c30] border-[#bcc9c6]/50 hover:bg-gray-50'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {periodeJenis === 'tahun-ajaran' && (
+              <div className="p-3 rounded-xl bg-[#e6f4f1]/60 border border-[#00685f]/25 text-xs text-[#0b1c30] font-semibold">
+                Cakupan penuh 1 Tahun Ajaran {selectedTahunAjaran}:{' '}
+                <strong className="text-[#00685f]">
+                  {formatTanggalIndonesia(resolvedPeriode.startDate)} s.d.{' '}
+                  {formatTanggalIndonesia(resolvedPeriode.endDate)}
+                </strong>
+              </div>
+            )}
+
+            {periodeJenis === 'custom' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-extrabold text-[#0b1c30] mb-1">
+                    Tanggal Mulai
+                  </label>
+                  <input
+                    type="date"
+                    value={customStart}
+                    onChange={(e) => setCustomStart(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#bcc9c6]/70 bg-white text-xs sm:text-sm font-bold text-[#0b1c30] focus:outline-none focus:border-[#00685f]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-extrabold text-[#0b1c30] mb-1">
+                    Tanggal Selesai
+                  </label>
+                  <input
+                    type="date"
+                    value={customEnd}
+                    onChange={(e) => setCustomEnd(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#bcc9c6]/70 bg-white text-xs sm:text-sm font-bold text-[#0b1c30] focus:outline-none focus:border-[#00685f]"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Live Summary Preview for Selected Period */}
+          <div className="p-4 rounded-2xl bg-[#f8faf9] border border-[#00685f]/25 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-extrabold text-[#00685f]">
+                <Calendar className="w-4 h-4" />
+                <span>Pratinjau Periode: {resolvedPeriode.label}</span>
+              </div>
+              <span className="text-[11px] font-bold text-[#3d4947] tabular-nums">
+                {formatTanggalIndonesia(resolvedPeriode.startDate)} – {formatTanggalIndonesia(resolvedPeriode.endDate)}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2.5 tabular-nums">
+              <div className="p-3 rounded-xl bg-white border border-[#bcc9c6]/45">
+                <span className="text-[10px] font-bold uppercase text-[#3d4947] block">
+                  Total Layanan
+                </span>
+                <span className="text-xl sm:text-2xl font-black text-[#0b1c30]">
+                  {aggregation.totalLayanan}
+                </span>
+              </div>
+              <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200">
+                <span className="text-[10px] font-bold uppercase text-emerald-800 block">
+                  Sudah Dievaluasi
+                </span>
+                <span className="text-xl sm:text-2xl font-black text-emerald-700">
+                  {aggregation.sudahDievaluasi}
+                </span>
+              </div>
+              <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200">
+                <span className="text-[10px] font-bold uppercase text-amber-800 block">
+                  Belum Dievaluasi
+                </span>
+                <span className="text-xl sm:text-2xl font-black text-amber-700">
+                  {aggregation.belumDievaluasi}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Confirm Period CTA */}
+          <div className="flex items-center justify-end gap-3 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setPeriodConfirmed(true);
+                setActiveTab('layanan');
+              }}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl liquid-glass-primary text-white text-sm font-black shadow-sm cursor-pointer active:scale-98"
+            >
+              <span>Buka Evaluasi Periode Ini</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ===========================================================================
+  // RENDER STEP 2: PERIOD SUMMARY + 2 TABS (EVALUASI LAYANAN & EVALUASI PROGRAM)
+  // ===========================================================================
   return (
-    <div className="space-y-6 max-w-6xl mx-auto pb-[100px]">
-      {onBack && (
-        <div>
+    <div className="space-y-5 max-w-6xl mx-auto pb-[105px] animate-in fade-in duration-200">
+      {/* Back button */}
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        {onBack && (
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-white hover:bg-gray-50 text-[#00685f] border border-[#bcc9c6]/50 rounded-xl text-sm font-bold shadow-2xs transition-all cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 liquid-glass-btn text-[#00685f] rounded-xl text-sm font-extrabold transition-all cursor-pointer active:scale-95 group"
           >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Kembali</span>
+            <ArrowLeft className="w-4 h-4 transition-transform group-hover:-translate-x-1" />
+            <span>Kembali ke Menu Lainnya</span>
           </button>
-        </div>
-      )}
-
-      {/* Top Header Banner */}
-      <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-2xs p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex items-start gap-3.5 min-w-0">
-          <div className="w-12 h-12 rounded-2xl bg-[#e6f4f1] border border-[#00685f]/20 text-[#00685f] flex items-center justify-center shrink-0">
-            <ClipboardCheck className="w-6 h-6" />
-          </div>
-          <div className="min-w-0">
-            <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#00685f] bg-[#00685f]/10 px-2.5 py-0.5 rounded-md border border-[#00685f]/15">
-              2 Jalur Evaluasi Sejajar &amp; Mandiri
-            </span>
-            <h1 className="text-xl sm:text-2xl font-extrabold text-[#0b1c30] tracking-tight mt-1">
-              Evaluasi Layanan &amp; Program BK
-            </h1>
-            <p className="text-xs sm:text-sm text-[#3d4947] mt-1 max-w-2xl">
-              Pilih langsung jalur evaluasi yang Anda butuhkan: Evaluasi per Sesi Layanan atau Evaluasi Program BK per Bidang &amp; Periode secara mandiri.
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 self-start lg:self-center shrink-0">
-          <button
-            type="button"
-            onClick={handleExportKepsekPdf}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#00685f] hover:bg-[#005049] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            <span>Export PDF Kepsek</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleExportExcel}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white hover:bg-[#e6f4f1] text-[#00685f] border border-[#00685f]/40 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5" />
-            <span>Export Excel</span>
-          </button>
-          <button
-            type="button"
-            onClick={handlePrintGlobalPdf}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#0b1c30] hover:bg-slate-800 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            <span>Cetak Laporan Lengkap</span>
-          </button>
-        </div>
-      </div>
-
-      {/* 2 KARTU UTAMA SEJAJAR & MANDIRI (Menu Setara, Bukan Bertingkat) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Kartu 1: Evaluasi Layanan */}
-        <div
-          onClick={() => handleOpenServiceWizard(null)}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              handleOpenServiceWizard(null);
-            }
-          }}
-          className="bg-white hover:bg-[#e6f4f1]/35 rounded-2xl border-2 border-[#00685f]/30 hover:border-[#00685f] p-5 shadow-2xs transition-all cursor-pointer flex flex-col justify-between gap-4 group"
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-start gap-3.5">
-              <div className="w-11 h-11 rounded-xl bg-[#e6f4f1] text-[#00685f] flex items-center justify-center shrink-0">
-                <Layers className="w-5 h-5" />
-              </div>
-              <div>
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#00685f]">
-                  Jalur 1 &middot; Per Kegiatan
-                </span>
-                <h2 className="text-lg font-extrabold text-[#0b1c30] mt-0.5">
-                  Evaluasi Layanan
-                </h2>
-                <p className="text-xs sm:text-sm text-[#3d4947] mt-1 leading-relaxed">
-                  Menilai pelaksanaan dan hasil layanan individual, kelompok, atau klasikal langsung dari daftar layanan BK.
-                </p>
-              </div>
-            </div>
-            <span className="text-xs font-extrabold text-[#00685f] bg-[#e6f4f1] px-2.5 py-1 rounded-xl shrink-0 tabular-nums">
-              {serviceEvalRecords.length} Dok
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between pt-3 border-t border-gray-100">
-            <span className="text-xs font-semibold text-[#3d4947] tabular-nums">
-              {services.length} layanan real tersedia
-            </span>
-            <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#00685f] group-hover:bg-[#005049] text-white text-xs font-bold transition-colors">
-              <Plus className="w-3.5 h-3.5" />
-              <span>Mulai Evaluasi Layanan</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </span>
-          </div>
-        </div>
-
-        {/* Kartu 2: Evaluasi Program BK */}
-        <div
-          onClick={handleOpenProgramWizard}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              handleOpenProgramWizard();
-            }
-          }}
-          className="bg-white hover:bg-slate-50/90 rounded-2xl border-2 border-[#0b1c30]/25 hover:border-[#0b1c30] p-5 shadow-2xs transition-all cursor-pointer flex flex-col justify-between gap-4 group"
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-start gap-3.5">
-              <div className="w-11 h-11 rounded-xl bg-[#0b1c30] text-white flex items-center justify-center shrink-0">
-                <Target className="w-5 h-5" />
-              </div>
-              <div>
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#0b1c30]">
-                  Jalur 2 &middot; Mandiri 4 Bidang Sekaligus
-                </span>
-                <h2 className="text-lg font-extrabold text-[#0b1c30] mt-0.5">
-                  Evaluasi Program BK
-                </h2>
-                <p className="text-xs sm:text-sm text-[#3d4947] mt-1 leading-relaxed">
-                  Langsung evaluasi 4 Bidang Program BK sekaligus per Semester/Tahun Ajaran; seluruh data layanan &amp; siswa unik disinkronkan otomatis dari database.
-                </p>
-              </div>
-            </div>
-            <span className="text-xs font-extrabold text-[#0b1c30] bg-gray-100 px-2.5 py-1 rounded-xl shrink-0 tabular-nums">
-              {programEvalRecords.length} Dok
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between pt-3 border-t border-gray-100">
-            <span className="text-xs font-semibold text-[#3d4947]">
-              Tanpa syarat Evaluasi Layanan terlebih dahulu
-            </span>
-            <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0b1c30] group-hover:bg-slate-800 text-white text-xs font-bold transition-colors">
-              <Plus className="w-3.5 h-3.5" />
-              <span>Mulai Evaluasi Program</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Ringkasan Global OTOMATIS dari Evaluasi Layanan (6 Metrics) */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-        <div className="bg-white p-4 rounded-2xl border border-[#bcc9c6]/40 shadow-2xs">
-          <div className="flex items-center justify-between text-[#3d4947]">
-            <span className="text-[11px] font-bold uppercase tracking-wider">Layanan Real</span>
-            <Layers className="w-4 h-4 text-[#00685f]" />
-          </div>
-          <p className="text-2xl font-extrabold text-[#0b1c30] mt-2 tabular-nums">
-            {globalStats.totalServicesCount}
-          </p>
-          <p className="text-[11px] text-[#3d4947] mt-0.5 tabular-nums">
-            {globalStats.evaluatedInFilterCount} dinilai &middot; {globalStats.unevaluatedInFilterCount} belum
-          </p>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-[#bcc9c6]/40 shadow-2xs">
-          <div className="flex items-center justify-between text-[#3d4947]">
-            <span className="text-[11px] font-bold uppercase tracking-wider">Rata 6 Skor</span>
-            <Star className="w-4 h-4 text-amber-500 fill-amber-400" />
-          </div>
-          <p className="text-2xl font-extrabold text-[#00685f] mt-2 tabular-nums">
-            {globalStats.avg6Skor}
-            <span className="text-xs font-semibold text-[#3d4947]"> / 5</span>
-          </p>
-          <p className="text-[11px] text-[#3d4947] mt-0.5">Dari Evaluasi Layanan</p>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-[#bcc9c6]/40 shadow-2xs">
-          <div className="flex items-center justify-between text-[#3d4947]">
-            <span className="text-[11px] font-bold uppercase tracking-wider">Delta Follow-up</span>
-            <TrendingUp className="w-4 h-4 text-emerald-600" />
-          </div>
-          <p
-            className={`text-2xl font-extrabold mt-2 tabular-nums ${
-              globalStats.avgDelta === null
-                ? 'text-slate-400'
-                : globalStats.avgDelta > 0
-                  ? 'text-emerald-600'
-                  : 'text-amber-600'
-            }`}
-          >
-            {globalStats.avgDelta === null
-              ? 'Belum'
-              : `${globalStats.avgDelta >= 0 ? '+' : ''}${globalStats.avgDelta.toFixed(2)}`}
-          </p>
-          <p className="text-[11px] text-[#3d4947] mt-0.5">Baseline ke Cek 14 Hari</p>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-[#bcc9c6]/40 shadow-2xs">
-          <div className="flex items-center justify-between text-[#3d4947]">
-            <span className="text-[11px] font-bold uppercase tracking-wider">RTL Selesai</span>
-            <ClipboardCheck className="w-4 h-4 text-emerald-600" />
-          </div>
-          <p className="text-2xl font-extrabold text-[#0b1c30] mt-2 tabular-nums">
-            {globalStats.pctTindakLanjutSelesai}%
-          </p>
-          <p className="text-[11px] text-[#3d4947] mt-0.5 tabular-nums">
-            {globalStats.ongoingFollowUps} tindak lanjut aktif
-          </p>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-[#bcc9c6]/40 shadow-2xs">
-          <div className="flex items-center justify-between text-[#3d4947]">
-            <span className="text-[11px] font-bold uppercase tracking-wider">Cek 14 Hari</span>
-            <Clock className="w-4 h-4 text-amber-600" />
-          </div>
-          <p className="text-2xl font-extrabold text-amber-600 mt-2 tabular-nums">
-            {globalStats.due14DaysCount}
-          </p>
-          <p className="text-[11px] text-[#3d4947] mt-0.5">Perlu cek ulang</p>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-[#bcc9c6]/40 shadow-2xs">
-          <div className="flex items-center justify-between text-[#3d4947]">
-            <span className="text-[11px] font-bold uppercase tracking-wider">Siswa &amp; Jurnal</span>
-            <Users className="w-4 h-4 text-purple-600" />
-          </div>
-          <p className="text-2xl font-extrabold text-[#0b1c30] mt-2 tabular-nums">
-            {globalStats.totalStudentsCount}
-          </p>
-          <p className="text-[11px] text-[#3d4947] mt-0.5 tabular-nums">
-            {globalStats.totalJournalsCount} jurnal tercatat
-          </p>
-        </div>
-      </div>
-
-      {/* Filter Periode (Semester, Tahun Ajaran) & Kelas */}
-      <div className="bg-white p-4 rounded-2xl border border-[#bcc9c6]/40 shadow-2xs space-y-3">
-        <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#0b1c30]">
-          <Filter className="w-4 h-4 text-[#00685f]" />
-          <span>Filter Periode &amp; Kelas</span>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <div>
-            <label className="block text-[10px] font-bold uppercase text-[#3d4947] mb-1">
-              Semester
-            </label>
-            <select
-              value={semesterFilter}
-              onChange={(e) => setSemesterFilter(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-[#bcc9c6]/60 bg-[#f8faf9] text-xs sm:text-sm font-semibold text-[#0b1c30] focus:outline-none focus:border-[#00685f]"
-            >
-              <option value="Semua">Semua Semester</option>
-              <option value="Ganjil">Semester Ganjil (Jul – Des)</option>
-              <option value="Genap">Semester Genap (Jan – Jun)</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-[10px] font-bold uppercase text-[#3d4947] mb-1">
-              Tahun Ajaran
-            </label>
-            <select
-              value={tahunAjaranFilter}
-              onChange={(e) => setTahunAjaranFilter(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-[#bcc9c6]/60 bg-[#f8faf9] text-xs sm:text-sm font-semibold text-[#0b1c30] focus:outline-none focus:border-[#00685f]"
-            >
-              <option value="Semua">Semua Tahun Ajaran</option>
-              {availableTahunAjaran.map((ta) => (
-                <option key={ta} value={ta}>
-                  {ta}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-[10px] font-bold uppercase text-[#3d4947] mb-1">
-              Kelas
-            </label>
-            <select
-              value={classFilter}
-              onChange={(e) => setClassFilter(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-[#bcc9c6]/60 bg-[#f8faf9] text-xs sm:text-sm font-semibold text-[#0b1c30] focus:outline-none focus:border-[#00685f]"
-            >
-              <option value="Semua">Semua Kelas</option>
-              {availableClasses.map((cls) => (
-                <option key={cls} value={cls}>
-                  Kelas {cls}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-[10px] font-bold uppercase text-[#3d4947] mb-1">
-              Cari Program / Hasil
-            </label>
-            <div className="relative">
-              <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Cari program atau kendala..."
-                className="w-full pl-9 pr-3 py-2 rounded-xl border border-[#bcc9c6]/60 bg-[#f8faf9] text-xs sm:text-sm text-[#0b1c30] focus:outline-none focus:border-[#00685f]"
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Pemilih Arsip Jalur (Setara & Terpisah) */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="bg-gray-100 p-1.5 rounded-2xl inline-grid grid-cols-2 gap-1.5 w-full sm:w-auto">
-          <button
-            type="button"
-            onClick={() => setActiveJalur('program')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer flex items-center justify-center gap-2 ${
-              activeJalur === 'program'
-                ? 'bg-[#0b1c30] text-white shadow-2xs'
-                : 'text-[#3d4947] hover:bg-white/70'
-            }`}
-          >
-            <Target className="w-4 h-4" />
-            <span>Evaluasi Program BK ({filteredProgramEvaluations.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveJalur('layanan')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer flex items-center justify-center gap-2 ${
-              activeJalur === 'layanan'
-                ? 'bg-[#00685f] text-white shadow-2xs'
-                : 'text-[#3d4947] hover:bg-white/70'
-            }`}
-          >
-            <Layers className="w-4 h-4" />
-            <span>Evaluasi Layanan ({filteredServiceEvaluations.length})</span>
-          </button>
-        </div>
+        )}
 
         <button
           type="button"
-          onClick={() =>
-            activeJalur === 'program' ? handleOpenProgramWizard() : handleOpenServiceWizard(null)
-          }
-          className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#00685f] hover:bg-[#005049] text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer"
+          onClick={() => setPeriodConfirmed(false)}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/80 hover:bg-white border border-[#bcc9c6]/60 text-xs font-extrabold text-[#0b1c30] cursor-pointer transition-all"
         >
-          <Plus className="w-4 h-4" />
-          <span>
-            {activeJalur === 'program' ? 'Tambah Evaluasi Program BK' : 'Tambah Evaluasi Layanan'}
-          </span>
+          <Calendar className="w-3.5 h-3.5 text-[#00685f]" />
+          <span>Ganti Periode</span>
         </button>
       </div>
 
-      {/* 4 Tab Bidang Program BK */}
-      <div className="bg-gray-100 p-1.5 rounded-2xl grid grid-cols-2 lg:grid-cols-4 gap-1.5">
-        {STANDARD_EVALUATION_BIDANG.map((tab) => {
-          const isActive = activeTab === tab;
-          const counts = tabCounts[tab];
-          return (
-            <button
-              key={tab}
-              type="button"
-              onClick={() => setActiveTab(tab)}
-              className={`px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer flex items-center justify-between gap-2 ${
-                isActive
-                  ? 'bg-[#00685f] text-white shadow-2xs'
-                  : 'text-[#3d4947] hover:bg-white/70'
-              }`}
-            >
-              <span className="truncate">{tab}</span>
-              <span
-                className={`text-[11px] font-extrabold px-2 py-0.5 rounded-lg tabular-nums shrink-0 ${
-                  isActive ? 'bg-white/20 text-white' : 'bg-white text-[#0b1c30]'
-                }`}
-              >
-                {counts.evals}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Daftar Evaluasi pada Tab Aktif */}
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* Period Summary Header Card */}
+      <div className="liquid-glass rounded-3xl p-4 sm:p-6 space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div>
-            <h2 className="text-base sm:text-lg font-extrabold text-[#0b1c30]">
-              {activeJalur === 'program'
-                ? `Arsip Evaluasi Program BK — ${activeTab}`
-                : `Arsip Evaluasi Layanan — ${activeTab}`}
-            </h2>
-            <p className="text-xs text-[#3d4947] tabular-nums">
-              {tabEvaluations.length} dokumen tercatat &middot; {activeTabDirectAggregation.totalServices}{' '}
-              layanan real ({activeTabDirectAggregation.totalStudentsServed} siswa dilayani) pada filter ini
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#00685f] bg-teal-500/10 px-2.5 py-0.5 rounded-md border border-teal-500/20">
+              Evaluasi BK • {aggregation.periode.label}
+            </span>
+            <h1 className="text-xl sm:text-2xl font-black text-[#0b1c30] mt-1 tracking-tight">
+              Ringkasan Periode Evaluasi BK
+            </h1>
+            <p className="text-xs text-[#3d4947] mt-0.5 tabular-nums">
+              Rentang Tanggal: {formatTanggalIndonesia(aggregation.periode.startDate)} s.d.{' '}
+              {formatTanggalIndonesia(aggregation.periode.endDate)} &bull; {schoolNameOfficial}
             </p>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 sm:gap-3 shrink-0 tabular-nums">
+            <div className="px-3.5 py-2.5 rounded-2xl bg-white/80 border border-[#bcc9c6]/45 text-center">
+              <span className="text-[10px] font-bold text-[#3d4947] uppercase block">Total Layanan</span>
+              <span className="text-lg sm:text-xl font-black text-[#0b1c30]">{aggregation.totalLayanan}</span>
+            </div>
+            <div className="px-3.5 py-2.5 rounded-2xl bg-emerald-50/85 border border-emerald-200 text-center">
+              <span className="text-[10px] font-bold text-emerald-800 uppercase block">Sudah Dievaluasi</span>
+              <span className="text-lg sm:text-xl font-black text-emerald-700">{aggregation.sudahDievaluasi}</span>
+            </div>
+            <div className="px-3.5 py-2.5 rounded-2xl bg-amber-50/85 border border-amber-200 text-center">
+              <span className="text-[10px] font-bold text-amber-800 uppercase block">Belum Dievaluasi</span>
+              <span className="text-lg sm:text-xl font-black text-amber-700">{aggregation.belumDievaluasi}</span>
+            </div>
           </div>
         </div>
 
-        {/* Rencana Program Tahunan (Kalkulasi AI — Tanpa Asesmen Awal) + Live Direct Aggregation Banner */}
-        {activeJalur === 'program' && (
-          <div className="space-y-4">
-            <RencanaTahunanCard
-              tahunAjaran={activeNeedTa}
-              programEvaluations={evaluations}
-              serviceEvaluations={serviceEvalRecords}
-              services={services}
-              activeCounselor={activeCounselor}
-              onSaveEvaluation={onSaveEvaluation}
-            />
-
-            <div className="p-4 rounded-2xl bg-[#e6f4f1]/60 border border-[#00685f]/25 space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="space-y-0.5">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#00685f] block">
-                    Agregasi Evaluasi Program BK — Dari Evaluasi Layanan ({live4BidangFromEvals.semester}{' '}
-                    {live4BidangFromEvals.tahunAjaran})
-                  </span>
-                  <p className="text-xs sm:text-sm font-bold text-[#0b1c30] tabular-nums">
-                    {live4BidangFromEvals.evaluatedServicesCount} Dinilai /{' '}
-                    {live4BidangFromEvals.totalServicesInPeriod} Total (
-                    {live4BidangFromEvals.servicesTerlaksana} Terlaksana ·{' '}
-                    {live4BidangFromEvals.servicesDibatalkan} Batal) &middot; Rata 6 Skor:{' '}
-                    {live4BidangFromEvals.rata6SkorGlobal.toFixed(2)}/5
-                  </p>
-                  <p className="text-[11px] font-bold text-[#00685f] tabular-nums">
-                    Total Kasus: {live4BidangFromEvals.caseSummary.totalKasus} &middot; Tuntas:{' '}
-                    {live4BidangFromEvals.caseSummary.tuntas} &middot; Masih Berproses:{' '}
-                    {live4BidangFromEvals.caseSummary.masihBerproses} &middot; Dirujuk:{' '}
-                    {live4BidangFromEvals.caseSummary.dirujuk} &middot; Tidak Tertangani:{' '}
-                    {live4BidangFromEvals.caseSummary.tidakTertangani}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleOpenProgramWizard}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0b1c30] hover:bg-slate-800 text-white text-xs font-bold cursor-pointer shrink-0 self-start sm:self-center"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Susun Evaluasi Program (4 Bidang)</span>
-                </button>
-              </div>
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 tabular-nums">
-                {STANDARD_EVALUATION_BIDANG.map((bName) => {
-                  const b = live4BidangFromEvals.bidangBuckets[bName];
-                  return (
-                    <div
-                      key={bName}
-                      className="bg-white/90 px-3 py-2 rounded-xl border border-[#bcc9c6]/40 text-xs"
-                    >
-                      <p className="font-bold text-[#0b1c30] truncate">{bName}</p>
-                      <p className="text-[11px] font-semibold text-[#00685f]">
-                        {b.evaluatedCount}/{b.totalServices} Dinilai &middot; Skor {b.rata6Skor.toFixed(2)}/5
-                      </p>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+        {/* Exact Validation Banners per Spec 3 */}
+        {aggregation.sudahDievaluasi === 0 ? (
+          <div className="p-3.5 rounded-2xl bg-rose-50/90 border border-rose-300 flex items-start gap-2.5 text-xs">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <p className="font-extrabold text-rose-900">
+              Belum ada layanan yang dievaluasi di periode ini. Isi Evaluasi Layanan dulu.
+            </p>
           </div>
-        )}
-
-        {tabEvaluations.length === 0 ? (
-          <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 p-8 text-center space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-[#e6f4f1] text-[#00685f] flex items-center justify-center mx-auto">
-              <ClipboardCheck className="w-6 h-6" />
-            </div>
-            <div className="space-y-1 max-w-md mx-auto">
-              <h3 className="text-base font-extrabold text-[#0b1c30]">
-                {activeJalur === 'program'
-                  ? `Belum Ada Evaluasi Program BK pada Bidang ${activeTab}`
-                  : `Belum Ada Evaluasi Layanan pada Bidang ${activeTab}`}
-              </h3>
-              <p className="text-xs sm:text-sm text-[#3d4947]">
-                {activeJalur === 'program'
-                  ? 'Evaluasi Program BK dapat dibuat langsung tanpa menunggu Evaluasi Layanan selesai. Data layanan otomatis teragregasi dari periode yang Anda pilih.'
-                  : 'Mulai evaluasi per layanan dari daftar layanan real di bawah ini atau buat melalui Wizard Evaluasi Layanan.'}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() =>
-                activeJalur === 'program'
-                  ? handleOpenProgramWizard()
-                  : handleOpenServiceWizard(null)
-              }
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#00685f] hover:bg-[#005049] text-white text-xs sm:text-sm font-bold cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>
-                {activeJalur === 'program'
-                  ? 'Buat Evaluasi Program Pertama'
-                  : 'Buat Evaluasi Layanan Pertama'}
-              </span>
-            </button>
+        ) : aggregation.belumDievaluasi > 0 ? (
+          <div className="p-3.5 rounded-2xl bg-amber-50/90 border border-amber-300 flex items-start gap-2.5 text-xs">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <p className="font-extrabold text-amber-950">
+              Masih ada {aggregation.belumDievaluasi} layanan belum dievaluasi. Evaluasi Program belum final.
+            </p>
           </div>
         ) : (
-          <div className="space-y-3.5">
-            {tabEvaluations.map((ev) => {
-              const pct = computeEvaluationPercentage(ev.realisasi, ev.target);
-              const evidences = getNormalizedEvidenceList(ev.buktiFoto);
-              const isProg = isProgramScopeEval(ev);
-              return (
-                <div
-                  key={ev.id}
-                  className="bg-white rounded-2xl border border-[#bcc9c6]/50 shadow-2xs overflow-hidden"
-                >
-                  <div className="p-4 sm:p-5 border-b border-gray-100 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex items-center gap-2 flex-wrap text-xs">
-                        <span className="font-bold text-[#00685f]">{ev.bidang}</span>
-                        <span className="text-gray-300">&middot;</span>
-                        <span className="font-semibold text-[#0b1c30]">
-                          {isProg ? 'Evaluasi Program BK' : 'Evaluasi Layanan'}
-                        </span>
-                        <span className="text-gray-300">&middot;</span>
-                        <span className="font-medium text-[#3d4947] tabular-nums">
-                          {formatTanggalIndonesia(ev.tanggal)}
-                        </span>
-                        <span className="text-gray-300">&middot;</span>
-                        <span className="font-semibold text-[#0b1c30]">
-                          {ev.kelas || 'Semua Kelas'}
-                        </span>
-                        {ev.semester && (
-                          <>
-                            <span className="text-gray-300">&middot;</span>
-                            <span className="text-[#3d4947]">
-                              {ev.semester} {ev.tahunAjaran}
-                            </span>
-                          </>
-                        )}
-                      </div>
-                      <h3 className="text-base font-extrabold text-[#0b1c30]">{ev.namaProgram}</h3>
-                      {ev.aggregatedSummary && (
-                        <p className="text-[11px] font-semibold text-[#00685f] tabular-nums">
-                          Agregasi Services: {ev.aggregatedSummary.totalServices} Layanan &middot;{' '}
-                          {ev.aggregatedSummary.totalStudentsServed} Siswa Dilayani
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                      <span
-                        className={`text-[11px] font-bold px-2.5 py-1 rounded-xl border ${followUpStatusClass(
-                          ev.statusTindakLanjut
-                        )}`}
-                      >
-                        {ev.statusTindakLanjut}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => downloadSingleEvaluationCardPDF(ev, activeCounselor)}
-                        className="p-2 rounded-xl border border-[#bcc9c6]/60 text-[#0b1c30] hover:bg-gray-50 cursor-pointer"
-                        title="Cetak Kartu Evaluasi PDF"
-                      >
-                        <Printer className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          isProg
-                            ? handleOpenEditProgramWizard(ev)
-                            : handleOpenEditServiceWizard(ev)
-                        }
-                        className="p-2 rounded-xl border border-[#bcc9c6]/60 text-[#00685f] hover:bg-[#e6f4f1] cursor-pointer"
-                        title="Edit Evaluasi"
-                      >
-                        <Edit3 className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteClick(ev)}
-                        className="p-2 rounded-xl border border-[#bcc9c6]/60 text-rose-600 hover:bg-rose-50 cursor-pointer"
-                        title="Hapus Evaluasi"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="p-4 sm:p-5 space-y-4 text-xs sm:text-sm">
-                    {/* Header Metrics Bar */}
-                    {isProg ? (
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-[#f8faf9] p-3 rounded-xl border border-[#bcc9c6]/30 tabular-nums">
-                        <div>
-                          <span className="text-[10px] font-bold uppercase text-[#3d4947] block">
-                            Sudah vs Belum Dinilai
-                          </span>
-                          <span className="font-extrabold text-[#0b1c30]">
-                            {ev.programMetrics?.evaluatedServicesCount ?? ev.realisasi} /{' '}
-                            {ev.programMetrics?.totalServicesInPeriod ?? ev.realisasi} layanan
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-[10px] font-bold uppercase text-[#3d4947] block">
-                            Rata-rata 6 Skor
-                          </span>
-                          <span className="font-extrabold text-[#00685f]">
-                            {Number(ev.nilai || 0).toFixed(2)} / 5
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-[10px] font-bold uppercase text-[#3d4947] block">
-                            Delta Follow-up
-                          </span>
-                          <span className="font-extrabold text-[#0b1c30]">
-                            {ev.programMetrics?.rataRataDeltaFollowUp !== null &&
-                            ev.programMetrics?.rataRataDeltaFollowUp !== undefined
-                              ? `${ev.programMetrics.rataRataDeltaFollowUp >= 0 ? '+' : ''}${ev.programMetrics.rataRataDeltaFollowUp.toFixed(2)}`
-                              : 'Belum Dicek'}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-[10px] font-bold uppercase text-[#3d4947] block">
-                            % RTL Selesai
-                          </span>
-                          <span className="font-extrabold text-emerald-700">
-                            {ev.programMetrics?.persenTindakLanjutSelesai ?? pct ?? 0}%
-                          </span>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-[#f8faf9] p-3 rounded-xl border border-[#bcc9c6]/30 tabular-nums">
-                        <div>
-                          <span className="text-[10px] font-bold uppercase text-[#3d4947] block">
-                            Konteks Masalah
-                          </span>
-                          <span className="font-extrabold text-[#0b1c30]">
-                            {ev.jenisMasalah || '-'}
-                            {ev.layananKeBerapa ? ` (Sesi #${ev.layananKeBerapa})` : ''}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-[10px] font-bold uppercase text-[#3d4947] block">
-                            Teknik &amp; Tujuan
-                          </span>
-                          <span className="font-extrabold text-[#00685f]">
-                            {ev.teknikDipakai || ev.jenisLayanan || '-'}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-[10px] font-bold uppercase text-[#3d4947] block">
-                            Skor 6 Dimensi
-                          </span>
-                          <span className="font-extrabold text-amber-600">
-                            {ev.scores6
-                              ? `${ev.scores6.totalSkor}/30 (${ev.scores6.rataRata}/5 · ${ev.scores6.kategori})`
-                              : `${ev.nilai || 0} / 5 ★`}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-[10px] font-bold uppercase text-[#3d4947] block">
-                            Baseline &amp; Delta
-                          </span>
-                          <span className="font-extrabold text-[#0b1c30]">
-                            {ev.baseline
-                              ? `${(
-                                  ev.baseline.skorKondisiAwal ??
-                                  computeBaselineKondisiAwal(ev.baseline)
-                                ).toFixed(2)}/5`
-                              : '-'}
-                            {ev.followUpCheck
-                              ? ` → Δ ${ev.followUpCheck.delta >= 0 ? '+' : ''}${ev.followUpCheck.delta.toFixed(2)}`
-                              : ''}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Evaluasi Layanan Details: 6 Scores + Baseline Retrospektif + AI Otak Konselor + Follow-up Check */}
-                    {!isProg && ev.scores6 && (
-                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 tabular-nums">
-                        {EVALUATION_6_SCORES_META.map((m) => (
-                          <div
-                            key={m.key}
-                            className="p-2 rounded-xl bg-white border border-[#bcc9c6]/40 text-xs"
-                          >
-                            <p className="text-[10px] font-bold text-[#3d4947] truncate">{m.label}</p>
-                            <p className="text-sm font-extrabold text-[#0b1c30] mt-0.5">
-                              {ev.scores6?.[m.key] ?? '-'} / 5
-                            </p>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {!isProg && ev.baseline && (
-                      <div className="p-2.5 rounded-xl bg-amber-50/50 border border-amber-200/70 text-[11px] flex flex-wrap items-center justify-between gap-2 tabular-nums">
-                        <span className="font-bold text-amber-900">
-                          Baseline Retrospektif (Keparahan {ev.baseline.keparahan}/5 &middot; Frekuensi{' '}
-                          {ev.baseline.frekuensi}/5 &middot; Motivasi Awal {ev.baseline.motivasiAwal}/5)
-                        </span>
-                        {ev.baseline.baselineDariIngatan && (
-                          <span className="px-2 py-0.5 rounded-md bg-white border border-amber-200 text-amber-800 font-bold text-[10px]">
-                            baselineDariIngatan: true
-                          </span>
-                        )}
-                      </div>
-                    )}
-
-                    {!isProg && ev.aiAnalysis && (
-                      <div className="p-3.5 rounded-xl bg-[#e6f4f1]/50 border border-[#00685f]/25 space-y-1.5 text-xs">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-extrabold text-[#00685f] inline-flex items-center gap-1.5">
-                            <Sparkles className="w-3.5 h-3.5" />
-                            <span>Analisis AI Otak Konselor</span>
-                          </span>
-                        </div>
-                        <p className="text-[#0b1c30] leading-relaxed">
-                          {ev.aiAnalysis.interpretasiKontekstual}
-                        </p>
-                        {ev.aiAnalysis.kekuatanSpesifik && (
-                          <p className="text-[#3d4947]">
-                            <strong className="text-[#0b1c30]">Kekuatan Spesifik:</strong>{' '}
-                            {ev.aiAnalysis.kekuatanSpesifik}
-                          </p>
-                        )}
-                        {ev.aiAnalysis.areaPerbaikanSpesifik && (
-                          <p className="text-[#3d4947]">
-                            <strong className="text-[#0b1c30]">Area Perbaikan:</strong>{' '}
-                            {ev.aiAnalysis.areaPerbaikanSpesifik}
-                          </p>
-                        )}
-                        {ev.aiAnalysis.rekomendasiTindakLanjut?.ringkasan && (
-                          <p className="text-[#00685f] font-semibold">
-                            <strong>Rekomendasi Tindak Lanjut:</strong>{' '}
-                            {ev.aiAnalysis.rekomendasiTindakLanjut.ringkasan}
-                          </p>
-                        )}
-                      </div>
-                    )}
-
-                    {!isProg && ev.followUpCheck && (
-                      <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs flex flex-wrap items-center justify-between gap-2 tabular-nums">
-                        <div className="space-y-0.5">
-                          <span className="font-extrabold text-emerald-900 block">
-                            Hasil Cek Follow-up ({formatTanggalIndonesia(ev.followUpCheck.checkedAt)})
-                          </span>
-                          <span className="text-emerald-800">
-                            Skor Sekarang: {ev.followUpCheck.skorPerubahanSekarang}/5 &middot;{' '}
-                            {ev.followUpCheck.masalahBerulang
-                              ? 'Masalah Berulang'
-                              : 'Tidak Berulang'}{' '}
-                            {ev.followUpCheck.catatan ? `· "${ev.followUpCheck.catatan}"` : ''}
-                          </span>
-                        </div>
-                        <span className="font-extrabold text-sm text-emerald-700">
-                          Delta: {ev.followUpCheck.delta >= 0 ? '+' : ''}
-                          {ev.followUpCheck.delta.toFixed(2)}
-                        </span>
-                      </div>
-                    )}
-
-                    {/* Evaluasi Program Details (5 Lapisan Profesional) */}
-                    {isProg && ev.aiCompletenessNotice && (
-                      <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950 font-semibold">
-                        {ev.aiCompletenessNotice}
-                      </div>
-                    )}
-
-                    {isProg && ev.programMetrics?.caseSummary && (
-                      <div className="p-3 rounded-xl bg-[#f8faf9] border border-[#bcc9c6]/50 text-xs tabular-nums flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-extrabold text-[#0b1c30]">
-                          Rekap Kasus: Total {ev.programMetrics.caseSummary.totalKasus} · Tuntas{' '}
-                          {ev.programMetrics.caseSummary.tuntas} · Berproses{' '}
-                          {ev.programMetrics.caseSummary.masihBerproses} · Dirujuk{' '}
-                          {ev.programMetrics.caseSummary.dirujuk} · Tidak Tertangani{' '}
-                          {ev.programMetrics.caseSummary.tidakTertangani}
-                        </span>
-                      </div>
-                    )}
-
-                    {isProg && (ev.aiPerbandinganKebutuhan || ev.kebutuhanAwal?.kebutuhanUtama?.length) && (
-                      <div className="p-3 rounded-xl bg-[#e6f4f1]/45 border border-[#00685f]/25 text-xs space-y-1">
-                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#00685f] block">
-                          Kebutuhan Awal vs Realisasi
-                        </span>
-                        {ev.kebutuhanAwal?.kebutuhanUtama?.length ? (
-                          <p className="font-bold text-[#0b1c30]">
-                            Fokus Awal: {ev.kebutuhanAwal.kebutuhanUtama.join(' & ')} (
-                            {ev.kebutuhanAwal.caraMenentukan})
-                          </p>
-                        ) : null}
-                        {ev.aiPerbandinganKebutuhan && (
-                          <p className="text-[#3d4947]">{ev.aiPerbandinganKebutuhan}</p>
-                        )}
-                      </div>
-                    )}
-
-                    {isProg && (ev.aiEvaluasiStakeholder || ev.suaraStakeholder) && (
-                      <div className="p-3 rounded-xl bg-[#f8faf9] border border-[#bcc9c6]/40 text-xs space-y-1">
-                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#0b1c30] block">
-                          Suara Stakeholder
-                        </span>
-                        <p className="text-[#3d4947]">
-                          {ev.aiEvaluasiStakeholder ||
-                            'Suara stakeholder belum terkumpul, evaluasi ini masih dari sudut pandang Guru BK saja.'}
-                        </p>
-                      </div>
-                    )}
-
-                    {isProg && ev.rencanaPerbaikan && (
-                      <div className="p-3 rounded-xl bg-[#f8faf9] border border-[#00685f]/25 text-xs grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <p>
-                          <strong className="text-emerald-800">Lanjutkan:</strong>{' '}
-                          {ev.rencanaPerbaikan.lanjutkan || '-'}
-                        </p>
-                        <p>
-                          <strong className="text-rose-800">Hentikan:</strong>{' '}
-                          {ev.rencanaPerbaikan.hentikan || '-'}
-                        </p>
-                        <p>
-                          <strong className="text-amber-800">Ubah:</strong>{' '}
-                          {ev.rencanaPerbaikan.ubah || '-'}
-                        </p>
-                        <p>
-                          <strong className="text-[#0b1c30]">Butuh Dukungan:</strong>{' '}
-                          {ev.rencanaPerbaikan.butuhDukungan || '-'}
-                        </p>
-                      </div>
-                    )}
-
-                    {isProg &&
-                      Array.isArray(ev.aiProgramPerMasalah) &&
-                      ev.aiProgramPerMasalah.length > 0 && (
-                        <div className="space-y-2">
-                          <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#00685f] block">
-                            Analisis Program per Jenis Masalah
-                          </span>
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                            {ev.aiProgramPerMasalah.map((item) => (
-                              <div
-                                key={item.jenisMasalah}
-                                className="p-3 rounded-xl bg-[#f8faf9] border border-[#bcc9c6]/40 text-xs space-y-1"
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  <strong className="text-[#0b1c30]">{item.jenisMasalah}</strong>
-                                </div>
-                                <p className="text-[#3d4947]">{item.ringkasanEvaluasi}</p>
-                                <p className="text-[#00685f] font-semibold">
-                                  Rekomendasi: {item.rekomendasiStrategis}
-                                </p>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                    {Array.isArray(ev.bidangList) && ev.bidangList.length > 0 && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                        {ev.bidangList.map((bItem) => {
-                          return (
-                            <div
-                              key={bItem.bidang}
-                              className="p-2.5 rounded-xl bg-[#f8faf9] border border-[#bcc9c6]/40 text-xs space-y-0.5 tabular-nums"
-                            >
-                              <div className="flex items-center justify-between gap-1 font-extrabold text-[#0b1c30]">
-                                <span className="truncate">{bItem.bidang}</span>
-                                <span className="text-amber-600 shrink-0">{bItem.nilai}/5★</span>
-                              </div>
-                              <p className="text-[11px] font-semibold text-[#00685f]">
-                                {bItem.totalServices} Evaluasi &middot; {bItem.realisasi} Siswa Unik
-                              </p>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    <div className="space-y-1.5 text-xs">
-                      {ev.hasil && (
-                        <p className="text-[#3d4947] leading-relaxed">
-                          <strong className="text-[#0b1c30]">Hasil Singkat:</strong> {ev.hasil}
-                        </p>
-                      )}
-                      {ev.kendala && (
-                        <p className="text-[#3d4947] leading-relaxed">
-                          <strong className="text-[#0b1c30]">Kendala:</strong> {ev.kendala}
-                        </p>
-                      )}
-                      {ev.tindakLanjut && (
-                        <p className="text-[#3d4947] leading-relaxed">
-                          <strong className="text-[#0b1c30]">Tindak Lanjut:</strong> {ev.tindakLanjut}
-                          {ev.penanggungJawabTindakLanjut && (
-                            <span className="font-semibold text-[#0b1c30]">
-                              {' '}
-                              &middot; PJ: {ev.penanggungJawabTindakLanjut}
-                            </span>
-                          )}
-                          {ev.tanggalTindakLanjut && (
-                            <span className="text-[#00685f] font-semibold tabular-nums">
-                              {' '}
-                              (Rencana: {formatTanggalIndonesia(ev.tanggalTindakLanjut)})
-                            </span>
-                          )}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-gray-100">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        {evidences.slice(0, 3).map((f, idx) => (
-                          <div
-                            key={idx}
-                            className="w-12 h-10 rounded-lg border border-[#bcc9c6]/50 overflow-hidden bg-gray-50 flex items-center justify-center"
-                            title={f.name}
-                          >
-                            {f.dataUrl.startsWith('data:image/') ? (
-                              <img src={f.dataUrl} alt={f.name} className="w-full h-full object-cover" />
-                            ) : (
-                              <FileText className="w-4 h-4 text-[#00685f]" />
-                            )}
-                          </div>
-                        ))}
-                        {!isProg && (
-                          <button
-                            type="button"
-                            onClick={() => setFollowUpModalEval(ev)}
-                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
-                              isEvaluationDueFor14DayFollowUp(ev)
-                                ? 'bg-amber-500 hover:bg-amber-600 text-white border-amber-500'
-                                : 'bg-[#e6f4f1] hover:bg-[#d3ece7] text-[#00685f] border-[#00685f]/30'
-                            }`}
-                          >
-                            <Clock className="w-3.5 h-3.5" />
-                            <span>
-                              {ev.followUpCheck
-                                ? 'Edit Cek Follow-up'
-                                : isEvaluationDueFor14DayFollowUp(ev)
-                                  ? `Cek Follow-up (${getDaysSinceDate(ev.tanggal)} Hari)`
-                                  : 'Cek Follow-up'}
-                            </span>
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="flex flex-col items-start sm:items-end gap-2">
-                        <div className="flex items-center gap-1.5 text-[11px] flex-wrap">
-                          <span className="font-bold text-[#3d4947]">Status Tindak Lanjut:</span>
-                          {EVALUATION_FOLLOWUP_STATUS_OPTIONS.map((st) => (
-                            <button
-                              key={st}
-                              type="button"
-                              onClick={() => handleQuickUpdateFollowUpStatus(ev, st)}
-                              className={`px-2.5 py-1 rounded-lg font-bold border transition-colors cursor-pointer ${
-                                ev.statusTindakLanjut === st
-                                  ? 'bg-[#0b1c30] text-white border-[#0b1c30]'
-                                  : 'bg-white text-[#3d4947] border-gray-200 hover:bg-gray-50'
-                              }`}
-                            >
-                              {st}
-                            </button>
-                          ))}
-                        </div>
-
-                        {/* Lapisan 3: Status Akhir Kasus (hanya pada layanan yang SUDAH dievaluasi, dapat diubah kapan saja) */}
-                        {!isProg && (
-                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                            <span className="font-bold text-[#00685f]">Status Akhir Kasus:</span>
-                            {STATUS_AKHIR_KASUS_OPTIONS.map((cs) => {
-                              const resolvedCs = resolveServiceCaseFinalStatus(ev);
-                              const activeCs = resolvedCs === cs;
-                              return (
-                                <button
-                                  key={cs}
-                                  type="button"
-                                  onClick={() => handleQuickUpdateCaseStatus(ev, cs)}
-                                  className={`px-2 py-1 rounded-lg font-bold border transition-colors cursor-pointer ${
-                                    activeCs
-                                      ? cs === 'Dirujuk ke Psikolog / Pihak Luar'
-                                        ? 'bg-purple-600 text-white border-purple-600'
-                                        : cs === 'Tidak Tertangani'
-                                          ? 'bg-rose-600 text-white border-rose-600'
-                                          : 'bg-[#00685f] text-white border-[#00685f]'
-                                      : 'bg-white text-[#3d4947] border-gray-200 hover:bg-gray-50'
-                                  }`}
-                                >
-                                  {cs}
-                                </button>
-                              );
-                            })}
-                            {resolveServiceCaseFinalStatus(ev) === 'Tidak Tertangani' && (
-                              <select
-                                value={ev.alasanTidakTertangani || ''}
-                                onChange={(e) =>
-                                  handleQuickUpdateCaseStatus(
-                                    ev,
-                                    'Tidak Tertangani',
-                                    e.target.value
-                                  )
-                                }
-                                className="px-2 py-1 rounded-lg border border-rose-300 bg-rose-50 text-[11px] font-bold text-rose-900"
-                              >
-                                <option value="">Alasan (Opsional)</option>
-                                {ALASAN_TIDAK_TERTANGANI_OPTIONS.map((al) => (
-                                  <option key={al} value={al}>
-                                    {al}
-                                  </option>
-                                ))}
-                              </select>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+          <div className="p-3 rounded-2xl bg-emerald-50/85 border border-emerald-200 flex items-center gap-2 text-xs">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <p className="font-bold text-emerald-900">
+              Seluruh {aggregation.totalLayanan} layanan di periode ini sudah dievaluasi. Data siap untuk Evaluasi Program &amp; Cetak PDF.
+            </p>
           </div>
         )}
 
-        {/* Layanan Real pada Bidang ini yang Belum Dievaluasi (hanya pada tab Evaluasi Layanan) */}
-        {activeJalur === 'layanan' && unevaluatedTabServices.length > 0 && (
-          <div className="bg-white rounded-2xl border border-amber-300 shadow-2xs overflow-hidden mt-6">
-            <div className="px-4 sm:px-5 py-3.5 bg-amber-50/70 border-b border-amber-200 flex items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-extrabold text-[#0b1c30]">
-                  Layanan Belum Dievaluasi ({activeTab})
-                </h3>
-                <p className="text-xs text-[#3d4947]">
-                  Badge &quot;Belum Dievaluasi&quot; terkunci hingga Form Evaluasi Layanan diisi untuk layanan ini.
-                </p>
-              </div>
-              <span className="text-xs font-extrabold text-amber-800 bg-white px-2.5 py-1 rounded-xl border border-amber-300 tabular-nums shrink-0">
-                {unevaluatedTabServices.length} Belum Dievaluasi
-              </span>
+        {/* 2 Tabs Switcher */}
+        <div className="flex items-center gap-1.5 p-1.5 bg-gray-100/90 rounded-2xl border border-[#bcc9c6]/40 w-full sm:w-fit">
+          <button
+            type="button"
+            onClick={() => setActiveTab('layanan')}
+            className={`flex-1 sm:flex-initial px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all cursor-pointer flex items-center justify-center gap-2 ${
+              activeTab === 'layanan'
+                ? 'bg-[#00685f] text-white shadow-xs'
+                : 'text-[#3d4947] hover:text-[#0b1c30]'
+            }`}
+          >
+            <Layers className="w-4 h-4" />
+            <span>Tab 1: Evaluasi Layanan</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums ${
+                activeTab === 'layanan' ? 'bg-white/20 text-white' : 'bg-gray-200 text-[#0b1c30]'
+              }`}
+            >
+              {aggregation.totalLayanan}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            disabled={!canOpenProgramTab}
+            onClick={() => canOpenProgramTab && setActiveTab('program')}
+            title={
+              !canOpenProgramTab
+                ? 'Belum ada layanan yang dievaluasi di periode ini. Isi Evaluasi Layanan dulu.'
+                : 'Buka ringkasan agregasi otomatis, grafik, Saran AI, & Cetak PDF'
+            }
+            className={`flex-1 sm:flex-initial px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all flex items-center justify-center gap-2 ${
+              !canOpenProgramTab
+                ? 'opacity-45 cursor-not-allowed text-gray-500'
+                : activeTab === 'program'
+                  ? 'bg-[#00685f] text-white shadow-xs cursor-pointer'
+                  : 'text-[#3d4947] hover:text-[#0b1c30] cursor-pointer'
+            }`}
+          >
+            <BarChart3 className="w-4 h-4" />
+            <span>Tab 2: Evaluasi Program</span>
+          </button>
+        </div>
+      </div>
+
+      {/* =================================================================== */}
+      {/* TAB 1: EVALUASI LAYANAN                                             */}
+      {/* =================================================================== */}
+      {activeTab === 'layanan' && (
+        <div className="liquid-glass rounded-3xl p-4 sm:p-6 space-y-4">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base sm:text-lg font-black text-[#0b1c30]">
+                Daftar Layanan pada Periode {aggregation.periode.label}
+              </h2>
+              <p className="text-xs text-[#3d4947]">
+                Isi evaluasi (Bidang, Skor 1–100, Status Tercapai/Sebagian/Belum, &amp; Catatan Kendala) pada tiap layanan.
+              </p>
             </div>
-            <div className="divide-y divide-gray-100 max-h-[340px] overflow-y-auto">
-              {unevaluatedTabServices.slice(0, 15).map((srv) => (
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative w-full sm:w-56">
+                <Search className="w-3.5 h-3.5 text-[#00685f] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={serviceSearch}
+                  onChange={(e) => setServiceSearch(e.target.value)}
+                  placeholder="Cari layanan / siswa / kelas..."
+                  className="w-full pl-8 pr-3 py-2 rounded-xl border border-[#bcc9c6]/60 bg-white text-xs font-semibold text-[#0b1c30] focus:outline-none focus:border-[#00685f]"
+                />
+              </div>
+
+              <select
+                value={evalStatusFilter}
+                onChange={(e) => setEvalStatusFilter(e.target.value as any)}
+                className="px-3 py-2 rounded-xl border border-[#bcc9c6]/60 bg-white text-xs font-bold text-[#0b1c30]"
+              >
+                <option value="semua">Semua Status ({aggregation.totalLayanan})</option>
+                <option value="belum">Belum Dievaluasi ({aggregation.belumDievaluasi})</option>
+                <option value="sudah">Sudah Dievaluasi ({aggregation.sudahDievaluasi})</option>
+              </select>
+
+              <select
+                value={bidangFilter}
+                onChange={(e) => setBidangFilter(e.target.value as any)}
+                className="px-3 py-2 rounded-xl border border-[#bcc9c6]/60 bg-white text-xs font-bold text-[#0b1c30]"
+              >
+                <option value="Semua">Semua Bidang</option>
+                {EVALUASI_BIDANG_4_LIST.map((b) => (
+                  <option key={b} value={b}>
+                    Bidang {b}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {filteredServiceRows.length === 0 ? (
+            <div className="p-8 rounded-2xl bg-white/70 border border-dashed border-[#bcc9c6] text-center space-y-2">
+              <FileText className="w-8 h-8 text-[#00685f]/50 mx-auto" />
+              <p className="text-sm font-bold text-[#0b1c30]">
+                {aggregation.totalLayanan === 0
+                  ? 'Belum ada catatan layanan BK pada periode yang dipilih.'
+                  : 'Tidak ada layanan yang cocok dengan filter pencarian.'}
+              </p>
+              <p className="text-xs text-[#3d4947]">
+                {aggregation.totalLayanan === 0
+                  ? 'Silakan pilih periode lain atau catat layanan terlebih dahulu di menu Layanan BK.'
+                  : 'Ubah kata kunci atau reset filter status/bidang.'}
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {filteredServiceRows.map((row) => (
                 <div
-                  key={srv.id}
-                  className="px-4 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-[#f8faf9]"
+                  key={row.service.id}
+                  className={`p-4 rounded-2xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                    row.isEvaluated
+                      ? 'bg-white/85 border-emerald-200/90'
+                      : 'bg-amber-50/45 border-amber-200/90'
+                  }`}
                 >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-300">
-                        Belum Dievaluasi
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold ${
+                          row.isEvaluated
+                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                            : 'bg-amber-100 text-amber-900 border border-amber-300'
+                        }`}
+                      >
+                        {row.isEvaluated ? 'Sudah Dievaluasi' : 'Belum Dievaluasi'}
                       </span>
-                      <p className="text-sm font-bold text-[#0b1c30] truncate">
-                        {srv.problem || srv.serviceType}
-                      </p>
+
+                      <span
+                        className="px-2 py-0.5 rounded-md text-[10px] font-extrabold text-white"
+                        style={{ backgroundColor: EVALUASI_BIDANG_4_COLORS[row.bidang] }}
+                      >
+                        {row.bidang}
+                      </span>
+
+                      {row.isEvaluated && row.skor100 !== null && (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-[#0b1c30] text-white tabular-nums">
+                          Skor: {row.skor100}/100
+                        </span>
+                      )}
+
+                      {row.isEvaluated && row.status && (
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold border ${
+                            row.status === 'Tercapai'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : row.status === 'Sebagian'
+                                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                : 'bg-rose-50 text-rose-700 border-rose-200'
+                          }`}
+                        >
+                          {row.status}
+                        </span>
+                      )}
                     </div>
-                    <p className="text-xs text-[#3d4947] tabular-nums mt-0.5">
-                      {srv.serviceType} &middot; {formatTanggalIndonesia(srv.date)} &middot; Kelas{' '}
-                      {extractClassesFromService(srv)} &middot; {(srv.students || []).length} siswa
+
+                    <h3 className="text-sm font-black text-[#0b1c30] leading-snug">
+                      {row.namaLayanan}
+                    </h3>
+
+                    <p className="text-xs text-[#3d4947] tabular-nums">
+                      {formatTanggalIndonesia(row.tanggal)} &bull; {row.service.serviceType} &bull;{' '}
+                      <strong>{row.siswaLabel}</strong> ({row.kelasLabel})
                     </p>
+
+                    {row.isEvaluated && row.catatanKendala && (
+                      <p className="text-[11px] text-amber-900 bg-amber-50/75 px-2.5 py-1 rounded-lg border border-amber-200/70 inline-block">
+                        <strong>Kendala:</strong> {row.catatanKendala}
+                      </p>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenServiceWizard(srv)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#00685f] hover:bg-[#005049] text-white text-xs font-bold shrink-0 cursor-pointer self-start sm:self-center"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>Nilai Sekarang</span>
-                  </button>
+
+                  <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
+                    <button
+                      type="button"
+                      onClick={() => openServiceEvalModal(row)}
+                      className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold cursor-pointer transition-all ${
+                        row.isEvaluated
+                          ? 'bg-[#e6f4f1] hover:bg-[#d4ede8] text-[#00685f] border border-[#00685f]/30'
+                          : 'bg-[#00685f] hover:bg-[#005049] text-white shadow-xs'
+                      }`}
+                    >
+                      {row.isEvaluated ? <Edit3 className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                      <span>{row.isEvaluated ? 'Edit Evaluasi' : 'Isi Evaluasi'}</span>
+                    </button>
+
+                    {row.isEvaluated && row.evaluation && onDeleteServiceEvaluation && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteServiceEvaluation(row.evaluation!.id)}
+                        className="p-2 rounded-xl text-rose-600 hover:bg-rose-50 border border-rose-200/70 cursor-pointer"
+                        title="Hapus Evaluasi Layanan Ini"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {canOpenProgramTab && (
+            <div className="pt-2 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setActiveTab('program')}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#00685f] hover:bg-[#005049] text-white text-xs sm:text-sm font-extrabold cursor-pointer"
+              >
+                <span>Lihat Agregasi di Tab Evaluasi Program</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* TAB 2: EVALUASI PROGRAM (AUTO AGGREGATION + CHARTS + AI + PDF)      */}
+      {/* =================================================================== */}
+      {activeTab === 'program' && canOpenProgramTab && (
+        <div className="space-y-5">
+          {/* 1. KPI Cards (Total Dievaluasi, Rata-rata Skor, % Ketercapaian, Terkuat vs Terlemah) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 tabular-nums">
+            <div className="liquid-glass rounded-2xl p-4 space-y-1">
+              <span className="text-[11px] font-bold uppercase text-[#3d4947]">
+                Total Layanan Dievaluasi
+              </span>
+              <p className="text-2xl sm:text-3xl font-black text-[#0b1c30]">
+                {aggregation.sudahDievaluasi}{' '}
+                <span className="text-sm font-bold text-[#3d4947]">/ {aggregation.totalLayanan}</span>
+              </p>
+              <p className="text-[11px] text-[#00685f] font-semibold">
+                Terlaksana: {aggregation.terlaksanaCount} layanan
+              </p>
+            </div>
+
+            <div className="liquid-glass rounded-2xl p-4 space-y-1">
+              <span className="text-[11px] font-bold uppercase text-[#3d4947]">
+                Rata-rata Skor Keseluruhan
+              </span>
+              <p className="text-2xl sm:text-3xl font-black text-[#00685f]">
+                {aggregation.rataRataSkorKeseluruhan}{' '}
+                <span className="text-sm font-bold text-[#3d4947]">/ 100</span>
+              </p>
+              <p className="text-[11px] text-[#3d4947] font-semibold">
+                Dari {aggregation.sudahDievaluasi} evaluasi layanan
+              </p>
+            </div>
+
+            <div className="liquid-glass rounded-2xl p-4 space-y-1">
+              <span className="text-[11px] font-bold uppercase text-[#3d4947]">
+                % Ketercapaian
+              </span>
+              <p className="text-2xl sm:text-3xl font-black text-emerald-700">
+                {aggregation.persenKetercapaian}%
+              </p>
+              <p className="text-[11px] text-[#3d4947] font-semibold">
+                ({aggregation.tercapaiCount} Tercapai / {aggregation.totalLayanan} Total) × 100%
+              </p>
+            </div>
+
+            <div className="liquid-glass rounded-2xl p-4 space-y-1.5">
+              <div className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-700">
+                <TrendingUp className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  Terkuat: {aggregation.bidangTerkuat ? `${aggregation.bidangTerkuat.bidang} (${aggregation.bidangTerkuat.rataRataSkor})` : '-'}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-700">
+                <TrendingDown className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  Terlemah: {aggregation.bidangTerlemah ? `${aggregation.bidangTerlemah.bidang} (${aggregation.bidangTerlemah.rataRataSkor})` : '-'}
+                </span>
+              </div>
+              <p className="text-[10px] text-[#3d4947]">
+                Perbandingan skor rata-rata 4 bidang BK
+              </p>
+            </div>
+          </div>
+
+          {/* 2. Rata-rata Skor per Bidang (Pribadi, Sosial, Belajar, Karir) */}
+          <div className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-3">
+            <h3 className="text-sm font-black text-[#0b1c30]">
+              Rata-rata Skor per Bidang (Skala 1–100)
+            </h3>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 tabular-nums">
+              {aggregation.perBidang.map((b) => (
+                <div
+                  key={b.bidang}
+                  className="p-3.5 rounded-2xl bg-white/80 border border-[#bcc9c6]/45 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className="px-2 py-0.5 rounded-md text-[11px] font-black text-white"
+                      style={{ backgroundColor: EVALUASI_BIDANG_4_COLORS[b.bidang] }}
+                    >
+                      {b.bidang}
+                    </span>
+                    <span className="text-[11px] font-bold text-[#3d4947]">
+                      {b.evaluatedCount}/{b.totalLayanan} ev
+                    </span>
+                  </div>
+                  <p className="text-xl sm:text-2xl font-black text-[#0b1c30]">
+                    {b.evaluatedCount > 0 ? b.rataRataSkor : '-'}{' '}
+                    <span className="text-xs font-bold text-[#3d4947]">/ 100</span>
+                  </p>
+                  <p className="text-[11px] text-[#3d4947]">
+                    Tercapai: <strong>{b.tercapaiCount}</strong> &bull; Sebagian:{' '}
+                    <strong>{b.sebagianCount}</strong> &bull; Belum: <strong>{b.belumCount}</strong>
+                  </p>
                 </div>
               ))}
             </div>
           </div>
-        )}
-      </div>
 
-      {/* Jalur 1 Wizard Modal: Evaluasi Layanan */}
-      {isServiceWizardOpen && (
-        <EvaluasiWizardModal
-          isOpen={isServiceWizardOpen}
-          onClose={() => {
-            setIsServiceWizardOpen(false);
-            setEditingServiceEval(null);
-            setPresetServiceForWizard(null);
-          }}
-          onSave={handleSaveServiceFromWizard}
-          services={services}
-          activeCounselor={activeCounselor}
-          initialEvaluation={editingServiceEval}
-          presetService={presetServiceForWizard}
-          availableClasses={availableClasses}
-        />
+          {/* 3. Grafik Batang per Bidang & Grafik Pie Ketercapaian */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-3">
+              <div className="flex items-center gap-2">
+                <BarChart3 className="w-4 h-4 text-[#00685f]" />
+                <h3 className="text-sm font-black text-[#0b1c30]">
+                  Grafik Batang Rata-rata Skor per Bidang
+                </h3>
+              </div>
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={barChartData} margin={{ top: 10, right: 16, left: -10, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#d9e3e0" />
+                    <XAxis dataKey="bidang" tick={{ fontSize: 12, fontWeight: 700, fill: '#0b1c30' }} />
+                    <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#3d4947' }} />
+                    <Tooltip
+                      formatter={(val: any) => [`${val} / 100`, 'Rata-rata Skor']}
+                      contentStyle={{ borderRadius: '12px', border: '1px solid #bcc9c6', fontSize: '12px' }}
+                    />
+                    <Bar dataKey="skor" radius={[8, 8, 0, 0]} maxBarSize={56}>
+                      {barChartData.map((entry) => (
+                        <Cell
+                          key={entry.bidang}
+                          fill={EVALUASI_BIDANG_4_COLORS[entry.bidang as EvaluasiBidang4]}
+                        />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            <div className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <PieChartIcon className="w-4 h-4 text-[#00685f]" />
+                  <h3 className="text-sm font-black text-[#0b1c30]">
+                    Grafik Pie Status Ketercapaian
+                  </h3>
+                </div>
+                <span className="text-xs font-black text-[#00685f] bg-[#e6f4f1] px-2.5 py-1 rounded-lg">
+                  {aggregation.persenKetercapaian}% Tercapai
+                </span>
+              </div>
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={pieChartData}
+                      dataKey="value"
+                      nameKey="name"
+                      cx="50%"
+                      cy="48%"
+                      innerRadius={48}
+                      outerRadius={82}
+                      paddingAngle={3}
+                      label={({ name, value }) => `${name}: ${value}`}
+                    >
+                      {pieChartData.map((entry) => (
+                        <Cell key={entry.name} fill={entry.color} />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      formatter={(val: any, name: any) => [`${val} layanan`, String(name)]}
+                      contentStyle={{ borderRadius: '12px', border: '1px solid #bcc9c6', fontSize: '12px' }}
+                    />
+                    <Legend wrapperStyle={{ fontSize: '12px', fontWeight: 700 }} />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </div>
+
+          {/* 4. Top 3 Kendala + Tabel Rekap Rencana Prota vs Terlaksana vs Dievaluasi */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div className="lg:col-span-5 liquid-glass rounded-3xl p-4 sm:p-5 space-y-3">
+              <h3 className="text-sm font-black text-[#0b1c30]">
+                3 Kendala yang Paling Sering Muncul
+              </h3>
+              {aggregation.top3Kendala.length === 0 ? (
+                <p className="text-xs text-[#3d4947] bg-white/70 p-3.5 rounded-2xl border border-[#bcc9c6]/40">
+                  Belum ada catatan kendala yang diisi pada evaluasi layanan periode ini.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {aggregation.top3Kendala.map((item, idx) => (
+                    <div
+                      key={`${item.kendala}-${idx}`}
+                      className="p-3 rounded-2xl bg-white/80 border border-amber-200 flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <span className="w-6 h-6 rounded-full bg-amber-100 text-amber-900 font-black text-xs flex items-center justify-center shrink-0">
+                          {idx + 1}
+                        </span>
+                        <p className="text-xs font-bold text-[#0b1c30] leading-snug">{item.kendala}</p>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-black text-amber-900 shrink-0 tabular-nums">
+                        {item.count}x
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="lg:col-span-7 liquid-glass rounded-3xl p-4 sm:p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <h3 className="text-sm font-black text-[#0b1c30]">
+                  Rekap: Rencana Prota vs Terlaksana vs Dievaluasi
+                </h3>
+                {!aggregation.protaConfigured && (
+                  <span className="text-[10px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+                    Menggunakan proyeksi target Prota standar
+                  </span>
+                )}
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left border-collapse">
+                  <thead>
+                    <tr className="bg-[#0b1c30] text-white">
+                      <th className="p-2.5 rounded-tl-xl">Komponen Prota</th>
+                      <th className="p-2.5 text-center">Rencana Prota</th>
+                      <th className="p-2.5 text-center">Terlaksana</th>
+                      <th className="p-2.5 text-center">Dievaluasi</th>
+                      <th className="p-2.5 text-center rounded-tr-xl">Realisasi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-200 bg-white/80 tabular-nums">
+                    {aggregation.protaComparison.map((row) => (
+                      <tr key={row.komponen}>
+                        <td className="p-2.5 font-bold text-[#0b1c30]">{row.komponen}</td>
+                        <td className="p-2.5 text-center font-semibold">{row.rencanaProta}</td>
+                        <td className="p-2.5 text-center font-semibold text-[#00685f]">{row.terlaksana}</td>
+                        <td className="p-2.5 text-center font-semibold text-emerald-700">{row.dievaluasi}</td>
+                        <td className="p-2.5 text-center font-black">{row.persenRealisasi}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          {/* 5. SARAN AI (WAJIB) + EDITABLE DRAFT + CETAK PDF RESMI */}
+          <div className="liquid-glass rounded-3xl p-4 sm:p-6 space-y-4 border-2 border-purple-200/70">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-[#bcc9c6]/35">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-purple-600 text-white flex items-center justify-center shrink-0">
+                  <Sparkles className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-[#0b1c30]">
+                    Saran &amp; Analisis Resmi AI (Bahasa Dinas Formal)
+                  </h3>
+                  <p className="text-xs text-[#3d4947]">
+                    AI membaca data agregasi periode ini untuk menyusun ringkasan eksekutif, kekuatan/kelemahan, dan rencana tindak lanjut konkret yang dapat Anda edit sebelum cetak PDF.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {!aiDraft ? (
+                  <button
+                    type="button"
+                    disabled={isGeneratingAi || aggregation.sudahDievaluasi === 0}
+                    onClick={handleGenerateAiSaran}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs sm:text-sm font-extrabold cursor-pointer disabled:opacity-50"
+                  >
+                    {isGeneratingAi ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-4 h-4" />
+                    )}
+                    <span>{isGeneratingAi ? 'Menyusun Naskah Dinas AI...' : 'Generate Saran AI'}</span>
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      disabled={isGeneratingAi}
+                      onClick={handleGenerateAiSaran}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-purple-100 hover:bg-purple-200 text-purple-900 text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                    >
+                      {isGeneratingAi ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <RefreshCw className="w-3.5 h-3.5" />
+                      )}
+                      <span>Regenerate</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleSaveProgramDraft}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#00685f] hover:bg-[#005049] text-white text-xs font-extrabold cursor-pointer"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>{draftDirty ? 'Simpan Draf *' : 'Simpan Draf'}</span>
+                    </button>
+                  </>
+                )}
+
+                <button
+                  type="button"
+                  disabled={!canPrintPdf}
+                  onClick={handlePrintOfficialPdf}
+                  title={
+                    !canPrintPdf
+                      ? 'Aktif setelah minimal 1 layanan dievaluasi dan Saran AI di-generate'
+                      : 'Cetak Laporan Evaluasi Program BK Resmi (A4 Portrait)'
+                  }
+                  className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all ${
+                    canPrintPdf
+                      ? 'bg-[#0b1c30] hover:bg-slate-800 text-white cursor-pointer shadow-xs'
+                      : 'bg-gray-200 text-gray-500 cursor-not-allowed'
+                  }`}
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>Cetak Laporan Evaluasi Program</span>
+                </button>
+              </div>
+            </div>
+
+            {aiErrorMsg && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-800">
+                {aiErrorMsg}
+              </div>
+            )}
+
+            {!aiDraft ? (
+              <div className="p-6 rounded-2xl bg-white/75 border border-dashed border-purple-300 text-center space-y-2">
+                <p className="text-sm font-extrabold text-[#0b1c30]">
+                  Klik tombol &ldquo;Generate Saran AI&rdquo; untuk menyusun naskah laporan dinas.
+                </p>
+                <p className="text-xs text-[#3d4947]">
+                  Tombol &ldquo;Cetak Laporan Evaluasi Program&rdquo; akan aktif otomatis setelah Saran AI selesai dibuat.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-xs font-black text-[#0b1c30] mb-1">
+                    1. Ringkasan Eksekutif (1 Paragraf Resmi)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={aiDraft.ringkasanEksekutif}
+                    onChange={(e) => {
+                      setAiDraft({ ...aiDraft, ringkasanEksekutif: e.target.value });
+                      setDraftDirty(true);
+                    }}
+                    className="w-full p-3 rounded-xl border border-[#bcc9c6]/70 bg-white text-xs sm:text-sm text-[#0b1c30] leading-relaxed focus:outline-none focus:border-[#00685f]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-black text-emerald-800 mb-1">
+                      2. Analisis Kekuatan
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={aiDraft.analisisKekuatan}
+                      onChange={(e) => {
+                        setAiDraft({ ...aiDraft, analisisKekuatan: e.target.value });
+                        setDraftDirty(true);
+                      }}
+                      className="w-full p-3 rounded-xl border border-emerald-200 bg-white text-xs text-[#0b1c30] leading-relaxed focus:outline-none focus:border-[#00685f]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-black text-amber-800 mb-1">
+                      3. Analisis Kelemahan
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={aiDraft.analisisKelemahan}
+                      onChange={(e) => {
+                        setAiDraft({ ...aiDraft, analisisKelemahan: e.target.value });
+                        setDraftDirty(true);
+                      }}
+                      className="w-full p-3 rounded-xl border border-amber-200 bg-white text-xs text-[#0b1c30] leading-relaxed focus:outline-none focus:border-[#00685f]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-black text-rose-800 mb-1">
+                      4. Analisis Kendala Utama
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={aiDraft.analisisKendalaUtama}
+                      onChange={(e) => {
+                        setAiDraft({ ...aiDraft, analisisKendalaUtama: e.target.value });
+                        setDraftDirty(true);
+                      }}
+                      className="w-full p-3 rounded-xl border border-rose-200 bg-white text-xs text-[#0b1c30] leading-relaxed focus:outline-none focus:border-[#00685f]"
+                    />
+                  </div>
+                </div>
+
+                {/* Editable Saran & Rencana Tindak Lanjut Table */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-black text-[#0b1c30]">
+                      5. Saran Tindak Lanjut Konkret &amp; Terukur (Bidang, Sasaran, Jumlah Layanan)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={addSaranRow}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#e6f4f1] hover:bg-[#d5ece7] text-[#00685f] text-[11px] font-extrabold cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Tambah Baris</span>
+                    </button>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {aiDraft.saranTindakLanjut.map((row, idx) => (
+                      <div
+                        key={row.id}
+                        className="p-3.5 rounded-2xl bg-white/90 border border-[#bcc9c6]/60 space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-black text-[#00685f]">
+                            Butir Tindak Lanjut #{idx + 1}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => removeSaranRow(row.id)}
+                            className="p-1 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                            title="Hapus baris"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                          <div>
+                            <label className="block text-[10px] font-bold text-[#3d4947] mb-0.5">
+                              Masalah
+                            </label>
+                            <input
+                              type="text"
+                              value={row.masalah}
+                              onChange={(e) => updateSaranRow(row.id, { masalah: e.target.value })}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold text-[#0b1c30]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-[#3d4947] mb-0.5">
+                              Bidang
+                            </label>
+                            <select
+                              value={row.bidang}
+                              onChange={(e) =>
+                                updateSaranRow(row.id, { bidang: e.target.value as EvaluasiBidang4 })
+                              }
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold text-[#0b1c30]"
+                            >
+                              {EVALUASI_BIDANG_4_LIST.map((b) => (
+                                <option key={b} value={b}>
+                                  {b}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-[#3d4947] mb-0.5">
+                              Sasaran / Kelas
+                            </label>
+                            <input
+                              type="text"
+                              value={row.sasaran}
+                              onChange={(e) => updateSaranRow(row.id, { sasaran: e.target.value })}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold text-[#0b1c30]"
+                            />
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <div>
+                              <label className="block text-[10px] font-bold text-[#3d4947] mb-0.5">
+                                Jml Layanan
+                              </label>
+                              <input
+                                type="number"
+                                min={1}
+                                value={row.jumlahLayananDisarankan}
+                                onChange={(e) =>
+                                  updateSaranRow(row.id, {
+                                    jumlahLayananDisarankan: Math.max(1, Number(e.target.value) || 1),
+                                  })
+                                }
+                                className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 text-xs font-bold text-[#0b1c30] tabular-nums"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-[#3d4947] mb-0.5">
+                                Target Waktu
+                              </label>
+                              <input
+                                type="text"
+                                value={row.targetWaktu}
+                                onChange={(e) => updateSaranRow(row.id, { targetWaktu: e.target.value })}
+                                className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold text-[#0b1c30]"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] font-bold text-[#3d4947] mb-0.5">
+                            Saran AI (Bahasa Dinas)
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={row.saranAi}
+                            onChange={(e) => updateSaranRow(row.id, { saranAi: e.target.value })}
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 text-xs text-[#0b1c30] leading-relaxed"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-black text-[#0b1c30] mb-1">
+                    6. Rekomendasi untuk Periode Berikutnya
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={aiDraft.rekomendasiPeriodeBerikutnya}
+                    onChange={(e) => {
+                      setAiDraft({ ...aiDraft, rekomendasiPeriodeBerikutnya: e.target.value });
+                      setDraftDirty(true);
+                    }}
+                    className="w-full p-3 rounded-xl border border-[#bcc9c6]/70 bg-white text-xs sm:text-sm text-[#0b1c30] leading-relaxed focus:outline-none focus:border-[#00685f]"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
       )}
 
-      {/* Jalur 2 Wizard Modal: Evaluasi Program BK (Mandiri) */}
-      {isProgramWizardOpen && (
-        <EvaluasiProgramWizardModal
-          isOpen={isProgramWizardOpen}
-          onClose={() => {
-            setIsProgramWizardOpen(false);
-            setEditingProgramEval(null);
-          }}
-          onSave={handleSaveProgramFromWizard}
-          services={services}
-          serviceEvaluations={serviceEvalRecords}
-          kebutuhanPlans={kebutuhanPlans}
-          rencanaTahunan={activeRencanaTahunan}
-          allProgramEvaluations={evaluations}
-          onSaveKebutuhanPlan={onSaveEvaluation}
-          onUpdateServiceEvaluation={(updatedEval) => {
-            if (!legacyProgramIdsForService.has(updatedEval.id) && onSaveServiceEvaluation) {
-              onSaveServiceEvaluation(updatedEval);
-            } else {
-              onSaveEvaluation(updatedEval);
-            }
-          }}
-          activeCounselor={activeCounselor}
-          initialEvaluation={editingProgramEval}
-          presetBidang={activeTab}
-          presetSemester={semesterFilter === 'Semua' ? undefined : semesterFilter}
-          presetTahunAjaran={tahunAjaranFilter === 'Semua' ? undefined : tahunAjaranFilter}
-          presetClassFilter={classFilter}
-          availableClasses={availableClasses}
-        />
-      )}
+      {/* =================================================================== */}
+      {/* MODAL ISI / EDIT EVALUASI LAYANAN                                   */}
+      {/* =================================================================== */}
+      {modalRow && (
+        <div
+          className="fixed inset-0 z-[75] bg-[#0b1c30]/55 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          onClick={() => setModalRow(null)}
+        >
+          <form
+            onSubmit={handleSaveServiceEvalModal}
+            onClick={(e) => e.stopPropagation()}
+            className="liquid-glass-strong w-full max-w-xl rounded-3xl p-5 sm:p-6 space-y-4 max-h-[92vh] overflow-y-auto"
+          >
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#bcc9c6]/40">
+              <div>
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#00685f] bg-[#e6f4f1] px-2.5 py-0.5 rounded-md">
+                  Evaluasi Tiap Layanan
+                </span>
+                <h3 className="text-base sm:text-lg font-black text-[#0b1c30] mt-1">
+                  {modalRow.isEvaluated ? 'Edit Evaluasi Layanan' : 'Isi Evaluasi Layanan'}
+                </h3>
+                <p className="text-xs text-[#3d4947]">
+                  {modalRow.siswaLabel} ({modalRow.kelasLabel}) &bull; {modalRow.service.serviceType}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalRow(null)}
+                className="p-1.5 rounded-full hover:bg-gray-100 text-gray-500 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
 
-      {/* Modal Cek Follow-up 14 Hari */}
-      {followUpModalEval && (
-        <FollowUpCheckModal
-          isOpen={Boolean(followUpModalEval)}
-          evaluation={followUpModalEval}
-          onClose={() => setFollowUpModalEval(null)}
-          onSave={handleSaveFollowUpCheckModal}
-        />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-extrabold text-[#0b1c30] mb-1">
+                  Nama Layanan
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={formNamaLayanan}
+                  onChange={(e) => setFormNamaLayanan(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-[#bcc9c6]/70 bg-white text-xs sm:text-sm font-semibold text-[#0b1c30]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-extrabold text-[#0b1c30] mb-1">
+                  Tanggal
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={formTanggal}
+                  onChange={(e) => setFormTanggal(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-[#bcc9c6]/70 bg-white text-xs sm:text-sm font-semibold text-[#0b1c30]"
+                />
+              </div>
+            </div>
+
+            {/* Bidang 4 Pilihan */}
+            <div>
+              <label className="block text-xs font-extrabold text-[#0b1c30] mb-1.5">
+                Bidang Layanan
+              </label>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {EVALUASI_BIDANG_4_LIST.map((b) => (
+                  <button
+                    key={b}
+                    type="button"
+                    onClick={() => setFormBidang(b)}
+                    className={`py-2 px-3 rounded-xl text-xs font-extrabold border cursor-pointer transition-all ${
+                      formBidang === b
+                        ? 'text-white border-transparent shadow-xs'
+                        : 'bg-white text-[#0b1c30] border-[#bcc9c6]/60 hover:bg-gray-50'
+                    }`}
+                    style={
+                      formBidang === b ? { backgroundColor: EVALUASI_BIDANG_4_COLORS[b] } : undefined
+                    }
+                  >
+                    {b}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Skor 1 - 100 */}
+            <div className="p-3.5 rounded-2xl bg-[#f8faf9] border border-[#bcc9c6]/50 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-extrabold text-[#0b1c30]">
+                  Skor Ketercapaian Layanan (1 – 100)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  required
+                  value={formSkor100}
+                  onChange={(e) => {
+                    const v = Math.max(1, Math.min(100, Number(e.target.value) || 1));
+                    setFormSkor100(v);
+                  }}
+                  className="w-20 px-2.5 py-1 rounded-xl border border-[#00685f]/50 bg-white text-center text-sm font-black text-[#00685f] tabular-nums"
+                />
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={100}
+                value={formSkor100}
+                onChange={(e) => setFormSkor100(Number(e.target.value))}
+                className="w-full accent-[#00685f] cursor-pointer"
+              />
+              <div className="flex justify-between text-[10px] text-[#3d4947] font-semibold">
+                <span>1 (Belum Efektif)</span>
+                <span>50 (Sebagian)</span>
+                <span>100 (Sangat Tercapai)</span>
+              </div>
+            </div>
+
+            {/* Status: Tercapai / Sebagian / Belum */}
+            <div>
+              <label className="block text-xs font-extrabold text-[#0b1c30] mb-1.5">
+                Status Ketercapaian
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {EVALUASI_STATUS_OPTIONS.map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setFormStatus(st)}
+                    className={`py-2 px-3 rounded-xl text-xs font-extrabold border cursor-pointer transition-all ${
+                      formStatus === st
+                        ? 'text-white border-transparent shadow-xs'
+                        : 'bg-white text-[#0b1c30] border-[#bcc9c6]/60 hover:bg-gray-50'
+                    }`}
+                    style={formStatus === st ? { backgroundColor: STATUS_PIE_COLORS[st] } : undefined}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Catatan Kendala */}
+            <div>
+              <label className="block text-xs font-extrabold text-[#0b1c30] mb-1">
+                Catatan Kendala (Opsional)
+              </label>
+              <textarea
+                rows={3}
+                value={formKendala}
+                onChange={(e) => setFormKendala(e.target.value)}
+                placeholder="Tuliskan kendala yang dihadapi saat pelaksanaan layanan..."
+                className="w-full px-3 py-2 rounded-xl border border-[#bcc9c6]/70 bg-white text-xs sm:text-sm text-[#0b1c30] focus:outline-none focus:border-[#00685f]"
+              />
+              <div className="flex flex-wrap gap-1.5 mt-1.5">
+                {QUICK_KENDALA_CHIPS.map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() =>
+                      setFormKendala((prev) =>
+                        prev.trim() ? `${prev.trim()}; ${chip}` : chip
+                      )
+                    }
+                    className="px-2 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-[10px] font-bold text-[#3d4947] cursor-pointer"
+                  >
+                    + {chip}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#bcc9c6]/35">
+              <button
+                type="button"
+                onClick={() => setModalRow(null)}
+                className="px-4 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold text-[#3d4947] cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#00685f] hover:bg-[#005049] text-white text-xs sm:text-sm font-extrabold cursor-pointer"
+              >
+                <Save className="w-4 h-4" />
+                <span>Simpan Evaluasi</span>
+              </button>
+            </div>
+          </form>
+        </div>
       )}
     </div>
   );

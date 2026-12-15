@@ -3649,6 +3649,7 @@ function AuthenticatedBkApp() {
             onSaveServiceEvaluation={handleSaveServiceEvaluation}
           />
         );
+      case 'evaluasi-bk':
       case 'evaluasi-program':
       case 'evaluasi':
         return (
@@ -3662,7 +3663,7 @@ function AuthenticatedBkApp() {
             onDeleteEvaluation={handleDeleteEvaluation}
             onSaveServiceEvaluation={handleSaveServiceEvaluation}
             onDeleteServiceEvaluation={handleDeleteServiceEvaluation}
-            onBack={() => setCurrentView('dashboard')}
+            onBack={() => setCurrentView('lainnya')}
           />
         );
       case 'studio-pdf':
@@ -4053,9 +4054,10 @@ function AuthenticatedBkApp() {
       case 'laporan-rekap':
       case 'laporan':
         return 'Laporan & Rekapitulasi BK';
+      case 'evaluasi-bk':
       case 'evaluasi-program':
       case 'evaluasi':
-        return 'Evaluasi Layanan & Program BK';
+        return 'Evaluasi BK';
       case 'jurnal-harian':
       case 'jurnal':
         return 'Jurnal Harian Guru BK';

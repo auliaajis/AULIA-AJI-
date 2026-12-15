@@ -1028,17 +1028,6 @@ ${
           <Calendar className="w-3.5 h-3.5" />
           <span>Rekap Semester</span>
         </button>
-
-        {(onNavigateToEvaluasi || onNavigateToTab) && (
-          <button
-            type="button"
-            onClick={() => (onNavigateToEvaluasi ? onNavigateToEvaluasi() : onNavigateToTab?.('evaluasi-program'))}
-            className="px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap text-[#0b1c30] hover:bg-white/70"
-          >
-            <Target className="w-3.5 h-3.5 text-[#00685f]" />
-            <span>Evaluasi</span>
-          </button>
-        )}
       </div>
 
       {/* TAB 1: RINGKASAN (4 KPI Boxes 1x + Small Inline Line + 1 Unified Chart Only) */}

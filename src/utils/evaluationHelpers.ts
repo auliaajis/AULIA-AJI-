@@ -4,6 +4,10 @@ import {
   CaseStatusSummary,
   CounselingService,
   Counselor,
+  EvaluasiBidang4,
+  EvaluasiKetercapaianStatus,
+  EvaluasiPeriodeJenis,
+  EvaluasiPeriodeSelection,
   EvaluationFollowUpStatus,
   EvaluationJenisMasalah,
   EvaluationTeknikType,
@@ -2261,3 +2265,588 @@ export async function syncProgramFromServiceEvaluations(params: {
     activeSchoolId,
   });
 }
+
+// ============================================================================
+// EVALUASI BK STANDALONE ENGINE (4 BIDANG: PRIBADI / SOSIAL / BELAJAR / KARIR)
+// ============================================================================
+
+export const EVALUASI_BIDANG_4_LIST: EvaluasiBidang4[] = ['Pribadi', 'Sosial', 'Belajar', 'Karir'];
+
+export const EVALUASI_BIDANG_4_COLORS: Record<EvaluasiBidang4, string> = {
+  Pribadi: '#00685f',
+  Sosial: '#0284c7',
+  Belajar: '#d97706',
+  Karir: '#7c3aed',
+};
+
+export const EVALUASI_STATUS_OPTIONS: EvaluasiKetercapaianStatus[] = [
+  'Tercapai',
+  'Sebagian',
+  'Belum',
+];
+
+export const BULAN_TAHUN_AJARAN_OPTIONS: { value: number; label: string; isSecondHalfYear: boolean }[] = [
+  { value: 7, label: 'Juli', isSecondHalfYear: false },
+  { value: 8, label: 'Agustus', isSecondHalfYear: false },
+  { value: 9, label: 'September', isSecondHalfYear: false },
+  { value: 10, label: 'Oktober', isSecondHalfYear: false },
+  { value: 11, label: 'November', isSecondHalfYear: false },
+  { value: 12, label: 'Desember', isSecondHalfYear: false },
+  { value: 1, label: 'Januari', isSecondHalfYear: true },
+  { value: 2, label: 'Februari', isSecondHalfYear: true },
+  { value: 3, label: 'Maret', isSecondHalfYear: true },
+  { value: 4, label: 'April', isSecondHalfYear: true },
+  { value: 5, label: 'Mei', isSecondHalfYear: true },
+  { value: 6, label: 'Juni', isSecondHalfYear: true },
+];
+
+export const TRIWULAN_OPTIONS: { value: 1 | 2 | 3; label: string; rangeLabel: string }[] = [
+  { value: 1, label: 'Triwulan 1', rangeLabel: 'Juli – Oktober' },
+  { value: 2, label: 'Triwulan 2', rangeLabel: 'November – Februari' },
+  { value: 3, label: 'Triwulan 3', rangeLabel: 'Maret – Juni' },
+];
+
+export function toIsoYmdFlexible(dateInput: any): string {
+  if (!dateInput) return '';
+  if (typeof dateInput === 'object' && typeof dateInput.toDate === 'function') {
+    const d = dateInput.toDate();
+    if (d instanceof Date && !isNaN(d.getTime())) return d.toISOString().slice(0, 10);
+  }
+  const str = String(dateInput).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(str)) return str.slice(0, 10);
+  const dmy = str.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (dmy) {
+    return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+  }
+  const parsed = new Date(str);
+  if (!isNaN(parsed.getTime())) {
+    return parsed.toISOString().slice(0, 10);
+  }
+  return '';
+}
+
+function getLastDayOfMonth(year: number, month1Based: number): string {
+  const last = new Date(year, month1Based, 0).getDate();
+  return `${year}-${String(month1Based).padStart(2, '0')}-${String(last).padStart(2, '0')}`;
+}
+
+export function resolveEvaluasiPeriode(input: {
+  jenis: EvaluasiPeriodeJenis;
+  tahunAjaran: string;
+  semester?: 'Ganjil' | 'Genap';
+  triwulan?: 1 | 2 | 3;
+  bulan?: number;
+  customStart?: string;
+  customEnd?: string;
+}): EvaluasiPeriodeSelection {
+  const taMatch = String(input.tahunAjaran || '').match(/^(\d{4})\/(\d{4})$/);
+  const yStart = taMatch ? parseInt(taMatch[1], 10) : new Date().getFullYear();
+  const yEnd = taMatch ? parseInt(taMatch[2], 10) : yStart + 1;
+  const tahunAjaran = `${yStart}/${yEnd}`;
+
+  if (input.jenis === 'semester') {
+    const semester = input.semester === 'Genap' ? 'Genap' : 'Ganjil';
+    const startDate = semester === 'Ganjil' ? `${yStart}-07-01` : `${yEnd}-01-01`;
+    const endDate = semester === 'Ganjil' ? `${yStart}-12-31` : `${yEnd}-06-30`;
+    return {
+      jenis: 'semester',
+      tahunAjaran,
+      semester,
+      startDate,
+      endDate,
+      label: `Semester ${semester} (${tahunAjaran})`,
+      key: `semester_${semester.toLowerCase()}_${yStart}_${yEnd}`,
+    };
+  }
+
+  if (input.jenis === 'triwulan') {
+    const tw = input.triwulan === 2 ? 2 : input.triwulan === 3 ? 3 : 1;
+    let startDate = `${yStart}-07-01`;
+    let endDate = `${yStart}-10-31`;
+    let rangeLabel = 'Juli – Oktober';
+    if (tw === 2) {
+      startDate = `${yStart}-11-01`;
+      endDate = getLastDayOfMonth(yEnd, 2);
+      rangeLabel = 'November – Februari';
+    } else if (tw === 3) {
+      startDate = `${yEnd}-03-01`;
+      endDate = `${yEnd}-06-30`;
+      rangeLabel = 'Maret – Juni';
+    }
+    return {
+      jenis: 'triwulan',
+      tahunAjaran,
+      triwulan: tw,
+      startDate,
+      endDate,
+      label: `Triwulan ${tw} (${rangeLabel} ${tahunAjaran})`,
+      key: `triwulan_${tw}_${yStart}_${yEnd}`,
+    };
+  }
+
+  if (input.jenis === 'bulanan') {
+    const bulan = input.bulan && input.bulan >= 1 && input.bulan <= 12 ? input.bulan : 7;
+    const meta = BULAN_TAHUN_AJARAN_OPTIONS.find((m) => m.value === bulan) || BULAN_TAHUN_AJARAN_OPTIONS[0];
+    const targetYear = meta.isSecondHalfYear ? yEnd : yStart;
+    const startDate = `${targetYear}-${String(bulan).padStart(2, '0')}-01`;
+    const endDate = getLastDayOfMonth(targetYear, bulan);
+    return {
+      jenis: 'bulanan',
+      tahunAjaran,
+      bulan,
+      startDate,
+      endDate,
+      label: `Bulan ${meta.label} ${targetYear} (TA ${tahunAjaran})`,
+      key: `bulanan_${targetYear}_${String(bulan).padStart(2, '0')}`,
+    };
+  }
+
+  if (input.jenis === 'tahun-ajaran') {
+    return {
+      jenis: 'tahun-ajaran',
+      tahunAjaran,
+      startDate: `${yStart}-07-01`,
+      endDate: `${yEnd}-06-30`,
+      label: `Tahun Ajaran ${tahunAjaran} (Full 1 Tahun)`,
+      key: `ta_${yStart}_${yEnd}`,
+    };
+  }
+
+  const today = new Date().toISOString().slice(0, 10);
+  const rawStart = toIsoYmdFlexible(input.customStart) || `${yStart}-07-01`;
+  const rawEnd = toIsoYmdFlexible(input.customEnd) || today;
+  const startDate = rawStart <= rawEnd ? rawStart : rawEnd;
+  const endDate = rawStart <= rawEnd ? rawEnd : rawStart;
+  return {
+    jenis: 'custom',
+    tahunAjaran,
+    customStart: startDate,
+    customEnd: endDate,
+    startDate,
+    endDate,
+    label: `Custom (${formatTanggalIndonesia(startDate)} – ${formatTanggalIndonesia(endDate)})`,
+    key: `custom_${startDate}_${endDate}`,
+  };
+}
+
+export function normalizeTo4Bidang(
+  rawBidang?: string | null,
+  jenisMasalah?: string | null,
+  contextText?: string | null
+): EvaluasiBidang4 {
+  const b = String(rawBidang || '').toLowerCase();
+  if (b.includes('pribadi')) return 'Pribadi';
+  if (b.includes('sosial')) return 'Sosial';
+  if (b.includes('belajar') || b.includes('akademik')) return 'Belajar';
+  if (b.includes('karir') || b.includes('karier') || b.includes('peminatan') || b.includes('perencanaan individual')) {
+    return 'Karir';
+  }
+
+  const m = `${jenisMasalah || ''} ${contextText || ''}`.toLowerCase();
+  if (m.includes('karir') || m.includes('karier') || m.includes('cita') || m.includes('studi lanjut') || m.includes('sma/smk') || m.includes('peminatan') || m.includes('jurusan')) {
+    return 'Karir';
+  }
+  if (m.includes('belajar') || m.includes('motivasi') || m.includes('nilai') || m.includes('tugas') || m.includes('konsentrasi') || m.includes('malas')) {
+    return 'Belajar';
+  }
+  if (m.includes('sosial') || m.includes('teman') || m.includes('konflik') || m.includes('bully') || m.includes('pergaulan') || m.includes('komunikasi') || m.includes('mediasi')) {
+    return 'Sosial';
+  }
+  if (m.includes('pribadi') || m.includes('cemas') || m.includes('emosi') || m.includes('disiplin') || m.includes('terlambat') || m.includes('bolos') || m.includes('keluarga')) {
+    return 'Pribadi';
+  }
+  return 'Pribadi';
+}
+
+export function inferServiceBidang4(srv?: Partial<CounselingService> | null): EvaluasiBidang4 {
+  if (!srv) return 'Pribadi';
+  if (srv.bidangBimbingan) {
+    return normalizeTo4Bidang(srv.bidangBimbingan, srv.focusIssue, `${srv.problem || ''} ${srv.description || ''}`);
+  }
+  if (srv.specificDetails?.bidangBimbingan) {
+    return normalizeTo4Bidang(
+      srv.specificDetails.bidangBimbingan,
+      srv.specificDetails.blokB?.jenisMasalah,
+      `${srv.problem || ''} ${srv.description || ''}`
+    );
+  }
+  return normalizeTo4Bidang(
+    srv.bkComponent,
+    srv.specificDetails?.blokB?.jenisMasalah || srv.focusIssue,
+    `${srv.problem || ''} ${srv.serviceType || ''} ${srv.description || ''}`
+  );
+}
+
+export function resolveEvalSkor100(ev?: Partial<ProgramEvaluation> | null): number {
+  if (!ev) return 0;
+  if (typeof ev.skor100 === 'number' && !isNaN(ev.skor100) && ev.skor100 > 0) {
+    return Math.max(1, Math.min(100, Math.round(ev.skor100)));
+  }
+  if (ev.scores6 && typeof ev.scores6.rataRata === 'number' && ev.scores6.rataRata > 0) {
+    return Math.max(1, Math.min(100, Math.round(ev.scores6.rataRata * 20)));
+  }
+  if (typeof ev.nilai === 'number' && ev.nilai > 0) {
+    return ev.nilai > 5
+      ? Math.max(1, Math.min(100, Math.round(ev.nilai)))
+      : Math.max(1, Math.min(100, Math.round(ev.nilai * 20)));
+  }
+  return 0;
+}
+
+export function resolveEvalStatusKetercapaian(ev?: Partial<ProgramEvaluation> | null): EvaluasiKetercapaianStatus {
+  if (ev?.statusKetercapaian === 'Tercapai' || ev?.statusKetercapaian === 'Sebagian' || ev?.statusKetercapaian === 'Belum') {
+    return ev.statusKetercapaian;
+  }
+  const s100 = resolveEvalSkor100(ev);
+  if (s100 >= 75) return 'Tercapai';
+  if (s100 >= 50) return 'Sebagian';
+  return 'Belum';
+}
+
+export function resolveEvalBidang4(ev?: Partial<ProgramEvaluation> | null, linkedSrv?: CounselingService | null): EvaluasiBidang4 {
+  if (ev?.bidang4 && EVALUASI_BIDANG_4_LIST.includes(ev.bidang4)) {
+    return ev.bidang4;
+  }
+  if (linkedSrv) {
+    return inferServiceBidang4(linkedSrv);
+  }
+  return normalizeTo4Bidang(ev?.bidang, ev?.jenisMasalah, `${ev?.namaProgram || ''} ${ev?.hasil || ''}`);
+}
+
+export function resolveEvalKendalaText(ev?: Partial<ProgramEvaluation> | null): string {
+  const txt = String(ev?.catatanKendala ?? ev?.kendala ?? '').trim();
+  if (!txt || txt === '-' || txt.toLowerCase() === 'tidak ada') return '';
+  return txt;
+}
+
+export interface EvaluasiServiceRow {
+  service: CounselingService;
+  tanggal: string;
+  namaLayanan: string;
+  bidang: EvaluasiBidang4;
+  kelasLabel: string;
+  siswaLabel: string;
+  isEvaluated: boolean;
+  evaluation: ProgramEvaluation | null;
+  skor100: number | null;
+  status: EvaluasiKetercapaianStatus | null;
+  catatanKendala: string;
+}
+
+export interface EvaluasiBidangSummaryItem {
+  bidang: EvaluasiBidang4;
+  totalLayanan: number;
+  terlaksanaCount: number;
+  evaluatedCount: number;
+  rataRataSkor: number;
+  tercapaiCount: number;
+  sebagianCount: number;
+  belumCount: number;
+  persenKetercapaian: number;
+}
+
+export interface EvaluasiKendalaCountItem {
+  kendala: string;
+  count: number;
+}
+
+export interface ProtaComparisonRow {
+  komponen: string;
+  rencanaProta: number;
+  terlaksana: number;
+  dievaluasi: number;
+  persenRealisasi: number;
+}
+
+export interface PeriodEvaluasiAggregation {
+  periode: EvaluasiPeriodeSelection;
+  totalLayanan: number;
+  terlaksanaCount: number;
+  sudahDievaluasi: number;
+  belumDievaluasi: number;
+  serviceRows: EvaluasiServiceRow[];
+  evaluatedRows: EvaluasiServiceRow[];
+  rataRataSkorKeseluruhan: number;
+  tercapaiCount: number;
+  sebagianCount: number;
+  belumCount: number;
+  persenKetercapaian: number;
+  perBidang: EvaluasiBidangSummaryItem[];
+  bidangTerkuat: EvaluasiBidangSummaryItem | null;
+  bidangTerlemah: EvaluasiBidangSummaryItem | null;
+  top3Kendala: EvaluasiKendalaCountItem[];
+  sasaranKelasList: string[];
+  protaComparison: ProtaComparisonRow[];
+  protaConfigured: boolean;
+}
+
+export function computePeriodEvaluasiAggregation(params: {
+  periode: EvaluasiPeriodeSelection;
+  services: CounselingService[];
+  serviceEvaluations: ProgramEvaluation[];
+  programEvaluations?: ProgramEvaluation[];
+  activeCounselor?: Counselor;
+  activeSchoolId?: string;
+}): PeriodEvaluasiAggregation {
+  const {
+    periode,
+    services = [],
+    serviceEvaluations = [],
+    programEvaluations = [],
+    activeCounselor,
+    activeSchoolId = getActiveSchoolId(),
+  } = params;
+
+  const cleanServices = (Array.isArray(services) ? services : []).filter(
+    (s) => s && !s.isDeleted && !isDummyRecord(s, 'bk_services')
+  );
+  let scopedServices = cleanServices.filter((srv) =>
+    serviceBelongsToActiveUser(srv, activeCounselor, activeSchoolId)
+  );
+  if (scopedServices.length === 0 && cleanServices.length > 0) {
+    scopedServices = cleanServices.filter((srv) => {
+      const sId = srv?.schoolId ? sanitizeSchoolId(String(srv.schoolId)) : '';
+      return !sId || sId === sanitizeSchoolId(activeSchoolId);
+    });
+  }
+
+  const periodServices = scopedServices
+    .filter((srv) => {
+      const ymd = toIsoYmdFlexible(srv.date || srv.specificDetails?.blokA?.tanggal);
+      if (!ymd) return false;
+      return ymd >= periode.startDate && ymd <= periode.endDate;
+    })
+    .sort((a, b) => toIsoYmdFlexible(b.date).localeCompare(toIsoYmdFlexible(a.date)));
+
+  const cleanServiceEvals = (Array.isArray(serviceEvaluations) ? serviceEvaluations : []).filter(
+    (ev) =>
+      ev &&
+      !ev.isDeleted &&
+      ev.evaluationScope !== 'program' &&
+      ev.evaluationScope !== 'kebutuhan-awal' &&
+      ev.evaluationScope !== 'rencana-tahunan'
+  );
+
+  const evalByServiceId = new Map<string, ProgramEvaluation>();
+  cleanServiceEvals.forEach((ev) => {
+    const sid = String(ev.serviceId || '').trim();
+    if (!sid) return;
+    const prev = evalByServiceId.get(sid);
+    if (!prev || String(ev.updatedAt || ev.createdAt || '') >= String(prev.updatedAt || prev.createdAt || '')) {
+      evalByServiceId.set(sid, ev);
+    }
+  });
+
+  const kelasSet = new Set<string>();
+  const serviceRows: EvaluasiServiceRow[] = periodServices.map((srv) => {
+    const matchedEval = evalByServiceId.get(srv.id) || null;
+    const isEvaluated = Boolean(matchedEval);
+    const bidang = matchedEval ? resolveEvalBidang4(matchedEval, srv) : inferServiceBidang4(srv);
+    const classes = Array.from(new Set((srv.students || []).map((st) => normalizeClassToken(st.class)).filter(Boolean)));
+    classes.forEach((c) => kelasSet.add(c));
+    const kelasLabel = classes.length > 0 ? classes.join(', ') : srv.targetType || 'Umum';
+    const siswaNames = (srv.students || []).map((st) => st.name).filter(Boolean);
+    const siswaLabel =
+      siswaNames.length === 0
+        ? srv.targetType || 'Klasikal / Umum'
+        : siswaNames.length <= 2
+          ? siswaNames.join(', ')
+          : `${siswaNames[0]} + ${siswaNames.length - 1} siswa`;
+
+    const skor100 = matchedEval ? resolveEvalSkor100(matchedEval) : null;
+    const status = matchedEval ? resolveEvalStatusKetercapaian(matchedEval) : null;
+    const catatanKendala = matchedEval ? resolveEvalKendalaText(matchedEval) : '';
+
+    return {
+      service: srv,
+      tanggal: toIsoYmdFlexible(srv.date || srv.specificDetails?.blokA?.tanggal),
+      namaLayanan: matchedEval?.namaProgram || srv.problem || srv.serviceType || 'Layanan BK',
+      bidang,
+      kelasLabel,
+      siswaLabel,
+      isEvaluated,
+      evaluation: matchedEval,
+      skor100,
+      status,
+      catatanKendala,
+    };
+  });
+
+  const evaluatedRows = serviceRows.filter((r) => r.isEvaluated);
+  const totalLayanan = serviceRows.length;
+  const terlaksanaCount = periodServices.filter((s) => s.status !== 'Dibatalkan').length;
+  const sudahDievaluasi = evaluatedRows.length;
+  const belumDievaluasi = Math.max(0, totalLayanan - sudahDievaluasi);
+
+  const validScores = evaluatedRows
+    .map((r) => r.skor100)
+    .filter((n): n is number => typeof n === 'number' && n > 0);
+  const rataRataSkorKeseluruhan =
+    validScores.length > 0
+      ? Number((validScores.reduce((a, b) => a + b, 0) / validScores.length).toFixed(1))
+      : 0;
+
+  const tercapaiCount = evaluatedRows.filter((r) => r.status === 'Tercapai').length;
+  const sebagianCount = evaluatedRows.filter((r) => r.status === 'Sebagian').length;
+  const belumCount = evaluatedRows.filter((r) => r.status === 'Belum').length;
+
+  // % Ketercapaian = (Layanan Tercapai / Total Layanan) x 100%
+  const persenKetercapaian =
+    totalLayanan > 0 ? Number(((tercapaiCount / totalLayanan) * 100).toFixed(1)) : 0;
+
+  const perBidang: EvaluasiBidangSummaryItem[] = EVALUASI_BIDANG_4_LIST.map((bidang) => {
+    const allInBidang = serviceRows.filter((r) => r.bidang === bidang);
+    const evalInBidang = allInBidang.filter((r) => r.isEvaluated);
+    const bScores = evalInBidang
+      .map((r) => r.skor100)
+      .filter((n): n is number => typeof n === 'number' && n > 0);
+    const avg =
+      bScores.length > 0
+        ? Number((bScores.reduce((a, b) => a + b, 0) / bScores.length).toFixed(1))
+        : 0;
+    const tCnt = evalInBidang.filter((r) => r.status === 'Tercapai').length;
+    const sCnt = evalInBidang.filter((r) => r.status === 'Sebagian').length;
+    const blCnt = evalInBidang.filter((r) => r.status === 'Belum').length;
+    const pct =
+      allInBidang.length > 0
+        ? Number(((tCnt / allInBidang.length) * 100).toFixed(1))
+        : 0;
+
+    return {
+      bidang,
+      totalLayanan: allInBidang.length,
+      terlaksanaCount: allInBidang.filter((r) => r.service.status !== 'Dibatalkan').length,
+      evaluatedCount: evalInBidang.length,
+      rataRataSkor: avg,
+      tercapaiCount: tCnt,
+      sebagianCount: sCnt,
+      belumCount: blCnt,
+      persenKetercapaian: pct,
+    };
+  });
+
+  const activeBidangWithData = perBidang.filter((b) => b.evaluatedCount > 0);
+  const sortedDesc = [...activeBidangWithData].sort((a, b) => {
+    if (b.rataRataSkor !== a.rataRataSkor) return b.rataRataSkor - a.rataRataSkor;
+    return b.persenKetercapaian - a.persenKetercapaian;
+  });
+  const bidangTerkuat = sortedDesc[0] || null;
+  const bidangTerlemah = sortedDesc.length > 1 ? sortedDesc[sortedDesc.length - 1] : sortedDesc[0] || null;
+
+  // Top 3 Kendala paling sering muncul dari catatanKendala
+  const kendalaMap = new Map<string, { display: string; count: number }>();
+  evaluatedRows.forEach((r) => {
+    const raw = r.catatanKendala;
+    if (!raw) return;
+    const segments = raw
+      .split(/[;\n]+/)
+      .map((seg) => seg.trim())
+      .filter((seg) => seg.length >= 3 && seg !== '-');
+    const items = segments.length > 0 ? segments : [raw];
+    items.forEach((item) => {
+      const norm = item.toLowerCase().replace(/\s+/g, ' ').replace(/[.!,]+$/, '');
+      if (!norm) return;
+      const existing = kendalaMap.get(norm);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        kendalaMap.set(norm, { display: item, count: 1 });
+      }
+    });
+  });
+
+  const top3Kendala: EvaluasiKendalaCountItem[] = Array.from(kendalaMap.values())
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 3)
+    .map((k) => ({ kendala: k.display, count: k.count }));
+
+  // Prota Comparison Table (Rencana Prota vs Terlaksana vs Dievaluasi)
+  const savedProta = (programEvaluations || []).find(
+    (e) =>
+      e.evaluationScope === 'rencana-tahunan' &&
+      (e.tahunAjaran === periode.tahunAjaran || e.rencanaTahunan?.tahunAjaran === periode.tahunAjaran) &&
+      e.rencanaTahunan
+  );
+  const protaData = savedProta?.rencanaTahunan || getActiveRencanaTahunan(programEvaluations, periode.tahunAjaran);
+  const protaConfigured = Boolean(savedProta?.rencanaTahunan);
+
+  const periodFactor =
+    periode.jenis === 'tahun-ajaran'
+      ? 1
+      : periode.jenis === 'semester'
+        ? 0.5
+        : periode.jenis === 'triwulan'
+          ? 1 / 3
+          : periode.jenis === 'bulanan'
+            ? 1 / 12
+            : 0.5;
+
+  const scaleProta = (val: number) => Math.max(1, Math.round((Number(val) || 0) * periodFactor));
+
+  const compCounts = new Map<StandardEvaluationBidang, { terlaksana: number; dievaluasi: number }>();
+  STANDARD_EVALUATION_BIDANG.forEach((comp) => compCounts.set(comp, { terlaksana: 0, dievaluasi: 0 }));
+  serviceRows.forEach((r) => {
+    const comp = mapServiceToEvaluationBidang(r.service);
+    const slot = compCounts.get(comp)!;
+    if (r.service.status !== 'Dibatalkan') slot.terlaksana += 1;
+    if (r.isEvaluated) slot.dievaluasi += 1;
+  });
+
+  const protaComparison: ProtaComparisonRow[] = [
+    {
+      komponen: 'Layanan Dasar',
+      rencanaProta: scaleProta(protaData.targetLayananDasar),
+      terlaksana: compCounts.get('Layanan Dasar')!.terlaksana,
+      dievaluasi: compCounts.get('Layanan Dasar')!.dievaluasi,
+      persenRealisasi: 0,
+    },
+    {
+      komponen: 'Layanan Responsif',
+      rencanaProta: scaleProta(protaData.targetLayananResponsif),
+      terlaksana: compCounts.get('Layanan Responsif')!.terlaksana,
+      dievaluasi: compCounts.get('Layanan Responsif')!.dievaluasi,
+      persenRealisasi: 0,
+    },
+    {
+      komponen: 'Perencanaan Individual',
+      rencanaProta: scaleProta(protaData.targetPerencanaanIndividual),
+      terlaksana: compCounts.get('Perencanaan Individual')!.terlaksana,
+      dievaluasi: compCounts.get('Perencanaan Individual')!.dievaluasi,
+      persenRealisasi: 0,
+    },
+    {
+      komponen: 'Dukungan Sistem',
+      rencanaProta: scaleProta(protaData.targetDukunganSistem),
+      terlaksana: compCounts.get('Dukungan Sistem')!.terlaksana,
+      dievaluasi: compCounts.get('Dukungan Sistem')!.dievaluasi,
+      persenRealisasi: 0,
+    },
+  ].map((row) => ({
+    ...row,
+    persenRealisasi:
+      row.rencanaProta > 0 ? Math.round((row.terlaksana / row.rencanaProta) * 100) : 0,
+  }));
+
+  return {
+    periode,
+    totalLayanan,
+    terlaksanaCount,
+    sudahDievaluasi,
+    belumDievaluasi,
+    serviceRows,
+    evaluatedRows,
+    rataRataSkorKeseluruhan,
+    tercapaiCount,
+    sebagianCount,
+    belumCount,
+    persenKetercapaian,
+    perBidang,
+    bidangTerkuat,
+    bidangTerlemah,
+    top3Kendala,
+    sasaranKelasList: Array.from(kelasSet).sort(),
+    protaComparison,
+    protaConfigured,
+  };
+}
+
