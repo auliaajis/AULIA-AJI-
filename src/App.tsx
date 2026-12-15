@@ -89,6 +89,8 @@ import {
   ensureFirebaseAuth,
   purgeTestHihuuData,
   ensureDefaultSuperAdminDoc,
+  clearSessionMemoryCaches,
+  cleanResetBeforeAccountSwitch,
   UserAccountDoc
 } from './utils/firestoreSync';
 import { firebaseConfig, auth } from './firebase';
@@ -98,8 +100,9 @@ import TatibPage from './components/TatibPage';
 import AbsensiSharePage from './components/AbsensiSharePage';
 import KelolaGuruPiketView from './components/KelolaGuruPiketView';
 import SuperAdminSchoolsView from './components/SuperAdminSchoolsView';
+import DiagnosaDataView from './components/DiagnosaDataView';
 import { isSuperAdmin, isSuperAdminIdentity, getEffectiveCounselorId } from './utils/superAdminConfig';
-import { getActiveSchoolId, setActiveSchoolId, getSchoolConfig, loadSchoolData, saveSchoolData, sanitizeSchoolId, switchSchoolWorkspace, getRegisteredSchools, getValidatedSchoolIdentity, buildSchoolStamp, enforceCanonicalSchoolCacheRepair } from './utils/schoolConfig';
+import { getActiveSchoolId, setActiveSchoolId, getSchoolConfig, loadSchoolData, saveSchoolData, sanitizeSchoolId, switchSchoolWorkspace, getRegisteredSchools, getValidatedSchoolIdentity, buildSchoolStamp, enforceCanonicalSchoolCacheRepair, recordSchoolLoginHistory } from './utils/schoolConfig';
 import { runStartupStorageCheck } from './utils/storageQuota';
 import { purgeDummyData, purgeDummyStudents, isDummyStudent, deduplicateAndPurgeAllData, isRealNonDummyViolation } from './utils/purgeDummyData';
 import { applyTheme, getIsDarkMode } from './utils/theme';
@@ -294,17 +297,26 @@ function AuthenticatedBkApp() {
 
   const activateAuthenticatedSession = async (counselor: Counselor) => {
     const uid = counselor.uid || counselor.id;
+    const prevUid = activeSessionUidRef.current;
+    const prevSchoolId = getActiveSchoolId();
     activeSessionUidRef.current = uid;
 
     const isSuper = isSuperAdmin(counselor) || isSuperAdminIdentity(counselor);
     const cleanNpsn = counselor.schoolNpsn ? String(counselor.schoolNpsn).replace(/[^0-9a-zA-Z]/g, '') : '';
-    const hasCounselorSchool = Boolean(cleanNpsn || counselor.schoolId || counselor.schoolName);
+    const hasCounselorSchool = Boolean(counselor.schoolId || cleanNpsn || counselor.schoolName);
     const cSchoolId =
-      (cleanNpsn ? sanitizeSchoolId(cleanNpsn) : '') ||
       (counselor.schoolId ? sanitizeSchoolId(counselor.schoolId) : '') ||
+      (cleanNpsn ? sanitizeSchoolId(cleanNpsn) : '') ||
       (isSuper ? 'sch_20320123' : getActiveSchoolId());
 
     const finalSchoolId = cSchoolId || getActiveSchoolId() || 'sch_20320123';
+
+    // Selalu hentikan listener lama & bersihkan cache sesi saat pindah UID / pindah sekolah
+    stopRealtimeFirestoreSync();
+    clearSessionMemoryCaches();
+    if (prevUid && prevUid !== uid || prevSchoolId !== finalSchoolId) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
 
     if ((hasCounselorSchool || isSuper) && finalSchoolId !== getActiveSchoolId()) {
       const registered = getRegisteredSchools();
@@ -313,14 +325,14 @@ function AuthenticatedBkApp() {
       ) || {
         schoolId: finalSchoolId,
         schoolName: counselor.schoolName || getSchoolConfig(finalSchoolId).schoolName || 'Sekolah Terdaftar',
-        npsn: cleanNpsn || counselor.schoolNpsn || '',
+        npsn: cleanNpsn || counselor.schoolNpsn || (finalSchoolId === 'sch_20320123' ? '20320123' : ''),
         schoolAddress: 'Alamat Sekolah',
         principalName: 'Kepala Sekolah',
         principalNip: '-',
         governmentName: 'PEMERINTAH KABUPATEN / KOTA',
         departmentName: 'DINAS PENDIDIKAN'
       };
-      switchSchoolWorkspace(targetSchool);
+      switchSchoolWorkspace(targetSchool, { skipReconnectEvent: true });
     }
 
     if (hasCounselorSchool || isSuper) {
@@ -413,8 +425,15 @@ function AuthenticatedBkApp() {
 
       setAllCounselors(mergedCounselors);
       saveSchoolData('bk_counselors', mergedCounselors, finalSchoolId);
+      recordSchoolLoginHistory({
+        schoolId: finalSchoolId,
+        npsn: finalizedCounselor.schoolNpsn || getSchoolConfig(finalSchoolId).npsn,
+        schoolName: finalizedCounselor.schoolName || getSchoolConfig(finalSchoolId).schoolName,
+        email: finalizedCounselor.email,
+        counselorName: finalizedCounselor.name
+      });
 
-      await reconnectRealtimeFirestoreSync(350);
+      await reconnectRealtimeFirestoreSync(200);
       await flushPendingCloudQueue();
     } catch (syncErr: any) {
       const msg = syncErr?.message || String(syncErr);
@@ -480,8 +499,8 @@ function AuthenticatedBkApp() {
 
     const cleanNpsn = cleanRaw.schoolNpsn ? String(cleanRaw.schoolNpsn).replace(/[^0-9a-zA-Z]/g, '') : '';
     const currentSchoolId = getActiveSchoolId();
-    const targetSchoolId = (cleanNpsn ? sanitizeSchoolId(cleanNpsn) : '') ||
-                           (cleanRaw.schoolId ? sanitizeSchoolId(cleanRaw.schoolId) : currentSchoolId);
+    const targetSchoolId = (cleanRaw.schoolId ? sanitizeSchoolId(cleanRaw.schoolId) : '') ||
+                           (cleanNpsn ? sanitizeSchoolId(cleanNpsn) : currentSchoolId);
     const resolvedCid = cleanRaw.counselorId || getEffectiveCounselorId(cleanRaw);
 
     const updated: Counselor = {
@@ -1359,9 +1378,9 @@ function AuthenticatedBkApp() {
   }, []);
 
   useEffect(() => {
-    if (!activeCounselor?.schoolId && (isSuperAdmin(activeCounselor) || isSuperAdminIdentity(activeCounselor))) return;
-    saveSchoolData('bk_counselors', allCounselors);
-  }, [allCounselors, activeCounselor]);
+    if (!activeCounselor?.schoolId) return;
+    saveSchoolData('bk_counselors', allCounselors, activeCounselor.schoolId);
+  }, [allCounselors, activeCounselor?.schoolId]);
 
   // Background Auto-Sync Trigger when core data changes (debounced to avoid network spikes)
   const isInitialMount = useRef(true);
@@ -3164,6 +3183,33 @@ function AuthenticatedBkApp() {
     }
   };
 
+  const handleWorkspaceRestoredOrSwitched = (info: { schoolId: string; npsn: string; schoolName: string }) => {
+    const sid = sanitizeSchoolId(info.schoolId);
+    if (activeCounselorRef.current) {
+      const nextCounselor: Counselor = {
+        ...activeCounselorRef.current,
+        schoolId: sid,
+        schoolNpsn: info.npsn,
+        schoolName: info.schoolName
+      };
+      setActiveCounselor(nextCounselor);
+      activeCounselorRef.current = nextCounselor;
+      setCurrentAuthCounselorProfile(nextCounselor);
+    }
+    setStudents(getCloudCollectionData<Student>('bk_students', sid));
+    setViolations(getCloudCollectionData<ViolationRecord>('bk_violations', sid));
+    setServices(getCloudCollectionData<CounselingService>('bk_services', sid));
+    setLogs(getCloudCollectionData<ActivityLog>('bk_logs', sid).slice(0, 80));
+    setAchievements(getCloudCollectionData<any>('bk_achievements', sid));
+    setHomeVisits(getCloudCollectionData<any>('bk_home_visits', sid));
+    setProgramEvaluations(getCloudCollectionData<ProgramEvaluation>('bk_program_evaluations', sid));
+    setServiceEvaluations(getCloudCollectionData<ProgramEvaluation>('bk_service_evaluations', sid));
+    const loadedCounselors = loadSchoolData<Counselor[]>('bk_counselors', [], sid);
+    if (Array.isArray(loadedCounselors) && loadedCounselors.length > 0) {
+      setAllCounselors(loadedCounselors);
+    }
+  };
+
   // Render individual view layout switch
   const renderMainView = () => {
     if (isSuperAdminViewActive) {
@@ -3176,6 +3222,23 @@ function AuthenticatedBkApp() {
             onUpdateCounselor={handleUpdateCounselor}
             activeRole={effectiveActiveRole}
             onSwitchActiveRole={handleSwitchActiveRole}
+            onNavigate={handleNavigateToTab}
+            onWorkspaceSwitched={handleWorkspaceRestoredOrSwitched}
+          />
+        );
+      }
+      if (currentView === 'diagnosa-data' && activeCounselor) {
+        return (
+          <DiagnosaDataView
+            activeCounselor={activeCounselor}
+            activeRole={effectiveActiveRole}
+            students={students}
+            filteredStudents={filteredStudents}
+            services={services}
+            filteredServices={filteredServices}
+            onWorkspaceUpdated={handleWorkspaceRestoredOrSwitched}
+            onSwitchAccountCleanly={handleLogout}
+            onNavigate={handleNavigateToTab}
           />
         );
       }
@@ -3759,6 +3822,20 @@ function AuthenticatedBkApp() {
             onLogout={handleLogout}
           />
         );
+      case 'diagnosa-data':
+        return activeCounselor ? (
+          <DiagnosaDataView
+            activeCounselor={activeCounselor}
+            activeRole={effectiveActiveRole}
+            students={students}
+            filteredStudents={filteredStudents}
+            services={services}
+            filteredServices={filteredServices}
+            onWorkspaceUpdated={handleWorkspaceRestoredOrSwitched}
+            onSwitchAccountCleanly={handleLogout}
+            onNavigate={handleNavigateToTab}
+          />
+        ) : null;
       case 'pengaturan':
         return (
           <PengaturanView
@@ -3772,6 +3849,8 @@ function AuthenticatedBkApp() {
             onResetToFreshSchool={handleResetToFreshSchool}
             activeRole={effectiveActiveRole}
             onSwitchActiveRole={handleSwitchActiveRole}
+            onNavigate={handleNavigateToTab}
+            onWorkspaceSwitched={handleWorkspaceRestoredOrSwitched}
           />
         );
       case 'google-sync':
@@ -3971,10 +4050,21 @@ function AuthenticatedBkApp() {
   };
 
   const handleLogout = async () => {
+    const curCounselor = activeCounselorRef.current;
+    if (curCounselor?.schoolId || getActiveSchoolId()) {
+      const sid = curCounselor?.schoolId || getActiveSchoolId();
+      const cfg = getSchoolConfig(sid);
+      recordSchoolLoginHistory({
+        schoolId: sid,
+        npsn: curCounselor?.schoolNpsn || cfg.npsn,
+        schoolName: curCounselor?.schoolName || cfg.schoolName,
+        email: curCounselor?.email,
+        counselorName: curCounselor?.name
+      });
+    }
     activeSessionUidRef.current = null;
-    stopRealtimeFirestoreSync();
-    setCurrentAuthCounselorProfile(null);
     clearExpiredGoogleToken();
+    await cleanResetBeforeAccountSwitch(500);
     try {
       if (auth.currentUser && !auth.currentUser.isAnonymous) {
         await signOut(auth);
@@ -3991,6 +4081,7 @@ function AuthenticatedBkApp() {
     } catch (e) {}
     setActiveRole('guru_bk');
     setActiveCounselor(null);
+    activeCounselorRef.current = null;
     setIsLoggedIn(false);
     setAuthBlockedMessage(null);
     setCurrentView('dashboard');
@@ -4000,7 +4091,10 @@ function AuthenticatedBkApp() {
     setLogs([]);
     setAchievements([]);
     setHomeVisits([]);
-    showToast('Anda telah keluar dari sesi login.', 'info');
+    setProgramEvaluations([]);
+    setServiceEvaluations([]);
+    setAllCounselors([]);
+    showToast('Sesi & cache dibersihkan. Silakan masuk ke akun atau sekolah tujuan.', 'info');
   };
 
   if (!authChecked) {
@@ -4109,6 +4203,8 @@ function AuthenticatedBkApp() {
         return 'Jurnal Harian Guru BK';
       case 'persetujuan-sekolah':
         return 'Dashboard Super Admin';
+      case 'diagnosa-data':
+        return 'Diagnosa Data & Pemulihan Sekolah';
       case 'pengaturan':
         return isSuperAdminViewActive ? 'Profil Super Admin' : 'Pengaturan Profil & Sekolah';
       case 'google-sync':

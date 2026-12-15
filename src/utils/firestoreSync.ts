@@ -37,8 +37,10 @@ import { showToast } from './toast';
 import { isValidDeleteId } from './safeDelete';
 import { 
   getActiveSchoolId, 
+  setActiveSchoolId,
   getSchoolConfig, 
   saveSchoolConfig,
+  switchSchoolWorkspace as switchSchoolWorkspaceConfig,
   registerSchoolConfigWithoutActivating,
   getRegisteredSchools, 
   saveRegisteredSchools, 
@@ -53,7 +55,10 @@ import {
   extractRecordSchoolId,
   deriveSchoolCode,
   isBlockedTestSchool,
-  removeSchoolFromLocalStorage
+  removeSchoolFromLocalStorage,
+  recordSchoolLoginHistory,
+  getPreviousSchoolEntry,
+  getSchoolLoginHistory
 } from './schoolConfig';
 import { Counselor, HapusLogEntry, SchoolRequestDoc } from '../types';
 import { initialStudents } from '../data/mockData';
@@ -1255,8 +1260,29 @@ export async function saveToFirestore(
   }
 
   const colName = SYNC_MAP[localKey] || localKey;
-  const schoolId = customSchoolId ? sanitizeSchoolId(customSchoolId) : getActiveSchoolId();
-  const schoolName = item.schoolName || (options as any).schoolName || (schoolId === 'sch_20320123' ? 'SMP N 2 Susukan' : (getSchoolConfig(schoolId).schoolName || 'SMP N 2 Susukan'));
+  const rawExistingSchoolId = extractRecordSchoolId(item);
+  const accountSchoolId = currentAuthCounselorProfile?.schoolId
+    ? sanitizeSchoolId(currentAuthCounselorProfile.schoolId)
+    : getActiveSchoolId();
+  const schoolId = customSchoolId
+    ? sanitizeSchoolId(customSchoolId)
+    : (rawExistingSchoolId ? sanitizeSchoolId(rawExistingSchoolId) : accountSchoolId);
+  const resolvedConfig = getSchoolConfig(schoolId);
+  const schoolName =
+    item.schoolName ||
+    (options as any).schoolName ||
+    (schoolId === 'sch_20320123'
+      ? 'SMP N 2 Susukan'
+      : (currentAuthCounselorProfile?.schoolId === schoolId ? currentAuthCounselorProfile.schoolName : '') ||
+        resolvedConfig.schoolName ||
+        'SMP N 2 Susukan');
+  const resolvedNpsn = String(
+    item.npsn ||
+    item.schoolNpsn ||
+    (currentAuthCounselorProfile?.schoolId === schoolId ? currentAuthCounselorProfile.schoolNpsn : '') ||
+    resolvedConfig.npsn ||
+    (schoolId === 'sch_20320123' ? '20320123' : schoolId.replace(/^sch_/, ''))
+  ).trim();
   const docRef = getSchoolDocRef(colName, itemId, schoolId);
 
   // 1. Optimistic fast update: update local cache and broadcast immediately (<1ms response)
@@ -1271,6 +1297,7 @@ export async function saveToFirestore(
     sekolahId: item.sekolahId || schoolId,
     schoolName,
     namaSekolah: item.namaSekolah || schoolName,
+    ...(resolvedNpsn ? { npsn: resolvedNpsn, schoolNpsn: item.schoolNpsn || resolvedNpsn } : {}),
     ...(colName === 'violations' ? { migratedAt: item.migratedAt !== undefined ? item.migratedAt : null } : {}),
     createdAt: item.createdAt || optimisticNowIso,
     updatedAt: optimisticNowIso,
@@ -1379,15 +1406,20 @@ export async function saveToFirestore(
         const now = Date.now();
         const nowIso = new Date(now).toISOString();
 
+        const fixedSchoolId = remoteData?.schoolId ? sanitizeSchoolId(String(remoteData.schoolId)) : schoolId;
+        const fixedNpsn = String(remoteData?.npsn || remoteData?.schoolNpsn || resolvedNpsn || '').trim();
+        const fixedSchoolName = remoteData?.schoolName || schoolName;
+
         const stampedItem = {
           ...item,
           id: itemId,
           isDeleted: false,
-          schoolId,
-          sekolahId: item.sekolahId || schoolId,
-          schoolName,
-          namaSekolah: item.namaSekolah || schoolName,
-          createdAt: item.createdAt || nowIso,
+          schoolId: fixedSchoolId,
+          sekolahId: item.sekolahId || fixedSchoolId,
+          schoolName: fixedSchoolName,
+          namaSekolah: item.namaSekolah || fixedSchoolName,
+          ...(fixedNpsn ? { npsn: fixedNpsn, schoolNpsn: item.schoolNpsn || fixedNpsn } : {}),
+          createdAt: remoteData?.createdAt || item.createdAt || nowIso,
           updatedAt: nowIso,
           _version: nextVersion,
           _updatedAt: now,
@@ -1412,12 +1444,12 @@ export async function saveToFirestore(
         item._lastModifiedByTab = CLIENT_TAB_ID;
 
         // Keep local cache in sync with stamped version and broadcast
-        updateLocalDocWithRemote(localKey, stampedItem, schoolId);
+        updateLocalDocWithRemote(localKey, stampedItem, fixedSchoolId);
         broadcastRealtimeChange({
           type: 'doc_saved',
           key: localKey,
           doc: stampedItem,
-          schoolId
+          schoolId: fixedSchoolId
         });
         removePendingCloudWrite(itemId);
 
@@ -1441,6 +1473,7 @@ export async function saveToFirestore(
         sekolahId: item.sekolahId || schoolId,
         schoolName,
         namaSekolah: item.namaSekolah || schoolName,
+        ...(resolvedNpsn ? { npsn: resolvedNpsn, schoolNpsn: item.schoolNpsn || resolvedNpsn } : {}),
         createdAt: item.createdAt || nowIso,
         updatedAt: nowIso,
         _version: nextVersion,
@@ -2308,6 +2341,12 @@ export async function pushCollectionToFirestore(
           if (!hasAssignedId && !options?.stampMissingSchoolId) continue;
 
           const itemSchoolName = item.schoolName || defaultSchoolName;
+          const itemNpsn = String(
+            item.npsn ||
+            item.schoolNpsn ||
+            getSchoolConfig(schoolId).npsn ||
+            (schoolId === 'sch_20320123' ? '20320123' : schoolId.replace(/^sch_/, ''))
+          ).trim();
           const ref = getSchoolDocRef(colName, itemId, schoolId);
           const cleanItem = { ...item };
           if (options?.stampMissingSchoolId) {
@@ -2321,6 +2360,7 @@ export async function pushCollectionToFirestore(
             sekolahId: cleanItem.sekolahId || schoolId,
             schoolName: itemSchoolName,
             namaSekolah: cleanItem.namaSekolah || itemSchoolName,
+            ...(itemNpsn ? { npsn: itemNpsn, schoolNpsn: cleanItem.schoolNpsn || itemNpsn } : {}),
             createdAt: cleanItem.createdAt || nowIso,
             updatedAt: nowIso,
             _version: nextVersion,
@@ -2354,6 +2394,10 @@ export async function pushCollectionToFirestore(
       const fallbackSchoolName = schoolId === 'sch_20320123'
         ? 'SMP N 2 Susukan'
         : (getSchoolConfig(schoolId).schoolName || 'SMP N 2 Susukan');
+      const fallbackNpsn = String(
+        getSchoolConfig(schoolId).npsn ||
+        (schoolId === 'sch_20320123' ? '20320123' : schoolId.replace(/^sch_/, ''))
+      ).trim();
       const fallbackIso = new Date().toISOString();
       for (const item of sortedItems) {
         if (item && item.id) {
@@ -2362,6 +2406,7 @@ export async function pushCollectionToFirestore(
           try {
             const itemId = String(item.id);
             const itemSchoolName = item.schoolName || fallbackSchoolName;
+            const itemNpsn = String(item.npsn || item.schoolNpsn || fallbackNpsn || '').trim();
             const payload = {
               ...item,
               id: itemId,
@@ -2370,6 +2415,7 @@ export async function pushCollectionToFirestore(
               sekolahId: item.sekolahId || schoolId,
               schoolName: itemSchoolName,
               namaSekolah: item.namaSekolah || itemSchoolName,
+              ...(itemNpsn ? { npsn: itemNpsn, schoolNpsn: item.schoolNpsn || itemNpsn } : {}),
               createdAt: item.createdAt || fallbackIso,
               updatedAt: fallbackIso,
               _version: getItemVersion(item) || 1,
@@ -5999,4 +6045,451 @@ export async function toggleSchoolUserActive(params: {
 
   window.dispatchEvent(new CustomEvent('bk_account_requests_updated'));
 }
+
+/**
+ * Bersihkan cache in-memory sesi aktif tanpa menghapus data partisi sekolah lain di localStorage.
+ */
+export function clearSessionMemoryCaches(): void {
+  Object.keys(lastSavedRemoteMap).forEach((k) => delete lastSavedRemoteMap[k]);
+  Object.keys(cloudCollectionCache).forEach((k) => delete cloudCollectionCache[k]);
+  Object.keys(loggedSnapshotCounts).forEach((k) => delete loggedSnapshotCounts[k]);
+  inFlightFallbackFetches.clear();
+}
+
+/**
+ * Bersihkan cache sesi + matikan semua listener Firebase aktif + tunggu jeda aman (500ms)
+ * sebelum berganti akun atau berganti sekolah agar tidak terjadi Target ID already exists.
+ */
+export async function cleanResetBeforeAccountSwitch(waitMs = 500): Promise<void> {
+  stopRealtimeFirestoreSync();
+  clearSessionMemoryCaches();
+  setCurrentAuthCounselorProfile(null);
+  if (typeof sessionStorage !== 'undefined') {
+    try {
+      sessionStorage.removeItem('bk_active_tab_uid');
+      sessionStorage.removeItem('bk_session_logged_in');
+    } catch {}
+  }
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.removeItem('bk_is_logged_in');
+      localStorage.removeItem('bk_active_counselor_id');
+      localStorage.removeItem('bk_active_counselor');
+      localStorage.removeItem('sikap_activeRole');
+      localStorage.removeItem('sikap_viewMode');
+    } catch {}
+  }
+  if (waitMs > 0) {
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+  }
+}
+
+/**
+ * Cek apakah NPSN sudah terdaftar di Firestore (`schools`, `schools_registry`, `pengaturan`) TANPA membuat dokumen baru.
+ */
+export async function checkSchoolExistsByNpsn(npsnInput: string): Promise<{
+  exists: boolean;
+  schoolId: string;
+  npsn: string;
+  school?: SchoolConfig;
+}> {
+  const cleanNpsn = String(npsnInput || '').replace(/[^0-9a-zA-Z]/g, '').trim();
+  const targetSchoolId = sanitizeSchoolId(cleanNpsn);
+  await ensureFirebaseAuth();
+
+  if (targetSchoolId === 'sch_20320123' || cleanNpsn === '20320123') {
+    return {
+      exists: true,
+      schoolId: 'sch_20320123',
+      npsn: '20320123',
+      school: getSchoolConfig('sch_20320123')
+    };
+  }
+
+  try {
+    const [sDoc, regDoc, pengDoc] = await Promise.all([
+      getDocResilient(doc(db, 'schools', targetSchoolId)),
+      getDocResilient(doc(db, 'schools_registry', targetSchoolId)),
+      getDocResilient(doc(db, 'pengaturan', targetSchoolId))
+    ]);
+
+    const foundSnap = [sDoc, regDoc, pengDoc].find((snap) => snap && snap.exists() && snap.data()?.isDeleted !== true);
+    if (foundSnap && foundSnap.exists()) {
+      const data = foundSnap.data() as any;
+      return {
+        exists: true,
+        schoolId: targetSchoolId,
+        npsn: String(data.npsn || cleanNpsn).trim(),
+        school: {
+          ...DEFAULT_SCHOOL_CONFIG,
+          ...data,
+          schoolId: targetSchoolId,
+          npsn: String(data.npsn || cleanNpsn).trim(),
+          schoolName: String(data.schoolName || data.namaSekolah || `Sekolah NPSN ${cleanNpsn}`).trim()
+        }
+      };
+    }
+
+    // Fallback scan schools collection by npsn field
+    const allSchools = await fetchSchoolsCollection();
+    const matched = allSchools.find(
+      (s) =>
+        sanitizeSchoolId(s.schoolId || '') === targetSchoolId ||
+        (cleanNpsn && String(s.npsn || '').replace(/[^0-9a-zA-Z]/g, '').trim() === cleanNpsn)
+    );
+    if (matched) {
+      return {
+        exists: true,
+        schoolId: sanitizeSchoolId(matched.schoolId || targetSchoolId),
+        npsn: String(matched.npsn || cleanNpsn).trim(),
+        school: matched
+      };
+    }
+  } catch (err) {
+    console.warn('[FirestoreSync] checkSchoolExistsByNpsn notice:', err);
+  }
+
+  return {
+    exists: false,
+    schoolId: targetSchoolId,
+    npsn: cleanNpsn
+  };
+}
+
+export interface SchoolCloudDiagnosticResult {
+  schoolId: string;
+  npsn: string;
+  schoolName: string;
+  cloudStudents: number;
+  cloudServices: number;
+  cloudViolations: number;
+  cloudCounselors: number;
+  cacheStudents: number;
+  cacheServices: number;
+  legacyUnassignedStudents: number;
+  checkedAt: string;
+  error?: string;
+}
+
+/**
+ * Diagnosa jumlah data di Cloud Firestore vs Cache untuk satu `schoolId` tertentu.
+ */
+export async function diagnoseSchoolCloudCounts(schoolIdInput: string): Promise<SchoolCloudDiagnosticResult> {
+  const sid = sanitizeSchoolId(schoolIdInput || getActiveSchoolId());
+  const cfg = getSchoolConfig(sid);
+  const npsn = String(cfg.npsn || (sid === 'sch_20320123' ? '20320123' : sid.replace(/^sch_/, ''))).trim();
+  const schoolName = cfg.schoolName || (sid === 'sch_20320123' ? 'SMP N 2 Susukan' : sid);
+
+  const cacheStudents = getCloudCollectionData<any>('bk_students', sid).filter((s) => s && s.isDeleted !== true).length;
+  const cacheServices = getCloudCollectionData<any>('bk_services', sid).filter((s) => s && s.isDeleted !== true).length;
+
+  try {
+    await ensureFirebaseAuth();
+    const deletedSet = new Set(getDeletedIds());
+
+    const countMatched = async (subCol: string, rootCols: string[], localKey: string) => {
+      const seen = new Map<string, any>();
+      let legacyCount = 0;
+      const collect = (snap: any) => {
+        snap.forEach((d: any) => {
+          const item = { id: d.id, ...d.data() } as any;
+          if (!item || !isValidDeleteId(item.id) || item.isDeleted === true) return;
+          const rid = String(item.id).trim();
+          if (deletedSet.has(rid) || isDummyRecord(item, localKey)) return;
+          if (matchesSchoolOrLegacy(item, sid)) {
+            if (isLegacyUnassignedRecord(item)) legacyCount++;
+            seen.set(rid, item);
+          }
+        });
+      };
+
+      const [subRes, ...rootRes] = await Promise.allSettled([
+        getDocs(getSchoolColRef(subCol, sid)),
+        ...rootCols.map((rc) => getDocs(collection(db, rc)))
+      ]);
+      rootRes.forEach((r) => {
+        if (r.status === 'fulfilled' && !r.value.empty) collect(r.value);
+      });
+      if (subRes.status === 'fulfilled' && !subRes.value.empty) collect(subRes.value);
+      return { count: seen.size, legacyCount };
+    };
+
+    const [stRes, srvRes, vioRes, cnsRes] = await Promise.all([
+      countMatched('students', ['students', 'siswa'], 'bk_students'),
+      countMatched('services', ['services', 'counseling'], 'bk_services'),
+      countMatched('violations', ['violations', 'cases'], 'bk_violations'),
+      countMatched('counselors', ['counselors'], 'bk_counselors')
+    ]);
+
+    return {
+      schoolId: sid,
+      npsn,
+      schoolName,
+      cloudStudents: stRes.count,
+      cloudServices: srvRes.count,
+      cloudViolations: vioRes.count,
+      cloudCounselors: cnsRes.count,
+      cacheStudents,
+      cacheServices,
+      legacyUnassignedStudents: stRes.legacyCount,
+      checkedAt: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    };
+  } catch (err: any) {
+    return {
+      schoolId: sid,
+      npsn,
+      schoolName,
+      cloudStudents: cacheStudents,
+      cloudServices: cacheServices,
+      cloudViolations: 0,
+      cloudCounselors: 0,
+      cacheStudents,
+      cacheServices,
+      legacyUnassignedStudents: 0,
+      checkedAt: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+      error: err?.message || String(err)
+    };
+  }
+}
+
+/**
+ * Pindah ke sekolah yang sudah ada atau buat sekolah baru dengan aman setelah konfirmasi eksplisit user.
+ * WAJIB: matikan semua listener + clear cache memory + tunggu 500ms sebelum konek ke sekolah target.
+ */
+export async function switchOrJoinSchoolSafely(params: {
+  npsn: string;
+  schoolName?: string;
+  mode: 'join' | 'create';
+  activeCounselor?: Counselor | null;
+}): Promise<{
+  schoolId: string;
+  npsn: string;
+  schoolName: string;
+  config: SchoolConfig;
+}> {
+  const cleanNpsn = String(params.npsn || '').replace(/[^0-9a-zA-Z]/g, '').trim();
+  const targetSchoolId = sanitizeSchoolId(cleanNpsn);
+  if (!cleanNpsn || cleanNpsn.length < 4) {
+    throw new Error('NPSN minimal 4 karakter.');
+  }
+
+  // Catat sekolah saat ini ke riwayat sebelum pindah
+  if (params.activeCounselor?.schoolId || getActiveSchoolId()) {
+    const prevId = params.activeCounselor?.schoolId || getActiveSchoolId();
+    const prevCfg = getSchoolConfig(prevId);
+    recordSchoolLoginHistory({
+      schoolId: prevId,
+      npsn: params.activeCounselor?.schoolNpsn || prevCfg.npsn,
+      schoolName: params.activeCounselor?.schoolName || prevCfg.schoolName,
+      email: params.activeCounselor?.email,
+      counselorName: params.activeCounselor?.name
+    });
+  }
+
+  await ensureFirebaseAuth();
+  stopRealtimeFirestoreSync();
+  clearSessionMemoryCaches();
+  await new Promise((resolve) => setTimeout(resolve, 500));
+
+  const checkRes = await checkSchoolExistsByNpsn(cleanNpsn);
+  let targetConfig: SchoolConfig;
+
+  if (params.mode === 'join') {
+    if (!checkRes.exists || !checkRes.school) {
+      throw new Error(`Sekolah dengan NPSN ${cleanNpsn} belum ditemukan di Cloud Firestore.`);
+    }
+    targetConfig = {
+      ...checkRes.school,
+      schoolId: checkRes.schoolId,
+      npsn: checkRes.npsn || cleanNpsn
+    };
+  } else {
+    const resolvedName = String(params.schoolName || '').trim();
+    if (!resolvedName) {
+      throw new Error('Nama sekolah baru wajib diisi.');
+    }
+    const existingCfg = checkRes.school || getSchoolConfig(targetSchoolId);
+    targetConfig = {
+      ...DEFAULT_SCHOOL_CONFIG,
+      ...existingCfg,
+      schoolId: targetSchoolId,
+      schoolCode: deriveSchoolCode({ schoolName: resolvedName, npsn: cleanNpsn, schoolId: targetSchoolId }, targetSchoolId),
+      schoolName: resolvedName,
+      namaSekolah: resolvedName,
+      npsn: cleanNpsn,
+      koordinatorBkName: params.activeCounselor?.name || existingCfg.koordinatorBkName || 'Koordinator BK',
+      updatedAt: new Date().toISOString()
+    };
+    await registerSchoolToCloud(targetConfig, targetSchoolId);
+  }
+
+  if (params.activeCounselor) {
+    const uid = params.activeCounselor.uid || params.activeCounselor.id;
+    const nextCounselor: Counselor = {
+      ...params.activeCounselor,
+      schoolId: targetConfig.schoolId || targetSchoolId,
+      schoolNpsn: targetConfig.npsn || cleanNpsn,
+      schoolName: targetConfig.schoolName
+    };
+    setCurrentAuthCounselorProfile(nextCounselor);
+    if (uid) {
+      await updateUserDocInFirestore(uid, {
+        schoolId: targetConfig.schoolId || targetSchoolId,
+        schoolNpsn: targetConfig.npsn || cleanNpsn,
+        schoolName: targetConfig.schoolName
+      }).catch(() => {});
+    }
+  }
+
+  const switched = switchSchoolWorkspaceConfig(targetConfig, { skipReconnectEvent: true });
+  setActiveSchoolId(targetConfig.schoolId || targetSchoolId);
+  recordSchoolLoginHistory({
+    schoolId: targetConfig.schoolId || targetSchoolId,
+    npsn: targetConfig.npsn || cleanNpsn,
+    schoolName: targetConfig.schoolName,
+    email: params.activeCounselor?.email,
+    counselorName: params.activeCounselor?.name
+  });
+
+  await reconnectRealtimeFirestoreSync(200);
+
+  return {
+    schoolId: targetConfig.schoolId || targetSchoolId,
+    npsn: targetConfig.npsn || cleanNpsn,
+    schoolName: targetConfig.schoolName,
+    config: switched
+  };
+}
+
+/**
+ * Pulihkan data & workspace sekolah lama berdasarkan NPSN / schoolId dari riwayat login.
+ * Memutus semua listener lama, membersihkan cache, menunggu 500ms, menarik data dari Firestore & storage partisi lama.
+ */
+export async function restoreOldSchoolWorkspace(params: {
+  targetNpsnOrSchoolId: string;
+  activeCounselor?: Counselor | null;
+}): Promise<{
+  success: boolean;
+  schoolId: string;
+  npsn: string;
+  schoolName: string;
+  studentsCount: number;
+  servicesCount: number;
+  violationsCount: number;
+  message: string;
+}> {
+  const rawInput = String(params.targetNpsnOrSchoolId || '').trim();
+  const targetSchoolId = sanitizeSchoolId(rawInput || '20320123');
+  const cleanNpsn = targetSchoolId === 'sch_20320123'
+    ? '20320123'
+    : (rawInput.replace(/^sch_/, '').replace(/[^0-9a-zA-Z]/g, '') || getSchoolConfig(targetSchoolId).npsn || '');
+
+  // Simpan sekolah sebelumnya jika berbeda
+  const prevSid = params.activeCounselor?.schoolId || getActiveSchoolId();
+  if (prevSid && sanitizeSchoolId(prevSid) !== targetSchoolId) {
+    const prevCfg = getSchoolConfig(prevSid);
+    recordSchoolLoginHistory({
+      schoolId: prevSid,
+      npsn: params.activeCounselor?.schoolNpsn || prevCfg.npsn,
+      schoolName: params.activeCounselor?.schoolName || prevCfg.schoolName,
+      email: params.activeCounselor?.email,
+      counselorName: params.activeCounselor?.name
+    });
+  }
+
+  await ensureFirebaseAuth();
+  stopRealtimeFirestoreSync();
+  clearSessionMemoryCaches();
+  await new Promise((resolve) => setTimeout(resolve, 500));
+
+  // Cek konfigurasi sekolah di Firestore bila tersedia
+  let targetConfig = getSchoolConfig(targetSchoolId);
+  try {
+    const cloudSchool = await checkSchoolExistsByNpsn(cleanNpsn || targetSchoolId);
+    if (cloudSchool.exists && cloudSchool.school) {
+      targetConfig = {
+        ...targetConfig,
+        ...cloudSchool.school,
+        schoolId: targetSchoolId,
+        npsn: cloudSchool.npsn || cleanNpsn || targetConfig.npsn
+      };
+    }
+  } catch {}
+
+  const resolvedSchoolName =
+    targetSchoolId === 'sch_20320123'
+      ? 'SMP N 2 Susukan'
+      : (targetConfig.schoolName || `Sekolah ${cleanNpsn || targetSchoolId}`);
+
+  if (params.activeCounselor) {
+    const uid = params.activeCounselor.uid || params.activeCounselor.id;
+    const restoredCounselor: Counselor = {
+      ...params.activeCounselor,
+      schoolId: targetSchoolId,
+      schoolNpsn: cleanNpsn || targetConfig.npsn || '',
+      schoolName: resolvedSchoolName
+    };
+    setCurrentAuthCounselorProfile(restoredCounselor);
+    if (uid) {
+      await updateUserDocInFirestore(uid, {
+        schoolId: targetSchoolId,
+        schoolNpsn: cleanNpsn || targetConfig.npsn || '',
+        schoolName: resolvedSchoolName
+      }).catch(() => {});
+    }
+  }
+
+  switchSchoolWorkspaceConfig(
+    {
+      ...targetConfig,
+      schoolId: targetSchoolId,
+      npsn: cleanNpsn || targetConfig.npsn || '',
+      schoolName: resolvedSchoolName
+    },
+    { skipReconnectEvent: true }
+  );
+  setActiveSchoolId(targetSchoolId);
+
+  // Non-destructive pull & merge of original cloud/local records
+  const { restoreOriginalUserData } = await import('./multiSchoolMigration');
+  const restoreRes = await restoreOriginalUserData(targetSchoolId);
+
+  const [fetchedStudents, fetchedServices, fetchedViolations] = await Promise.all([
+    fetchCollectionFallbackOnce('students', targetSchoolId),
+    fetchCollectionFallbackOnce('services', targetSchoolId),
+    fetchCollectionFallbackOnce('violations', targetSchoolId),
+    fetchCollectionFallbackOnce('home_visits', targetSchoolId),
+    fetchCollectionFallbackOnce('attendance_history', targetSchoolId),
+    fetchCollectionFallbackOnce('daily_journals', targetSchoolId),
+    fetchCollectionFallbackOnce('achievements', targetSchoolId),
+    fetchCollectionFallbackOnce('logs', targetSchoolId),
+    fetchCollectionFallbackOnce('counselors', targetSchoolId)
+  ]);
+
+  const finalStudentsCount = Math.max(fetchedStudents.length, restoreRes.studentCount || 0);
+  const finalServicesCount = Math.max(fetchedServices.length, restoreRes.serviceCount || 0);
+  const finalViolationsCount = Math.max(fetchedViolations.length, restoreRes.violationCount || 0);
+
+  recordSchoolLoginHistory({
+    schoolId: targetSchoolId,
+    npsn: cleanNpsn || targetConfig.npsn || '',
+    schoolName: resolvedSchoolName,
+    email: params.activeCounselor?.email,
+    counselorName: params.activeCounselor?.name
+  });
+
+  await initRealtimeFirestoreSync();
+
+  return {
+    success: true,
+    schoolId: targetSchoolId,
+    npsn: cleanNpsn || targetConfig.npsn || '',
+    schoolName: resolvedSchoolName,
+    studentsCount: finalStudentsCount,
+    servicesCount: finalServicesCount,
+    violationsCount: finalViolationsCount,
+    message: `Berhasil memulihkan ${resolvedSchoolName} (${cleanNpsn || targetSchoolId}): ${finalStudentsCount} siswa & ${finalServicesCount} layanan.`
+  };
+}
+
 

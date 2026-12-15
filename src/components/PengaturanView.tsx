@@ -54,6 +54,8 @@ import {
   getCloudCollectionData,
   setCloudCollectionData,
   subscribeCloudCollection,
+  checkSchoolExistsByNpsn,
+  switchOrJoinSchoolSafely,
   UserAccountDoc
 } from '../utils/firestoreSync';
 import { normalizeUsername } from '../utils/passwordAuth';
@@ -124,6 +126,8 @@ interface PengaturanViewProps {
   onResetToFreshSchool?: () => void;
   activeRole?: ActiveRoleMode;
   onSwitchActiveRole?: (role: ActiveRoleMode) => void;
+  onNavigate?: (view: string) => void;
+  onWorkspaceSwitched?: (info: { schoolId: string; npsn: string; schoolName: string }) => void;
 }
 
 export default function PengaturanView({
@@ -136,7 +140,9 @@ export default function PengaturanView({
   onDeleteCounselor,
   onResetToFreshSchool,
   activeRole,
-  onSwitchActiveRole
+  onSwitchActiveRole,
+  onNavigate,
+  onWorkspaceSwitched
 }: PengaturanViewProps) {
   const isUserSuperAdmin = isSuperAdmin(activeCounselor);
   const effectiveActiveRole: ActiveRoleMode = isUserSuperAdmin ? (activeRole || 'guru_bk') : 'guru_bk';
@@ -232,6 +238,115 @@ export default function PengaturanView({
   const [profileSaved, setProfileSaved] = useState(false);
   const [showEmptyRombelConfirm, setShowEmptyRombelConfirm] = useState(false);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
+
+  // State Modal Terkunci Ubah NPSN / Pindah Sekolah
+  const [showNpsnSwitchModal, setShowNpsnSwitchModal] = useState(false);
+  const [newNpsnInput, setNewNpsnInput] = useState('');
+  const [isCheckingNpsn, setIsCheckingNpsn] = useState(false);
+  const [npsnCheckResult, setNpsnCheckResult] = useState<{
+    checkedNpsn: string;
+    exists: boolean;
+    schoolId: string;
+    schoolName?: string;
+  } | null>(null);
+  const [npsnSwitchMode, setNpsnSwitchMode] = useState<'join' | 'create'>('join');
+  const [newSchoolNameModalInput, setNewSchoolNameModalInput] = useState('');
+  const [pindahConfirmText, setPindahConfirmText] = useState('');
+  const [isSwitchingNpsn, setIsSwitchingNpsn] = useState(false);
+  const [npsnModalError, setNpsnModalError] = useState<string | null>(null);
+
+  const openNpsnSwitchModal = () => {
+    setNewNpsnInput('');
+    setNpsnCheckResult(null);
+    setNpsnSwitchMode('join');
+    setNewSchoolNameModalInput('');
+    setPindahConfirmText('');
+    setNpsnModalError(null);
+    setShowNpsnSwitchModal(true);
+  };
+
+  const handleCheckNpsnInCloud = async () => {
+    const clean = newNpsnInput.replace(/[^0-9a-zA-Z]/g, '').trim();
+    if (clean.length < 4) {
+      setNpsnModalError('Masukkan NPSN minimal 4 karakter terlebih dahulu.');
+      return;
+    }
+    setNpsnModalError(null);
+    setIsCheckingNpsn(true);
+    try {
+      const res = await checkSchoolExistsByNpsn(clean);
+      setNpsnCheckResult({
+        checkedNpsn: clean,
+        exists: res.exists,
+        schoolId: res.schoolId,
+        schoolName: res.school?.schoolName
+      });
+      if (res.exists) {
+        setNpsnSwitchMode('join');
+      } else {
+        setNpsnSwitchMode('create');
+      }
+    } catch (err: any) {
+      setNpsnModalError(err?.message || 'Gagal memeriksa NPSN di Cloud Firestore.');
+    } finally {
+      setIsCheckingNpsn(false);
+    }
+  };
+
+  const handleConfirmSwitchNpsn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setNpsnModalError(null);
+    const clean = newNpsnInput.replace(/[^0-9a-zA-Z]/g, '').trim();
+    if (clean.length < 4) {
+      setNpsnModalError('NPSN baru minimal 4 karakter.');
+      return;
+    }
+    if (pindahConfirmText.trim().toUpperCase() !== 'PINDAH SEKOLAH') {
+      setNpsnModalError('Ketik tepat "PINDAH SEKOLAH" pada kolom konfirmasi untuk melanjutkan.');
+      return;
+    }
+    if (npsnSwitchMode === 'join' && !npsnCheckResult?.exists) {
+      setNpsnModalError('NPSN belum ditemukan di Cloud. Silakan cek NPSN terlebih dahulu atau pilih "Buat Sekolah Baru".');
+      return;
+    }
+    if (npsnSwitchMode === 'create' && !newSchoolNameModalInput.trim()) {
+      setNpsnModalError('Nama Sekolah Baru wajib diisi jika membuat sekolah baru.');
+      return;
+    }
+
+    setIsSwitchingNpsn(true);
+    try {
+      const result = await switchOrJoinSchoolSafely({
+        npsn: clean,
+        schoolName: npsnSwitchMode === 'create' ? newSchoolNameModalInput.trim() : undefined,
+        mode: npsnSwitchMode,
+        activeCounselor
+      });
+      setConfig(result.config);
+      if (activeCounselor && onUpdateCounselor) {
+        onUpdateCounselor({
+          ...activeCounselor,
+          schoolId: result.schoolId,
+          schoolNpsn: result.npsn,
+          schoolName: result.schoolName
+        });
+      }
+      onWorkspaceSwitched?.({
+        schoolId: result.schoolId,
+        npsn: result.npsn,
+        schoolName: result.schoolName
+      });
+      setShowNpsnSwitchModal(false);
+      showToast(
+        `Berhasil pindah ke ${result.schoolName} (NPSN: ${result.npsn}). Data sekolah lama tetap aman dan bisa dipulihkan di menu Diagnosa Data.`,
+        'success'
+      );
+    } catch (err: any) {
+      setNpsnModalError(err?.message || 'Gagal berpindah sekolah.');
+    } finally {
+      setIsSwitchingNpsn(false);
+    }
+  };
 
   const classStudentCounts = React.useMemo(() => getClassStudentCountMap(students || []), [students]);
 
@@ -1315,33 +1430,36 @@ export default function PengaturanView({
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    const resolvedSchoolId = config.schoolId
-      ? sanitizeSchoolId(config.schoolId)
-      : generateSchoolIdFromConfig(config);
+    const lockedSchoolId = sanitizeSchoolId(
+      activeCounselor?.schoolId || config.schoolId || getActiveSchoolId()
+    );
+    const lockedNpsn = String(
+      activeCounselor?.schoolNpsn || getSchoolConfig(lockedSchoolId).npsn || config.npsn || ''
+    ).trim();
     const resolvedSchoolCode = normalizeSchoolCode(
-      config.schoolCode || deriveSchoolCode(config, resolvedSchoolId)
+      config.schoolCode || deriveSchoolCode(config, lockedSchoolId)
     );
     const updatedConfig: SchoolConfig = {
       ...config,
-      schoolId: resolvedSchoolId,
+      schoolId: lockedSchoolId,
       schoolCode: resolvedSchoolCode,
       schoolName: config.schoolName.trim(),
       namaSekolah: (config.namaSekolah || '').trim() || getKopSuratSchoolName(config),
-      npsn: (config.npsn || '').trim(),
+      npsn: lockedNpsn,
       jenjang: config.jenjang || 'SMP',
       koordinatorBkName: (config.koordinatorBkName || '').trim() || activeCounselor?.name || 'Koordinator BK'
     };
     setConfig(updatedConfig);
     markManualSchoolIdentitySaved();
     saveSchoolConfig(updatedConfig);
-    void syncSettingsToPengaturan(resolvedSchoolId, { schoolConfig: updatedConfig });
+    void syncSettingsToPengaturan(lockedSchoolId, { schoolConfig: updatedConfig });
 
     if (activeCounselor && onUpdateCounselor && updatedConfig.schoolName) {
       onUpdateCounselor({
         ...activeCounselor,
         name: updatedConfig.koordinatorBkName || activeCounselor.name,
-        schoolId: resolvedSchoolId,
-        schoolNpsn: updatedConfig.npsn || '',
+        schoolId: lockedSchoolId,
+        schoolNpsn: lockedNpsn,
         schoolName: updatedConfig.schoolName
       });
     }
@@ -2450,16 +2568,45 @@ export default function PengaturanView({
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-gray-700 block uppercase tracking-wider">
-                      NPSN (Opsional, boleh kosong)
-                    </label>
-                    <input
-                      type="text"
-                      value={config.npsn || ''}
-                      onChange={(e) => setConfig({ ...config, npsn: e.target.value })}
-                      className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#00685f] focus:border-transparent transition-all font-semibold font-mono"
-                      placeholder="20320123 (opsional)"
-                    />
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-bold text-gray-700 flex items-center gap-1.5 uppercase tracking-wider">
+                        <Lock className="w-3.5 h-3.5 text-[#00685f]" />
+                        <span>NPSN (Terkunci Per Akun)</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={openNpsnSwitchModal}
+                        className="text-[11px] font-extrabold text-[#00685f] hover:text-[#005049] bg-[#e6f4f1] hover:bg-teal-100 px-2.5 py-1 rounded-lg border border-[#00685f]/25 transition-colors cursor-pointer"
+                      >
+                        Ubah NPSN
+                      </button>
+                    </div>
+                    <div className="relative">
+                      <input
+                        type="text"
+                        readOnly
+                        value={config.npsn || activeCounselor?.schoolNpsn || ''}
+                        className="w-full px-3.5 py-2.5 pr-24 bg-slate-100/90 border border-slate-300 rounded-xl text-sm font-bold font-mono text-[#0b1c30] cursor-not-allowed select-all"
+                        placeholder="Belum ada NPSN"
+                      />
+                      <span className="absolute inset-y-0 right-2.5 flex items-center text-[10px] font-mono font-bold text-slate-500">
+                        {sanitizeSchoolId(activeCounselor?.schoolId || config.schoolId || getActiveSchoolId())}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                      <p className="text-[11px] text-[#3d4947]">
+                        Data sekolah diisolasi berdasarkan <code className="font-mono font-bold">schoolId</code> akun, bukan input bebas.
+                      </p>
+                      {onNavigate && (
+                        <button
+                          type="button"
+                          onClick={() => onNavigate('diagnosa-data')}
+                          className="text-[11px] font-extrabold text-amber-700 hover:underline cursor-pointer"
+                        >
+                          Diagnosa Data &amp; Pulihkan Sekolah Lama →
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -5118,6 +5265,173 @@ export default function PengaturanView({
                 Ya, Hapus Akun
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {showNpsnSwitchModal && (
+        <div className="fixed inset-0 z-[130] bg-[#0b1c30]/55 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="liquid-glass-strong w-full max-w-lg rounded-3xl p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-gray-200/70">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm sm:text-base font-black text-[#0b1c30]">Ganti NPSN / Pindah Sekolah</h3>
+                  <p className="text-[11px] text-[#3d4947]">
+                    NPSN aktif saat ini: <strong className="font-mono">{config.npsn || '-'}</strong> ({config.schoolName || '-'})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowNpsnSwitchModal(false)}
+                className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-amber-50/90 border border-amber-300 text-xs text-amber-950 font-semibold leading-relaxed">
+              Mengganti NPSN akan membuat Anda masuk ke data sekolah lain yang kosong. Data sekolah lama tidak hilang, tapi tidak akan terlihat.
+            </div>
+
+            <form onSubmit={handleConfirmSwitchNpsn} className="space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-extrabold text-[#0b1c30] block">
+                  1. Masukkan NPSN Sekolah Tujuan
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newNpsnInput}
+                    onChange={(e) => {
+                      setNewNpsnInput(e.target.value);
+                      setNpsnCheckResult(null);
+                      setNpsnModalError(null);
+                    }}
+                    placeholder="Contoh: 20320124"
+                    className="flex-1 px-3.5 py-2.5 bg-white border border-gray-300 rounded-xl text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => { void handleCheckNpsnInCloud(); }}
+                    disabled={isCheckingNpsn}
+                    className="px-3.5 py-2.5 rounded-xl bg-[#00685f] hover:bg-[#005049] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50 shrink-0"
+                  >
+                    {isCheckingNpsn ? 'Mengecek...' : 'Cek NPSN'}
+                  </button>
+                </div>
+              </div>
+
+              {npsnCheckResult && (
+                <div className={`p-3 rounded-2xl border text-xs ${
+                  npsnCheckResult.exists
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : 'bg-sky-50 border-sky-200 text-sky-900'
+                }`}>
+                  {npsnCheckResult.exists ? (
+                    <p className="font-bold">
+                      Sekolah ditemukan di Cloud: <strong>{npsnCheckResult.schoolName || npsnCheckResult.schoolId}</strong> (ID: <code className="font-mono">{npsnCheckResult.schoolId}</code>).
+                    </p>
+                  ) : (
+                    <p className="font-bold">
+                      NPSN <code className="font-mono">{npsnCheckResult.checkedNpsn}</code> belum terdaftar di Cloud Firestore. Anda dapat memilih membuat sekolah baru di bawah ini.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <label className="text-xs font-extrabold text-[#0b1c30] block">
+                  2. Buat sekolah baru atau gabung ke sekolah yang sudah ada?
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setNpsnSwitchMode('join')}
+                    className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                      npsnSwitchMode === 'join'
+                        ? 'bg-[#e6f4f1] border-[#00685f] ring-1 ring-[#00685f]'
+                        : 'bg-white border-gray-200 hover:bg-gray-50'
+                    }`}
+                  >
+                    <p className="text-xs font-black text-[#0b1c30]">Gabung Sekolah yang Sudah Ada</p>
+                    <p className="text-[10px] text-[#3d4947] mt-0.5">
+                      Masuk ke database sekolah yang sudah terdaftar di Cloud (wajib lolos Cek NPSN).
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNpsnSwitchMode('create')}
+                    className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                      npsnSwitchMode === 'create'
+                        ? 'bg-[#e6f4f1] border-[#00685f] ring-1 ring-[#00685f]'
+                        : 'bg-white border-gray-200 hover:bg-gray-50'
+                    }`}
+                  >
+                    <p className="text-xs font-black text-[#0b1c30]">Buat Sekolah Baru</p>
+                    <p className="text-[10px] text-[#3d4947] mt-0.5">
+                      Daftarkan workspace sekolah baru dengan NPSN ini secara eksplisit.
+                    </p>
+                  </button>
+                </div>
+              </div>
+
+              {npsnSwitchMode === 'create' && (
+                <div className="space-y-1.5">
+                  <label className="text-xs font-extrabold text-[#0b1c30] block">
+                    Nama Sekolah Baru <span className="text-rose-600">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={newSchoolNameModalInput}
+                    onChange={(e) => setNewSchoolNameModalInput(e.target.value)}
+                    placeholder="Contoh: SMP Negeri 1 Contoh"
+                    className="w-full px-3.5 py-2.5 bg-white border border-gray-300 rounded-xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                  />
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-extrabold text-[#0b1c30] block">
+                  3. Ketik <code className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-mono">PINDAH SEKOLAH</code> untuk konfirmasi
+                </label>
+                <input
+                  type="text"
+                  value={pindahConfirmText}
+                  onChange={(e) => {
+                    setPindahConfirmText(e.target.value);
+                    setNpsnModalError(null);
+                  }}
+                  placeholder="Ketik PINDAH SEKOLAH"
+                  className="w-full px-3.5 py-2.5 bg-white border border-gray-300 rounded-xl text-xs font-mono font-bold uppercase focus:outline-none focus:ring-2 focus:ring-rose-500"
+                />
+              </div>
+
+              {npsnModalError && (
+                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold">
+                  {npsnModalError}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-200/70">
+                <button
+                  type="button"
+                  onClick={() => setShowNpsnSwitchModal(false)}
+                  className="px-4 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-xs font-bold text-gray-700 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSwitchingNpsn || pindahConfirmText.trim().toUpperCase() !== 'PINDAH SEKOLAH'}
+                  className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-45"
+                >
+                  {isSwitchingNpsn ? 'Memindahkan Sekolah...' : 'Konfirmasi Pindah Sekolah'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

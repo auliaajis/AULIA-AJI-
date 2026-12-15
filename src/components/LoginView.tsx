@@ -48,6 +48,7 @@ import {
   getRegisteredSchools,
   switchSchoolWorkspace,
   sanitizeSchoolId,
+  recordSchoolLoginHistory,
   SchoolConfig
 } from '../utils/schoolConfig';
 import { isSuperAdminIdentity, SUPER_ADMIN_EMAILS, getEffectiveCounselorId } from '../utils/superAdminConfig';
@@ -144,7 +145,7 @@ function buildCounselorFromUserDoc(uid: string, userDoc: UserAccountDoc, fallbac
       approvalStatus: 'approved',
       isBlocked: false,
       schoolId: resolvedSchoolId,
-      schoolNpsn: cleanNpsn || resolvedSchoolCfg.npsn || '20320123',
+      schoolNpsn: cleanNpsn || resolvedSchoolCfg.npsn || (resolvedSchoolId === 'sch_20320123' ? '20320123' : ''),
       schoolName: userDoc.schoolName || resolvedSchoolCfg.schoolName || 'SMP N 2 Susukan'
     };
   }
@@ -274,7 +275,7 @@ export default function LoginView({
   }, []);
 
   const handleSelectSchool = (school: SchoolConfig) => {
-    const switched = switchSchoolWorkspace(school);
+    const switched = switchSchoolWorkspace(school, { skipReconnectEvent: true });
     setCurrentSchool(switched);
     setShowSchoolModal(false);
     setError(null);
@@ -308,11 +309,21 @@ export default function LoginView({
     const sid = counselor.schoolId || 'sch_20320123';
     if (sid) {
       const targetCfg = getSchoolConfig(sid);
-      switchSchoolWorkspace({
-        ...targetCfg,
+      switchSchoolWorkspace(
+        {
+          ...targetCfg,
+          schoolId: sid,
+          schoolName: counselor.schoolName || targetCfg.schoolName,
+          npsn: counselor.schoolNpsn || targetCfg.npsn
+        },
+        { skipReconnectEvent: true }
+      );
+      recordSchoolLoginHistory({
         schoolId: sid,
+        npsn: counselor.schoolNpsn || targetCfg.npsn,
         schoolName: counselor.schoolName || targetCfg.schoolName,
-        npsn: counselor.schoolNpsn || targetCfg.npsn
+        email: counselor.email,
+        counselorName: counselor.name
       });
     }
     // Saat pertama login, default activeRole = 'guru_bk' untuk akun multi-peran yang punya sekolah

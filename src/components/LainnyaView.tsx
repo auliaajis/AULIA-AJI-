@@ -22,6 +22,7 @@ import {
   X,
   ClipboardCheck,
   BellRing,
+  Activity,
 } from 'lucide-react';
 import { Counselor, CounselingService, Student, ViolationRecord } from '../types';
 import PanduanGabunganModal from './PanduanGabunganModal';
@@ -255,8 +256,16 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
     },
   ];
 
-  // DATA & KEAMANAN (1 kartu gabungan: Backup & Restore | Perbaikan Data | Audit & Identitas)
+  // DATA & KEAMANAN (Backup & Restore + Diagnosa Data & Pemulihan Sekolah)
   const dataKeamananItems: MenuItemCard[] = [
+    {
+      id: 'diagnosa-data',
+      title: 'Diagnosa Data & Pulihkan Sekolah Lama',
+      desc: 'Cek schoolId & NPSN aktif, jumlah siswa/layanan di Cloud Firestore, kembali ke sekolah sebelumnya, & pulihkan data lama',
+      icon: <Activity className="w-5 h-5 text-amber-600" />,
+      tag: 'Diagnosa',
+      action: () => onNavigate('diagnosa-data'),
+    },
     {
       id: 'backup-restore',
       title: 'Backup, Perbaikan & Keamanan Data',
@@ -428,7 +437,7 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
       {renderSection('Perangkat & Administrasi BK', 'bg-[#00685f]', perangkatItems, 'grid-cols-1 md:grid-cols-2')}
 
       {/* 2. DATA & KEAMANAN */}
-      {renderSection('Data & Keamanan', 'bg-emerald-600', dataKeamananItems, 'grid-cols-1')}
+      {renderSection('Data & Keamanan', 'bg-emerald-600', dataKeamananItems, 'grid-cols-1 md:grid-cols-2')}
 
       {/* 3. ALAT BANTU & REFERENSI */}
       {renderSection('Alat Bantu & Referensi', 'bg-blue-600', alatBantuItems, 'grid-cols-1 md:grid-cols-2')}
@@ -449,9 +458,9 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
                 <LogOut className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <h3 className="text-sm font-black text-rose-900">Keluar / Ganti Akun</h3>
+                <h3 className="text-sm font-black text-rose-900">Ganti Sekolah / Pindah Akun</h3>
                 <p className="text-xs text-rose-700 mt-0.5">
-                  Keluar dari sesi aktif untuk masuk menggunakan akun Guru BK atau sekolah lainnya.
+                  Bersihkan cache sesi &amp; listener Firebase secara aman lalu masuk dengan akun atau sekolah lainnya.
                 </p>
               </div>
             </div>

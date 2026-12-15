@@ -178,6 +178,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
         'apresiasi',
         'catat-apresiasi',
         'si-becik',
+        'diagnosa-data',
         'pengaturan',
       ].includes(currentView);
     }

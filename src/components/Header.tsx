@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Search, Bell, Calendar as CalendarIcon, Check, Menu, User, Database, Cloud, PlusCircle, ChevronDown, AlertTriangle, HeartHandshake, Home, BookOpen, Sparkles, Moon, Sun, RefreshCw, Wifi, WifiOff, CheckCircle2, ShieldAlert, Share2, MoreVertical, LogOut, Inbox, Archive, Building2 } from 'lucide-react';
+import { Search, Bell, Calendar as CalendarIcon, Check, Menu, User, Database, Cloud, PlusCircle, ChevronDown, AlertTriangle, HeartHandshake, Home, BookOpen, Sparkles, Moon, Sun, RefreshCw, Wifi, WifiOff, CheckCircle2, ShieldAlert, Share2, MoreVertical, LogOut, Inbox, Archive, Building2, Activity } from 'lucide-react';
 import { Counselor, CounselingService, ViolationRecord, Student, ActiveRoleMode } from '../types';
 import CalendarModal from './CalendarModal';
 import UserManualModal from './UserManualModal';
@@ -1133,6 +1133,23 @@ export default function Header({
                             <button
                               type="button"
                               onClick={() => {
+                                setShowMobileMoreMenu(false);
+                                if (onNavigateToTab) onNavigateToTab('diagnosa-data');
+                              }}
+                              className="col-span-2 p-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-left flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                            >
+                              <span className="flex items-center gap-2">
+                                <Activity className="w-4 h-4 text-amber-700" />
+                                <span className="text-[11px] font-extrabold">Diagnosa Data &amp; Pulihkan Sekolah</span>
+                              </span>
+                              <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-white/80 text-amber-800">
+                                {getActiveSchoolId()}
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
                                 const newMode = toggleDarkMode();
                                 setIsDarkMode(newMode);
                               }}
@@ -1243,7 +1260,7 @@ export default function Header({
                             className="w-full py-2 px-3 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                           >
                             <LogOut className="w-3.5 h-3.5" />
-                            <span>Keluar / Ganti Akun</span>
+                            <span>Ganti Sekolah / Pindah Akun</span>
                           </button>
                         </div>
                       )}
@@ -1733,6 +1750,18 @@ export default function Header({
 
                       <button
                         type="button"
+                        onClick={() => {
+                          setShowCloudPopover(false);
+                          if (onNavigateToTab) onNavigateToTab('diagnosa-data');
+                        }}
+                        className="w-full flex items-center justify-center gap-1.5 py-2 px-3 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-extrabold rounded-xl transition-all cursor-pointer"
+                      >
+                        <Activity className="w-3.5 h-3.5 text-amber-700" />
+                        <span>Diagnosa Data &amp; Pulihkan Sekolah</span>
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={handleSyncToAuliaAccount}
                         disabled={isPushingToAuliaCloud}
                         className="w-full flex items-center justify-center gap-1.5 py-1.5 px-3 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold rounded-xl transition-all cursor-pointer disabled:opacity-50"
@@ -2022,16 +2051,16 @@ export default function Header({
             </div>
           </button>
 
-          {/* Quick Logout Button (Desktop & Tablet) */}
+          {/* Quick Switch / Logout Button (Desktop & Tablet) */}
           {onLogout && (
             <button
               type="button"
               onClick={onLogout}
               className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 border border-rose-200/70 rounded-xl text-xs font-bold transition-all cursor-pointer active:scale-95 shrink-0"
-              title="Keluar / Logout"
+              title="Ganti Sekolah / Pindah Akun (bersihkan cache & listener)"
             >
               <LogOut className="w-4 h-4" />
-              <span className="hidden lg:inline">Keluar / Logout</span>
+              <span className="hidden lg:inline">Ganti Sekolah / Keluar</span>
             </button>
           )}
           </div>

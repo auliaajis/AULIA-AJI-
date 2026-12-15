@@ -204,21 +204,17 @@ export function isLegacyUnassignedRecord(item: any): boolean {
 export function matchesSchoolOrLegacy(item: any, targetSchoolId?: string): boolean {
   if (!item || typeof item !== 'object') return false;
   const raw = extractRecordSchoolId(item);
+  const rawNpsn = String(item.npsn || item.schoolNpsn || '').replace(/[^0-9a-zA-Z]/g, '').trim();
   const currentId = sanitizeSchoolId(targetSchoolId || getActiveSchoolId());
-  // Data lama tanpa schoolId hanya berlaku untuk sekolah utama (sch_20320123), jangan bocor ke sekolah lain
-  if (!raw) return currentId === 'sch_20320123';
-  if (sanitizeSchoolId(raw) === currentId) return true;
+
+  // Data lama tanpa schoolId & tanpa npsn hanya berlaku untuk sekolah utama (sch_20320123), jangan bocor ke sekolah lain
+  if (!raw && !rawNpsn) return currentId === 'sch_20320123';
+  if (raw && sanitizeSchoolId(raw) === currentId) return true;
 
   const canonicalRaw = item.canonicalSchoolId ? sanitizeSchoolId(String(item.canonicalSchoolId)) : '';
   if (canonicalRaw && canonicalRaw === currentId) return true;
 
-  const activeCfg = getSchoolConfig(currentId);
-  const targetCode = deriveSchoolCode(activeCfg, currentId);
-  const itemCode = normalizeSchoolCode(item.schoolCode || '');
-  const rawCode = normalizeSchoolCode(raw);
-  if (targetCode && (rawCode === targetCode || (itemCode && itemCode === targetCode))) {
-    return true;
-  }
+  if (!raw && rawNpsn && sanitizeSchoolId(rawNpsn) === currentId) return true;
 
   return false;
 }
@@ -226,7 +222,8 @@ export function matchesSchoolOrLegacy(item: any, targetSchoolId?: string): boole
 export function belongsToOtherSchool(item: any, targetSchoolId?: string): boolean {
   if (!item || typeof item !== 'object') return false;
   const raw = extractRecordSchoolId(item);
-  if (!raw) return false;
+  const rawNpsn = String(item.npsn || item.schoolNpsn || '').replace(/[^0-9a-zA-Z]/g, '').trim();
+  if (!raw && !rawNpsn) return false;
   return !matchesSchoolOrLegacy(item, targetSchoolId);
 }
 
@@ -278,7 +275,11 @@ export function getValidatedSchoolIdentity(
     cfg.schoolName ||
     (schoolId === 'sch_20320123' ? 'SMP N 2 Susukan' : '')
   ).trim();
-  const npsn = String(counselor?.schoolNpsn || cfg.npsn || (schoolId === 'sch_20320123' ? '20320123' : '')).trim();
+  const npsn = String(
+    counselor?.schoolNpsn ||
+    cfg.npsn ||
+    (schoolId === 'sch_20320123' ? '20320123' : schoolId.replace(/^sch_/, ''))
+  ).trim();
 
   if (!schoolId || !schoolName) {
     return {
@@ -298,12 +299,13 @@ export function buildSchoolStamp(
   existingCreatedAt?: string
 ): Record<string, any> {
   const createdAt = existingCreatedAt || new Date().toISOString();
+  const resolvedNpsn = identity.npsn || (identity.schoolId === 'sch_20320123' ? '20320123' : '');
   return {
     schoolId: identity.schoolId,
     sekolahId: identity.schoolId,
     schoolName: identity.schoolName,
     namaSekolah: identity.schoolName,
-    ...(identity.npsn ? { npsn: identity.npsn } : {}),
+    ...(resolvedNpsn ? { npsn: resolvedNpsn, schoolNpsn: resolvedNpsn } : {}),
     createdAt,
     ...(authorName ? { createdBy: authorName, dibuatOleh: authorName } : {})
   };
@@ -649,12 +651,142 @@ export function saveSchoolConfig(config: SchoolConfig): void {
   window.dispatchEvent(new Event('bk_school_config_updated'));
 }
 
-export function switchSchoolWorkspace(targetSchool: Partial<SchoolConfig> & { schoolId?: string; npsn?: string; schoolName: string }): SchoolConfig {
+export interface SchoolLoginHistoryEntry {
+  schoolId: string;
+  npsn: string;
+  schoolName: string;
+  email?: string;
+  counselorName?: string;
+  loggedInAt: string;
+  isCanonical?: boolean;
+}
+
+const SCHOOL_HISTORY_KEY = 'bk_school_login_history';
+const PREVIOUS_SCHOOL_ID_KEY = 'bk_previous_school_id';
+
+export function getSchoolLoginHistory(): SchoolLoginHistoryEntry[] {
+  if (typeof localStorage === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(SCHOOL_HISTORY_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    const list: SchoolLoginHistoryEntry[] = Array.isArray(parsed) ? parsed : [];
+    const cleanMap = new Map<string, SchoolLoginHistoryEntry>();
+    for (const item of list) {
+      if (!item || !item.schoolId) continue;
+      const sid = sanitizeSchoolId(item.schoolId);
+      if (isBlockedTestSchool({ schoolId: sid, schoolName: item.schoolName, npsn: item.npsn })) continue;
+      if (!cleanMap.has(sid)) {
+        cleanMap.set(sid, {
+          ...item,
+          schoolId: sid,
+          npsn: String(item.npsn || (sid === 'sch_20320123' ? '20320123' : sid.replace(/^sch_/, ''))).trim(),
+          schoolName: String(item.schoolName || getSchoolConfig(sid).schoolName || sid).trim(),
+          isCanonical: sid === 'sch_20320123'
+        });
+      }
+    }
+    return Array.from(cleanMap.values()).sort((a, b) =>
+      String(b.loggedInAt || '').localeCompare(String(a.loggedInAt || ''))
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function recordSchoolLoginHistory(entry: {
+  schoolId: string;
+  npsn?: string;
+  schoolName?: string;
+  email?: string;
+  counselorName?: string;
+}): void {
+  if (typeof localStorage === 'undefined' || !entry?.schoolId) return;
+  const sid = sanitizeSchoolId(entry.schoolId);
+  if (isBlockedTestSchool({ schoolId: sid, schoolName: entry.schoolName, npsn: entry.npsn })) return;
+
+  try {
+    const prevActive = localStorage.getItem('bk_active_school_id');
+    if (prevActive && sanitizeSchoolId(prevActive) !== sid) {
+      safeSetItem(PREVIOUS_SCHOOL_ID_KEY, sanitizeSchoolId(prevActive));
+    }
+
+    const cfg = getSchoolConfig(sid);
+    const resolvedNpsn = String(
+      entry.npsn || cfg.npsn || (sid === 'sch_20320123' ? '20320123' : sid.replace(/^sch_/, ''))
+    ).trim();
+    const resolvedName = String(
+      entry.schoolName || cfg.schoolName || (sid === 'sch_20320123' ? 'SMP N 2 Susukan' : sid)
+    ).trim();
+
+    const current = getSchoolLoginHistory().filter((item) => item.schoolId !== sid);
+    const updated: SchoolLoginHistoryEntry[] = [
+      {
+        schoolId: sid,
+        npsn: resolvedNpsn,
+        schoolName: resolvedName,
+        email: entry.email || '',
+        counselorName: entry.counselorName || '',
+        loggedInAt: new Date().toISOString(),
+        isCanonical: sid === 'sch_20320123'
+      },
+      ...current
+    ].slice(0, 20);
+
+    safeSetItem(SCHOOL_HISTORY_KEY, JSON.stringify(updated));
+  } catch {}
+}
+
+export function getPreviousSchoolEntry(currentSchoolId?: string): SchoolLoginHistoryEntry | null {
+  if (typeof localStorage === 'undefined') return null;
+  const curId = sanitizeSchoolId(currentSchoolId || getActiveSchoolId());
+  const history = getSchoolLoginHistory();
+
+  const explicitPrev = localStorage.getItem(PREVIOUS_SCHOOL_ID_KEY);
+  if (explicitPrev && sanitizeSchoolId(explicitPrev) !== curId) {
+    const prevId = sanitizeSchoolId(explicitPrev);
+    const fromHistory = history.find((h) => h.schoolId === prevId);
+    if (fromHistory) return fromHistory;
+    const prevCfg = getSchoolConfig(prevId);
+    return {
+      schoolId: prevId,
+      npsn: prevCfg.npsn || (prevId === 'sch_20320123' ? '20320123' : prevId.replace(/^sch_/, '')),
+      schoolName: prevCfg.schoolName || (prevId === 'sch_20320123' ? 'SMP N 2 Susukan' : prevId),
+      loggedInAt: prevCfg.updatedAt || '',
+      isCanonical: prevId === 'sch_20320123'
+    };
+  }
+
+  const fromHistory = history.find((h) => h.schoolId !== curId);
+  if (fromHistory) return fromHistory;
+
+  if (curId !== 'sch_20320123') {
+    const canonicalCfg = getSchoolConfig('sch_20320123');
+    return {
+      schoolId: 'sch_20320123',
+      npsn: canonicalCfg.npsn || '20320123',
+      schoolName: canonicalCfg.schoolName || 'SMP N 2 Susukan',
+      loggedInAt: canonicalCfg.updatedAt || '',
+      isCanonical: true
+    };
+  }
+
+  return null;
+}
+
+export function switchSchoolWorkspace(
+  targetSchool: Partial<SchoolConfig> & { schoolId?: string; npsn?: string; schoolName: string },
+  options?: { skipReconnectEvent?: boolean }
+): SchoolConfig {
   if (typeof localStorage === 'undefined') return DEFAULT_SCHOOL_CONFIG;
 
   const targetId = targetSchool.schoolId 
     ? sanitizeSchoolId(targetSchool.schoolId) 
     : generateSchoolIdFromConfig(targetSchool);
+
+  const prevId = localStorage.getItem('bk_active_school_id');
+  if (prevId && sanitizeSchoolId(prevId) !== targetId) {
+    safeSetItem(PREVIOUS_SCHOOL_ID_KEY, sanitizeSchoolId(prevId));
+  }
 
   const existingConfig = getSchoolConfig(targetId);
   const newConfig: SchoolConfig = {
@@ -671,8 +803,10 @@ export function switchSchoolWorkspace(targetSchool: Partial<SchoolConfig> & { sc
   setActiveSchoolId(targetId);
   saveSchoolConfig(newConfig);
 
-  // Trigger school switch event
-  window.dispatchEvent(new CustomEvent('bk_school_changed', { detail: { schoolId: targetId, config: newConfig } }));
+  // Trigger school switch event only when caller wants automatic listener reconnect
+  if (!options?.skipReconnectEvent) {
+    window.dispatchEvent(new CustomEvent('bk_school_changed', { detail: { schoolId: targetId, config: newConfig } }));
+  }
   window.dispatchEvent(new Event('bk_school_config_updated'));
   window.dispatchEvent(new Event('storage'));
 
@@ -700,7 +834,8 @@ export function markManualSchoolIdentitySaved(): void {
 }
 
 /**
- * Perbaikan cache identitas sekolah lokal terversi apabila tertimpa sekolah lain.
+ * Perbaikan cache identitas sekolah lokal terversi apabila tertimpa sekolah uji coba ('kroya') atau korup.
+ * TIDAK pernah menimpa sesi sekolah lain yang sah / terdaftar.
  */
 export function enforceCanonicalSchoolCacheRepair(): void {
   if (typeof localStorage === 'undefined') return;
@@ -717,14 +852,18 @@ export function enforceCanonicalSchoolCacheRepair(): void {
   }
 
   const detectedName = String(parsedCfg?.schoolName || '').toLowerCase();
+  const hasRegisteredSchoolMatch =
+    Boolean(currentActiveId) &&
+    getRegisteredSchools().some((s) => sanitizeSchoolId(s.schoolId || '') === sanitizeSchoolId(currentActiveId));
+
   const looksHijackedBySma =
     detectedName.includes('kroya') ||
-    (!hasManualOverride && currentActiveId && sanitizeSchoolId(currentActiveId) !== 'sch_20320123') ||
-    (!hasManualOverride && detectedName && !detectedName.includes('susukan'));
+    (!hasManualOverride && !hasRegisteredSchoolMatch && currentActiveId && sanitizeSchoolId(currentActiveId) !== 'sch_20320123') ||
+    (!hasManualOverride && !hasRegisteredSchoolMatch && detectedName && !detectedName.includes('susukan'));
 
   const alreadyVersioned = localStorage.getItem('bk_identity_cache_version') === IDENTITY_CACHE_VERSION;
 
-  if (looksHijackedBySma || (!alreadyVersioned && !hasManualOverride)) {
+  if (looksHijackedBySma || (!alreadyVersioned && !hasManualOverride && !hasRegisteredSchoolMatch)) {
     const existingCanonicalRaw = localStorage.getItem('bk_school_config_sch_20320123');
     let existingCanonical: Partial<SchoolConfig> = {};
     if (existingCanonicalRaw) {

@@ -378,6 +378,21 @@ export function canAccessLayananBK(
   return Boolean(counselor.schoolId);
 }
 
+export function resolveImmutableCounselorSchoolId(counselor?: Partial<Counselor> | null): string {
+  if (!counselor) return getActiveSchoolId();
+  if (counselor.schoolId && String(counselor.schoolId).trim()) {
+    return sanitizeSchoolId(String(counselor.schoolId));
+  }
+  const legacySekolahId = (counselor as any).sekolahId;
+  if (legacySekolahId && String(legacySekolahId).trim()) {
+    return sanitizeSchoolId(String(legacySekolahId));
+  }
+  if (counselor.schoolNpsn && String(counselor.schoolNpsn).trim()) {
+    return sanitizeSchoolId(String(counselor.schoolNpsn));
+  }
+  return getActiveSchoolId();
+}
+
 /**
  * Filters the students array based on activeRole, counselor's assignedClassIds/assignedRombel, and temporary showAllSchoolStudents override.
  * Database `students` stays complete — filtering is purely view-level.
@@ -392,7 +407,7 @@ export function filterStudents(
   if (!counselor) return [];
   if (isSuperAdmin(counselor) && !counselor.schoolId) return [];
 
-  const counselorSchoolId = counselor.schoolId ? sanitizeSchoolId(counselor.schoolId) : getActiveSchoolId();
+  const counselorSchoolId = resolveImmutableCounselorSchoolId(counselor);
   const deletedSet = new Set(getDeletedIds());
 
   const schoolMatched = students.filter(s => {
@@ -429,7 +444,7 @@ export function filterViolations(
   if (!counselor) return [];
   if (isSuperAdmin(counselor) && !counselor.schoolId) return [];
 
-  const counselorSchoolId = counselor.schoolId ? sanitizeSchoolId(counselor.schoolId) : getActiveSchoolId();
+  const counselorSchoolId = resolveImmutableCounselorSchoolId(counselor);
   const deletedSet = new Set(getDeletedIds());
 
   const schoolIsolated = violations.filter(v => {
@@ -468,7 +483,7 @@ export function filterServices(
   if (!counselor) return [];
   if (isSuperAdmin(counselor) && !counselor.schoolId) return [];
 
-  const counselorSchoolId = counselor.schoolId ? sanitizeSchoolId(counselor.schoolId) : getActiveSchoolId();
+  const counselorSchoolId = resolveImmutableCounselorSchoolId(counselor);
   const deletedSet = new Set(getDeletedIds());
 
   const schoolIsolated = services.filter(srv => {
@@ -516,7 +531,7 @@ export function filterAchievements(
   if (!counselor) return [];
   if (isSuperAdmin(counselor) && !counselor.schoolId) return [];
 
-  const counselorSchoolId = counselor.schoolId ? sanitizeSchoolId(counselor.schoolId) : getActiveSchoolId();
+  const counselorSchoolId = resolveImmutableCounselorSchoolId(counselor);
   const deletedSet = new Set(getDeletedIds());
 
   const schoolIsolated = achievements.filter(a => {
@@ -556,7 +571,7 @@ export function filterHomeVisits(
   if (!counselor) return [];
   if (isSuperAdmin(counselor) && !counselor.schoolId) return [];
 
-  const counselorSchoolId = counselor.schoolId ? sanitizeSchoolId(counselor.schoolId) : getActiveSchoolId();
+  const counselorSchoolId = resolveImmutableCounselorSchoolId(counselor);
   const deletedSet = new Set(getDeletedIds());
 
   const schoolIsolated = homeVisits.filter(hv => {
@@ -597,7 +612,7 @@ export function filterAttendanceHistory(
   if (!counselor) return [];
   if (isSuperAdmin(counselor) && !counselor.schoolId) return [];
 
-  const counselorSchoolId = counselor.schoolId ? sanitizeSchoolId(counselor.schoolId) : getActiveSchoolId();
+  const counselorSchoolId = resolveImmutableCounselorSchoolId(counselor);
   const deletedSet = new Set(getDeletedIds());
 
   const schoolIsolated = history.filter(item => {
@@ -638,7 +653,7 @@ export function filterLogs(
   if (!counselor) return [];
   if (isSuperAdmin(counselor) && !counselor.schoolId) return [];
 
-  const counselorSchoolId = counselor.schoolId ? sanitizeSchoolId(counselor.schoolId) : getActiveSchoolId();
+  const counselorSchoolId = resolveImmutableCounselorSchoolId(counselor);
   const deletedSet = new Set(getDeletedIds());
 
   const schoolIsolated = logs.filter(log => {
