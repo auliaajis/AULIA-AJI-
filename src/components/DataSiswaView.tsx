@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { jsPDF } from 'jspdf';
 import { Student, ViolationRecord, CounselingService, Counselor, StudentAchievement, ActiveRoleMode } from '../types';
 import { addToGoogleCalendar } from '../utils/calendarSync';
-import { getAssignedRombelList, shouldFilterByAssignedClasses } from '../utils/accessControl';
+import { getAssignedRombelList, shouldFilterByAssignedClasses, doesServiceMatchStudent, doesStudentMatchRecord } from '../utils/accessControl';
 import RombelScopeToggle from './RombelScopeToggle';
 import {
   UserPlus,
@@ -355,9 +355,9 @@ export default function DataSiswaView({
   // Compute print details for printStudent
   const printData = useMemo(() => {
     if (!printStudent) return null;
-    const studentViolations = violations.filter((v) => v.studentId === printStudent.id);
-    const studentServices = services.filter((s) => s.students.some((st) => st.id === printStudent.id));
-    const studentAchievements = achievements.filter((a) => a.studentId === printStudent.id);
+    const studentViolations = violations.filter((v) => doesStudentMatchRecord(v, printStudent));
+    const studentServices = services.filter((s) => doesServiceMatchStudent(s, printStudent));
+    const studentAchievements = achievements.filter((a) => doesStudentMatchRecord(a, printStudent));
     return {
       studentViolations,
       studentServices,
@@ -585,12 +585,12 @@ export default function DataSiswaView({
 
   const studentServices = useMemo(() => {
     if (!currentStudent) return [];
-    return services.filter((s) => s.students.some((st) => st.id === currentStudent.id));
+    return services.filter((s) => doesServiceMatchStudent(s, currentStudent));
   }, [currentStudent, services]);
 
   const studentAchievements = useMemo(() => {
     if (!currentStudent) return [];
-    return achievements.filter((a) => a.studentId === currentStudent.id);
+    return achievements.filter((a) => doesStudentMatchRecord(a, currentStudent));
   }, [currentStudent, achievements]);
 
   // Add student form state
@@ -2082,8 +2082,8 @@ export default function DataSiswaView({
                 <button
                   type="button"
                   onClick={() => {
-                    const sViolations = violations.filter((v) => v.studentId === s.id);
-                    const sServices = services.filter((sv) => sv.students.some((st) => st.id === s.id));
+                    const sViolations = violations.filter((v) => doesStudentMatchRecord(v, s));
+                    const sServices = services.filter((sv) => doesServiceMatchStudent(sv, s));
                     downloadStudentRecapPDF(s, sViolations, sServices);
                   }}
                   className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-[#0b1c30] hover:bg-[#f8faf9] transition-colors cursor-pointer"
@@ -3696,9 +3696,9 @@ export default function DataSiswaView({
           studentNis={diagnosisStudent.nis}
           netPoints={Math.max(0, diagnosisStudent.violationPoints - (diagnosisStudent.achievementPoints || 0))}
           alpaCount={0}
-          violations={violations.filter((v) => v.studentId === diagnosisStudent.id)}
-          services={services.filter((s) => s.students.some((st) => st.id === diagnosisStudent.id))}
-          achievements={achievements.filter((a) => a.studentId === diagnosisStudent.id)}
+          violations={violations.filter((v) => doesStudentMatchRecord(v, diagnosisStudent))}
+          services={services.filter((s) => doesServiceMatchStudent(s, diagnosisStudent))}
+          achievements={achievements.filter((a) => doesStudentMatchRecord(a, diagnosisStudent))}
           onClose={() => setDiagnosisStudent(null)}
           onOpenEmailModal={(draftData) => setEmailDraftData(draftData)}
         />

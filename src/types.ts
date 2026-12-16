@@ -14,7 +14,11 @@ export interface Student {
   avatarUrl?: string;
   initials: string;
   schoolId?: string;
+  sekolahId?: string;
+  npsn?: string;
+  schoolNpsn?: string;
   schoolName?: string;
+  namaSekolah?: string;
   counselorId?: string;
   isLegacyUnmigrated?: boolean;
   isDeleted?: boolean;

@@ -111,12 +111,21 @@ function getServiceCategoryBadge(srv: CounselingService): string {
 }
 
 function getDisplayStudentOrClass(srv: CounselingService): string {
+  const anySrv = srv as any;
   const klasikalClass = srv.specificDetails?.klasikal?.kelas || srv.specificDetails?.blokC?.klasikal?.kelas;
   const studentsList = srv.students || [];
   if (klasikalClass) {
     return studentsList.length > 0 ? `Kelas ${klasikalClass} (${studentsList.length} siswa)` : `Kelas ${klasikalClass}`;
   }
   if (studentsList.length === 0) {
+    const topName = String(anySrv.studentName || anySrv.namaSiswa || anySrv.nama || '').trim();
+    const topClass = String(anySrv.studentClass || anySrv.kelas || anySrv.className || anySrv.class || anySrv.rombel || '').trim();
+    if (topName) {
+      return `${topName}${topClass ? ` (Kelas ${topClass})` : ''}`;
+    }
+    if (topClass) {
+      return `Kelas ${topClass}`;
+    }
     return 'Sasaran Klasikal / Umum';
   }
   if (studentsList.length === 1) {
@@ -346,20 +355,27 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
         // 1. Search by student name, class, service type, or topic
         if (searchTerm.trim()) {
           const q = searchTerm.toLowerCase();
+          const anySrv = srv as any;
           const matchStudent = (srv.students || []).some(
             (st) =>
               String(st.name || '').toLowerCase().includes(q) ||
               String(st.class || '').toLowerCase().includes(q) ||
               String(st.nis || '').toLowerCase().includes(q)
           );
+          const matchTopStudent =
+            String(anySrv.studentName || anySrv.namaSiswa || anySrv.nama || '').toLowerCase().includes(q) ||
+            String(anySrv.studentClass || anySrv.kelas || anySrv.className || anySrv.rombel || '').toLowerCase().includes(q) ||
+            String(anySrv.nis || anySrv.nisn || anySrv.studentNis || '').toLowerCase().includes(q);
           const klasikalClass = String(
             srv.specificDetails?.klasikal?.kelas || srv.specificDetails?.blokC?.klasikal?.kelas || ''
           ).toLowerCase();
           const matchClass = klasikalClass.includes(q);
           const matchType = String(srv.serviceType || '').toLowerCase().includes(q);
-          const matchProblem = String(srv.problem || '').toLowerCase().includes(q);
+          const matchProblem =
+            String(srv.problem || '').toLowerCase().includes(q) ||
+            String(anySrv.description || anySrv.isiCatatan || anySrv.catatan || '').toLowerCase().includes(q);
           const matchCounselor = String(srv.counselorName || '').toLowerCase().includes(q);
-          if (!matchStudent && !matchClass && !matchType && !matchProblem && !matchCounselor) {
+          if (!matchStudent && !matchTopStudent && !matchClass && !matchType && !matchProblem && !matchCounselor) {
             return false;
           }
         }

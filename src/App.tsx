@@ -3020,38 +3020,66 @@ function AuthenticatedBkApp() {
     window.dispatchEvent(new Event('storage'));
 
     const importSchoolId = getActiveSchoolId();
+    const importSchoolCfg = getSchoolConfig(importSchoolId);
+    const importNpsn = String(
+      activeCounselor?.schoolNpsn ||
+      importSchoolCfg?.npsn ||
+      (importSchoolId === 'sch_20320123' ? '20320123' : importSchoolId.replace(/^sch_/, ''))
+    ).trim();
+    const importSchoolName = String(
+      activeCounselor?.schoolName || importSchoolCfg?.schoolName || 'Sekolah'
+    ).trim();
+
+    const stampImported = <T extends Record<string, any>>(items: T[]): T[] =>
+      items.map((item) => ({
+        ...item,
+        schoolId: importSchoolId,
+        sekolahId: importSchoolId,
+        npsn: importNpsn,
+        schoolNpsn: importNpsn,
+        schoolName: importSchoolName,
+        namaSekolah: importSchoolName,
+      }));
+
     if (data.students) {
-      setStudents(data.students);
-      setCloudCollectionData('bk_students', data.students, importSchoolId);
-      void saveBulkToFirestore('bk_students', data.students, importSchoolId);
+      const stamped = stampImported(data.students);
+      setStudents(stamped);
+      setCloudCollectionData('bk_students', stamped, importSchoolId);
+      void saveBulkToFirestore('bk_students', stamped, importSchoolId);
     }
     if (data.violations) {
-      setViolations(data.violations);
-      setCloudCollectionData('bk_violations', data.violations, importSchoolId);
-      void saveBulkToFirestore('bk_violations', data.violations, importSchoolId);
+      const stamped = stampImported(data.violations);
+      setViolations(stamped);
+      setCloudCollectionData('bk_violations', stamped, importSchoolId);
+      void saveBulkToFirestore('bk_violations', stamped, importSchoolId);
     }
     if (data.services) {
-      setServices(data.services);
-      setCloudCollectionData('bk_services', data.services, importSchoolId);
-      void saveBulkToFirestore('bk_services', data.services, importSchoolId);
+      const stamped = stampImported(data.services);
+      setServices(stamped);
+      setCloudCollectionData('bk_services', stamped, importSchoolId);
+      void saveBulkToFirestore('bk_services', stamped, importSchoolId);
     }
     if (data.achievements) {
-      setAchievements(data.achievements);
-      setCloudCollectionData('bk_achievements', data.achievements, importSchoolId);
-      void saveBulkToFirestore('bk_achievements', data.achievements, importSchoolId);
+      const stamped = stampImported(data.achievements);
+      setAchievements(stamped);
+      setCloudCollectionData('bk_achievements', stamped, importSchoolId);
+      void saveBulkToFirestore('bk_achievements', stamped, importSchoolId);
     }
     if (data.attendance) {
-      setCloudCollectionData('bk_attendance_history', data.attendance, importSchoolId);
-      void saveBulkToFirestore('bk_attendance_history', data.attendance, importSchoolId);
+      const stamped = stampImported(data.attendance);
+      setCloudCollectionData('bk_attendance_history', stamped, importSchoolId);
+      void saveBulkToFirestore('bk_attendance_history', stamped, importSchoolId);
     }
     if (data.journals) {
-      setCloudCollectionData('bk_daily_journals', data.journals, importSchoolId);
-      void saveBulkToFirestore('bk_daily_journals', data.journals, importSchoolId);
+      const stamped = stampImported(data.journals);
+      setCloudCollectionData('bk_daily_journals', stamped, importSchoolId);
+      void saveBulkToFirestore('bk_daily_journals', stamped, importSchoolId);
     }
     if (data.homeVisits) {
-      setHomeVisits(data.homeVisits);
-      setCloudCollectionData('bk_home_visits', data.homeVisits, importSchoolId);
-      void saveBulkToFirestore('bk_home_visits', data.homeVisits, importSchoolId);
+      const stamped = stampImported(data.homeVisits);
+      setHomeVisits(stamped);
+      setCloudCollectionData('bk_home_visits', stamped, importSchoolId);
+      void saveBulkToFirestore('bk_home_visits', stamped, importSchoolId);
     }
 
     // Register all imported IDs as synced
@@ -3118,8 +3146,8 @@ function AuthenticatedBkApp() {
     [violations, activeCounselor, effectiveActiveRole, showAllSchoolStudents]
   );
   const filteredServices = useMemo(
-    () => filterServices(services, activeCounselor, effectiveActiveRole, { showAllSchoolStudents }),
-    [services, activeCounselor, effectiveActiveRole, showAllSchoolStudents]
+    () => filterServices(services, activeCounselor, effectiveActiveRole, { showAllSchoolStudents, allStudents: students }),
+    [services, activeCounselor, effectiveActiveRole, showAllSchoolStudents, students]
   );
   const filteredAchievements = useMemo(
     () => filterAchievements(achievements, activeCounselor, effectiveActiveRole, { showAllSchoolStudents }),

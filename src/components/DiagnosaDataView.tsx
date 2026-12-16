@@ -29,6 +29,7 @@ import {
   restoreOldSchoolWorkspace,
   SchoolCloudDiagnosticResult,
 } from '../utils/firestoreSync';
+import { fixMissingSchoolId, type FixMissingSchoolIdResult } from '../utils/multiSchoolMigration';
 import { getAssignedRombelList } from '../utils/accessControl';
 import { showToast } from '../utils/toast';
 
@@ -81,6 +82,8 @@ export default function DiagnosaDataView({
   });
   const [manualRestoreNpsn, setManualRestoreNpsn] = useState('');
   const [isRestoring, setIsRestoring] = useState(false);
+  const [isFixingImport, setIsFixingImport] = useState(false);
+  const [fixImportResult, setFixImportResult] = useState<FixMissingSchoolIdResult | null>(null);
   const [isSwitchingAccount, setIsSwitchingAccount] = useState(false);
   const [lastRestoreReport, setLastRestoreReport] = useState<string | null>(null);
 
@@ -144,6 +147,26 @@ export default function DiagnosaDataView({
       await onSwitchAccountCleanly();
     } finally {
       setIsSwitchingAccount(false);
+    }
+  };
+
+  const handleFixAllImportCollections = async () => {
+    setIsFixingImport(true);
+    try {
+      const res = await fixMissingSchoolId(activeCounselor);
+      setFixImportResult(res);
+      setLastRestoreReport(res.message);
+      showToast(res.message, res.success ? 'success' : 'error');
+      onWorkspaceUpdated({
+        schoolId: accountSchoolId,
+        npsn: activeNpsn,
+        schoolName: activeSchoolName,
+      });
+      await runCloudDiagnostic();
+    } catch (err: any) {
+      showToast(err?.message || 'Gagal memigrasi data import lama.', 'error');
+    } finally {
+      setIsFixingImport(false);
     }
   };
 
@@ -362,6 +385,66 @@ export default function DiagnosaDataView({
             </p>
           )}
         </div>
+      </div>
+
+      {/* Perbaiki Data Import Lama (Semua Koleksi) */}
+      <div className="liquid-glass-strong p-5 sm:p-6 rounded-3xl space-y-3 border border-[#00685f]/25">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <h2 className="text-base font-black text-[#0b1c30]">
+              Perbaiki Data Import Lama (Semua Koleksi)
+            </h2>
+            <p className="text-xs text-[#3d4947]">
+              Memindai dokumen hasil import Excel yang belum memiliki <code className="font-mono font-bold">schoolId</code> pada semua koleksi (<code className="font-mono">students</code>, <code className="font-mono">services / layanan_bk / catatan_layanan</code>, <code className="font-mono">evaluasi</code>, <code className="font-mono">tindak_lanjut</code>, <code className="font-mono">classes / rombel</code>) dan memperbarui <code className="font-mono font-bold">schoolId</code> &amp; <code className="font-mono font-bold">npsn</code> tanpa membuat duplikat atau mengubah isi catatan asli.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={isFixingImport}
+            onClick={() => { void handleFixAllImportCollections(); }}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#00685f] hover:bg-[#005049] disabled:opacity-50 text-white text-xs sm:text-sm font-black shadow-xs cursor-pointer shrink-0"
+          >
+            <Database className={`w-4 h-4 ${isFixingImport ? 'animate-spin' : ''}`} />
+            <span>{isFixingImport ? 'Memigrasi Semua Koleksi...' : 'Perbaiki Data Import Lama'}</span>
+          </button>
+        </div>
+
+        {cloudDiag && (
+          <div className="flex flex-wrap gap-2 text-[11px] font-bold">
+            <span className="px-2.5 py-1 rounded-lg bg-white/80 border border-white text-[#0b1c30] tabular-nums">
+              Evaluasi Cloud: {cloudDiag.cloudEvaluations ?? 0}
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-white/80 border border-white text-[#0b1c30] tabular-nums">
+              Tindak Lanjut Cloud: {cloudDiag.cloudFollowUps ?? 0}
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-white/80 border border-white text-[#0b1c30] tabular-nums">
+              Rombel / Kelas Cloud: {cloudDiag.cloudClasses ?? 0}
+            </span>
+            {(cloudDiag.legacyUnassignedTotal ?? 0) > 0 && (
+              <span className="px-2.5 py-1 rounded-lg bg-amber-100 border border-amber-200 text-amber-900 tabular-nums">
+                Terdeteksi tanpa schoolId: {cloudDiag.legacyUnassignedTotal} dokumen
+              </span>
+            )}
+          </div>
+        )}
+
+        {fixImportResult && (
+          <div className="p-3.5 rounded-2xl bg-teal-50/90 border border-teal-200 space-y-2">
+            <p className="text-xs font-bold text-[#005049]">{fixImportResult.message}</p>
+            {fixImportResult.collectionResults.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {fixImportResult.collectionResults.map((colRes) => (
+                  <span
+                    key={colRes.collection}
+                    className="px-2.5 py-1 rounded-lg bg-white border border-teal-200 text-[11px] font-extrabold text-[#0b1c30] tabular-nums"
+                  >
+                    {colRes.collection}: {colRes.migrated} dimigrasi
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Pulihkan Data Sekolah Lama */}

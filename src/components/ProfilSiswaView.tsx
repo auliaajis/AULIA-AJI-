@@ -43,6 +43,7 @@ import { defaultWaliKelasList, getNormalizedClassKey } from '../utils/classNorma
 import { getViolationRestitutionStatus, RESTITUTION_STATUS_CONFIG } from './CatatPelanggaranForm';
 import { generateStudentProfilePdf } from '../utils/studentProfilePdfGenerator';
 import { showToast } from '../utils/toast';
+import { doesServiceMatchStudent, doesStudentMatchRecord } from '../utils/accessControl';
 
 interface ProfilSiswaViewProps {
   student: Student;
@@ -123,45 +124,22 @@ export default function ProfilSiswaView({
   // 1. Data Siswa Terkait
   const studentViolations = useMemo(() => {
     if (!Array.isArray(violations) || !student) return [];
-    return violations.filter(
-      (v) =>
-        v.studentId === student.id ||
-        (v.studentName && v.studentName.trim().toLowerCase() === student.name.trim().toLowerCase())
-    );
+    return violations.filter((v) => doesStudentMatchRecord(v, student));
   }, [violations, student]);
 
   const studentAchievements = useMemo(() => {
     if (!Array.isArray(achievements) || !student) return [];
-    return achievements.filter(
-      (a) =>
-        a.studentId === student.id ||
-        (a.studentName && a.studentName.trim().toLowerCase() === student.name.trim().toLowerCase())
-    );
+    return achievements.filter((a) => doesStudentMatchRecord(a, student));
   }, [achievements, student]);
 
   const studentServices = useMemo(() => {
     if (!Array.isArray(services) || !student) return [];
-    return services.filter((s) => {
-      const matchInArray = s.students?.some(
-        (st) =>
-          st.id === student.id ||
-          (st.name && st.name.trim().toLowerCase() === student.name.trim().toLowerCase())
-      );
-      const matchInFields =
-        (s as any).studentId === student.id ||
-        ((s as any).studentName &&
-          (s as any).studentName.trim().toLowerCase() === student.name.trim().toLowerCase());
-      return matchInArray || matchInFields;
-    });
+    return services.filter((s) => doesServiceMatchStudent(s, student));
   }, [services, student]);
 
   const studentHomeVisits = useMemo(() => {
     if (!Array.isArray(homeVisits) || !student) return [];
-    return homeVisits.filter(
-      (h) =>
-        h.studentId === student.id ||
-        (h.studentName && h.studentName.trim().toLowerCase() === student.name.trim().toLowerCase())
-    );
+    return homeVisits.filter((h) => doesStudentMatchRecord(h, student));
   }, [homeVisits, student]);
 
   // Wali Kelas Lookup

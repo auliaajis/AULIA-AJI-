@@ -84,6 +84,12 @@ export interface SchoolIdentityAuditResult {
   otherSchoolItems: OtherSchoolAuditItem[];
 }
 
+export interface IdentityCollectionMigrationStat {
+  collection: string;
+  label: string;
+  migrated: number;
+}
+
 export interface MigrationSummaryResult {
   success: boolean;
   message: string;
@@ -97,26 +103,33 @@ export interface MigrationSummaryResult {
   migratedCases: number;
   migratedOthers: number;
   totalMigrated: number;
+  collectionBreakdown?: IdentityCollectionMigrationStat[];
 }
 
 interface ManagedDatasetDef {
   colNames: string[];
   localKeys: string[];
   logicalGroup: 'students' | 'homeVisits' | 'services' | 'violations' | 'cases' | 'attendance' | 'others';
+  label: string;
 }
 
 const MANAGED_DATASETS: ManagedDatasetDef[] = [
-  { colNames: ['students'], localKeys: ['bk_students'], logicalGroup: 'students' },
-  { colNames: ['home_visits'], localKeys: ['bk_home_visits'], logicalGroup: 'homeVisits' },
-  { colNames: ['services', 'counseling'], localKeys: ['bk_services', 'bk_counseling'], logicalGroup: 'services' },
-  { colNames: ['violations'], localKeys: ['bk_violations'], logicalGroup: 'violations' },
-  { colNames: ['cases'], localKeys: ['bk_cases'], logicalGroup: 'cases' },
-  { colNames: ['attendance_history'], localKeys: ['bk_attendance_history'], logicalGroup: 'attendance' },
-  { colNames: ['daily_journals'], localKeys: ['bk_daily_journals'], logicalGroup: 'others' },
-  { colNames: ['parent_summons'], localKeys: ['bk_parent_summons'], logicalGroup: 'others' },
-  { colNames: ['achievements'], localKeys: ['bk_achievements', 'bk_student_achievements'], logicalGroup: 'others' },
-  { colNames: ['program_evaluations'], localKeys: ['bk_program_evaluations'], logicalGroup: 'others' },
-  { colNames: ['service_evaluations'], localKeys: ['bk_service_evaluations'], logicalGroup: 'others' },
+  { colNames: ['students', 'siswa'], localKeys: ['bk_students'], logicalGroup: 'students', label: 'Siswa (students)' },
+  { colNames: ['services', 'counseling', 'layanan_bk', 'catatan_layanan', 'layanan'], localKeys: ['bk_services', 'bk_counseling'], logicalGroup: 'services', label: 'Layanan BK / Catatan Layanan' },
+  { colNames: ['service_evaluations', 'evaluations', 'evaluasi_layanan'], localKeys: ['bk_service_evaluations'], logicalGroup: 'others', label: 'Evaluasi Layanan' },
+  { colNames: ['program_evaluations'], localKeys: ['bk_program_evaluations'], logicalGroup: 'others', label: 'Evaluasi Program' },
+  { colNames: ['komitmen_rtl_list', 'follow_ups', 'tindak_lanjut'], localKeys: ['bk_komitmen_rtl_list'], logicalGroup: 'others', label: 'Tindak Lanjut (follow_ups)' },
+  { colNames: ['walikelas_config', 'classes', 'rombel'], localKeys: ['bk_walikelas_config'], logicalGroup: 'others', label: 'Rombel / Kelas' },
+  { colNames: ['home_visits'], localKeys: ['bk_home_visits'], logicalGroup: 'homeVisits', label: 'Home Visit' },
+  { colNames: ['violations'], localKeys: ['bk_violations'], logicalGroup: 'violations', label: 'Pelanggaran' },
+  { colNames: ['cases'], localKeys: ['bk_cases'], logicalGroup: 'cases', label: 'Kasus' },
+  { colNames: ['attendance_history', 'attendances'], localKeys: ['bk_attendance_history'], logicalGroup: 'attendance', label: 'Absensi' },
+  { colNames: ['daily_journals', 'journals', 'jurnal_kegiatan'], localKeys: ['bk_daily_journals'], logicalGroup: 'others', label: 'Jurnal Harian' },
+  { colNames: ['parent_summons'], localKeys: ['bk_parent_summons'], logicalGroup: 'others', label: 'Panggilan Orang Tua' },
+  { colNames: ['achievements'], localKeys: ['bk_achievements', 'bk_student_achievements'], logicalGroup: 'others', label: 'Prestasi' },
+  { colNames: ['surat_perjanjian_list'], localKeys: ['bk_surat_perjanjian_list'], logicalGroup: 'others', label: 'Surat Perjanjian' },
+  { colNames: ['kontrak_perilaku_list'], localKeys: ['bk_kontrak_perilaku_list'], logicalGroup: 'others', label: 'Kontrak Perilaku' },
+  { colNames: ['jurnal_pembinaan_disiplin_list'], localKeys: ['bk_jurnal_pembinaan_disiplin_list'], logicalGroup: 'others', label: 'Jurnal Pembinaan Disiplin' },
 ];
 
 function classifyServiceItem(item: any): { category: IdentityAuditCategory; entityType: string } {
@@ -500,11 +513,13 @@ export async function migrateLegacyUnassignedData(
       migratedViolations: 0,
       migratedCases: 0,
       migratedOthers: 0,
-      totalMigrated: 0
+      totalMigrated: 0,
+      collectionBreakdown: []
     };
   }
 
   const { schoolId: targetSchoolId, schoolName: targetSchoolName, npsn } = schoolIdentity;
+  const resolvedNpsn = String(npsn || (targetSchoolId === 'sch_20320123' ? '20320123' : targetSchoolId.replace(/^sch_/, ''))).trim();
   const todayISO = new Date().toISOString().slice(0, 10);
   const migratedAtLabel = formatIndonesianDate(todayISO);
   const onlySet = Array.isArray(onlyIds) && onlyIds.length > 0 ? new Set(onlyIds.map(String)) : null;
@@ -521,7 +536,10 @@ export async function migrateLegacyUnassignedData(
     migratedAt: migratedAtLabel,
     isLegacyUnmigrated: false
   };
-  if (npsn) stampFields.npsn = npsn;
+  if (resolvedNpsn) {
+    stampFields.npsn = resolvedNpsn;
+    stampFields.schoolNpsn = resolvedNpsn;
+  }
 
   let migratedStudents = 0;
   let totalStudents = 0;
@@ -533,6 +551,8 @@ export async function migrateLegacyUnassignedData(
   let migratedOthers = 0;
 
   const countedMigratedIds = new Set<string>();
+  const touchedRefPaths = new Set<string>();
+  const perColMigratedMap = new Map<string, number>();
   let batch = writeBatch(db);
   let batchCount = 0;
 
@@ -561,7 +581,7 @@ export async function migrateLegacyUnassignedData(
 
     // Collect & migrate Firestore root + subcollection docs (strictly skip docs that ALREADY have schoolId/sekolahId!)
     for (const colName of ds.colNames) {
-      const processCloudSnap = async (snap: any, isSub: boolean) => {
+      const processCloudSnap = async (snap: any) => {
         for (const d of snap.docs) {
           const rid = String(d.id);
           const data = d.data();
@@ -583,16 +603,28 @@ export async function migrateLegacyUnassignedData(
             continue;
           }
 
-          // Tandai dokumen tanpa identitas sekolah di Firestore (root & subcollection target sekolah)
-          batch.set(d.ref, stampFields, { merge: true });
-          batchCount++;
-          if (!isSub) {
-            batch.set(doc(db, 'schools', targetSchoolId, colName, rid), { ...fullObj, ...stampFields }, { merge: true });
-            batchCount++;
-          }
-          await commitIfNeeded(false);
+          // Hanya UPDATE field identitas yang masih kosong pada dokumen yang sudah ada (JANGAN buat dokumen baru / duplikat, JANGAN ubah field isi Excel)
+          const patch: Record<string, any> = {
+            schoolId: targetSchoolId,
+            migratedAt: migratedAtLabel,
+            isLegacyUnmigrated: false
+          };
+          if (!String(data.sekolahId || '').trim()) patch.sekolahId = targetSchoolId;
+          if (resolvedNpsn && !String(data.npsn || '').trim()) patch.npsn = resolvedNpsn;
+          if (resolvedNpsn && !String(data.schoolNpsn || '').trim()) patch.schoolNpsn = resolvedNpsn;
+          if (targetSchoolName && !String(data.schoolName || '').trim()) patch.schoolName = targetSchoolName;
+          if (targetSchoolName && !String(data.namaSekolah || '').trim()) patch.namaSekolah = targetSchoolName;
 
-          const updatedObj = { ...fullObj, ...stampFields };
+          const refPath = d.ref.path;
+          if (!touchedRefPaths.has(refPath)) {
+            touchedRefPaths.add(refPath);
+            batch.set(d.ref, patch, { merge: true });
+            batchCount++;
+            perColMigratedMap.set(colName, (perColMigratedMap.get(colName) || 0) + 1);
+            await commitIfNeeded(false);
+          }
+
+          const updatedObj = { ...fullObj, ...patch };
           activePool.set(rid, updatedObj);
 
           const metricKey = `${ds.logicalGroup}:${rid}`;
@@ -619,14 +651,14 @@ export async function migrateLegacyUnassignedData(
           getDocs(collection(db, colName)),
           getDocs(collection(db, 'schools', targetSchoolId, colName))
         ]);
-        if (!rootSnap.empty) await processCloudSnap(rootSnap, false);
-        if (!subSnap.empty) await processCloudSnap(subSnap, true);
+        if (!rootSnap.empty) await processCloudSnap(rootSnap);
+        if (!subSnap.empty) await processCloudSnap(subSnap);
       } catch (err) {
         console.warn(`[Migration] Firestore scan warning for ${colName}:`, err);
       }
     }
 
-    // Check any local-only unassigned records that weren't in Firestore yet
+    // Check any local-only unassigned records that weren't in Firestore yet (do NOT create new cloud duplicates if not needed; only stamp local & target primary if strictly local-only)
     for (const [rid, item] of Array.from(activePool.entries())) {
       const existingSchoolId = extractRecordSchoolId(item);
       if (existingSchoolId === '' || item.isLegacyUnmigrated === true) {
@@ -638,10 +670,14 @@ export async function migrateLegacyUnassignedData(
         activePool.set(rid, updatedObj);
 
         const primaryCol = ds.colNames[0];
-        batch.set(doc(db, 'schools', targetSchoolId, primaryCol, rid), updatedObj, { merge: true });
-        batch.set(doc(db, primaryCol, rid), updatedObj, { merge: true });
-        batchCount += 2;
-        await commitIfNeeded(false);
+        const targetRef = doc(db, primaryCol, rid);
+        if (!touchedRefPaths.has(targetRef.path)) {
+          touchedRefPaths.add(targetRef.path);
+          batch.set(targetRef, updatedObj, { merge: true });
+          batchCount++;
+          perColMigratedMap.set(primaryCol, (perColMigratedMap.get(primaryCol) || 0) + 1);
+          await commitIfNeeded(false);
+        }
 
         const metricKey = `${ds.logicalGroup}:${rid}`;
         if (!countedMigratedIds.has(metricKey)) {
@@ -693,7 +729,19 @@ export async function migrateLegacyUnassignedData(
   const totalMigrated =
     migratedStudents + migratedServicesTotal + migratedViolations + migratedCases + migratedOthers;
 
-  const message = `Berhasil migrasi: Siswa ${migratedStudents} (dari ${totalStudents}), Layanan ${migratedServicesTotal} (Home Visit ${migratedHomeVisits}, Konseling ${migratedCounseling}, Bimbingan ${migratedBimbingan}), Pelanggaran ${migratedViolations}, Kasus ${migratedCases}. Data yang sudah punya sekolahId tidak diubah.`;
+  const collectionBreakdown: IdentityCollectionMigrationStat[] = Array.from(perColMigratedMap.entries())
+    .filter(([, count]) => count > 0)
+    .map(([col, count]) => ({
+      collection: col,
+      label: col,
+      migrated: count
+    }));
+
+  const detailStr = collectionBreakdown.length > 0
+    ? collectionBreakdown.map(c => `${c.collection}: ${c.migrated} dimigrasi`).join(', ')
+    : 'Semua koleksi sudah memiliki schoolId';
+
+  const message = `Berhasil migrasi (${detailStr}). Data yang sudah punya schoolId tidak diubah.`;
 
   return {
     success: true,
@@ -707,7 +755,8 @@ export async function migrateLegacyUnassignedData(
     migratedViolations,
     migratedCases,
     migratedOthers,
-    totalMigrated
+    totalMigrated,
+    collectionBreakdown
   };
 }
 

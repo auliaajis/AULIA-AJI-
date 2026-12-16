@@ -67,7 +67,7 @@ import { isSuperAdmin, isSuperAdminIdentity } from './superAdminConfig';
 export { db, auth, testConnection };
 export { loadSchoolData, saveSchoolData, getActiveSchoolId, getSchoolConfig };
 export { fixMissingSchoolId, runMultiSchoolMigrationOnce, ensureSchoolDocumentExists, stampDocumentSchoolInfo } from './multiSchoolMigration';
-export type { FixMissingSchoolIdResult } from './multiSchoolMigration';
+export type { FixMissingSchoolIdResult, CollectionMigrationStat } from './multiSchoolMigration';
 
 /**
  * Gets the current authenticated user's schoolId from token claims / auth profile.
@@ -166,6 +166,8 @@ export function getCanonicalRootCollections(colName: string): string[] {
     case 'services':
     case 'counseling':
     case 'layanan':
+    case 'layanan_bk':
+    case 'catatan_layanan':
       return ['services'];
     case 'counselors':
       return ['counselors'];
@@ -176,6 +178,181 @@ export function getCanonicalRootCollections(colName: string): string[] {
     default:
       return [colName];
   }
+}
+
+/**
+ * Resolves ALL legacy & Excel-import Firestore root collection aliases for READ queries only.
+ * Never alters canonical write paths.
+ */
+export function getReadRootCollections(colName: string): string[] {
+  switch (colName) {
+    case 'students':
+    case 'siswa':
+      return ['students', 'siswa'];
+    case 'services':
+    case 'counseling':
+    case 'layanan':
+    case 'layanan_bk':
+    case 'catatan_layanan':
+      return ['services', 'counseling', 'layanan_bk', 'catatan_layanan', 'layanan'];
+    case 'violations':
+    case 'cases':
+    case 'pelanggaran':
+    case 'restitusi':
+      return ['violations', 'cases'];
+    case 'service_evaluations':
+    case 'evaluations':
+    case 'evaluasi_layanan':
+      return ['service_evaluations', 'evaluations', 'evaluasi_layanan'];
+    case 'daily_journals':
+    case 'journals':
+    case 'jurnal_kegiatan':
+    case 'agenda':
+      return ['daily_journals', 'journals', 'jurnal_kegiatan'];
+    case 'attendance_history':
+    case 'attendances':
+      return ['attendance_history', 'attendances'];
+    case 'komitmen_rtl_list':
+    case 'follow_ups':
+    case 'tindak_lanjut':
+      return ['komitmen_rtl_list', 'follow_ups', 'tindak_lanjut'];
+    case 'walikelas_config':
+    case 'classes':
+    case 'rombel':
+      return ['walikelas_config', 'classes', 'rombel'];
+    default:
+      return [colName];
+  }
+}
+
+/**
+ * Normalizes Excel-imported / legacy fields in memory ONLY when reading from Firestore,
+ * without ever mutating the source document in Firestore.
+ */
+function normalizeRecordOnRead(colName: string, rawItem: any): any {
+  if (!rawItem || typeof rawItem !== 'object') return rawItem;
+  const normalizedItem: any = { ...rawItem };
+
+  if (colName === 'students') {
+    const resolvedName = String(normalizedItem.name || normalizedItem.nama || '').trim();
+    const resolvedClass = String(normalizedItem.class || normalizedItem.kelas || normalizedItem.className || normalizedItem.rombel || '').trim();
+    const rawJk = String(normalizedItem.gender || normalizedItem.jenis_kelamin || '').trim().toUpperCase();
+    const resolvedGender: 'L' | 'P' | '' =
+      rawJk === 'P' || rawJk.startsWith('PEREMPUAN') ? 'P'
+      : rawJk === 'L' || rawJk.startsWith('LAKI') ? 'L'
+      : '';
+    const initials =
+      normalizedItem.initials ||
+      (resolvedName
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((w: string) => w[0])
+        .join('')
+        .toUpperCase() || 'S');
+    const resolvedNisn = String(normalizedItem.nisn ?? normalizedItem.nis ?? '').trim();
+    return {
+      ...normalizedItem,
+      name: resolvedName,
+      class: resolvedClass,
+      nisn: resolvedNisn,
+      nis: String(normalizedItem.nis ?? resolvedNisn).trim(),
+      gender: resolvedGender,
+      jenis_kelamin: String(normalizedItem.jenis_kelamin ?? resolvedGender),
+      violationPoints: Number(normalizedItem.violationPoints) || 0,
+      bkServicesCount: Number(normalizedItem.bkServicesCount) || 0,
+      initials,
+    };
+  }
+
+  if (colName === 'services') {
+    const resolvedDate = String(
+      normalizedItem.date ||
+      normalizedItem.tanggalLayanan ||
+      normalizedItem.tanggal ||
+      normalizedItem.tgl ||
+      normalizedItem.createdAt ||
+      ''
+    ).slice(0, 10);
+    const resolvedServiceType = String(
+      normalizedItem.serviceType ||
+      normalizedItem.jenisLayanan ||
+      normalizedItem.jenis ||
+      normalizedItem.kategori ||
+      'Konseling Individu'
+    ).trim();
+    const resolvedProblem = String(
+      normalizedItem.problem ||
+      normalizedItem.topik ||
+      normalizedItem.permasalahan ||
+      normalizedItem.isiCatatan ||
+      normalizedItem.catatan ||
+      normalizedItem.uraian ||
+      normalizedItem.description ||
+      ''
+    ).trim();
+    const resolvedDesc = String(
+      normalizedItem.description ||
+      normalizedItem.uraian ||
+      normalizedItem.isiCatatan ||
+      normalizedItem.catatan ||
+      normalizedItem.notes ||
+      normalizedItem.keterangan ||
+      normalizedItem.problem ||
+      ''
+    ).trim();
+    const resolvedCounselor = String(
+      normalizedItem.counselorName ||
+      normalizedItem.guruBk ||
+      normalizedItem.namaGuru ||
+      normalizedItem.konselor ||
+      ''
+    ).trim();
+    const resolvedStudentId = String(normalizedItem.studentId || normalizedItem.siswaId || '').trim();
+    const resolvedStudentName = String(normalizedItem.studentName || normalizedItem.namaSiswa || normalizedItem.nama || '').trim();
+    const resolvedStudentClass = String(
+      normalizedItem.studentClass ||
+      normalizedItem.kelas ||
+      normalizedItem.className ||
+      normalizedItem.class ||
+      normalizedItem.rombel ||
+      ''
+    ).trim();
+    const resolvedNis = String(normalizedItem.nis || normalizedItem.nisn || normalizedItem.studentNis || '').trim();
+
+    let resolvedStudents = Array.isArray(normalizedItem.students) ? normalizedItem.students : [];
+    if (resolvedStudents.length === 0 && (resolvedStudentName || resolvedStudentId || resolvedNis)) {
+      resolvedStudents = [
+        {
+          id: resolvedStudentId || resolvedNis || `stu_${String(normalizedItem.id || '')}`,
+          name: resolvedStudentName || (resolvedNis ? `Siswa (${resolvedNis})` : 'Siswa'),
+          class: resolvedStudentClass,
+          nis: resolvedNis,
+          nisn: String(normalizedItem.nisn || resolvedNis).trim()
+        }
+      ];
+    }
+
+    return {
+      ...normalizedItem,
+      date: resolvedDate || normalizedItem.date || '',
+      serviceType: resolvedServiceType,
+      problem: resolvedProblem,
+      description: resolvedDesc,
+      counselorName: resolvedCounselor || normalizedItem.counselorName || '',
+      studentId: resolvedStudentId || normalizedItem.studentId,
+      studentName: resolvedStudentName || normalizedItem.studentName,
+      studentClass: resolvedStudentClass || normalizedItem.studentClass,
+      nis: resolvedNis || normalizedItem.nis,
+      students: resolvedStudents,
+    };
+  }
+
+  if (colName === 'violations' && normalizedItem.migratedAt === undefined) {
+    normalizedItem.migratedAt = null;
+  }
+
+  return normalizedItem;
 }
 
 export type FirestoreOperationType = 'create' | 'update' | 'delete' | 'list' | 'get' | 'write';
@@ -3012,12 +3189,13 @@ export async function fetchCollectionFallbackOnce(
           if (item.isDeleted === true || deletedSet.has(rid)) return;
           if (!isDummyRecord(item, effectiveLocalKeys[0]) && matchesSchoolOrLegacy(item, currentSchoolId)) {
             const isLegacy = isLegacyUnassignedRecord(item);
-            docMap.set(rid, isLegacy ? { ...item, isLegacyUnmigrated: true } : item);
+            const flagged = isLegacy ? { ...item, isLegacyUnmigrated: true } : item;
+            docMap.set(rid, normalizeRecordOnRead(resolvedCol, flagged));
           }
         });
       };
 
-      const rootAliases = Array.from(new Set([resolvedCol, ...canonicalCols]));
+      const rootAliases = Array.from(new Set([resolvedCol, ...getReadRootCollections(colName)]));
       const [subRes, ...rootResults] = await Promise.allSettled([
         getDocs(getSchoolColRef(resolvedCol, currentSchoolId)),
         ...rootAliases.map((rc) => getDocs(collection(db, rc))),
@@ -3273,41 +3451,8 @@ export async function initRealtimeFirestoreSync(): Promise<void> {
               serverConfirmedIds.add(itemId);
               hardRemovedFromServer.delete(itemId);
             }
-            let normalizedItem: any = isLegacy ? { ...item, isLegacyUnmigrated: true } : { ...item };
-            if (colName === 'students') {
-              const resolvedName = String(normalizedItem.name || normalizedItem.nama || '').trim();
-              const resolvedClass = String(normalizedItem.class || normalizedItem.kelas || '').trim();
-              const rawJk = String(normalizedItem.gender || normalizedItem.jenis_kelamin || '').trim().toUpperCase();
-              const resolvedGender: 'L' | 'P' | '' =
-                rawJk === 'P' || rawJk.startsWith('PEREMPUAN') ? 'P'
-                : rawJk === 'L' || rawJk.startsWith('LAKI') ? 'L'
-                : '';
-              const initials =
-                normalizedItem.initials ||
-                (resolvedName
-                  .split(/\s+/)
-                  .filter(Boolean)
-                  .slice(0, 2)
-                  .map((w: string) => w[0])
-                  .join('')
-                  .toUpperCase() || 'S');
-              const resolvedNisn = String(normalizedItem.nisn ?? normalizedItem.nis ?? '').trim();
-              normalizedItem = {
-                ...normalizedItem,
-                name: resolvedName,
-                class: resolvedClass,
-                nisn: resolvedNisn,
-                nis: String(normalizedItem.nis ?? resolvedNisn).trim(),
-                gender: resolvedGender,
-                jenis_kelamin: String(normalizedItem.jenis_kelamin ?? resolvedGender),
-                violationPoints: Number(normalizedItem.violationPoints) || 0,
-                bkServicesCount: Number(normalizedItem.bkServicesCount) || 0,
-                initials,
-              };
-            }
-            if (colName === 'violations' && normalizedItem.migratedAt === undefined) {
-              normalizedItem.migratedAt = null;
-            }
+            const flagged: any = isLegacy ? { ...item, isLegacyUnmigrated: true } : { ...item };
+            const normalizedItem = normalizeRecordOnRead(colName, flagged);
             targetMap.set(itemId, normalizedItem);
           }
         }
@@ -3355,8 +3500,8 @@ export async function initRealtimeFirestoreSync(): Promise<void> {
       })
     );
 
-    // Subscribe to canonical root collection(s)
-    const rootAliases = Array.from(new Set([colName, ...getCanonicalRootCollections(colName)]));
+    // Subscribe to canonical & Excel-alias root collection(s)
+    const rootAliases = Array.from(new Set([colName, ...getReadRootCollections(colName)]));
     rootAliases.forEach((rootColName) => {
       const aliasMap = new Map<string, any>();
       rootAliasMaps.set(rootColName, aliasMap);
@@ -3787,48 +3932,15 @@ export async function forceFullCloudSync(): Promise<void> {
             }
             if (!deletedSet.has(rid) && !isDummyRecord(item, localKeys[0]) && matchesSchoolOrLegacy(item, currentSchoolId)) {
               const isLegacy = isLegacyUnassignedRecord(item);
-              let normalizedItem: any = isLegacy ? { ...item, isLegacyUnmigrated: true } : { ...item };
-              if (colName === 'students') {
-                const resolvedName = String(normalizedItem.name || normalizedItem.nama || '').trim();
-                const resolvedClass = String(normalizedItem.class || normalizedItem.kelas || '').trim();
-                const rawJk = String(normalizedItem.gender || normalizedItem.jenis_kelamin || '').trim().toUpperCase();
-                const resolvedGender: 'L' | 'P' | '' =
-                  rawJk === 'P' || rawJk.startsWith('PEREMPUAN') ? 'P'
-                  : rawJk === 'L' || rawJk.startsWith('LAKI') ? 'L'
-                  : '';
-                const initials =
-                  normalizedItem.initials ||
-                  (resolvedName
-                    .split(/\s+/)
-                    .filter(Boolean)
-                    .slice(0, 2)
-                    .map((w: string) => w[0])
-                    .join('')
-                    .toUpperCase() || 'S');
-                const resolvedNisn = String(normalizedItem.nisn ?? normalizedItem.nis ?? '').trim();
-                normalizedItem = {
-                  ...normalizedItem,
-                  name: resolvedName,
-                  class: resolvedClass,
-                  nisn: resolvedNisn,
-                  nis: String(normalizedItem.nis ?? resolvedNisn).trim(),
-                  gender: resolvedGender,
-                  jenis_kelamin: String(normalizedItem.jenis_kelamin ?? resolvedGender),
-                  violationPoints: Number(normalizedItem.violationPoints) || 0,
-                  bkServicesCount: Number(normalizedItem.bkServicesCount) || 0,
-                  initials,
-                };
-              }
-              if (colName === 'violations' && normalizedItem.migratedAt === undefined) {
-                normalizedItem.migratedAt = null;
-              }
+              const flagged: any = isLegacy ? { ...item, isLegacyUnmigrated: true } : { ...item };
+              const normalizedItem = normalizeRecordOnRead(colName, flagged);
               docMap.set(rid, normalizedItem);
             }
           }
         });
       };
 
-      const rootAliases = Array.from(new Set([colName, ...getCanonicalRootCollections(colName)]));
+      const rootAliases = Array.from(new Set([colName, ...getReadRootCollections(colName)]));
       const [subRes, ...rootResults] = await Promise.allSettled([
         getDocs(getSchoolColRef(colName, currentSchoolId)),
         ...rootAliases.map((rc) => getDocs(collection(db, rc)))
@@ -3983,44 +4095,14 @@ export async function clearLocalCacheAndReloadFromCloud(): Promise<{
             if (!item || !item.id || item.isDeleted === true) return;
             if (!isDummyRecord(item, localKeys[0]) && matchesSchoolOrLegacy(item, currentSchoolId)) {
               const isLegacy = isLegacyUnassignedRecord(item);
-              let normalizedItem: any = isLegacy ? { ...item, isLegacyUnmigrated: true } : { ...item };
-              if (colName === 'students') {
-                const resolvedName = String(normalizedItem.name || normalizedItem.nama || '').trim();
-                const resolvedClass = String(normalizedItem.class || normalizedItem.kelas || '').trim();
-                const rawJk = String(normalizedItem.gender || normalizedItem.jenis_kelamin || '').trim().toUpperCase();
-                const resolvedGender: 'L' | 'P' | '' =
-                  rawJk === 'P' || rawJk.startsWith('PEREMPUAN') ? 'P'
-                  : rawJk === 'L' || rawJk.startsWith('LAKI') ? 'L'
-                  : '';
-                const initials =
-                  normalizedItem.initials ||
-                  (resolvedName
-                    .split(/\s+/)
-                    .filter(Boolean)
-                    .slice(0, 2)
-                    .map((w: string) => w[0])
-                    .join('')
-                    .toUpperCase() || 'S');
-                const resolvedNisn = String(normalizedItem.nisn ?? normalizedItem.nis ?? '').trim();
-                normalizedItem = {
-                  ...normalizedItem,
-                  name: resolvedName,
-                  class: resolvedClass,
-                  nisn: resolvedNisn,
-                  nis: String(normalizedItem.nis ?? resolvedNisn).trim(),
-                  gender: resolvedGender,
-                  jenis_kelamin: String(normalizedItem.jenis_kelamin ?? resolvedGender),
-                  violationPoints: Number(normalizedItem.violationPoints) || 0,
-                  bkServicesCount: Number(normalizedItem.bkServicesCount) || 0,
-                  initials,
-                };
-              }
+              const flagged: any = isLegacy ? { ...item, isLegacyUnmigrated: true } : { ...item };
+              const normalizedItem = normalizeRecordOnRead(colName, flagged);
               docMap.set(String(item.id), normalizedItem);
             }
           });
         };
 
-        const rootAliases = Array.from(new Set([colName, ...getCanonicalRootCollections(colName)]));
+        const rootAliases = Array.from(new Set([colName, ...getReadRootCollections(colName)]));
         const [subRes, ...rootResults] = await Promise.allSettled([
           getDocsFromServer(getSchoolColRef(colName, currentSchoolId)),
           ...rootAliases.map((rc) => getDocsFromServer(collection(db, rc)))
@@ -6164,9 +6246,13 @@ export interface SchoolCloudDiagnosticResult {
   cloudServices: number;
   cloudViolations: number;
   cloudCounselors: number;
+  cloudEvaluations?: number;
+  cloudFollowUps?: number;
+  cloudClasses?: number;
   cacheStudents: number;
   cacheServices: number;
   legacyUnassignedStudents: number;
+  legacyUnassignedTotal?: number;
   checkedAt: string;
   error?: string;
 }
@@ -6214,12 +6300,23 @@ export async function diagnoseSchoolCloudCounts(schoolIdInput: string): Promise<
       return { count: seen.size, legacyCount };
     };
 
-    const [stRes, srvRes, vioRes, cnsRes] = await Promise.all([
+    const [stRes, srvRes, vioRes, cnsRes, evalRes, flwRes, clsRes] = await Promise.all([
       countMatched('students', ['students', 'siswa'], 'bk_students'),
-      countMatched('services', ['services', 'counseling'], 'bk_services'),
+      countMatched('services', ['services', 'counseling', 'layanan_bk', 'catatan_layanan', 'layanan'], 'bk_services'),
       countMatched('violations', ['violations', 'cases'], 'bk_violations'),
-      countMatched('counselors', ['counselors'], 'bk_counselors')
+      countMatched('counselors', ['counselors'], 'bk_counselors'),
+      countMatched('service_evaluations', ['service_evaluations', 'program_evaluations', 'evaluations', 'evaluasi_layanan'], 'bk_service_evaluations'),
+      countMatched('komitmen_rtl_list', ['komitmen_rtl_list', 'follow_ups', 'tindak_lanjut'], 'bk_komitmen_rtl_list'),
+      countMatched('walikelas_config', ['walikelas_config', 'classes', 'rombel'], 'bk_walikelas_config')
     ]);
+
+    const legacyUnassignedTotal =
+      stRes.legacyCount +
+      srvRes.legacyCount +
+      vioRes.legacyCount +
+      evalRes.legacyCount +
+      flwRes.legacyCount +
+      clsRes.legacyCount;
 
     return {
       schoolId: sid,
@@ -6229,9 +6326,13 @@ export async function diagnoseSchoolCloudCounts(schoolIdInput: string): Promise<
       cloudServices: srvRes.count,
       cloudViolations: vioRes.count,
       cloudCounselors: cnsRes.count,
+      cloudEvaluations: evalRes.count,
+      cloudFollowUps: flwRes.count,
+      cloudClasses: clsRes.count,
       cacheStudents,
       cacheServices,
       legacyUnassignedStudents: stRes.legacyCount,
+      legacyUnassignedTotal,
       checkedAt: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
     };
   } catch (err: any) {
@@ -6243,9 +6344,13 @@ export async function diagnoseSchoolCloudCounts(schoolIdInput: string): Promise<
       cloudServices: cacheServices,
       cloudViolations: 0,
       cloudCounselors: 0,
+      cloudEvaluations: 0,
+      cloudFollowUps: 0,
+      cloudClasses: 0,
       cacheStudents,
       cacheServices,
       legacyUnassignedStudents: 0,
+      legacyUnassignedTotal: 0,
       checkedAt: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
       error: err?.message || String(err)
     };
@@ -6462,6 +6567,9 @@ export async function restoreOldSchoolWorkspace(params: {
     fetchCollectionFallbackOnce('attendance_history', targetSchoolId),
     fetchCollectionFallbackOnce('daily_journals', targetSchoolId),
     fetchCollectionFallbackOnce('achievements', targetSchoolId),
+    fetchCollectionFallbackOnce('service_evaluations', targetSchoolId),
+    fetchCollectionFallbackOnce('program_evaluations', targetSchoolId),
+    fetchCollectionFallbackOnce('komitmen_rtl_list', targetSchoolId),
     fetchCollectionFallbackOnce('logs', targetSchoolId),
     fetchCollectionFallbackOnce('counselors', targetSchoolId)
   ]);

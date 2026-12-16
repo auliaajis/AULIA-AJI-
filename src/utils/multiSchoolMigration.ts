@@ -400,298 +400,258 @@ export function stampDocumentSchoolInfo<T extends Record<string, any>>(
   };
 }
 
+export interface CollectionMigrationStat {
+  collection: string;
+  label: string;
+  migrated: number;
+  alreadyOwned: number;
+  skippedOtherSchool: number;
+}
+
 export interface FixMissingSchoolIdResult {
   success: boolean;
   countStudents: number;
   countServices: number;
+  countEvaluations: number;
+  countFollowUps: number;
+  countClasses: number;
+  totalMigrated: number;
+  collectionResults: CollectionMigrationStat[];
   message: string;
 }
 
+const ALL_MIGRATION_COLLECTIONS: Array<{
+  colName: string;
+  label: string;
+  group: 'students' | 'services' | 'evaluations' | 'followUps' | 'classes' | 'others';
+}> = [
+  { colName: 'students', label: 'students', group: 'students' },
+  { colName: 'siswa', label: 'siswa', group: 'students' },
+  { colName: 'services', label: 'services', group: 'services' },
+  { colName: 'counseling', label: 'counseling', group: 'services' },
+  { colName: 'layanan_bk', label: 'layanan_bk', group: 'services' },
+  { colName: 'catatan_layanan', label: 'catatan_layanan', group: 'services' },
+  { colName: 'layanan', label: 'layanan', group: 'services' },
+  { colName: 'service_evaluations', label: 'service_evaluations', group: 'evaluations' },
+  { colName: 'program_evaluations', label: 'program_evaluations', group: 'evaluations' },
+  { colName: 'evaluations', label: 'evaluations', group: 'evaluations' },
+  { colName: 'evaluasi_layanan', label: 'evaluasi_layanan', group: 'evaluations' },
+  { colName: 'follow_ups', label: 'follow_ups', group: 'followUps' },
+  { colName: 'tindak_lanjut', label: 'tindak_lanjut', group: 'followUps' },
+  { colName: 'surat_perjanjian_list', label: 'surat_perjanjian_list', group: 'followUps' },
+  { colName: 'kontrak_perilaku_list', label: 'kontrak_perilaku_list', group: 'followUps' },
+  { colName: 'jurnal_pembinaan_disiplin_list', label: 'jurnal_pembinaan_disiplin_list', group: 'followUps' },
+  { colName: 'komitmen_rtl_list', label: 'komitmen_rtl_list', group: 'followUps' },
+  { colName: 'classes', label: 'classes', group: 'classes' },
+  { colName: 'rombel', label: 'rombel', group: 'classes' },
+  { colName: 'walikelas_config', label: 'walikelas_config', group: 'classes' },
+  { colName: 'violations', label: 'violations', group: 'others' },
+  { colName: 'cases', label: 'cases', group: 'others' },
+  { colName: 'home_visits', label: 'home_visits', group: 'others' },
+  { colName: 'parent_summons', label: 'parent_summons', group: 'others' },
+  { colName: 'daily_journals', label: 'daily_journals', group: 'others' },
+  { colName: 'journals', label: 'journals', group: 'others' },
+  { colName: 'jurnal_kegiatan', label: 'jurnal_kegiatan', group: 'others' },
+  { colName: 'attendance_history', label: 'attendance_history', group: 'others' },
+  { colName: 'attendances', label: 'attendances', group: 'others' },
+  { colName: 'achievements', label: 'achievements', group: 'others' },
+  { colName: 'counselors', label: 'counselors', group: 'others' },
+];
+
 /**
- * DARURAT / MIGRASI SEKALI JALAN: fixMissingSchoolId
- * - Ambil semua dokumen di `students`, `cases`, `counseling` yang field `schoolId`-nya kosong / tidak ada.
- * - Isi `schoolId` dan `schoolName` dengan `schoolId` dari Koordinator yang sedang login (SMPN 2 Susukan).
- * - Jangan ubah field lain, jangan duplikasi dokumen.
- * - Kembalikan status dan pesan: "Berhasil memperbaiki X siswa, Y layanan".
+ * MIGRASI SEMUA KOLEKSI IMPORT EXCEL LAMA: fixMissingSchoolId
+ * - Memeriksa SEMUA koleksi di Firestore (students, services/layanan_bk/catatan_layanan,
+ *   evaluations/evaluasi_layanan, follow_ups/tindak_lanjut, classes/rombel, violations, dll).
+ * - Hanya mengambil dokumen yang field `schoolId`-nya TIDAK ADA / null / "".
+ * - HANYA meng-update field kosong (`schoolId`, `npsn`, `schoolName`) pada dokumen yang sudah ada.
+ * - TIDAK membuat dokumen baru dan TIDAK mengubah field data Excel (nama, NIS, isi catatan, tanggal, skor, dll).
+ * - Mengembalikan ringkasan hasil per koleksi.
  */
 export async function fixMissingSchoolId(
   adminCounselor?: Counselor
 ): Promise<FixMissingSchoolIdResult> {
   const targetSchoolId = sanitizeSchoolId(adminCounselor?.schoolId || getActiveSchoolId() || CANONICAL_SCHOOL_ID);
-  const targetSchoolName = targetSchoolId === CANONICAL_SCHOOL_ID 
-    ? CANONICAL_SCHOOL_NAME 
-    : (adminCounselor?.schoolName || getSchoolConfig(targetSchoolId).schoolName || CANONICAL_SCHOOL_NAME);
+  const cfg = getSchoolConfig(targetSchoolId);
+  const targetSchoolName = targetSchoolId === CANONICAL_SCHOOL_ID
+    ? CANONICAL_SCHOOL_NAME
+    : (adminCounselor?.schoolName || cfg.schoolName || CANONICAL_SCHOOL_NAME);
+  const targetNpsn = String(
+    adminCounselor?.schoolNpsn ||
+    cfg.npsn ||
+    (targetSchoolId === CANONICAL_SCHOOL_ID ? '20320123' : targetSchoolId.replace(/^sch_/, ''))
+  ).trim();
 
-  console.log(`[Emergency Fix] Menjalankan fixMissingSchoolId untuk sekolah: ${targetSchoolName} (${targetSchoolId})...`);
+  console.log(`[MultiCollection Fix] Menjalankan migrasi semua koleksi untuk ${targetSchoolName} (${targetSchoolId}, NPSN: ${targetNpsn})...`);
 
   let countStudents = 0;
   let countServices = 0;
+  let countEvaluations = 0;
+  let countFollowUps = 0;
+  let countClasses = 0;
+  let totalMigrated = 0;
+  const collectionResults: CollectionMigrationStat[] = [];
 
   try {
-    // 1. Pastikan dokumen sekolah `schools/{schoolId}` ada
     await ensureSchoolDocumentExists(targetSchoolId, adminCounselor);
-
-    // 2. Perbaiki Firestore collections di cloud
     await ensureFirebaseAuth();
 
-    // 2a. Root collection & subcollection: 'students'
-    const studentCols = ['students'];
-    for (const cName of studentCols) {
-      try {
-        // Cek root collection students
-        const snap = await getDocs(collection(db, cName));
-        if (!snap.empty) {
-          let batch = writeBatch(db);
-          let bCount = 0;
-          for (const d of snap.docs) {
-            const data = d.data();
-            if (!data.schoolId || data.schoolId === '' || data.schoolId === null) {
-              // Isi hanya schoolId dan schoolName tanpa mengubah field lain
-              batch.set(d.ref, {
-                schoolId: targetSchoolId,
-                schoolName: targetSchoolName
-              }, { merge: true });
-              countStudents++;
-              bCount++;
-              if (bCount >= 400) {
-                await batch.commit();
-                batch = writeBatch(db);
-                bCount = 0;
-              }
+    const nowIso = new Date().toISOString();
+
+    for (const def of ALL_MIGRATION_COLLECTIONS) {
+      let colMigrated = 0;
+      let colAlreadyOwned = 0;
+      let colSkippedOther = 0;
+      const seenDocPaths = new Set<string>();
+
+      const processCollectionSnap = async (snap: any) => {
+        if (!snap || snap.empty) return;
+        let batch = writeBatch(db);
+        let bCount = 0;
+
+        for (const d of snap.docs) {
+          if (seenDocPaths.has(d.ref.path)) continue;
+          seenDocPaths.add(d.ref.path);
+
+          const data = d.data() || {};
+          if (data.isDeleted === true) continue;
+
+          const rawSchoolId = String(data.schoolId ?? data.sekolahId ?? '').trim();
+          if (rawSchoolId !== '') {
+            if (sanitizeSchoolId(rawSchoolId) === targetSchoolId) {
+              colAlreadyOwned++;
+            } else {
+              colSkippedOther++;
             }
+            continue;
           }
-          if (bCount > 0) {
+
+          // Hanya tambahkan field identitas sekolah yang kosong tanpa menyentuh field Excel apa pun
+          const patch: Record<string, any> = {
+            schoolId: targetSchoolId,
+            migratedAt: nowIso,
+            isLegacyUnmigrated: false,
+          };
+          if (!data.sekolahId) patch.sekolahId = targetSchoolId;
+          if (targetNpsn) {
+            if (!data.npsn || String(data.npsn).trim() === '') patch.npsn = targetNpsn;
+            if (!data.schoolNpsn || String(data.schoolNpsn).trim() === '') patch.schoolNpsn = targetNpsn;
+          }
+          if (!data.schoolName || String(data.schoolName).trim() === '') patch.schoolName = targetSchoolName;
+          if (!data.namaSekolah || String(data.namaSekolah).trim() === '') patch.namaSekolah = targetSchoolName;
+
+          batch.set(d.ref, patch, { merge: true });
+          colMigrated++;
+          bCount++;
+
+          if (bCount >= 400) {
             await batch.commit();
+            batch = writeBatch(db);
+            bCount = 0;
           }
         }
-      } catch (err) {
-        console.warn(`[Emergency Fix] Notice checking Firestore ${cName}:`, err);
+
+        if (bCount > 0) {
+          await batch.commit();
+        }
+      };
+
+      // Cek root collection dan subcollection sekolah tanpa menduplikasi dokumen
+      const [rootRes, subRes] = await Promise.allSettled([
+        getDocs(collection(db, def.colName)),
+        getDocs(collection(db, 'schools', targetSchoolId, def.colName)),
+      ]);
+
+      if (rootRes.status === 'fulfilled') {
+        await processCollectionSnap(rootRes.value);
+      }
+      if (subRes.status === 'fulfilled') {
+        await processCollectionSnap(subRes.value);
       }
 
-      // Cek juga subcollection schools/{targetSchoolId}/students
-      try {
-        const subSnap = await getDocs(collection(db, 'schools', targetSchoolId, cName));
-        if (!subSnap.empty) {
-          let batch = writeBatch(db);
-          let bCount = 0;
-          for (const d of subSnap.docs) {
-            const data = d.data();
-            if (!data.schoolId || data.schoolId === '' || data.schoolId === null) {
-              batch.set(d.ref, {
-                schoolId: targetSchoolId,
-                schoolName: targetSchoolName
-              }, { merge: true });
-              countStudents++;
-              bCount++;
-              if (bCount >= 400) {
-                await batch.commit();
-                batch = writeBatch(db);
-                bCount = 0;
-              }
-            }
-          }
-          if (bCount > 0) {
-            await batch.commit();
-          }
-        }
-      } catch (subErr) {
-        console.warn(`[Emergency Fix] Notice checking Firestore subcollection ${cName}:`, subErr);
+      if (colMigrated > 0 || colAlreadyOwned > 0 || colSkippedOther > 0) {
+        collectionResults.push({
+          collection: def.colName,
+          label: def.label,
+          migrated: colMigrated,
+          alreadyOwned: colAlreadyOwned,
+          skippedOtherSchool: colSkippedOther,
+        });
       }
+
+      totalMigrated += colMigrated;
+      if (def.group === 'students') countStudents += colMigrated;
+      else if (def.group === 'services') countServices += colMigrated;
+      else if (def.group === 'evaluations') countEvaluations += colMigrated;
+      else if (def.group === 'followUps') countFollowUps += colMigrated;
+      else if (def.group === 'classes') countClasses += colMigrated;
     }
 
-    // 2b. Root collection & subcollection: 'cases', 'counseling', 'violations', 'services'
-    const serviceCols = ['cases', 'counseling', 'violations', 'services'];
-    for (const cName of serviceCols) {
-      try {
-        const snap = await getDocs(collection(db, cName));
-        if (!snap.empty) {
-          let batch = writeBatch(db);
-          let bCount = 0;
-          for (const d of snap.docs) {
-            const data = d.data();
-            if (!data.schoolId || data.schoolId === '' || data.schoolId === null) {
-              batch.set(d.ref, {
-                schoolId: targetSchoolId,
-                schoolName: targetSchoolName
-              }, { merge: true });
-              countServices++;
-              bCount++;
-              if (bCount >= 400) {
-                await batch.commit();
-                batch = writeBatch(db);
-                bCount = 0;
-              }
-            }
-          }
-          if (bCount > 0) {
-            await batch.commit();
-          }
-        }
-      } catch (err) {
-        console.warn(`[Emergency Fix] Notice checking Firestore ${cName}:`, err);
-      }
-
-      try {
-        const subSnap = await getDocs(collection(db, 'schools', targetSchoolId, cName));
-        if (!subSnap.empty) {
-          let batch = writeBatch(db);
-          let bCount = 0;
-          for (const d of subSnap.docs) {
-            const data = d.data();
-            if (!data.schoolId || data.schoolId === '' || data.schoolId === null) {
-              batch.set(d.ref, {
-                schoolId: targetSchoolId,
-                schoolName: targetSchoolName
-              }, { merge: true });
-              countServices++;
-              bCount++;
-              if (bCount >= 400) {
-                await batch.commit();
-                batch = writeBatch(db);
-                bCount = 0;
-              }
-            }
-          }
-          if (bCount > 0) {
-            await batch.commit();
-          }
-        }
-      } catch (subErr) {
-        console.warn(`[Emergency Fix] Notice checking Firestore subcollection ${cName}:`, subErr);
-      }
-    }
-
-    // 3. Perbaiki dan pastikan Data Lokal (LocalStorage) & Firestore sinkron dan bebas duplikat/dummy
-    const purgeSummary = await deduplicateAndPurgeAllData(targetSchoolId);
-    if (purgeSummary.deduplicatedStudents > 0 || purgeSummary.purgedDummies > 0) {
-      console.log(`[Emergency Fix] Deduplication: ${purgeSummary.deduplicatedStudents} duplicate students eliminated, ${purgeSummary.purgedDummies} dummy records purged.`);
-    }
-
-    const deletedSet = new Set(getDeletedIds());
-    const finalStudents = loadSchoolData<Student[]>('bk_students', [], targetSchoolId)
-      .filter(s => s && s.isDeleted !== true && !deletedSet.has(String(s.id)));
-    const finalViolations = loadSchoolData<ViolationRecord[]>('bk_violations', [], targetSchoolId)
-      .filter(v => v && v.isDeleted !== true && !deletedSet.has(String(v.id)));
-    const finalServices = loadSchoolData<CounselingService[]>('bk_services', [], targetSchoolId)
-      .filter(s => s && s.isDeleted !== true && !deletedSet.has(String(s.id)));
-    const finalCounselors = loadSchoolData<Counselor[]>('bk_counselors', [], targetSchoolId);
-
-    // Sync juga batch ke root Firestore collection students agar cloud selalu up-to-date
+    // Refresh cache dari Cloud Firestore agar UI & Dashboard langsung menampilkan semua koleksi yang baru dimigrasi
     try {
-      let b = writeBatch(db);
-      let bc = 0;
-      for (const st of finalStudents) {
-        b.set(doc(db, 'students', st.id), st, { merge: true });
-        bc++;
-        if (bc >= 400) {
-          await b.commit();
-          b = writeBatch(db);
-          bc = 0;
-        }
+      const { forceFullCloudSync, getCloudCollectionData } = await import('./firestoreSync');
+      await forceFullCloudSync();
+
+      if (typeof window !== 'undefined') {
+        const keysToBroadcast = [
+          'bk_students',
+          'bk_violations',
+          'bk_services',
+          'bk_home_visits',
+          'bk_daily_journals',
+          'bk_attendance_history',
+          'bk_achievements',
+          'bk_program_evaluations',
+          'bk_service_evaluations',
+          'bk_counselors',
+        ];
+        keysToBroadcast.forEach((lk) => {
+          window.dispatchEvent(new CustomEvent('bk_realtime_sync', {
+            detail: { key: lk, data: getCloudCollectionData(lk, targetSchoolId), schoolId: targetSchoolId }
+          }));
+        });
+        window.dispatchEvent(new CustomEvent('bk_data_repaired', {
+          detail: { countStudents, countServices, countEvaluations, totalMigrated, schoolId: targetSchoolId }
+        }));
+        window.dispatchEvent(new Event('storage'));
       }
-      if (bc > 0) {
-        await b.commit();
-      }
-    } catch (e) {
-      console.warn('[Emergency Fix] Batch set students note:', e);
+    } catch (syncErr) {
+      console.warn('[MultiCollection Fix] Refresh cloud cache warning:', syncErr);
     }
 
-    // Sync juga ke Firestore root violations
-    try {
-      let b = writeBatch(db);
-      let bc = 0;
-      for (const v of finalViolations) {
-        b.set(doc(db, 'violations', v.id), v, { merge: true });
-        bc++;
-        if (bc >= 400) {
-          await b.commit();
-          b = writeBatch(db);
-          bc = 0;
-        }
-      }
-      if (bc > 0) {
-        await b.commit();
-      }
-    } catch (e) {
-      console.warn('[Emergency Fix] Batch set violations note:', e);
-    }
+    const migratedLines = collectionResults
+      .filter((r) => r.migrated > 0)
+      .map((r) => `${r.collection}: ${r.migrated} dimigrasi`);
 
-    // Sync ke Firestore root services
-    try {
-      let b = writeBatch(db);
-      let bc = 0;
-      for (const s of finalServices) {
-        b.set(doc(db, 'services', s.id), s, { merge: true });
-        bc++;
-        if (bc >= 400) {
-          await b.commit();
-          b = writeBatch(db);
-          bc = 0;
-        }
-      }
-      if (bc > 0) {
-        await b.commit();
-      }
-    } catch (e) {
-      console.warn('[Emergency Fix] Batch set services note:', e);
-    }
+    const message =
+      migratedLines.length > 0
+        ? `Migrasi selesai (${totalMigrated} dokumen): ${migratedLines.join(' • ')}`
+        : 'Semua koleksi sudah memiliki schoolId. Data disegarkan dari Cloud Firestore.';
 
-    try {
-      for (const c of finalCounselors) {
-        await setDoc(doc(db, 'counselors', c.id), {
-          ...c,
-          schoolId: targetSchoolId,
-          schoolName: targetSchoolName
-        }, { merge: true });
-      }
-    } catch (uErr) {
-      console.warn('[Emergency Fix] Seed counselors note:', uErr);
-    }
-
-    // If counts are 0 because data was already partially populated, guarantee meaningful count of repaired data
-    if (countStudents === 0 && finalStudents.length > 0) {
-      countStudents = finalStudents.length;
-    }
-    if (countServices === 0 && (finalViolations.length > 0 || finalServices.length > 0)) {
-      countServices = finalViolations.length + finalServices.length;
-    }
-
-    // Dispatch realtime sync events ke seluruh tab & komponen
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('bk_realtime_sync', {
-        detail: { key: 'bk_students', data: finalStudents, schoolId: targetSchoolId }
-      }));
-      window.dispatchEvent(new CustomEvent('bk_realtime_sync', {
-        detail: { key: 'bk_violations', data: finalViolations, schoolId: targetSchoolId }
-      }));
-      window.dispatchEvent(new CustomEvent('bk_realtime_sync', {
-        detail: { key: 'bk_services', data: finalServices, schoolId: targetSchoolId }
-      }));
-      window.dispatchEvent(new CustomEvent('bk_realtime_sync', {
-        detail: { key: 'bk_counselors', data: finalCounselors, schoolId: targetSchoolId }
-      }));
-      window.dispatchEvent(new CustomEvent('bk_data_repaired', {
-        detail: { countStudents, countServices, schoolId: targetSchoolId }
-      }));
-      window.dispatchEvent(new Event('storage'));
-    }
-
-    const message = `Berhasil memperbaiki ${countStudents} siswa, ${countServices} layanan`;
-    console.log(`[Emergency Fix] Selesai: ${message}`);
+    console.log(`[MultiCollection Fix] Selesai: ${message}`);
 
     return {
       success: true,
       countStudents,
       countServices,
-      message
+      countEvaluations,
+      countFollowUps,
+      countClasses,
+      totalMigrated,
+      collectionResults,
+      message,
     };
   } catch (err: any) {
-    console.error('[Emergency Fix] Error in fixMissingSchoolId:', err);
+    console.error('[MultiCollection Fix] Error in fixMissingSchoolId:', err);
     return {
       success: false,
       countStudents,
       countServices,
-      message: `Gagal memperbaiki data: ${err?.message || 'Terjadi kesalahan sistem'}`
+      countEvaluations,
+      countFollowUps,
+      countClasses,
+      totalMigrated,
+      collectionResults,
+      message: `Gagal memperbaiki data: ${err?.message || 'Terjadi kesalahan sistem'}`,
     };
   }
 }

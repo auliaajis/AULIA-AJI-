@@ -470,6 +470,83 @@ export function filterViolations(
   return schoolIsolated;
 }
 
+function normalizeIdentityString(val: unknown): string {
+  return String(val ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function normalizeNisIdentifier(val: unknown): string {
+  return String(val ?? '').trim().replace(/^'+/, '').replace(/\s+/g, '').toLowerCase();
+}
+
+/**
+ * Mencocokkan record (pelanggaran, prestasi, home visit, dll) terhadap objek siswa
+ * menggunakan id, nis, nisn, dan nama siswa (mendukung hasil import Excel).
+ */
+export function doesStudentMatchRecord(record: any, student: any): boolean {
+  if (!record || !student) return false;
+
+  const stuId = String(student.id || '').trim();
+  const stuNis = normalizeNisIdentifier(student.nis);
+  const stuNisn = normalizeNisIdentifier(student.nisn);
+  const stuName = normalizeIdentityString(student.name || student.nama);
+  const stuClass = normalizeRombelCode(getStudentClassValue(student));
+
+  const recId = String(record.studentId || record.siswaId || '').trim();
+  if (stuId && recId && recId === stuId) return true;
+
+  const recNis = normalizeNisIdentifier(record.nis || record.studentNis || record.nisn);
+  const recNisn = normalizeNisIdentifier(record.nisn || record.nis || record.studentNis);
+  if (stuNis && (recNis === stuNis || recNisn === stuNis)) return true;
+  if (stuNisn && (recNis === stuNisn || recNisn === stuNisn)) return true;
+
+  const recName = normalizeIdentityString(record.studentName || record.namaSiswa || record.nama || '');
+  if (stuName && recName && recName === stuName) {
+    const recClass = normalizeRombelCode(record.studentClass || record.kelas || record.className || record.class || record.rombel || '');
+    if (!recClass || !stuClass || recClass === stuClass) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Mencocokkan Catatan Layanan / Layanan BK terhadap objek siswa baik melalui array `students[]`
+ * maupun field datar hasil import Excel (`studentId`, `nis`, `nisn`, `studentName`, `namaSiswa`).
+ */
+export function doesServiceMatchStudent(service: any, student: any): boolean {
+  if (!service || !student) return false;
+
+  const stuId = String(student.id || '').trim();
+  const stuNis = normalizeNisIdentifier(student.nis);
+  const stuNisn = normalizeNisIdentifier(student.nisn);
+  const stuName = normalizeIdentityString(student.name || student.nama);
+  const stuClass = normalizeRombelCode(getStudentClassValue(student));
+
+  if (Array.isArray(service.students) && service.students.length > 0) {
+    const matchedInArray = service.students.some((st: any) => {
+      if (!st) return false;
+      const stId = String(st.id || st.studentId || '').trim();
+      if (stuId && stId && stId === stuId) return true;
+
+      const stNis = normalizeNisIdentifier(st.nis || st.nisn);
+      const stNisn = normalizeNisIdentifier(st.nisn || st.nis);
+      if (stuNis && (stNis === stuNis || stNisn === stuNis)) return true;
+      if (stuNisn && (stNis === stuNisn || stNisn === stuNisn)) return true;
+
+      const stName = normalizeIdentityString(st.name || st.nama);
+      if (stuName && stName && stName === stuName) {
+        const stClass = normalizeRombelCode(st.class || st.className || st.kelas || st.rombel || '');
+        if (!stClass || !stuClass || stClass === stuClass) return true;
+      }
+      return false;
+    });
+    if (matchedInArray) return true;
+  }
+
+  return doesStudentMatchRecord(service, student);
+}
+
 /**
  * Filters the counseling services strictly by assigned rombels when activeRole === 'guru_bk' and assignedClassIds is populated.
  */
@@ -477,7 +554,7 @@ export function filterServices(
   services: CounselingService[],
   counselor: Counselor,
   activeRole?: ActiveRoleMode,
-  options?: { showAllSchoolStudents?: boolean }
+  options?: { showAllSchoolStudents?: boolean; allStudents?: Student[] }
 ): CounselingService[] {
   if (!Array.isArray(services)) return [];
   if (!counselor) return [];
@@ -501,16 +578,67 @@ export function filterServices(
 
   const allowed = getAllowedClassesList(counselor, activeRole);
   if (allowed.length > 0 && !allowed.includes('ALL') && !allowed.includes('SEMUA')) {
+    const byId = new Map<string, string>();
+    const byNis = new Map<string, string>();
+    const byName = new Map<string, string>();
+
+    if (Array.isArray(options?.allStudents)) {
+      options.allStudents.forEach((stu) => {
+        const cls = getStudentClassValue(stu);
+        if (!cls) return;
+        if (stu.id) byId.set(String(stu.id).trim(), cls);
+        const nis = normalizeNisIdentifier(stu.nis);
+        const nisn = normalizeNisIdentifier(stu.nisn);
+        if (nis) byNis.set(nis, cls);
+        if (nisn) byNis.set(nisn, cls);
+        const nm = normalizeIdentityString(stu.name || (stu as any).nama);
+        if (nm) byName.set(nm, cls);
+      });
+    }
+
     return schoolIsolated.filter(srv => {
+      const anySrv = srv as any;
       if (Array.isArray(srv.students) && srv.students.length > 0) {
-        return srv.students.some(st =>
-          isClassAllowed(st.class || (st as any).className || (st as any).rombel || '', allowed)
-        );
+        const matched = srv.students.some((st: any) => {
+          const directCls = st?.class || st?.className || st?.rombel || st?.kelas || '';
+          if (directCls && isClassAllowed(directCls, allowed)) return true;
+          const stId = String(st?.id || st?.studentId || '').trim();
+          const stNis = normalizeNisIdentifier(st?.nis || st?.nisn);
+          const stName = normalizeIdentityString(st?.name || st?.nama);
+          const resolvedCls =
+            (stId && byId.get(stId)) ||
+            (stNis && byNis.get(stNis)) ||
+            (stName && byName.get(stName)) ||
+            '';
+          return resolvedCls ? isClassAllowed(resolvedCls, allowed) : false;
+        });
+        if (matched) return true;
       }
-      const fallbackClass = (srv as any).className || (srv as any).targetClass || (srv as any).rombel || '';
+
+      const fallbackClass =
+        anySrv.studentClass ||
+        anySrv.kelas ||
+        anySrv.className ||
+        anySrv.class ||
+        anySrv.targetClass ||
+        anySrv.rombel ||
+        '';
       if (fallbackClass) {
         return isClassAllowed(fallbackClass, allowed);
       }
+
+      const topId = String(anySrv.studentId || anySrv.siswaId || '').trim();
+      const topNis = normalizeNisIdentifier(anySrv.nis || anySrv.nisn || anySrv.studentNis);
+      const topName = normalizeIdentityString(anySrv.studentName || anySrv.namaSiswa || anySrv.nama);
+      const lookedUpClass =
+        (topId && byId.get(topId)) ||
+        (topNis && byNis.get(topNis)) ||
+        (topName && byName.get(topName)) ||
+        '';
+      if (lookedUpClass) {
+        return isClassAllowed(lookedUpClass, allowed);
+      }
+
       return false;
     });
   }

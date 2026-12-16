@@ -65,7 +65,7 @@ import {
   RestoreProgressInfo,
   LegacyMigrationResult,
 } from '../utils/backupRestore';
-import { fixMissingSchoolId, mergeAuthenticStudentsPool, restoreOriginalUserData } from '../utils/multiSchoolMigration';
+import { fixMissingSchoolId, mergeAuthenticStudentsPool, restoreOriginalUserData, type FixMissingSchoolIdResult } from '../utils/multiSchoolMigration';
 import {
   auditSchoolIdentity,
   migrateLegacyUnassignedData,
@@ -141,6 +141,7 @@ export default function BackupRestoreView({
 
   // Tab 2: Perbaikan Data, Impor, Sampah & Darurat States
   const [repairStatusMsg, setRepairStatusMsg] = useState<string | null>(null);
+  const [fixLegacyDetails, setFixLegacyDetails] = useState<FixMissingSchoolIdResult | null>(null);
   const [isMigratingData, setIsMigratingData] = useState(false);
   const [isRestoringOriginal, setIsRestoringOriginal] = useState(false);
   const [isSyncingAulia, setIsSyncingAulia] = useState(false);
@@ -584,6 +585,7 @@ export default function BackupRestoreView({
     setIsMigratingData(true);
     try {
       const res = await fixMissingSchoolId(activeCounselor);
+      setFixLegacyDetails(res);
       setRepairStatusMsg(res.message);
       showToast(res.message, res.success ? 'success' : 'error');
       if (onDataRestored) onDataRestored();
@@ -1794,9 +1796,23 @@ export default function BackupRestoreView({
       {mainTab === 'perbaikan' && (
         <div className="space-y-6 animate-in fade-in duration-200">
           {repairStatusMsg && (
-            <div className="p-4 rounded-2xl bg-teal-50 border border-teal-200 text-xs sm:text-sm font-bold text-[#00685f] flex items-center gap-2.5">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>{repairStatusMsg}</span>
+            <div className="p-4 rounded-2xl bg-teal-50 border border-teal-200 text-xs sm:text-sm font-bold text-[#00685f] space-y-2.5">
+              <div className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{repairStatusMsg}</span>
+              </div>
+              {fixLegacyDetails?.collectionResults && fixLegacyDetails.collectionResults.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pl-6">
+                  {fixLegacyDetails.collectionResults.map((colRes) => (
+                    <span
+                      key={colRes.collection}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-teal-200 text-[11px] font-extrabold text-[#0b1c30] tabular-nums"
+                    >
+                      {colRes.collection}: {colRes.migrated} dimigrasi
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -1826,7 +1842,7 @@ export default function BackupRestoreView({
                 <div>
                   <p className="text-xs font-extrabold text-[#0b1c30]">Migrasi Data Lama (1 Klik)</p>
                   <p className="text-[11px] text-[#3d4947] mt-0.5">
-                    Tandai seluruh data lama tanpa schoolId (Siswa, Home Visit, Layanan, Kasus) ke sekolah ini.
+                    Tandai seluruh data lama tanpa schoolId (students, layanan_bk/services, evaluasi, tindak_lanjut, rombel, pelanggaran) ke sekolah ini.
                   </p>
                 </div>
                 <button
@@ -1843,9 +1859,9 @@ export default function BackupRestoreView({
 
               <div className="p-4 rounded-xl border border-gray-200 bg-white flex items-center justify-between gap-3">
                 <div>
-                  <p className="text-xs font-extrabold text-[#0b1c30]">Perbaiki Identitas Data Lama</p>
+                  <p className="text-xs font-extrabold text-[#0b1c30]">Perbaiki Data Import Lama (Semua Koleksi)</p>
                   <p className="text-[11px] text-[#3d4947] mt-0.5">
-                    Lengkapi `schoolId` yang kosong pada cache lokal &amp; sinkronkan ke Firestore.
+                    Update <code className="font-mono">schoolId</code> &amp; <code className="font-mono">npsn</code> yang kosong pada semua koleksi hasil import Excel tanpa mengubah isi data asli.
                   </p>
                 </div>
                 <button
@@ -1854,7 +1870,7 @@ export default function BackupRestoreView({
                   onClick={handleFixLegacyData}
                   className="px-3.5 py-2 rounded-xl bg-[#00685f] hover:bg-[#005049] disabled:opacity-60 text-white text-xs font-extrabold shrink-0 cursor-pointer"
                 >
-                  {isMigratingData ? 'Memperbaiki...' : 'Perbaiki Data'}
+                  {isMigratingData ? 'Memigrasi...' : 'Perbaiki Data Import Lama'}
                 </button>
               </div>
 
@@ -2336,8 +2352,20 @@ export default function BackupRestoreView({
                   )}
 
                   {identityMigrationResult && (
-                    <div className="p-3 rounded-xl bg-[#e6f4f1] border border-[#00685f]/30 text-xs font-bold text-[#005049]">
-                      {identityMigrationResult.message}
+                    <div className="p-3 rounded-xl bg-[#e6f4f1] border border-[#00685f]/30 text-xs font-bold text-[#005049] space-y-2">
+                      <p>{identityMigrationResult.message}</p>
+                      {identityMigrationResult.collectionBreakdown && identityMigrationResult.collectionBreakdown.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {identityMigrationResult.collectionBreakdown.map((item) => (
+                            <span
+                              key={item.collection}
+                              className="px-2 py-0.5 rounded-md bg-white border border-[#00685f]/25 text-[11px] font-extrabold text-[#0b1c30] tabular-nums"
+                            >
+                              {item.collection}: {item.migrated} dimigrasi
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
 

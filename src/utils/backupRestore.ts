@@ -1015,7 +1015,7 @@ export function parseBackupFilePreview(rawJsonText: string): BackupPreviewResult
 
     const activeSchoolId = getActiveSchoolId();
     const schoolId = sanitizeSchoolId(
-      String((!Array.isArray(parsed) && (parsed.schoolId || parsed.settings?.schoolConfig?.schoolId)) || activeSchoolId)
+      activeSchoolId || String((!Array.isArray(parsed) && (parsed.schoolId || parsed.settings?.schoolConfig?.schoolId)) || '')
     );
     const deletedSet = new Set<string>();
 
@@ -1152,6 +1152,11 @@ export async function restoreBackupData(
   const schoolId = sanitizeSchoolId(activeCounselor?.schoolId || getActiveSchoolId());
   const schoolConfig = getSchoolConfig(schoolId);
   const schoolName = schoolConfig.schoolName || activeCounselor?.schoolName || 'SMP N 2 Susukan';
+  const npsn = String(
+    activeCounselor?.schoolNpsn ||
+    schoolConfig.npsn ||
+    (schoolId === 'sch_20320123' ? '20320123' : schoolId.replace(/^sch_/, ''))
+  ).trim();
   const c = payload.collections;
 
   const stampItems = (arr: any[]) =>
@@ -1167,8 +1172,10 @@ export async function restoreBackupData(
         isDeleted: false,
         schoolId,
         sekolahId: schoolId,
-        schoolName: cleaned.schoolName || schoolName,
-        namaSekolah: cleaned.namaSekolah || schoolName,
+        npsn,
+        schoolNpsn: npsn,
+        schoolName,
+        namaSekolah: schoolName,
       };
     });
 
@@ -1247,7 +1254,7 @@ export async function restoreBackupData(
         const copy = { ...raw };
         delete copy._storageKeyTag;
         const id = String(copy.id || copy.className || `${copy.day || ''}_${copy.className || ''}_${copy.period || idx}`);
-        return { ...copy, id, schoolId, schoolName };
+        return { ...copy, id, schoolId, sekolahId: schoolId, npsn, schoolNpsn: npsn, schoolName, namaSekolah: schoolName };
       });
 
     if (mode === 'replace') {
@@ -1395,9 +1402,11 @@ export async function restoreBackupData(
               id: itemId,
               isDeleted: false,
               schoolId,
-              sekolahId: rawItem.sekolahId || schoolId,
-              schoolName: rawItem.schoolName || schoolName,
-              namaSekolah: rawItem.namaSekolah || schoolName,
+              sekolahId: schoolId,
+              npsn,
+              schoolNpsn: npsn,
+              schoolName,
+              namaSekolah: schoolName,
               createdAt: rawItem.createdAt || nowIso,
               updatedAt: nowIso,
               _updatedAt: nowMs,
@@ -1577,6 +1586,12 @@ export async function syncAllLocalDataToFirestore(
       { localKey: 'bk_counselors', items: c.counselors },
     ];
 
+    const syncNpsn = String(
+      activeCounselor?.schoolNpsn ||
+      s.schoolConfig?.npsn ||
+      (schoolId === 'sch_20320123' ? '20320123' : schoolId.replace(/^sch_/, ''))
+    ).trim();
+
     // Update pure in-memory cloud cache to stay consistent during upload
     for (const target of uploadTargets) {
       if (target.items.length > 0 && target.localKey !== 'bk_class_teaching_progress') {
@@ -1589,7 +1604,10 @@ export async function syncAllLocalDataToFirestore(
             ...copy,
             schoolId,
             sekolahId: copy.sekolahId || schoolId,
+            npsn: copy.npsn || syncNpsn,
+            schoolNpsn: copy.schoolNpsn || syncNpsn,
             schoolName: copy.schoolName || snapshot.schoolName,
+            namaSekolah: copy.namaSekolah || snapshot.schoolName,
           };
         });
         setCloudCollectionData(target.localKey, cleanToSave, schoolId);
@@ -1806,6 +1824,11 @@ export async function migrateLegacyLocalDataToFirestore(
           continue;
         }
 
+        const migNpsn = String(
+          activeCounselor?.schoolNpsn ||
+          schoolConfig.npsn ||
+          (schoolId === 'sch_20320123' ? '20320123' : schoolId.replace(/^sch_/, ''))
+        ).trim();
         existingIds.add(docId);
         const payload = {
           ...clean,
@@ -1813,6 +1836,8 @@ export async function migrateLegacyLocalDataToFirestore(
           isDeleted: false,
           schoolId,
           sekolahId: clean.sekolahId || schoolId,
+          npsn: clean.npsn || migNpsn,
+          schoolNpsn: clean.schoolNpsn || migNpsn,
           schoolName: clean.schoolName || schoolName,
           namaSekolah: clean.namaSekolah || clean.schoolName || schoolName,
           createdAt: clean.createdAt || nowIso,

@@ -480,6 +480,11 @@ export async function importParsedStudentRowsToFirestore(params: {
       getSchoolConfig(activeSchoolId).schoolName ||
       'Sekolah'
   ).trim();
+  const activeNpsn = String(
+    params.activeCounselor?.schoolNpsn ||
+      getSchoolConfig(activeSchoolId).npsn ||
+      (activeSchoolId === 'sch_20320123' ? '20320123' : activeSchoolId.replace(/^sch_/, ''))
+  ).trim();
 
   const importedStudents: Student[] = [];
   const failedRows: CsvImportFailedRow[] = [];
@@ -507,15 +512,22 @@ export async function importParsedStudentRowsToFirestore(params: {
         throw new Error('Kelas siswa wajib diisi');
       }
 
-      // Simpan ke `students`: nisn (string, jaga 0 di depan), nama, kelas (uppercase), jenis_kelamin, gender, schoolId, createdAt
+      // Simpan ke `students`: nisn (string, jaga 0 di depan), nama, kelas (uppercase), jenis_kelamin, gender, dan identitas sekolah aktif
       const firestorePayload = stripUndefinedAndNull({
         nisn: cleanNisn,
         nis: cleanNisn,
         nama: cleanNama,
+        name: cleanNama,
         kelas: cleanKelas,
+        class: cleanKelas,
         jenis_kelamin: normalizedJk,
         gender: normalizedJk,
         schoolId: activeSchoolId,
+        sekolahId: activeSchoolId,
+        npsn: activeNpsn,
+        schoolNpsn: activeNpsn,
+        schoolName: activeSchoolName,
+        namaSekolah: activeSchoolName,
         createdAt: serverTimestamp(),
       });
 
@@ -536,7 +548,11 @@ export async function importParsedStudentRowsToFirestore(params: {
         bkServicesCount: 0,
         initials,
         schoolId: activeSchoolId,
+        sekolahId: activeSchoolId,
+        npsn: activeNpsn,
+        schoolNpsn: activeNpsn,
         schoolName: activeSchoolName,
+        namaSekolah: activeSchoolName,
         isDeleted: false,
       };
       importedStudents.push(createdStudent);
