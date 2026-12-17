@@ -51,6 +51,7 @@ import {
   loadSchoolData,
   saveSchoolData,
   sanitizeSchoolId,
+  resolveImmutableSchoolId,
   matchesSchoolOrLegacy,
   isLegacyUnassignedRecord,
   belongsToOtherSchool,
@@ -71,30 +72,42 @@ export { loadSchoolData, saveSchoolData, getActiveSchoolId, getSchoolConfig };
 export { fixMissingSchoolId, runMultiSchoolMigrationOnce, ensureSchoolDocumentExists, stampDocumentSchoolInfo } from './multiSchoolMigration';
 export type { FixMissingSchoolIdResult, CollectionMigrationStat } from './multiSchoolMigration';
 
+let currentAuthCounselorProfile: Counselor | null = null;
+let authRegistrationInProgress = false;
+
 /**
- * Gets the current authenticated user's schoolId from token claims / auth profile.
- * Never relies on manual input.
+ * Gets the current authenticated user's deterministic schoolId from token claims / users doc.
+ * Never generates random IDs or relies on editable profile overrides.
  */
 export async function getCurrentUserSchoolId(): Promise<string> {
   try {
     if (auth.currentUser) {
       const tokenResult = await auth.currentUser.getIdTokenResult();
       if (tokenResult?.claims?.schoolId) {
-        return sanitizeSchoolId(String(tokenResult.claims.schoolId));
+        return resolveImmutableSchoolId({ schoolId: String(tokenResult.claims.schoolId) });
       }
-      const userSnap = await getDoc(doc(db, 'users', auth.currentUser.uid));
-      if (userSnap.exists() && userSnap.data()?.schoolId) {
-        return sanitizeSchoolId(String(userSnap.data().schoolId));
+      if (!auth.currentUser.isAnonymous) {
+        const userSnap = await getDoc(doc(db, 'users', auth.currentUser.uid));
+        if (userSnap.exists()) {
+          const ud = userSnap.data() as any;
+          if (ud?.schoolId || ud?.schoolNpsn || ud?.schoolName) {
+            return resolveImmutableSchoolId({
+              schoolId: ud.schoolId,
+              schoolNpsn: ud.schoolNpsn,
+              schoolName: ud.schoolName,
+            });
+          }
+        }
       }
+    }
+    if (currentAuthCounselorProfile?.schoolId || currentAuthCounselorProfile?.schoolNpsn) {
+      return resolveImmutableSchoolId(currentAuthCounselorProfile);
     }
   } catch (err) {
     console.warn('[FirestoreSync] Error reading schoolId from auth token:', err);
   }
-  return sanitizeSchoolId(getActiveSchoolId() || 'sch_20320123');
+  return resolveImmutableSchoolId({ schoolId: getActiveSchoolId() });
 }
-
-let currentAuthCounselorProfile: Counselor | null = null;
-let authRegistrationInProgress = false;
 
 export function setAuthRegistrationInProgress(inProgress: boolean): void {
   authRegistrationInProgress = inProgress;
@@ -113,10 +126,10 @@ export function getCurrentAuthCounselorProfile(): Counselor | null {
 }
 
 export function getCurrentUserSchoolIdSync(): string {
-  if (currentAuthCounselorProfile?.schoolId) {
-    return sanitizeSchoolId(currentAuthCounselorProfile.schoolId);
+  if (currentAuthCounselorProfile?.schoolId || currentAuthCounselorProfile?.schoolNpsn) {
+    return resolveImmutableSchoolId(currentAuthCounselorProfile);
   }
-  return sanitizeSchoolId(getActiveSchoolId() || 'sch_20320123');
+  return resolveImmutableSchoolId({ schoolId: getActiveSchoolId() });
 }
 
 // Mapping between internal cache keys and EXISTING Firestore Collection names (never create siswa/pelanggaran/layanan/agenda)
@@ -5689,11 +5702,28 @@ export async function ensureDefaultSuperAdminDoc(
         }, { merge: true }).catch(() => {});
       }
 
+      const resolvedFixedSchoolId = resolveImmutableSchoolId({
+        schoolId: existingData.schoolId,
+        schoolNpsn: existingData.schoolNpsn,
+        schoolName: existingData.schoolName,
+      });
+      if (!existingData.schoolId || String(existingData.schoolId).trim() !== resolvedFixedSchoolId) {
+        setDoc(doc(db, 'users', uid), {
+          schoolId: resolvedFixedSchoolId,
+          schoolNpsn: existingData.schoolNpsn || (resolvedFixedSchoolId === 'sch_20320123' ? '20320123' : ''),
+          schoolName: existingData.schoolName || (resolvedFixedSchoolId === 'sch_20320123' ? 'SMP N 2 Susukan' : ''),
+          updatedAt: serverTimestamp()
+        }, { merge: true }).catch(() => {});
+      }
+
       return {
         id: uid,
         uid,
         counselorId: existingData.counselorId || 'c1',
         ...existingData,
+        schoolId: resolvedFixedSchoolId,
+        schoolNpsn: existingData.schoolNpsn || (resolvedFixedSchoolId === 'sch_20320123' ? '20320123' : ''),
+        schoolName: existingData.schoolName || (resolvedFixedSchoolId === 'sch_20320123' ? 'SMP N 2 Susukan' : ''),
         name: resolvedExistingName,
         displayName: existingData.displayName && String(existingData.displayName).toLowerCase() !== 'super admin sikap-bk'
           ? existingData.displayName
@@ -6122,8 +6152,133 @@ export interface SchoolCloudDiagnosticResult {
   error?: string;
 }
 
+export interface AuthVsProfileSchoolDiagnostic {
+  authSchoolId: string;
+  profileSchoolId: string;
+  workspaceSchoolId: string;
+  npsnSchoolId: string;
+  authUid: string;
+  isAnonymous: boolean;
+  hasMismatch: boolean;
+  mismatchReason?: string;
+  error?: string;
+}
+
+/**
+ * Bandingkan schoolId langsung dari Firebase Auth / users/{uid} server dengan profil user aktif.
+ */
+export async function diagnoseAuthVsProfileSchoolId(
+  activeCounselor?: Counselor | null
+): Promise<AuthVsProfileSchoolDiagnostic> {
+  const profileSchoolId = activeCounselor
+    ? resolveImmutableSchoolId({
+        schoolId: activeCounselor.schoolId,
+        schoolNpsn: activeCounselor.schoolNpsn,
+        schoolName: activeCounselor.schoolName,
+      })
+    : '';
+  const workspaceSchoolId = getActiveSchoolId();
+  const profileNpsn = String(
+    activeCounselor?.schoolNpsn ||
+    (profileSchoolId === 'sch_20320123' ? '20320123' : profileSchoolId.replace(/^sch_/, ''))
+  ).trim();
+
+  let authSchoolId = '';
+  let npsnSchoolId = profileNpsn ? resolveImmutableSchoolId({ npsn: profileNpsn }) : '';
+  let authUid = '';
+  let isAnonymous = false;
+  let errorMsg = '';
+
+  try {
+    await ensureFirebaseAuth();
+    const currentUser = auth.currentUser;
+    authUid = currentUser?.uid || '';
+    isAnonymous = Boolean(currentUser?.isAnonymous);
+
+    if (currentUser) {
+      const tokenRes = await currentUser.getIdTokenResult().catch(() => null);
+      if (tokenRes?.claims?.schoolId) {
+        authSchoolId = resolveImmutableSchoolId({ schoolId: String(tokenRes.claims.schoolId) });
+      }
+
+      if (!authSchoolId && !currentUser.isAnonymous) {
+        const authUserSnap = await getDocFromServer(doc(db, 'users', currentUser.uid)).catch(() => null);
+        if (authUserSnap?.exists()) {
+          const d = authUserSnap.data() as any;
+          if (d?.schoolId || d?.schoolNpsn || d?.schoolName) {
+            authSchoolId = resolveImmutableSchoolId({
+              schoolId: d.schoolId,
+              schoolNpsn: d.schoolNpsn,
+              schoolName: d.schoolName,
+            });
+          }
+        }
+      }
+    }
+
+    if (!authSchoolId && activeCounselor?.uid) {
+      const docSnap = await getDocFromServer(doc(db, 'users', activeCounselor.uid)).catch(() => null);
+      if (docSnap?.exists()) {
+        const d = docSnap.data() as any;
+        if (d?.schoolId || d?.schoolNpsn || d?.schoolName) {
+          authSchoolId = resolveImmutableSchoolId({
+            schoolId: d.schoolId,
+            schoolNpsn: d.schoolNpsn,
+            schoolName: d.schoolName,
+          });
+        }
+      }
+    }
+
+    if (profileNpsn) {
+      try {
+        const schoolByNpsnSnap = await getDocsFromServer(
+          query(collection(db, 'schools'), where('npsn', '==', profileNpsn), limit(1))
+        );
+        if (!schoolByNpsnSnap.empty) {
+          const sd = schoolByNpsnSnap.docs[0].data() as any;
+          npsnSchoolId = resolveImmutableSchoolId({
+            schoolId: sd?.schoolId || schoolByNpsnSnap.docs[0].id,
+            npsn: sd?.npsn || profileNpsn,
+            schoolName: sd?.schoolName,
+          });
+        }
+      } catch {}
+    }
+  } catch (err: any) {
+    errorMsg = err?.code ? `[${err.code}] ${err.message}` : (err?.message || String(err));
+  }
+
+  const mismatchReasons: string[] = [];
+  if (!authSchoolId) {
+    mismatchReasons.push('Dokumen users/{uid} di Auth belum memiliki field schoolId');
+  } else if (profileSchoolId && authSchoolId !== profileSchoolId) {
+    mismatchReasons.push(`schoolId Auth (${authSchoolId}) berbeda dengan profil user (${profileSchoolId})`);
+  }
+  if (profileSchoolId && workspaceSchoolId && workspaceSchoolId !== profileSchoolId) {
+    mismatchReasons.push(`Workspace aktif (${workspaceSchoolId}) berbeda dengan profil (${profileSchoolId})`);
+  }
+  if (npsnSchoolId && profileSchoolId && npsnSchoolId !== profileSchoolId) {
+    mismatchReasons.push(`Koleksi schools untuk NPSN ${profileNpsn} tercatat sebagai ${npsnSchoolId}`);
+  }
+
+  return {
+    authSchoolId: authSchoolId || '(tidak ditemukan di Auth/users)',
+    profileSchoolId: profileSchoolId || '(kosong)',
+    workspaceSchoolId,
+    npsnSchoolId,
+    authUid,
+    isAnonymous,
+    hasMismatch: mismatchReasons.length > 0,
+    mismatchReason: mismatchReasons.join(' • ') || undefined,
+    error: errorMsg || undefined,
+  };
+}
+
 /**
  * Diagnosa jumlah data di Cloud Firestore vs Cache untuk satu `schoolId` tertentu.
+ * Memisahkan secara jujur dokumen yang BENAR-BENAR sudah memiliki `schoolId == sid` (strict)
+ * vs dokumen lama yang belum memiliki `schoolId` (`legacyUnassigned`).
  */
 export async function diagnoseSchoolCloudCounts(schoolIdInput: string): Promise<SchoolCloudDiagnosticResult> {
   const sid = sanitizeSchoolId(schoolIdInput || getActiveSchoolId());
@@ -6139,17 +6294,29 @@ export async function diagnoseSchoolCloudCounts(schoolIdInput: string): Promise<
     const deletedSet = new Set(getDeletedIds());
 
     const countMatched = async (subCol: string, rootCols: string[], localKey: string) => {
-      const seen = new Map<string, any>();
-      let legacyCount = 0;
-      const collect = (snap: any) => {
+      const strictSeen = new Map<string, any>();
+      const legacySeen = new Map<string, any>();
+
+      const collect = (snap: any, isSubCollection: boolean) => {
         snap.forEach((d: any) => {
           const item = { id: d.id, ...d.data() } as any;
           if (!item || !isValidDeleteId(item.id) || item.isDeleted === true) return;
           const rid = String(item.id).trim();
           if (deletedSet.has(rid) || isDummyRecord(item, localKey)) return;
-          if (matchesSchoolOrLegacy(item, sid)) {
-            if (isLegacyUnassignedRecord(item)) legacyCount++;
-            seen.set(rid, item);
+
+          const exactSid = extractRecordSchoolId(item);
+          const rawNpsn = String(item.npsn || item.schoolNpsn || '').replace(/[^0-9a-zA-Z]/g, '').trim();
+
+          if (exactSid === sid || (isSubCollection && exactSid === '')) {
+            strictSeen.set(d.ref?.path || rid, item);
+            legacySeen.delete(d.ref?.path || rid);
+          } else if (
+            isLegacyUnassignedRecord(item) && matchesSchoolOrLegacy(item, sid) ||
+            (exactSid !== '' && exactSid !== sid && (sanitizeSchoolId(exactSid) === sid || (npsn && rawNpsn === npsn)))
+          ) {
+            if (!strictSeen.has(d.ref?.path || rid)) {
+              legacySeen.set(d.ref?.path || rid, item);
+            }
           }
         });
       };
@@ -6159,10 +6326,10 @@ export async function diagnoseSchoolCloudCounts(schoolIdInput: string): Promise<
         ...rootCols.map((rc) => getDocsFromServer(collection(db, rc)))
       ]);
       rootRes.forEach((r) => {
-        if (r.status === 'fulfilled' && !r.value.empty) collect(r.value);
+        if (r.status === 'fulfilled' && !r.value.empty) collect(r.value, false);
       });
-      if (subRes.status === 'fulfilled' && !subRes.value.empty) collect(subRes.value);
-      return { count: seen.size, legacyCount };
+      if (subRes.status === 'fulfilled' && !subRes.value.empty) collect(subRes.value, true);
+      return { count: strictSeen.size, legacyCount: legacySeen.size };
     };
 
     const [stRes, srvRes, vioRes, cnsRes, evalRes, flwRes, clsRes] = await Promise.all([

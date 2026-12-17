@@ -95,6 +95,7 @@ interface DataSiswaViewProps {
   onToggleShowAllSchoolStudents?: (showAll: boolean) => void;
   totalSchoolStudentsCount?: number;
   assignedOnlyStudentsCount?: number;
+  isLoadingCounts?: boolean;
 }
 
 export default function DataSiswaView({
@@ -125,6 +126,7 @@ export default function DataSiswaView({
   onToggleShowAllSchoolStudents,
   totalSchoolStudentsCount,
   assignedOnlyStudentsCount,
+  isLoadingCounts = false,
 }: DataSiswaViewProps) {
   // Filters & Sorting state
   const [filterClass, setFilterClass] = useState('Semua Kelas');
@@ -2355,7 +2357,9 @@ export default function DataSiswaView({
         <div>
           <h1 className="text-xl font-black text-[#0b1c30] tracking-tight">Data Siswa</h1>
           <p className="text-xs font-semibold text-[#3d4947] mt-0.5">
-            {studentStats.total} Siswa &bull; L:{studentStats.totalL} / P:{studentStats.totalP} &bull; Kritis:{' '}
+            {(isLoadingPage || isLoadingCounts) && studentStats.total === 0
+              ? 'Memuat data siswa dari Cloud...'
+              : `${studentStats.total} Siswa`} &bull; L:{studentStats.totalL} / P:{studentStats.totalP} &bull; Kritis:{' '}
             <span className={studentStats.kritisCount > 0 ? 'text-rose-600 font-extrabold' : 'text-[#1A5C4A] font-bold'}>
               {studentStats.kritisCount}
             </span>

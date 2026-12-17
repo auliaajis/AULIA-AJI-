@@ -131,6 +131,45 @@ export function generateSchoolIdFromConfig(cfg: Partial<SchoolConfig>): string {
   return 'sch_20320123';
 }
 
+/**
+ * Single deterministic source of truth for resolving schoolId from user/school records.
+ * Never derives schoolId randomly, from Date.now(), or from email addresses.
+ * NPSN 20320123 ALWAYS resolves strictly to 'sch_20320123'.
+ */
+export function resolveImmutableSchoolId(params?: {
+  schoolId?: string | null;
+  npsn?: string | null;
+  schoolNpsn?: string | null;
+  schoolName?: string | null;
+}): string {
+  const cleanNpsn = String(params?.npsn || params?.schoolNpsn || '')
+    .replace(/[^0-9a-zA-Z]/g, '')
+    .trim();
+  const rawSid = String(params?.schoolId || '').trim();
+  const cleanName = String(params?.schoolName || '').toLowerCase().trim();
+
+  if (
+    cleanNpsn === '20320123' ||
+    rawSid === 'sch_20320123' ||
+    rawSid === '20320123' ||
+    cleanName.includes('smp n 2 susukan') ||
+    cleanName.includes('smpn 2 susukan') ||
+    cleanName.includes('smp negeri 2 susukan')
+  ) {
+    return 'sch_20320123';
+  }
+
+  if (rawSid) {
+    return sanitizeSchoolId(rawSid);
+  }
+
+  if (cleanNpsn.length >= 4) {
+    return sanitizeSchoolId(cleanNpsn);
+  }
+
+  return 'sch_20320123';
+}
+
 export function getActiveSchoolId(): string {
   if (typeof localStorage === 'undefined') return 'sch_20320123';
   const saved = localStorage.getItem('bk_active_school_id');

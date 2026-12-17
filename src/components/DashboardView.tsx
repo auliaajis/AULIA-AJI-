@@ -36,6 +36,7 @@ interface DashboardViewProps {
   students: Student[];
   totalSchoolStudentsCount?: number;
   assignedOnlyStudentsCount?: number;
+  isLoadingCounts?: boolean;
   showAllSchoolStudents?: boolean;
   onToggleShowAllSchoolStudents?: (showAll: boolean) => void;
   onOpenRombelAmpuSetting?: () => void;
@@ -92,6 +93,7 @@ export default function DashboardView({
   students = [],
   totalSchoolStudentsCount,
   assignedOnlyStudentsCount,
+  isLoadingCounts = false,
   showAllSchoolStudents = false,
   onToggleShowAllSchoolStudents,
   onOpenRombelAmpuSetting,
@@ -404,18 +406,22 @@ export default function DashboardView({
           </div>
           <div className="mt-2">
             <p className="text-2xl sm:text-[26px] font-extrabold text-[#0b1c30] leading-none">
-              {isAmpuFilteredNow
-                ? Math.max(activeStudents.length, assignedOnlyStudentsCount ?? 0)
-                : Math.max(activeStudents.length, totalSchoolStudentsCount ?? 0)}
+              {isLoadingCounts && activeStudents.length === 0 && !(totalSchoolStudentsCount)
+                ? 'Memuat...'
+                : isAmpuFilteredNow
+                  ? Math.max(activeStudents.length, assignedOnlyStudentsCount ?? 0)
+                  : Math.max(activeStudents.length, totalSchoolStudentsCount ?? 0)}
             </p>
             <p className="text-[12px] sm:text-[13px] font-medium text-blue-900/85 mt-1.5 leading-snug">
-              {isAmpuFilteredNow && totalSchoolStudentsCount !== undefined
-                ? `dari total ${totalSchoolStudentsCount} siswa sekolah - ${assignedRombels.length} rombel ampu`
-                : activeClassCount > 0
-                  ? `${activeClassCount} rombel aktif`
-                  : (totalSchoolStudentsCount ?? 0) > 0
-                    ? 'Data siswa aktif (Server)'
-                    : 'Data siswa aktif'}
+              {isLoadingCounts && activeStudents.length === 0 && !(totalSchoolStudentsCount)
+                ? 'Mengambil data dari Cloud...'
+                : isAmpuFilteredNow && totalSchoolStudentsCount !== undefined
+                  ? `dari total ${totalSchoolStudentsCount} siswa sekolah - ${assignedRombels.length} rombel ampu`
+                  : activeClassCount > 0
+                    ? `${activeClassCount} rombel aktif`
+                    : (totalSchoolStudentsCount ?? 0) > 0
+                      ? 'Data siswa aktif (Server)'
+                      : 'Data siswa aktif'}
             </p>
           </div>
         </button>

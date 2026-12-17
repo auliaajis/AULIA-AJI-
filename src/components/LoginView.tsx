@@ -40,6 +40,7 @@ import {
   setAuthRegistrationInProgress,
   ensureFirebaseAuth,
   ensureDefaultSuperAdminDoc,
+  updateUserDocInFirestore,
   UserAccountDoc
 } from '../utils/firestoreSync';
 import { normalizeUsername, usernameToSyntheticEmail } from '../utils/passwordAuth';
@@ -48,6 +49,7 @@ import {
   getRegisteredSchools,
   switchSchoolWorkspace,
   sanitizeSchoolId,
+  resolveImmutableSchoolId,
   recordSchoolLoginHistory,
   SchoolConfig
 } from '../utils/schoolConfig';
@@ -106,9 +108,11 @@ function buildCounselorFromUserDoc(uid: string, userDoc: UserAccountDoc, fallbac
 
   if (isSa) {
     const cleanNpsn = userDoc.schoolNpsn ? String(userDoc.schoolNpsn).replace(/[^0-9a-zA-Z]/g, '') : '';
-    const resolvedSchoolId =
-      (userDoc.schoolId ? sanitizeSchoolId(userDoc.schoolId) : '') ||
-      (cleanNpsn ? sanitizeSchoolId(cleanNpsn) : 'sch_20320123');
+    const resolvedSchoolId = resolveImmutableSchoolId({
+      schoolId: userDoc.schoolId,
+      schoolNpsn: cleanNpsn,
+      schoolName: userDoc.schoolName
+    });
     const resolvedSchoolCfg = getSchoolConfig(resolvedSchoolId);
     const rawDisplayName = String(userDoc.name || userDoc.displayName || fallbackName || '').trim();
     const cleanDisplayName =
@@ -151,9 +155,12 @@ function buildCounselorFromUserDoc(uid: string, userDoc: UserAccountDoc, fallbac
   }
 
   const cleanNpsn = userDoc.schoolNpsn ? String(userDoc.schoolNpsn).replace(/[^0-9a-zA-Z]/g, '') : '';
-  const resolvedSchoolId =
-    (userDoc.schoolId ? sanitizeSchoolId(userDoc.schoolId) : '') ||
-    (cleanNpsn ? sanitizeSchoolId(cleanNpsn) : 'sch_20320123');
+  const resolvedSchoolId = resolveImmutableSchoolId({
+    schoolId: userDoc.schoolId,
+    schoolNpsn: cleanNpsn,
+    schoolName: userDoc.schoolName
+  });
+  const resolvedSchoolCfg = getSchoolConfig(resolvedSchoolId);
   const rawRole = String(userDoc.role || 'GURU_BK').trim();
   const isAdmin =
     rawRole.toLowerCase() === 'admin_sekolah' ||
@@ -190,8 +197,8 @@ function buildCounselorFromUserDoc(uid: string, userDoc: UserAccountDoc, fallbac
     approvalStatus: userDoc.approvalStatus || 'approved',
     isBlocked: userDoc.isBlocked === true,
     schoolId: resolvedSchoolId,
-    schoolNpsn: cleanNpsn || '',
-    schoolName: userDoc.schoolName || getSchoolConfig(resolvedSchoolId).schoolName || ''
+    schoolNpsn: cleanNpsn || resolvedSchoolCfg.npsn || (resolvedSchoolId === 'sch_20320123' ? '20320123' : ''),
+    schoolName: userDoc.schoolName || resolvedSchoolCfg.schoolName || ''
   };
 }
 
@@ -306,7 +313,12 @@ export default function LoginView({
 
   const proceedWithUserDoc = (uid: string, userDoc: UserAccountDoc, userEmail?: string | null, displayName?: string | null) => {
     const counselor = buildCounselorFromUserDoc(uid, userDoc, userEmail, displayName);
-    const sid = counselor.schoolId || 'sch_20320123';
+    const sid = resolveImmutableSchoolId({
+      schoolId: counselor.schoolId,
+      schoolNpsn: counselor.schoolNpsn,
+      schoolName: counselor.schoolName
+    });
+    const canonicalNpsn = counselor.schoolNpsn || (sid === 'sch_20320123' ? '20320123' : getSchoolConfig(sid).npsn || '');
     if (sid) {
       const targetCfg = getSchoolConfig(sid);
       switchSchoolWorkspace(
@@ -314,17 +326,28 @@ export default function LoginView({
           ...targetCfg,
           schoolId: sid,
           schoolName: counselor.schoolName || targetCfg.schoolName,
-          npsn: counselor.schoolNpsn || targetCfg.npsn
+          npsn: canonicalNpsn || targetCfg.npsn
         },
         { skipReconnectEvent: true }
       );
       recordSchoolLoginHistory({
         schoolId: sid,
-        npsn: counselor.schoolNpsn || targetCfg.npsn,
+        npsn: canonicalNpsn || targetCfg.npsn,
         schoolName: counselor.schoolName || targetCfg.schoolName,
         email: counselor.email,
         counselorName: counselor.name
       });
+      if (
+        auth.currentUser &&
+        !auth.currentUser.isAnonymous &&
+        (!userDoc.schoolId || sanitizeSchoolId(userDoc.schoolId) !== sid)
+      ) {
+        void updateUserDocInFirestore(uid, {
+          schoolId: sid,
+          schoolNpsn: canonicalNpsn,
+          schoolName: counselor.schoolName || targetCfg.schoolName
+        }).catch(() => {});
+      }
     }
     // Saat pertama login, default activeRole = 'guru_bk' untuk akun multi-peran yang punya sekolah
     if (isSuperAdminIdentity(counselor)) {

@@ -1,5 +1,5 @@
-import { doc, getDoc, setDoc, collection, getDocs, getDocsFromServer, writeBatch, query, where, deleteDoc } from 'firebase/firestore';
-import { db, ensureFirebaseAuth } from './firestoreSync';
+import { doc, getDoc, setDoc, updateDoc, collection, getDocs, getDocsFromServer, writeBatch, query, where, deleteDoc } from 'firebase/firestore';
+import { db, auth, ensureFirebaseAuth } from './firestoreSync';
 import { 
   getActiveSchoolId, 
   getSchoolConfig, 
@@ -9,6 +9,7 @@ import {
   SchoolConfig, 
   DEFAULT_SCHOOL_CONFIG,
   sanitizeSchoolId,
+  resolveImmutableSchoolId,
   matchesSchoolOrLegacy,
   deriveSchoolCode
 } from './schoolConfig';
@@ -404,18 +405,26 @@ export interface CollectionMigrationStat {
   collection: string;
   label: string;
   migrated: number;
+  verifiedServerCount: number;
   alreadyOwned: number;
   skippedOtherSchool: number;
+  writeErrors: number;
+  errorCode?: string;
+  errorMessage?: string;
 }
 
 export interface FixMissingSchoolIdResult {
   success: boolean;
+  verificationFailed?: boolean;
+  errorCode?: string;
   countStudents: number;
   countServices: number;
   countEvaluations: number;
   countFollowUps: number;
   countClasses: number;
   totalMigrated: number;
+  totalVerified: number;
+  attemptedWrites: number;
   collectionResults: CollectionMigrationStat[];
   message: string;
 }
@@ -467,18 +476,21 @@ export interface MigrationProgressInfo {
 /**
  * MIGRASI SEMUA KOLEKSI IMPORT EXCEL LAMA: fixMissingSchoolId
  * - Dijalankan 100% CLIENT-SIDE memakai Auth user yang login di browser.
- * - Memeriksa SEMUA koleksi di Firestore (students, services/layanan_bk/catatan_layanan,
- *   evaluations/evaluasi_layanan, follow_ups/tindak_lanjut, classes/rombel, violations, dll).
- * - Hanya mengambil dokumen yang field `schoolId`-nya TIDAK ADA / null / "".
- * - HANYA meng-update field kosong (`schoolId`, `npsn`, `schoolName`) pada dokumen yang sudah ada.
- * - TIDAK membuat dokumen baru dan TIDAK mengubah field data Excel (nama, NIS, isi catatan, tanggal, skor, dll).
- * - Mengembalikan ringkasan hasil per koleksi.
+ * - Memakai writeBatch (batch.update) / updateDoc nyata ke Firestore (tidak pernah hanya update state UI).
+ * - Setelah write selesai, WAJIB verifikasi dengan getDocsFromServer(where('schoolId', '==', targetSchoolId)).
+ * - Hitungan sukses BUKAN dari loop counter, melainkan dari hasil baca ulang getDocsFromServer pasca-write.
+ * - Jika write error atau hasil verifikasi server masih 0 padahal ada data yang seharusnya termigrasi,
+ *   kembalikan error eksplisit "Migrasi Gagal - Permission Denied / Write Gagal" beserta kode error Firebase.
  */
 export async function fixMissingSchoolId(
   adminCounselor?: Counselor,
   onProgress?: (progress: MigrationProgressInfo) => void
 ): Promise<FixMissingSchoolIdResult> {
-  const targetSchoolId = sanitizeSchoolId(adminCounselor?.schoolId || getActiveSchoolId() || CANONICAL_SCHOOL_ID);
+  const targetSchoolId = resolveImmutableSchoolId({
+    schoolId: adminCounselor?.schoolId || getActiveSchoolId() || CANONICAL_SCHOOL_ID,
+    npsn: adminCounselor?.schoolNpsn,
+    schoolName: adminCounselor?.schoolName,
+  });
   const cfg = getSchoolConfig(targetSchoolId);
   const targetSchoolName = targetSchoolId === CANONICAL_SCHOOL_ID
     ? CANONICAL_SCHOOL_NAME
@@ -489,28 +501,62 @@ export async function fixMissingSchoolId(
     (targetSchoolId === CANONICAL_SCHOOL_ID ? '20320123' : targetSchoolId.replace(/^sch_/, ''))
   ).trim();
 
-  console.log(`[MultiCollection Fix] Menjalankan migrasi semua koleksi untuk ${targetSchoolName} (${targetSchoolId}, NPSN: ${targetNpsn})...`);
+  console.log(`[MultiCollection Fix] Menjalankan migrasi & verifikasi server untuk ${targetSchoolName} (${targetSchoolId}, NPSN: ${targetNpsn})...`);
 
   let countStudents = 0;
   let countServices = 0;
   let countEvaluations = 0;
   let countFollowUps = 0;
   let countClasses = 0;
-  let totalMigrated = 0;
+  let totalVerified = 0;
+  let attemptedWrites = 0;
   let processedDocs = 0;
   let estimatedTotal = 0;
+  let totalWriteErrors = 0;
+  let totalReadErrors = 0;
+  let firstErrorCode = '';
+  let firstErrorMessage = '';
   const collectionResults: CollectionMigrationStat[] = [];
 
-  try {
-    await ensureSchoolDocumentExists(targetSchoolId, adminCounselor);
-    await ensureFirebaseAuth();
+  const captureErr = (err: any) => {
+    const code = String(err?.code || '').trim();
+    const msg = String(err?.message || err || '').trim();
+    if (!firstErrorCode && code) firstErrorCode = code;
+    if (!firstErrorMessage && msg) firstErrorMessage = msg;
+    return { code, msg };
+  };
 
+  try {
+    await ensureFirebaseAuth();
+    if (!auth.currentUser) {
+      return {
+        success: false,
+        verificationFailed: true,
+        errorCode: 'auth/no-current-user',
+        countStudents: 0,
+        countServices: 0,
+        countEvaluations: 0,
+        countFollowUps: 0,
+        countClasses: 0,
+        totalMigrated: 0,
+        totalVerified: 0,
+        attemptedWrites: 0,
+        collectionResults: [],
+        message: 'Migrasi Gagal - Permission Denied / Write Gagal: Sesi Firebase Auth belum aktif (auth.currentUser kosong).',
+      };
+    }
+
+    await ensureSchoolDocumentExists(targetSchoolId, adminCounselor);
     const nowIso = new Date().toISOString();
 
     for (const def of ALL_MIGRATION_COLLECTIONS) {
-      let colMigrated = 0;
+      let colAttempted = 0;
       let colAlreadyOwned = 0;
       let colSkippedOther = 0;
+      let colWriteErrors = 0;
+      let colErrorCode = '';
+      let colErrorMessage = '';
+      let hadSubDocs = false;
       const seenDocPaths = new Set<string>();
 
       onProgress?.({
@@ -519,11 +565,12 @@ export async function fixMissingSchoolId(
         collection: def.colName,
       });
 
-      const processCollectionSnap = async (snap: any) => {
+      const pendingUpdates: Array<{ ref: any; patch: Record<string, any> }> = [];
+
+      const collectPendingFromSnap = (snap: any, isSubCollection: boolean) => {
         if (!snap || snap.empty) return;
+        if (isSubCollection) hadSubDocs = true;
         estimatedTotal += snap.size;
-        let batch = writeBatch(db);
-        let bCount = 0;
 
         for (const d of snap.docs) {
           processedDocs++;
@@ -541,23 +588,34 @@ export async function fixMissingSchoolId(
           const data = d.data() || {};
           if (data.isDeleted === true) continue;
 
-          const rawSchoolId = String(data.schoolId ?? data.sekolahId ?? '').trim();
-          if (rawSchoolId !== '') {
-            if (sanitizeSchoolId(rawSchoolId) === targetSchoolId) {
-              colAlreadyOwned++;
-            } else {
-              colSkippedOther++;
-            }
+          const exactSchoolId = typeof data.schoolId === 'string' ? data.schoolId.trim() : '';
+          const docNpsn = String(data.npsn ?? data.schoolNpsn ?? '').replace(/[^0-9a-zA-Z]/g, '').trim();
+
+          if (exactSchoolId === targetSchoolId) {
+            colAlreadyOwned++;
             continue;
           }
 
-          // Hanya tambahkan field identitas sekolah yang kosong tanpa menyentuh field Excel apa pun
+          // Cek apakah dokumen memang belum punya schoolId (null/""/missing), ATAU salah format (mis. "20320123" tanpa "sch_") untuk sekolah ini
+          const isUnassigned = exactSchoolId === '';
+          const isSameSchoolAlias =
+            exactSchoolId !== '' &&
+            (sanitizeSchoolId(exactSchoolId) === targetSchoolId || (Boolean(targetNpsn) && docNpsn === targetNpsn));
+
+          if (!isUnassigned && !isSameSchoolAlias) {
+            colSkippedOther++;
+            continue;
+          }
+
+          // Hanya UPDATE field identitas sekolah tanpa mengubah data asli Excel (nama, NIS, catatan, tanggal, skor)
           const patch: Record<string, any> = {
             schoolId: targetSchoolId,
             migratedAt: nowIso,
             isLegacyUnmigrated: false,
           };
-          if (!data.sekolahId) patch.sekolahId = targetSchoolId;
+          if (!data.sekolahId || String(data.sekolahId).trim() !== targetSchoolId) {
+            patch.sekolahId = targetSchoolId;
+          }
           if (targetNpsn) {
             if (!data.npsn || String(data.npsn).trim() === '') patch.npsn = targetNpsn;
             if (!data.schoolNpsn || String(data.schoolNpsn).trim() === '') patch.schoolNpsn = targetNpsn;
@@ -565,72 +623,173 @@ export async function fixMissingSchoolId(
           if (!data.schoolName || String(data.schoolName).trim() === '') patch.schoolName = targetSchoolName;
           if (!data.namaSekolah || String(data.namaSekolah).trim() === '') patch.namaSekolah = targetSchoolName;
 
-          batch.set(d.ref, patch, { merge: true });
-          colMigrated++;
-          bCount++;
+          pendingUpdates.push({ ref: d.ref, patch });
+        }
+      };
 
-          if (bCount >= 400) {
+      try {
+        const rootSnap = await getDocsFromServer(collection(db, def.colName));
+        collectPendingFromSnap(rootSnap, false);
+      } catch (readErr: any) {
+        totalReadErrors++;
+        const info = captureErr(readErr);
+        colErrorCode = colErrorCode || info.code;
+        colErrorMessage = colErrorMessage || info.msg;
+        console.error(`[MultiCollection Fix] Gagal membaca root/${def.colName}:`, readErr);
+      }
+
+      try {
+        const subSnap = await getDocsFromServer(collection(db, 'schools', targetSchoolId, def.colName));
+        collectPendingFromSnap(subSnap, true);
+      } catch (subErr: any) {
+        totalReadErrors++;
+        const info = captureErr(subErr);
+        colErrorCode = colErrorCode || info.code;
+        colErrorMessage = colErrorMessage || info.msg;
+        console.error(`[MultiCollection Fix] Gagal membaca schools/${targetSchoolId}/${def.colName}:`, subErr);
+      }
+
+      // Eksekusi write NYATA ke Firestore per chunk <= 400 dengan writeBatch (batch.update)
+      if (pendingUpdates.length > 0) {
+        const CHUNK_SIZE = 400;
+        for (let i = 0; i < pendingUpdates.length; i += CHUNK_SIZE) {
+          const chunk = pendingUpdates.slice(i, i + CHUNK_SIZE);
+          colAttempted += chunk.length;
+          attemptedWrites += chunk.length;
+
+          try {
+            const batch = writeBatch(db);
+            for (const item of chunk) {
+              batch.update(item.ref, item.patch);
+            }
             await batch.commit();
-            batch = writeBatch(db);
-            bCount = 0;
-            onProgress?.({
-              processed: processedDocs,
-              total: Math.max(estimatedTotal, processedDocs),
-              collection: def.colName,
-            });
+          } catch (batchErr: any) {
+            const bInfo = captureErr(batchErr);
+            console.error(`[MultiCollection Fix] writeBatch.commit gagal di ${def.colName}:`, batchErr);
+
+            // Jika batch gagal karena 1 dokumen bermasalah atau error izin, uji via updateDoc satu per satu agar error asli terekam akurat
+            for (const item of chunk) {
+              try {
+                await updateDoc(item.ref, item.patch);
+              } catch (singleErr: any) {
+                colWriteErrors++;
+                totalWriteErrors++;
+                const sInfo = captureErr(singleErr);
+                colErrorCode = colErrorCode || sInfo.code || bInfo.code;
+                colErrorMessage = colErrorMessage || sInfo.msg || bInfo.msg;
+                // Jika permission-denied atau unauthenticated, hentikan loop sisa chunk agar tidak spam ratusan error sama
+                if (sInfo.code === 'permission-denied' || sInfo.code === 'unauthenticated') {
+                  colWriteErrors += Math.max(0, chunk.length - 1);
+                  totalWriteErrors += Math.max(0, chunk.length - 1);
+                  break;
+                }
+              }
+            }
           }
-        }
 
-        if (bCount > 0) {
-          await batch.commit();
+          onProgress?.({
+            processed: processedDocs,
+            total: Math.max(estimatedTotal, processedDocs),
+            collection: def.colName,
+          });
         }
-        onProgress?.({
-          processed: processedDocs,
-          total: Math.max(estimatedTotal, processedDocs),
-          collection: def.colName,
-        });
-      };
+      }
 
-      const fetchServerOrCache = async (colRef: ReturnType<typeof collection>) => {
+      // VERIFIKASI WAJIB PASCA-WRITE: query ulang langsung ke server Firestore (where schoolId == targetSchoolId)
+      let verifiedServerCount = 0;
+      const shouldVerify =
+        colAttempted > 0 ||
+        colAlreadyOwned > 0 ||
+        def.colName === 'students' ||
+        def.colName === 'services' ||
+        def.colName === 'layanan_bk' ||
+        def.colName === 'catatan_layanan';
+
+      if (shouldVerify) {
         try {
-          return await getDocsFromServer(colRef);
-        } catch {
-          return await getDocs(colRef);
+          const verifiedPaths = new Set<string>();
+          const rootVerifiedSnap = await getDocsFromServer(
+            query(collection(db, def.colName), where('schoolId', '==', targetSchoolId))
+          );
+          rootVerifiedSnap.forEach((docSnap) => {
+            const d = docSnap.data() || {};
+            if (d.isDeleted !== true) verifiedPaths.add(docSnap.ref.path);
+          });
+
+          if (hadSubDocs || verifiedPaths.size === 0) {
+            try {
+              const subVerifiedSnap = await getDocsFromServer(
+                query(collection(db, 'schools', targetSchoolId, def.colName), where('schoolId', '==', targetSchoolId))
+              );
+              subVerifiedSnap.forEach((docSnap) => {
+                const d = docSnap.data() || {};
+                if (d.isDeleted !== true) verifiedPaths.add(docSnap.ref.path);
+              });
+            } catch {
+              // Subcollection might be empty or unused
+            }
+          }
+
+          verifiedServerCount = verifiedPaths.size;
+        } catch (verifyErr: any) {
+          totalReadErrors++;
+          const vInfo = captureErr(verifyErr);
+          colErrorCode = colErrorCode || vInfo.code;
+          colErrorMessage = colErrorMessage || vInfo.msg;
+          console.error(`[MultiCollection Fix] Verifikasi getDocsFromServer gagal di ${def.colName}:`, verifyErr);
         }
-      };
-
-      // Cek root collection dan subcollection sekolah langsung dari server tanpa menduplikasi dokumen
-      const [rootRes, subRes] = await Promise.allSettled([
-        fetchServerOrCache(collection(db, def.colName)),
-        fetchServerOrCache(collection(db, 'schools', targetSchoolId, def.colName)),
-      ]);
-
-      if (rootRes.status === 'fulfilled') {
-        await processCollectionSnap(rootRes.value);
-      }
-      if (subRes.status === 'fulfilled') {
-        await processCollectionSnap(subRes.value);
       }
 
-      if (colMigrated > 0 || colAlreadyOwned > 0 || colSkippedOther > 0) {
+      // Hitung jumlah terverifikasi hanya dari hasil baca ulang server
+      if (colAttempted > 0 || colAlreadyOwned > 0 || colSkippedOther > 0 || colWriteErrors > 0 || verifiedServerCount > 0) {
         collectionResults.push({
           collection: def.colName,
           label: def.label,
-          migrated: colMigrated,
+          migrated: verifiedServerCount,
+          verifiedServerCount,
           alreadyOwned: colAlreadyOwned,
           skippedOtherSchool: colSkippedOther,
+          writeErrors: colWriteErrors,
+          errorCode: colErrorCode || undefined,
+          errorMessage: colErrorMessage || undefined,
         });
       }
 
-      totalMigrated += colMigrated;
-      if (def.group === 'students') countStudents += colMigrated;
-      else if (def.group === 'services') countServices += colMigrated;
-      else if (def.group === 'evaluations') countEvaluations += colMigrated;
-      else if (def.group === 'followUps') countFollowUps += colMigrated;
-      else if (def.group === 'classes') countClasses += colMigrated;
+      totalVerified += verifiedServerCount;
+      if (def.group === 'students') countStudents += verifiedServerCount;
+      else if (def.group === 'services') countServices += verifiedServerCount;
+      else if (def.group === 'evaluations') countEvaluations += verifiedServerCount;
+      else if (def.group === 'followUps') countFollowUps += verifiedServerCount;
+      else if (def.group === 'classes') countClasses += verifiedServerCount;
     }
 
-    // Sentuh dokumen meta sekolah & segarkan ringkasan server (hemat reads) agar UI & semua perangkat langsung ter-update
+    // Evaluasi ketat keberhasilan: JANGAN pernah tampilkan Berhasil jika ada error write/permission atau hasil verifikasi server 0
+    const failedVerifyWithAttempts = attemptedWrites > 0 && totalVerified === 0;
+    const failedDueToErrors = totalWriteErrors > 0 || (totalVerified === 0 && totalReadErrors > 0);
+
+    if (failedVerifyWithAttempts || failedDueToErrors) {
+      const codeSuffix = firstErrorCode ? ` [${firstErrorCode}]` : '';
+      const detailSuffix = firstErrorMessage ? `: ${firstErrorMessage}` : ' (hasil query ulang Firestore masih 0)';
+      const errMessage = `Migrasi Gagal - Permission Denied / Write Gagal${codeSuffix}${detailSuffix}`;
+      console.error('[MultiCollection Fix]', errMessage);
+      return {
+        success: false,
+        verificationFailed: true,
+        errorCode: firstErrorCode || 'write-or-verify-failed',
+        countStudents,
+        countServices,
+        countEvaluations,
+        countFollowUps,
+        countClasses,
+        totalMigrated: totalVerified,
+        totalVerified,
+        attemptedWrites,
+        collectionResults,
+        message: errMessage,
+      };
+    }
+
+    // Hanya perbarui cache & dashboard setelah Firestore benar-benar terverifikasi
     try {
       const {
         touchSchoolMeta,
@@ -664,7 +823,7 @@ export async function fixMissingSchoolId(
           }));
         });
         window.dispatchEvent(new CustomEvent('bk_data_repaired', {
-          detail: { countStudents, countServices, countEvaluations, totalMigrated, schoolId: targetSchoolId }
+          detail: { countStudents, countServices, countEvaluations, totalMigrated: totalVerified, schoolId: targetSchoolId }
         }));
         window.dispatchEvent(new Event('storage'));
       }
@@ -672,40 +831,49 @@ export async function fixMissingSchoolId(
       console.warn('[MultiCollection Fix] Refresh cloud cache warning:', syncErr);
     }
 
-    const migratedLines = collectionResults
-      .filter((r) => r.migrated > 0)
-      .map((r) => `${r.collection}: ${r.migrated} dimigrasi`);
+    const verifiedLines = collectionResults
+      .filter((r) => r.verifiedServerCount > 0)
+      .map((r) => `${r.collection}: ${r.verifiedServerCount} terverifikasi`);
 
     const message =
-      migratedLines.length > 0
-        ? `Migrasi selesai (${totalMigrated} dokumen): ${migratedLines.join(' • ')}`
-        : 'Semua koleksi sudah memiliki schoolId. Data disegarkan dari Cloud Firestore.';
+      verifiedLines.length > 0
+        ? `Migrasi permanen & terverifikasi di server Firestore (${totalVerified} dokumen): ${verifiedLines.join(' • ')}`
+        : 'Tidak ada dokumen tanpa schoolId yang perlu dimigrasi. Semua data di server sudah terverifikasi.';
 
     console.log(`[MultiCollection Fix] Selesai: ${message}`);
 
     return {
       success: true,
+      verificationFailed: false,
       countStudents,
       countServices,
       countEvaluations,
       countFollowUps,
       countClasses,
-      totalMigrated,
+      totalMigrated: totalVerified,
+      totalVerified,
+      attemptedWrites,
       collectionResults,
       message,
     };
   } catch (err: any) {
+    const info = captureErr(err);
+    const codeTag = info.code ? ` [${info.code}]` : '';
     console.error('[MultiCollection Fix] Error in fixMissingSchoolId:', err);
     return {
       success: false,
+      verificationFailed: true,
+      errorCode: info.code || 'migration-exception',
       countStudents,
       countServices,
       countEvaluations,
       countFollowUps,
       countClasses,
-      totalMigrated,
+      totalMigrated: 0,
+      totalVerified: 0,
+      attemptedWrites,
       collectionResults,
-      message: `Gagal memperbaiki data: ${err?.message || 'Terjadi kesalahan sistem'}`,
+      message: `Migrasi Gagal - Permission Denied / Write Gagal${codeTag}: ${info.msg || 'Terjadi kesalahan sistem'}`,
     };
   }
 }

@@ -17,6 +17,7 @@ interface BottomNavBarProps {
   currentView: string;
   onNavigate: (view: string) => void;
   studentCount?: number;
+  isLoadingStudentCount?: boolean;
   rujukanBaruCount?: number;
   isSuperAdmin?: boolean;
   activeRole?: ActiveRoleMode;
@@ -27,6 +28,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   currentView,
   onNavigate,
   studentCount = 0,
+  isLoadingStudentCount = false,
   rujukanBaruCount = 0,
   isSuperAdmin = false,
   activeRole,
@@ -270,11 +272,15 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
                 }`}
               >
                 <IconComponent className={`w-4.5 h-4.5 sm:w-5 sm:h-5 ${active ? 'stroke-[2.5]' : ''}`} />
-                {item.badge > 0 && (
+                {(item.badge > 0 || (item.key === 'data-siswa' && isLoadingStudentCount && item.badge === 0)) && (
                   <span
                     className={`absolute -top-1 -right-2 px-1 text-[9px] font-black ${item.badgeColor} text-white rounded-full min-w-[16px] h-4 flex items-center justify-center border-2 border-white/90 shadow-2xs tabular-nums`}
                   >
-                    {item.badge > 999 ? '999+' : item.badge}
+                    {item.key === 'data-siswa' && isLoadingStudentCount && item.badge === 0
+                      ? '...'
+                      : item.badge > 999
+                        ? '999+'
+                        : item.badge}
                   </span>
                 )}
               </div>

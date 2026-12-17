@@ -107,7 +107,7 @@ import KelolaGuruPiketView from './components/KelolaGuruPiketView';
 import SuperAdminSchoolsView from './components/SuperAdminSchoolsView';
 import DiagnosaDataView from './components/DiagnosaDataView';
 import { isSuperAdmin, isSuperAdminIdentity, getEffectiveCounselorId } from './utils/superAdminConfig';
-import { getActiveSchoolId, setActiveSchoolId, getSchoolConfig, loadSchoolData, saveSchoolData, sanitizeSchoolId, switchSchoolWorkspace, getRegisteredSchools, getValidatedSchoolIdentity, buildSchoolStamp, enforceCanonicalSchoolCacheRepair, recordSchoolLoginHistory } from './utils/schoolConfig';
+import { getActiveSchoolId, setActiveSchoolId, getSchoolConfig, loadSchoolData, saveSchoolData, sanitizeSchoolId, resolveImmutableSchoolId, switchSchoolWorkspace, getRegisteredSchools, getValidatedSchoolIdentity, buildSchoolStamp, enforceCanonicalSchoolCacheRepair, recordSchoolLoginHistory } from './utils/schoolConfig';
 import { runStartupStorageCheck } from './utils/storageQuota';
 import { purgeDummyData, purgeDummyStudents, isDummyStudent, deduplicateAndPurgeAllData, isRealNonDummyViolation } from './utils/purgeDummyData';
 import { applyTheme, getIsDarkMode } from './utils/theme';
@@ -309,17 +309,22 @@ function AuthenticatedBkApp() {
     const isSuper = isSuperAdmin(counselor) || isSuperAdminIdentity(counselor);
     const cleanNpsn = counselor.schoolNpsn ? String(counselor.schoolNpsn).replace(/[^0-9a-zA-Z]/g, '') : '';
     const hasCounselorSchool = Boolean(counselor.schoolId || cleanNpsn || counselor.schoolName);
-    const cSchoolId =
-      (counselor.schoolId ? sanitizeSchoolId(counselor.schoolId) : '') ||
-      (cleanNpsn ? sanitizeSchoolId(cleanNpsn) : '') ||
-      (isSuper ? 'sch_20320123' : getActiveSchoolId());
+    const finalSchoolId = hasCounselorSchool
+      ? resolveImmutableSchoolId({
+          schoolId: counselor.schoolId,
+          schoolNpsn: cleanNpsn,
+          schoolName: counselor.schoolName
+        })
+      : (isSuper ? 'sch_20320123' : getActiveSchoolId());
 
-    const finalSchoolId = cSchoolId || getActiveSchoolId() || 'sch_20320123';
+    const isSwitchingSession = Boolean((prevUid && prevUid !== uid) || (prevSchoolId && prevSchoolId !== finalSchoolId));
 
-    // Selalu hentikan listener lama & bersihkan cache sesi saat pindah UID / pindah sekolah
+    // Hentikan listener lama; bersihkan cache sesi & reset state hanya saat berpindah akun/sekolah
     stopRealtimeFirestoreSync();
-    clearSessionMemoryCaches();
-    if (prevUid && prevUid !== uid || prevSchoolId !== finalSchoolId) {
+    if (isSwitchingSession) {
+      clearSessionMemoryCaches();
+      setHasLoadedServerCounts(false);
+      setServerCounts(getCachedServerSchoolCounts(finalSchoolId));
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
 
@@ -392,14 +397,28 @@ function AuthenticatedBkApp() {
       sessionStorage.setItem('bk_active_tab_uid', uid);
     } catch {}
 
-    setStudents(getCloudCollectionData<Student>('bk_students', finalSchoolId));
-    setViolations(getCloudCollectionData<ViolationRecord>('bk_violations', finalSchoolId));
-    setServices(getCloudCollectionData<CounselingService>('bk_services', finalSchoolId));
-    setLogs(getCloudCollectionData<ActivityLog>('bk_logs', finalSchoolId));
-    setHomeVisits(getCloudCollectionData<any>('bk_home_visits', finalSchoolId));
-    setAchievements(getCloudCollectionData<any>('bk_achievements', finalSchoolId));
-    setProgramEvaluations(getCloudCollectionData<ProgramEvaluation>('bk_program_evaluations', finalSchoolId));
-    setServiceEvaluations(getCloudCollectionData<ProgramEvaluation>('bk_service_evaluations', finalSchoolId));
+    const cachedStudents = getCloudCollectionData<Student>('bk_students', finalSchoolId);
+    const cachedViolations = getCloudCollectionData<ViolationRecord>('bk_violations', finalSchoolId);
+    const cachedServices = getCloudCollectionData<CounselingService>('bk_services', finalSchoolId);
+    const cachedLogs = getCloudCollectionData<ActivityLog>('bk_logs', finalSchoolId);
+    const cachedHomeVisits = getCloudCollectionData<any>('bk_home_visits', finalSchoolId);
+    const cachedAchievements = getCloudCollectionData<any>('bk_achievements', finalSchoolId);
+    const cachedProgEval = getCloudCollectionData<ProgramEvaluation>('bk_program_evaluations', finalSchoolId);
+    const cachedSrvEval = getCloudCollectionData<ProgramEvaluation>('bk_service_evaluations', finalSchoolId);
+
+    if (isSwitchingSession || cachedStudents.length > 0) setStudents(cachedStudents);
+    if (isSwitchingSession || cachedViolations.length > 0) setViolations(cachedViolations);
+    if (isSwitchingSession || cachedServices.length > 0) setServices(cachedServices);
+    if (isSwitchingSession || cachedLogs.length > 0) setLogs(cachedLogs);
+    if (isSwitchingSession || cachedHomeVisits.length > 0) setHomeVisits(cachedHomeVisits);
+    if (isSwitchingSession || cachedAchievements.length > 0) setAchievements(cachedAchievements);
+    if (isSwitchingSession || cachedProgEval.length > 0) setProgramEvaluations(cachedProgEval);
+    if (isSwitchingSession || cachedSrvEval.length > 0) setServiceEvaluations(cachedSrvEval);
+
+    const cachedSrvCounts = getCachedServerSchoolCounts(finalSchoolId);
+    if (cachedSrvCounts) {
+      setServerCounts(cachedSrvCounts);
+    }
 
     setActiveCounselor(finalizedCounselor);
     setAuthBlockedMessage(null);
@@ -737,6 +756,7 @@ function AuthenticatedBkApp() {
   const [isReconnectingCloud, setIsReconnectingCloud] = useState(false);
   const [cloudStatusInfo, setCloudStatusInfo] = useState<CloudConnectionInfo>(() => getCloudConnectionInfo());
   const [serverCounts, setServerCounts] = useState<ServerSchoolCounts | null>(() => getCachedServerSchoolCounts());
+  const [hasLoadedServerCounts, setHasLoadedServerCounts] = useState<boolean>(false);
   const [isManualRefreshing, setIsManualRefreshing] = useState(false);
 
   const [students, setStudents] = useState<Student[]>([]);
@@ -915,12 +935,16 @@ function AuthenticatedBkApp() {
         }
       } else if (info.status === 'connected') {
         setFirebaseConnectionError(null);
+        if (!info.isRefreshing) {
+          setHasLoadedServerCounts(true);
+        }
       }
     };
     const handleCountsUpdated = (e: any) => {
       const next = e?.detail?.counts;
       if (next) {
         setServerCounts(next);
+        setHasLoadedServerCounts(true);
       }
     };
     window.addEventListener('bk_cloud_status', handleCloudStatus);
@@ -954,9 +978,11 @@ function AuthenticatedBkApp() {
           }
           if (userDoc?.isBlocked === true) return false;
           const cleanNpsn = userDoc?.schoolNpsn ? String(userDoc.schoolNpsn).replace(/[^0-9a-zA-Z]/g, '') : '';
-          const resolvedSchoolId =
-            (userDoc?.schoolId ? sanitizeSchoolId(userDoc.schoolId) : '') ||
-            (cleanNpsn ? sanitizeSchoolId(cleanNpsn) : 'sch_20320123');
+          const resolvedSchoolId = resolveImmutableSchoolId({
+            schoolId: userDoc?.schoolId,
+            schoolNpsn: cleanNpsn,
+            schoolName: userDoc?.schoolName
+          });
           await activateAuthenticatedSession({
             id: tabUid,
             uid: tabUid,
@@ -999,9 +1025,11 @@ function AuthenticatedBkApp() {
           userDoc.isBlocked !== true
         ) {
           const cleanNpsn = userDoc.schoolNpsn ? String(userDoc.schoolNpsn).replace(/[^0-9a-zA-Z]/g, '') : '';
-          const resolvedSchoolId =
-            (userDoc.schoolId ? sanitizeSchoolId(userDoc.schoolId) : '') ||
-            (cleanNpsn ? sanitizeSchoolId(cleanNpsn) : 'sch_20320123');
+          const resolvedSchoolId = resolveImmutableSchoolId({
+            schoolId: userDoc.schoolId,
+            schoolNpsn: cleanNpsn,
+            schoolName: userDoc.schoolName
+          });
           await activateAuthenticatedSession({
             id: tabUid,
             uid: tabUid,
@@ -1097,9 +1125,11 @@ function AuthenticatedBkApp() {
           }
 
           const cleanNpsn = userDoc?.schoolNpsn ? String(userDoc.schoolNpsn).replace(/[^0-9a-zA-Z]/g, '') : '';
-          const resolvedSchoolId =
-            (userDoc?.schoolId ? sanitizeSchoolId(userDoc.schoolId) : '') ||
-            (cleanNpsn ? sanitizeSchoolId(cleanNpsn) : 'sch_20320123');
+          const resolvedSchoolId = resolveImmutableSchoolId({
+            schoolId: userDoc?.schoolId,
+            schoolNpsn: cleanNpsn,
+            schoolName: userDoc?.schoolName
+          });
 
           await activateAuthenticatedSession({
             id: fbUser.uid,
@@ -1182,9 +1212,11 @@ function AuthenticatedBkApp() {
         }
 
         const cleanNpsn = userDoc.schoolNpsn ? String(userDoc.schoolNpsn).replace(/[^0-9a-zA-Z]/g, '') : '';
-        const resolvedSchoolId =
-          (userDoc.schoolId ? sanitizeSchoolId(userDoc.schoolId) : '') ||
-          (cleanNpsn ? sanitizeSchoolId(cleanNpsn) : 'sch_20320123');
+        const resolvedSchoolId = resolveImmutableSchoolId({
+          schoolId: userDoc.schoolId,
+          schoolNpsn: cleanNpsn,
+          schoolName: userDoc.schoolName
+        });
 
         const counselorProfile: Counselor = {
           id: fbUser.uid,
@@ -3180,6 +3212,11 @@ function AuthenticatedBkApp() {
     [activeCounselor, effectiveActiveRole, showAllSchoolStudents, effectiveAssignedStudentsCount, effectiveSchoolStudentsCount]
   );
 
+  const isLoadingCounts =
+    !hasLoadedServerCounts &&
+    schoolAllStudents.length === 0 &&
+    (serverCounts === null || cloudStatusInfo.status === 'syncing' || cloudStatusInfo.isRefreshing);
+
   const filteredStudents = useMemo(
     () => filterStudents(students, activeCounselor, effectiveActiveRole, { showAllSchoolStudents }),
     [students, activeCounselor, effectiveActiveRole, showAllSchoolStudents]
@@ -3323,6 +3360,7 @@ function AuthenticatedBkApp() {
             students={filteredStudents}
             totalSchoolStudentsCount={effectiveSchoolStudentsCount}
             assignedOnlyStudentsCount={effectiveAssignedStudentsCount}
+            isLoadingCounts={isLoadingCounts}
             showAllSchoolStudents={showAllSchoolStudents}
             onToggleShowAllSchoolStudents={setShowAllSchoolStudents}
             onOpenRombelAmpuSetting={handleOpenRombelAmpuSetting}
@@ -3374,6 +3412,7 @@ function AuthenticatedBkApp() {
             students={filteredStudents}
             totalSchoolStudentsCount={effectiveSchoolStudentsCount}
             assignedOnlyStudentsCount={effectiveAssignedStudentsCount}
+            isLoadingCounts={isLoadingCounts}
             showAllSchoolStudents={showAllSchoolStudents}
             onToggleShowAllSchoolStudents={setShowAllSchoolStudents}
             activeRole={effectiveActiveRole}
@@ -4392,7 +4431,7 @@ function AuthenticatedBkApp() {
               <span>
                 {isSuperAdminViewActive
                   ? `Mode Super Admin Global (${firebaseConfig.projectId}) • Isolasi Data Siswa Aktif`
-                  : `Cloud: ${firebaseConfig.projectId} • Siswa: ${effectiveSchoolStudentsCount} • Layanan: ${Math.max(services.length, serverCounts?.services ?? 0)}`}
+                  : `Cloud: ${firebaseConfig.projectId} • Siswa: ${isLoadingCounts ? 'Memuat...' : effectiveSchoolStudentsCount} • Layanan: ${isLoadingCounts && services.length === 0 && !(serverCounts?.services) ? 'Memuat...' : Math.max(services.length, serverCounts?.services ?? 0)}`}
               </span>
               {(isManualRefreshing || cloudStatusInfo.isRefreshing || cloudStatusInfo.status === 'syncing') && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-100/80 text-amber-900 text-[11px] font-extrabold">
@@ -4539,6 +4578,7 @@ function AuthenticatedBkApp() {
         currentView={currentView}
         onNavigate={handleNavigateToTab}
         studentCount={effectiveNavStudentCount}
+        isLoadingStudentCount={isLoadingCounts}
         rujukanBaruCount={rujukanBaruCount}
         isSuperAdmin={isSuperAdminViewActive}
         activeRole={effectiveActiveRole}

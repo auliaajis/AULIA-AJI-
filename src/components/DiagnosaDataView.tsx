@@ -22,12 +22,15 @@ import {
   getSchoolLoginHistory,
   getPreviousSchoolEntry,
   sanitizeSchoolId,
+  resolveImmutableSchoolId,
   SchoolLoginHistoryEntry,
 } from '../utils/schoolConfig';
 import {
   diagnoseSchoolCloudCounts,
+  diagnoseAuthVsProfileSchoolId,
   restoreOldSchoolWorkspace,
   SchoolCloudDiagnosticResult,
+  AuthVsProfileSchoolDiagnostic,
 } from '../utils/firestoreSync';
 import { fixMissingSchoolId, type FixMissingSchoolIdResult, type MigrationProgressInfo } from '../utils/multiSchoolMigration';
 import { getAssignedRombelList } from '../utils/accessControl';
@@ -56,7 +59,11 @@ export default function DiagnosaDataView({
   onSwitchAccountCleanly,
   onNavigate,
 }: DiagnosaDataViewProps) {
-  const accountSchoolId = sanitizeSchoolId(activeCounselor.schoolId || getActiveSchoolId());
+  const accountSchoolId = resolveImmutableSchoolId({
+    schoolId: activeCounselor.schoolId,
+    schoolNpsn: activeCounselor.schoolNpsn,
+    schoolName: activeCounselor.schoolName,
+  });
   const workspaceSchoolId = getActiveSchoolId();
   const schoolCfg = getSchoolConfig(accountSchoolId);
   const activeNpsn = String(
@@ -73,6 +80,8 @@ export default function DiagnosaDataView({
   );
   const [cloudDiag, setCloudDiag] = useState<SchoolCloudDiagnosticResult | null>(null);
   const [isCheckingCloud, setIsCheckingCloud] = useState(false);
+  const [authDiag, setAuthDiag] = useState<AuthVsProfileSchoolDiagnostic | null>(null);
+  const [isCheckingAuthDiag, setIsCheckingAuthDiag] = useState(false);
 
   const [selectedRestoreTarget, setSelectedRestoreTarget] = useState<string>(() => {
     const prev = getPreviousSchoolEntry(accountSchoolId);
@@ -87,6 +96,7 @@ export default function DiagnosaDataView({
   const [fixImportResult, setFixImportResult] = useState<FixMissingSchoolIdResult | null>(null);
   const [isSwitchingAccount, setIsSwitchingAccount] = useState(false);
   const [lastRestoreReport, setLastRestoreReport] = useState<string | null>(null);
+  const [lastRestoreSuccess, setLastRestoreSuccess] = useState<boolean>(true);
 
   const refreshHistory = useCallback(() => {
     setHistoryList(getSchoolLoginHistory());
@@ -95,13 +105,19 @@ export default function DiagnosaDataView({
 
   const runCloudDiagnostic = useCallback(async () => {
     setIsCheckingCloud(true);
+    setIsCheckingAuthDiag(true);
     try {
-      const res = await diagnoseSchoolCloudCounts(accountSchoolId);
-      setCloudDiag(res);
+      const [cloudRes, authRes] = await Promise.all([
+        diagnoseSchoolCloudCounts(accountSchoolId),
+        diagnoseAuthVsProfileSchoolId(activeCounselor),
+      ]);
+      setCloudDiag(cloudRes);
+      setAuthDiag(authRes);
     } finally {
       setIsCheckingCloud(false);
+      setIsCheckingAuthDiag(false);
     }
-  }, [accountSchoolId]);
+  }, [accountSchoolId, activeCounselor]);
 
   useEffect(() => {
     refreshHistory();
@@ -109,6 +125,7 @@ export default function DiagnosaDataView({
   }, [accountSchoolId, refreshHistory, runCloudDiagnostic]);
 
   const hasSchoolMismatch = accountSchoolId !== workspaceSchoolId;
+  const hasAuthProfileMismatch = Boolean(authDiag?.hasMismatch);
   const hasEmptyRombelWarning = assignedRombel.length > 0 && students.length === 0;
   const hasFilterMismatchWarning = students.length > 0 && filteredStudents.length === 0 && assignedRombel.length > 0;
 
@@ -131,11 +148,18 @@ export default function DiagnosaDataView({
         schoolName: res.schoolName,
       });
       refreshHistory();
-      const diagAfter = await diagnoseSchoolCloudCounts(res.schoolId);
+      const [diagAfter, authAfter] = await Promise.all([
+        diagnoseSchoolCloudCounts(res.schoolId),
+        diagnoseAuthVsProfileSchoolId({ ...activeCounselor, schoolId: res.schoolId, schoolNpsn: res.npsn, schoolName: res.schoolName }),
+      ]);
       setCloudDiag(diagAfter);
+      setAuthDiag(authAfter);
+      setLastRestoreSuccess(true);
       setLastRestoreReport(res.message);
       showToast(res.message, 'success');
     } catch (err: any) {
+      setLastRestoreSuccess(false);
+      setLastRestoreReport(err?.message || 'Gagal memulihkan data sekolah lama.');
       showToast(err?.message || 'Gagal memulihkan data sekolah lama.', 'error');
     } finally {
       setIsRestoring(false);
@@ -153,14 +177,16 @@ export default function DiagnosaDataView({
 
   const handleFixAllImportCollections = async () => {
     setIsFixingImport(true);
+    setFixImportResult(null);
     setFixProgress({ processed: 0, total: 0, collection: 'students' });
     try {
       const res = await fixMissingSchoolId(activeCounselor, (progress) => {
         setFixProgress(progress);
       });
       setFixImportResult(res);
+      setLastRestoreSuccess(res.success && !res.verificationFailed);
       setLastRestoreReport(res.message);
-      showToast(res.message, res.success ? 'success' : 'error');
+      showToast(res.message, res.success && !res.verificationFailed ? 'success' : 'error');
       onWorkspaceUpdated({
         schoolId: accountSchoolId,
         npsn: activeNpsn,
@@ -168,7 +194,25 @@ export default function DiagnosaDataView({
       });
       await runCloudDiagnostic();
     } catch (err: any) {
-      showToast(err?.message || 'Gagal memigrasi data import lama.', 'error');
+      const msg = `Migrasi Gagal - Permission Denied / Write Gagal (${err?.code || 'unknown'}): ${err?.message || String(err)}`;
+      setLastRestoreSuccess(false);
+      setLastRestoreReport(msg);
+      setFixImportResult({
+        success: false,
+        verificationFailed: true,
+        errorCode: err?.code,
+        countStudents: 0,
+        countServices: 0,
+        countEvaluations: 0,
+        countFollowUps: 0,
+        countClasses: 0,
+        totalMigrated: 0,
+        totalVerified: 0,
+        attemptedWrites: 0,
+        collectionResults: [],
+        message: msg,
+      });
+      showToast(msg, 'error');
     } finally {
       setIsFixingImport(false);
       setFixProgress(null);
@@ -263,11 +307,21 @@ export default function DiagnosaDataView({
           </div>
         </div>
 
-        {(hasSchoolMismatch || hasEmptyRombelWarning || hasFilterMismatchWarning) && (
-          <div className="p-3.5 rounded-2xl bg-rose-50/90 border border-rose-200 flex items-start gap-3">
+        {(hasSchoolMismatch || hasAuthProfileMismatch || hasEmptyRombelWarning || hasFilterMismatchWarning) && (
+          <div className="p-4 rounded-2xl bg-rose-50 border-2 border-rose-500 flex items-start gap-3 shadow-xs">
             <ShieldAlert className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-            <div className="text-xs text-rose-900 space-y-1">
-              <p className="font-black">Terdeteksi Ketidaksesuaian Data Sekolah / Filter</p>
+            <div className="text-xs text-rose-950 space-y-1.5">
+              <p className="font-black text-rose-800 uppercase tracking-wide">
+                Peringatan Ketidaksesuaian schoolId / Filter Data
+              </p>
+              {hasAuthProfileMismatch && authDiag && (
+                <div className="p-2.5 rounded-xl bg-rose-100/80 border border-rose-300 space-y-0.5">
+                  <p className="font-black text-rose-900">
+                    schoolId dari Auth: <code className="font-mono">{authDiag.authSchoolId}</code> &bull; schoolId dari profil user: <code className="font-mono">{accountSchoolId}</code>
+                  </p>
+                  {authDiag.mismatchReason && <p>• {authDiag.mismatchReason}</p>}
+                </div>
+              )}
               {hasSchoolMismatch && (
                 <p>
                   • <code className="font-mono font-bold">schoolId</code> akun (<strong>{accountSchoolId}</strong>) berbeda dengan workspace aktif (<strong>{workspaceSchoolId}</strong>). Klik <strong>Pulihkan Data Sekolah Lama</strong> di bawah untuk menyelaraskan.
@@ -275,7 +329,7 @@ export default function DiagnosaDataView({
               )}
               {hasEmptyRombelWarning && (
                 <p>
-                  • Akun memiliki <strong>{assignedRombel.length} Rombel Ampu</strong> ({assignedRombel.join(', ')}), tetapi data siswa di workspace saat ini masih <strong>0 siswa</strong>. Jika Anda baru saja berpindah NPSN, gunakan tombol pemulihan sekolah lama di bawah.
+                  • Akun memiliki <strong>{assignedRombel.length} Rombel Ampu</strong> ({assignedRombel.join(', ')}), tetapi data siswa di workspace saat ini masih <strong>0 siswa</strong>. Jika data di Cloud belum memiliki <code className="font-mono">schoolId</code>, jalankan migrasi di bawah.
                 </p>
               )}
               {hasFilterMismatchWarning && (
@@ -288,8 +342,18 @@ export default function DiagnosaDataView({
         )}
 
         {lastRestoreReport && (
-          <div className="p-3.5 rounded-2xl bg-emerald-50/90 border border-emerald-200 flex items-center gap-2.5 text-xs text-emerald-900 font-bold">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          <div
+            className={`p-3.5 rounded-2xl border flex items-center gap-2.5 text-xs font-bold ${
+              lastRestoreSuccess
+                ? 'bg-emerald-50/90 border-emerald-200 text-emerald-900'
+                : 'bg-rose-50 border-2 border-rose-500 text-rose-950'
+            }`}
+          >
+            {lastRestoreSuccess ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            ) : (
+              <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+            )}
             <span>{lastRestoreReport}</span>
           </div>
         )}
@@ -311,9 +375,25 @@ export default function DiagnosaDataView({
               <span className="text-gray-500 font-semibold">NPSN Aktif</span>
               <span className="font-mono font-black text-[#00685f]">{activeNpsn || '-'}</span>
             </div>
-            <div className="p-2.5 rounded-xl bg-white/70 border border-white flex items-center justify-between gap-2">
-              <span className="text-gray-500 font-semibold">schoolId Akun</span>
-              <span className="font-mono font-bold text-[#0b1c30]">{accountSchoolId}</span>
+            <div
+              className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 ${
+                hasAuthProfileMismatch ? 'bg-rose-50 border-rose-400' : 'bg-white/70 border-white'
+              }`}
+            >
+              <span className="text-gray-600 font-semibold">schoolId dari Auth</span>
+              <span className={`font-mono font-bold text-right ${hasAuthProfileMismatch ? 'text-rose-700' : 'text-[#0b1c30]'}`}>
+                {isCheckingAuthDiag ? 'Memuat...' : (authDiag?.authSchoolId || '-')}
+              </span>
+            </div>
+            <div
+              className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 ${
+                hasAuthProfileMismatch ? 'bg-rose-50 border-rose-400' : 'bg-white/70 border-white'
+              }`}
+            >
+              <span className="text-gray-600 font-semibold">schoolId dari profil user</span>
+              <span className={`font-mono font-bold text-right ${hasAuthProfileMismatch ? 'text-rose-700' : 'text-[#0b1c30]'}`}>
+                {accountSchoolId}
+              </span>
             </div>
             <div className="p-2.5 rounded-xl bg-white/70 border border-white flex items-center justify-between gap-2">
               <span className="text-gray-500 font-semibold">Workspace Aktif</span>
@@ -338,24 +418,33 @@ export default function DiagnosaDataView({
           <div className="grid grid-cols-2 gap-2.5">
             <div className="p-3 rounded-2xl bg-white/75 border border-white">
               <p className="text-[10px] font-bold text-gray-500 uppercase">Total Sekolah</p>
-              <p className="text-2xl font-black text-[#0b1c30] mt-0.5 tabular-nums">{students.length}</p>
-              <p className="text-[10px] text-[#3d4947]">Semua kelas</p>
+              <p className="text-2xl font-black text-[#0b1c30] mt-0.5 tabular-nums">
+                {isCheckingCloud && students.length === 0 && !cloudDiag ? 'Memuat...' : (cloudDiag?.cloudStudents ?? students.length)}
+              </p>
+              <p className="text-[10px] text-[#3d4947]">Terverifikasi schoolId</p>
             </div>
             <div className="p-3 rounded-2xl bg-white/75 border border-white">
               <p className="text-[10px] font-bold text-gray-500 uppercase">Tampil di Dashboard</p>
-              <p className="text-2xl font-black text-[#00685f] mt-0.5 tabular-nums">{filteredStudents.length}</p>
+              <p className="text-2xl font-black text-[#00685f] mt-0.5 tabular-nums">
+                {isCheckingCloud && filteredStudents.length === 0 && !cloudDiag ? 'Memuat...' : filteredStudents.length}
+              </p>
               <p className="text-[10px] text-[#3d4947]">Sesuai filter ampu</p>
             </div>
           </div>
-          <div className="p-3 rounded-2xl bg-teal-50/70 border border-teal-200/70 text-xs flex items-center justify-between">
+          <div className="p-3 rounded-2xl bg-teal-50/70 border border-teal-200/70 text-xs flex items-center justify-between gap-2">
             <span className="font-semibold text-[#3d4947] flex items-center gap-1.5">
               <Cloud className="w-4 h-4 text-[#00685f]" />
               Cloud Firestore ({accountSchoolId}):
             </span>
-            <span className="font-black text-[#00685f] tabular-nums">
-              {isCheckingCloud ? '...' : `${cloudDiag?.cloudStudents ?? students.length} siswa`}
+            <span className="font-black text-[#00685f] tabular-nums text-right">
+              {isCheckingCloud ? 'Memuat...' : `${cloudDiag?.cloudStudents ?? 0} siswa`}
             </span>
           </div>
+          {(cloudDiag?.legacyUnassignedStudents ?? 0) > 0 && (
+            <p className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5">
+              +{cloudDiag?.legacyUnassignedStudents} siswa di Cloud belum punya schoolId (perlu migrasi permanen).
+            </p>
+          )}
         </div>
 
         <div className="liquid-glass p-5 rounded-3xl space-y-3">
@@ -366,22 +455,26 @@ export default function DiagnosaDataView({
           <div className="grid grid-cols-2 gap-2.5">
             <div className="p-3 rounded-2xl bg-white/75 border border-white">
               <p className="text-[10px] font-bold text-gray-500 uppercase">Total Sekolah</p>
-              <p className="text-2xl font-black text-[#0b1c30] mt-0.5 tabular-nums">{services.length}</p>
-              <p className="text-[10px] text-[#3d4947]">Semua layanan</p>
+              <p className="text-2xl font-black text-[#0b1c30] mt-0.5 tabular-nums">
+                {isCheckingCloud && services.length === 0 && !cloudDiag ? 'Memuat...' : (cloudDiag?.cloudServices ?? services.length)}
+              </p>
+              <p className="text-[10px] text-[#3d4947]">Terverifikasi schoolId</p>
             </div>
             <div className="p-3 rounded-2xl bg-white/75 border border-white">
               <p className="text-[10px] font-bold text-gray-500 uppercase">Tampil di Dashboard</p>
-              <p className="text-2xl font-black text-[#00685f] mt-0.5 tabular-nums">{filteredServices.length}</p>
+              <p className="text-2xl font-black text-[#00685f] mt-0.5 tabular-nums">
+                {isCheckingCloud && filteredServices.length === 0 && !cloudDiag ? 'Memuat...' : filteredServices.length}
+              </p>
               <p className="text-[10px] text-[#3d4947]">Sesuai filter ampu</p>
             </div>
           </div>
-          <div className="p-3 rounded-2xl bg-teal-50/70 border border-teal-200/70 text-xs flex items-center justify-between">
+          <div className="p-3 rounded-2xl bg-teal-50/70 border border-teal-200/70 text-xs flex items-center justify-between gap-2">
             <span className="font-semibold text-[#3d4947] flex items-center gap-1.5">
               <Database className="w-4 h-4 text-[#00685f]" />
               Cloud Firestore ({accountSchoolId}):
             </span>
-            <span className="font-black text-[#00685f] tabular-nums">
-              {isCheckingCloud ? '...' : `${cloudDiag?.cloudServices ?? services.length} layanan`}
+            <span className="font-black text-[#00685f] tabular-nums text-right">
+              {isCheckingCloud ? 'Memuat...' : `${cloudDiag?.cloudServices ?? 0} layanan`}
             </span>
           </div>
           {cloudDiag?.checkedAt && (
@@ -447,16 +540,44 @@ export default function DiagnosaDataView({
         )}
 
         {fixImportResult && (
-          <div className="p-3.5 rounded-2xl bg-teal-50/90 border border-teal-200 space-y-2">
-            <p className="text-xs font-bold text-[#005049]">{fixImportResult.message}</p>
+          <div
+            className={`p-4 rounded-2xl space-y-2.5 ${
+              !fixImportResult.success || fixImportResult.verificationFailed
+                ? 'bg-rose-50 border-2 border-rose-500 text-rose-950'
+                : 'bg-teal-50/90 border border-teal-200 text-[#005049]'
+            }`}
+          >
+            <div className="flex items-start gap-2.5">
+              {!fixImportResult.success || fixImportResult.verificationFailed ? (
+                <ShieldAlert className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+              ) : (
+                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+              )}
+              <div className="space-y-1 flex-1">
+                <p className="text-xs sm:text-sm font-black">
+                  {fixImportResult.message}
+                </p>
+                {fixImportResult.errorCode && (
+                  <p className="text-[11px] font-mono font-bold text-rose-800">
+                    Kode Error Firebase: {fixImportResult.errorCode}
+                  </p>
+                )}
+              </div>
+            </div>
             {fixImportResult.collectionResults.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
                 {fixImportResult.collectionResults.map((colRes) => (
                   <span
                     key={colRes.collection}
-                    className="px-2.5 py-1 rounded-lg bg-white border border-teal-200 text-[11px] font-extrabold text-[#0b1c30] tabular-nums"
+                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-extrabold tabular-nums ${
+                      colRes.writeErrors > 0
+                        ? 'bg-rose-100 border-rose-300 text-rose-900'
+                        : 'bg-white border-teal-200 text-[#0b1c30]'
+                    }`}
                   >
-                    {colRes.collection}: {colRes.migrated} dimigrasi
+                    {colRes.collection}: {colRes.verifiedServerCount} terverifikasi di server
+                    {colRes.migrated > 0 ? ` (+${colRes.migrated} baru ditulis)` : ''}
+                    {colRes.writeErrors > 0 ? ` • ${colRes.writeErrors} gagal write` : ''}
                   </span>
                 ))}
               </div>
