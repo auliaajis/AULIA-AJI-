@@ -3,8 +3,11 @@ import {
   collection,
   deleteDoc,
   doc,
-  onSnapshot,
+  getDocs,
+  getDocsFromServer,
+  query,
   setDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import {
@@ -22,7 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { db } from '../firebase';
-import { ensureFirebaseAuth } from '../utils/firestoreSync';
+import { ensureFirebaseAuth, touchSchoolMeta } from '../utils/firestoreSync';
 import { Counselor, Student } from '../types';
 import { getActiveSchoolId, sanitizeSchoolId } from '../utils/schoolConfig';
 import { showToast } from '../utils/toast';
@@ -143,13 +146,20 @@ export default function KelolaGuruPiketView({
   const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);
 
-  // Realtime subscription to Firestore `teachers` collection
+  // One-shot server fetch for Firestore `teachers` collection (zero onSnapshot listeners)
   useEffect(() => {
-    setLoading(true);
-    const teachersCol = collection(db, 'teachers');
-    const unsub = onSnapshot(
-      teachersCol,
-      (snapshot) => {
+    let active = true;
+    const loadTeachersFromServer = async () => {
+      setLoading(true);
+      try {
+        const teachersCol = collection(db, 'teachers');
+        const q = query(teachersCol, where('schoolId', '==', schoolId));
+        let snapshot = await getDocsFromServer(q).catch(() => getDocs(q));
+        if (snapshot.empty) {
+          snapshot = await getDocsFromServer(teachersCol).catch(() => getDocs(teachersCol));
+        }
+        if (!active) return;
+
         const list: TeacherItem[] = [];
         snapshot.forEach((docSnap) => {
           const data = docSnap.data() as any;
@@ -176,15 +186,24 @@ export default function KelolaGuruPiketView({
         });
         list.sort((a, b) => a.name.localeCompare(b.name, 'id'));
         setTeachers(list);
-        setLoading(false);
-      },
-      (err) => {
-        console.warn('[KelolaGuruPiketView] Gagal memuat teachers:', err?.message || err);
-        setLoading(false);
+      } catch (err: any) {
+        if (active) {
+          console.warn('[KelolaGuruPiketView] Gagal memuat teachers:', err?.message || err);
+        }
+      } finally {
+        if (active) setLoading(false);
       }
-    );
+    };
 
-    return () => unsub();
+    loadTeachersFromServer();
+    const onTeachersUpdated = () => {
+      if (active) loadTeachersFromServer();
+    };
+    window.addEventListener('bk_teachers_updated', onTeachersUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener('bk_teachers_updated', onTeachersUpdated);
+    };
   }, [schoolId]);
 
   const existingNameSet = useMemo(
@@ -361,6 +380,8 @@ export default function KelolaGuruPiketView({
         addedCount: rowsToInsert.length,
         duplicateCount,
       });
+      touchSchoolMeta(schoolId).catch(() => {});
+      window.dispatchEvent(new Event('bk_teachers_updated'));
       showToast(
         duplicateCount > 0
           ? `Berhasil! ${rowsToInsert.length} guru ditambahkan. ${duplicateCount} nama duplikat dilewati.`
@@ -409,6 +430,8 @@ export default function KelolaGuruPiketView({
       setManualSubject('');
       setManualPhone('');
       setShowManualForm(false);
+      touchSchoolMeta(schoolId).catch(() => {});
+      window.dispatchEvent(new Event('bk_teachers_updated'));
       showToast(`Guru "${cleanName}" berhasil ditambahkan.`, 'success');
     } catch (err: any) {
       showToast(`Gagal menambah guru: ${err?.message || err}`, 'error');
@@ -428,6 +451,8 @@ export default function KelolaGuruPiketView({
         },
         { merge: true }
       );
+      touchSchoolMeta(schoolId).catch(() => {});
+      window.dispatchEvent(new Event('bk_teachers_updated'));
       showToast(
         !teacher.isActive
           ? `${teacher.name} diaktifkan kembali untuk dropdown Catatan Kedisiplinan.`
@@ -444,6 +469,8 @@ export default function KelolaGuruPiketView({
       await ensureFirebaseAuth();
       await deleteDoc(doc(db, 'teachers', teacher.id));
       setConfirmDeleteId(null);
+      touchSchoolMeta(schoolId).catch(() => {});
+      window.dispatchEvent(new Event('bk_teachers_updated'));
       showToast(`${teacher.name} dihapus dari daftar guru pencatat.`, 'success');
     } catch (err: any) {
       showToast(`Gagal menghapus guru: ${err?.message || err}`, 'error');
@@ -465,6 +492,8 @@ export default function KelolaGuruPiketView({
         await batch.commit();
       }
       setConfirmDeleteAll(false);
+      touchSchoolMeta(schoolId).catch(() => {});
+      window.dispatchEvent(new Event('bk_teachers_updated'));
       showToast('Semua data guru pencatat berhasil dihapus.', 'success');
     } catch (err: any) {
       showToast(`Gagal menghapus semua data guru: ${err?.message || err}`, 'error');

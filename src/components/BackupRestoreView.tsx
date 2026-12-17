@@ -756,6 +756,11 @@ export default function BackupRestoreView({
           'jk',
           'l/p',
           'gender',
+          'schoolid',
+          'school_id',
+          'id_sekolah',
+          'npsn',
+          'npsn_sekolah',
         ].includes(c)
       );
 
@@ -775,6 +780,8 @@ export default function BackupRestoreView({
         class: r.kelas,
         gender: r.gender,
         jenis_kelamin: r.jenis_kelamin,
+        schoolId: r.schoolId,
+        npsn: r.npsn,
         error: r.parseError,
       }));
     }
@@ -895,7 +902,7 @@ export default function BackupRestoreView({
     setImportStudentsProgress({ processed: 0, total: parsedImportStudents.length });
     try {
       const res = await importParsedStudentRowsToFirestore({
-        rows: parsedImportStudents.map((s) => ({
+        rows: parsedImportStudents.map((s: any) => ({
           rowNumber: s.rowNumber,
           rawLine: s.rawLine,
           nama: s.name,
@@ -904,6 +911,8 @@ export default function BackupRestoreView({
           nis: s.nisn,
           jenis_kelamin: s.jenis_kelamin,
           gender: s.gender,
+          schoolId: s.schoolId,
+          npsn: s.npsn,
           parseError: s.error,
         })),
         schoolId: activeCounselor?.schoolId || schoolId,
@@ -919,7 +928,10 @@ export default function BackupRestoreView({
       }
 
       setImportStudentsResult(res);
-      const msg = `Berhasil: ${res.successCount}, Gagal: ${res.failCount}`;
+      const targetSid = res.schoolId || activeCounselor?.schoolId || schoolId;
+      const msg = res.failCount > 0
+        ? `Berhasil import ${res.successCount} siswa ke ${targetSid} (Gagal: ${res.failCount})`
+        : `Berhasil import ${res.successCount} siswa ke ${targetSid}`;
       setRepairStatusMsg(msg);
       showToast(msg, res.failCount > 0 ? 'warning' : 'success');
       if (res.failCount === 0) {

@@ -1,24 +1,24 @@
 import { useState, useEffect, useCallback } from 'react';
 import { 
   collection, 
-  onSnapshot, 
   getDocs,
+  getDocsFromServer,
   query, 
-  orderBy
+  orderBy,
+  where
 } from 'firebase/firestore';
-import { db, SYNC_MAP, saveToFirestore, softDeleteFromFirestore, saveBulkToFirestore, isQuotaExceeded, getCurrentUserSchoolIdSync, isTargetAlreadyExistsError } from '../utils/firestoreSync';
+import { db, SYNC_MAP, saveToFirestore, softDeleteFromFirestore, saveBulkToFirestore, isQuotaExceeded, getCurrentUserSchoolIdSync } from '../utils/firestoreSync';
 import { matchesSchoolOrLegacy, isLegacyUnassignedRecord } from '../utils/schoolConfig';
 import { getDeletedIds, registerDeletedId } from '../utils/deletionTracker';
 import { isDummyRecord } from '../utils/purgeDummyData';
 
 /**
- * Universal Realtime Hook for Firebase Firestore Collections
- * 
+ * Universal One-Shot Server Hook for Firebase Firestore Collections (Hemat Kuota)
+ *
  * Features:
- * - Instant UI updates via onSnapshot() server listener
- * - 0ms initial load from LocalStorage cache
- * - Dual-condition school scope: displays (schoolId === mySchool OR schoolId empty/null/missing)
- * - Gracefully preserves soft-deleted protections (isDeleted !== true)
+ * - One-time server read (getDocsFromServer) — NO background onSnapshot listeners
+ * - Refreshes via internal window event broadcasts (`bk_realtime_sync`)
+ * - Strict school scope without making localStorage primary source for students
  */
 export function useRealtimeData<T = any>(
   keyOrCollectionName: string,
@@ -35,15 +35,18 @@ export function useRealtimeData<T = any>(
     isRealtimeActive: boolean;
   }
 ] {
-  // Determine localStorage key and Firestore collection name
   const isLocalKey = keyOrCollectionName.startsWith('bk_');
   const localKey = isLocalKey 
     ? keyOrCollectionName 
     : Object.keys(SYNC_MAP).find(k => SYNC_MAP[k] === keyOrCollectionName) || `bk_${keyOrCollectionName}`;
   const colName = SYNC_MAP[localKey] || keyOrCollectionName.replace(/^bk_/, '');
+  const isStudentsCollection = colName === 'students' || localKey === 'bk_students';
 
-  // 1. Initial State: cached from localStorage for 0ms initial render
+  // Non-students UI prefs may read fast local cache; students MUST NEVER rely on localStorage as primary source
   const [data, setData] = useState<T[]>(() => {
+    if (isStudentsCollection) {
+      return initialFallback;
+    }
     try {
       const saved = localStorage.getItem(localKey);
       if (saved) {
@@ -68,7 +71,7 @@ export function useRealtimeData<T = any>(
 
   const [isRealtimeActive, setIsRealtimeActive] = useState<boolean>(false);
 
-  // 2. Direct onSnapshot Listener to Firestore (2-condition: matching schoolId OR unassigned legacy)
+  // 2. One-Shot Server Fetch (getDocsFromServer — Zero onSnapshot listener)
   useEffect(() => {
     if (isQuotaExceeded) {
       setIsRealtimeActive(false);
@@ -76,139 +79,74 @@ export function useRealtimeData<T = any>(
     }
 
     let isDisposed = false;
-    let activeUnsub: (() => void) | null = null;
 
-    const cleanupActive = () => {
-      if (activeUnsub) {
+    const processSnapshot = (snapshot: any) => {
+      if (isDisposed) return;
+      const schoolIdUser = getCurrentUserSchoolIdSync();
+      const deletedSet = new Set(getDeletedIds());
+      const remoteList: T[] = [];
+
+      snapshot.forEach((docSnap: any) => {
+        const rawItem = { id: docSnap.id, ...docSnap.data() } as any;
+        if (!rawItem || !rawItem.id) return;
+        if (rawItem.isDeleted === true) {
+          registerDeletedId(String(rawItem.id));
+          return;
+        }
+        if (deletedSet.has(String(rawItem.id)) || isDummyRecord(rawItem, localKey)) {
+          return;
+        }
+        if (!matchesSchoolOrLegacy(rawItem, schoolIdUser)) {
+          return;
+        }
+        const isUnassigned = isLegacyUnassignedRecord(rawItem);
+        const item = isUnassigned ? { ...rawItem, isLegacyUnmigrated: true } : rawItem;
+        remoteList.push(item);
+      });
+
+      setData(remoteList);
+      if (!isStudentsCollection) {
         try {
-          activeUnsub();
+          localStorage.setItem(localKey, JSON.stringify(remoteList));
         } catch {}
-        activeUnsub = null;
+      }
+      window.dispatchEvent(new CustomEvent('bk_realtime_sync', { detail: { key: localKey, data: remoteList } }));
+      setIsRealtimeActive(true);
+    };
+
+    const loadOnceFromServer = async () => {
+      try {
+        const schoolIdUser = getCurrentUserSchoolIdSync();
+        const colRef = collection(db, colName);
+        let q: any = query(colRef, where('schoolId', '==', schoolIdUser));
+        if (sortField) {
+          try {
+            q = query(colRef, where('schoolId', '==', schoolIdUser), orderBy(sortField, sortDirection));
+          } catch {
+            q = query(colRef, where('schoolId', '==', schoolIdUser));
+          }
+        }
+
+        const snap = await getDocsFromServer(q).catch(async () => {
+          const fallbackQ = query(colRef, where('schoolId', '==', schoolIdUser));
+          return getDocsFromServer(fallbackQ).catch(() => getDocs(fallbackQ));
+        });
+
+        processSnapshot(snap);
+      } catch (err) {
+        if (!isDisposed) {
+          console.warn(`Server fetch error for [${colName}]:`, err);
+          setIsRealtimeActive(false);
+        }
       }
     };
 
-    try {
-      const schoolIdUser = getCurrentUserSchoolIdSync();
-      const colRef = collection(db, colName);
+    loadOnceFromServer();
 
-      // Jangan pakai where("schoolId", "==", x) sendirian karena Firestore membuang dokumen lama tanpa schoolId.
-      // Tarik koleksi dan terapkan filter 2 syarat (schoolId === schoolIdUser ATAU schoolId kosong/null/missing).
-      let q: any = colRef;
-      if (sortField) {
-        try {
-          q = query(colRef, orderBy(sortField, sortDirection));
-        } catch {
-          q = colRef;
-        }
-      }
-
-      const processSnapshot = (snapshot: any) => {
-        if (isDisposed) return;
-        const deletedSet = new Set(getDeletedIds());
-        const remoteList: T[] = [];
-        const remoteIdSet = new Set<string>();
-
-        snapshot.forEach((docSnap: any) => {
-          const rawItem = { id: docSnap.id, ...docSnap.data() } as any;
-          if (!rawItem || !rawItem.id) return;
-          if (rawItem.isDeleted === true) {
-            registerDeletedId(String(rawItem.id));
-            return;
-          }
-          if (deletedSet.has(String(rawItem.id)) || isDummyRecord(rawItem, localKey)) {
-            return;
-          }
-          if (!matchesSchoolOrLegacy(rawItem, schoolIdUser)) {
-            return;
-          }
-          const isUnassigned = isLegacyUnassignedRecord(rawItem);
-          const item = isUnassigned ? { ...rawItem, isLegacyUnmigrated: true } : rawItem;
-          remoteList.push(item);
-          remoteIdSet.add(String(item.id));
-        });
-
-        // Sertakan data lokal yang belum memiliki schoolId atau belum sempat sync agar tidak disembunyikan
-        try {
-          const cached = localStorage.getItem(localKey);
-          if (cached) {
-            const parsed = JSON.parse(cached);
-            if (Array.isArray(parsed)) {
-              parsed.forEach((localItem: any) => {
-                if (
-                  localItem &&
-                  localItem.id &&
-                  localItem.isDeleted !== true &&
-                  !remoteIdSet.has(String(localItem.id)) &&
-                  !deletedSet.has(String(localItem.id)) &&
-                  matchesSchoolOrLegacy(localItem, schoolIdUser)
-                ) {
-                  if (isLegacyUnassignedRecord(localItem)) {
-                    remoteList.push({
-                      ...localItem,
-                      isLegacyUnmigrated: true
-                    });
-                    remoteIdSet.add(String(localItem.id));
-                  }
-                }
-              });
-            }
-          }
-        } catch (e) {}
-
-        if (snapshot.size > 0 || remoteList.length > 0) {
-          const remoteStr = JSON.stringify(remoteList);
-          const currentLocalStr = localStorage.getItem(localKey);
-
-          if (currentLocalStr !== remoteStr) {
-            localStorage.setItem(localKey, remoteStr);
-            setData(remoteList);
-            window.dispatchEvent(new CustomEvent('bk_realtime_sync', { detail: { key: localKey, data: remoteList } }));
-          }
-        }
-        setIsRealtimeActive(true);
-      };
-
-      activeUnsub = onSnapshot(
-        q,
-        processSnapshot,
-        (error) => {
-          if (isDisposed) return;
-          if (!isTargetAlreadyExistsError(error)) {
-            console.warn(`Realtime onSnapshot sync query error for [${colName}]:`, error);
-          }
-          // One-time getDocs fallback so UI always shows cloud data even if listener failed
-          getDocs(colRef).then((snap) => {
-            if (!isDisposed) processSnapshot(snap);
-          }).catch(() => {});
-
-          if (sortField && !isTargetAlreadyExistsError(error)) {
-            cleanupActive();
-            try {
-              activeUnsub = onSnapshot(colRef, processSnapshot, () => {
-                if (!isDisposed) setIsRealtimeActive(false);
-              });
-            } catch {
-              setIsRealtimeActive(false);
-            }
-          } else if (!isTargetAlreadyExistsError(error)) {
-            setIsRealtimeActive(false);
-          }
-        }
-      );
-
-      return () => {
-        isDisposed = true;
-        cleanupActive();
-      };
-    } catch (err) {
-      console.error(`Failed to attach onSnapshot listener for [${colName}]:`, err);
-      setIsRealtimeActive(false);
-      return () => {
-        isDisposed = true;
-        cleanupActive();
-      };
-    }
-  }, [colName, localKey, sortField, sortDirection]);
+    return () => {
+      isDisposed = true;
+    };
+  }, [colName, localKey, sortField, sortDirection, isStudentsCollection]);
 
   // 3. Listen to internal broadcast events for instant cross-component synchronization
   useEffect(() => {

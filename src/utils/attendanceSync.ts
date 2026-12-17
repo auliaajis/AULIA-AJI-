@@ -2,7 +2,7 @@ import {
   collection,
   doc,
   getDocs,
-  onSnapshot,
+  getDocsFromServer,
   query,
   setDoc,
   where,
@@ -21,6 +21,7 @@ import {
 import { getActiveSchoolId, sanitizeSchoolId, matchesSchoolOrLegacy } from './schoolConfig';
 import { getSchoolSlugForCatatan } from './rujukanHelper';
 import { formatIndonesianDate } from './pdfGenerator';
+import { touchSchoolMeta } from './firestoreSync';
 
 export const ATTENDANCE_ROLE_OPTIONS: AttendanceInputRole[] = [
   'Wali Kelas',
@@ -130,36 +131,49 @@ function mapSnapshotDoc(id: string, data: Record<string, any>): AttendanceDoc {
 }
 
 /**
- * Subscribe directly to root Firestore collection `attendances` filtered by schoolId.
+ * Fetch once from server (`getDocsFromServer`) & subscribe to local refresh events
+ * (Zero Firestore onSnapshot listener — hemat reads).
  */
 export function subscribeSchoolAttendances(
   schoolId: string | undefined,
   callback: (docs: AttendanceDoc[]) => void
 ): () => void {
   const resolvedSchoolId = sanitizeSchoolId(schoolId || getActiveSchoolId());
-  const q = query(collection(db, 'attendances'), where('schoolId', '==', resolvedSchoolId));
-
   let active = true;
-  const unsub = onSnapshot(
-    q,
-    (snap) => {
-      if (!active) return;
-      const list = snap.docs
-        .map((d) => mapSnapshotDoc(d.id, d.data() || {}))
-        .filter((d) => !d.isDeleted && d.date && d.studentId);
-      callback(list);
-    },
-    (err) => {
-      console.warn('[attendanceSync] onSnapshot error, fallback to getDocs:', err);
-      fetchSchoolAttendances(resolvedSchoolId).then((list) => {
+
+  const runFetch = () => {
+    fetchSchoolAttendances(resolvedSchoolId)
+      .then((list) => {
         if (active) callback(list);
-      }).catch(() => {});
+      })
+      .catch((err) => {
+        console.warn('[attendanceSync] fetch error:', err);
+      });
+  };
+
+  runFetch();
+
+  const onLocalRefresh = () => {
+    if (active) runFetch();
+  };
+  const onRealtimeSync = (e: any) => {
+    const k = e?.detail?.key;
+    if (!k || k === 'bk_attendances' || k === 'bk_attendance_history') {
+      if (active) runFetch();
     }
-  );
+  };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('bk_attendance_history_changed', onLocalRefresh);
+    window.addEventListener('bk_realtime_sync', onRealtimeSync);
+  }
 
   return () => {
     active = false;
-    unsub();
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('bk_attendance_history_changed', onLocalRefresh);
+      window.removeEventListener('bk_realtime_sync', onRealtimeSync);
+    }
   };
 }
 
@@ -168,13 +182,15 @@ export async function fetchSchoolAttendances(schoolId?: string): Promise<Attenda
   await waitForAnonymousAuth(2000).catch(() => null);
   try {
     const q = query(collection(db, 'attendances'), where('schoolId', '==', resolvedSchoolId));
-    const snap = await getDocs(q);
+    const snap = await getDocsFromServer(q).catch(() => getDocs(q));
     return snap.docs
       .map((d) => mapSnapshotDoc(d.id, d.data() || {}))
       .filter((d) => !d.isDeleted && d.date && d.studentId);
   } catch (err) {
     // Fallback query scan filtered client-side in case index/legacy schoolId differs
-    const snap = await getDocs(collection(db, 'attendances'));
+    const snap = await getDocsFromServer(collection(db, 'attendances')).catch(() =>
+      getDocs(collection(db, 'attendances'))
+    );
     return snap.docs
       .map((d) => mapSnapshotDoc(d.id, d.data() || {}))
       .filter((d) => !d.isDeleted && d.date && d.studentId && matchesSchoolOrLegacy(d, resolvedSchoolId));
@@ -229,6 +245,10 @@ export async function saveSingleAttendanceToCloud(input: SaveSingleAttendanceInp
   };
 
   await setDoc(doc(db, 'attendances', docId), docPayload, { merge: true });
+  touchSchoolMeta(sId, cleanInputBy).catch(() => {});
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('bk_attendance_history_changed'));
+  }
   return docPayload;
 }
 
@@ -288,6 +308,10 @@ export async function saveClassAttendancesToCloud(params: {
     await batch.commit();
   }
 
+  touchSchoolMeta(sId, inputByClean).catch(() => {});
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('bk_attendance_history_changed'));
+  }
   return docs;
 }
 
@@ -332,6 +356,10 @@ export async function softDeleteClassAttendancesInCloud(
       );
     });
     await batch.commit();
+  }
+  touchSchoolMeta(sId, deletedBy || 'Guru BK').catch(() => {});
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('bk_attendance_history_changed'));
   }
 }
 

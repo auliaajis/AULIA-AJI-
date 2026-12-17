@@ -3,7 +3,7 @@ import {
   collection,
   doc,
   getDocs,
-  onSnapshot,
+  getDocsFromServer,
   setDoc,
 } from 'firebase/firestore';
 import { auth, db, waitForAnonymousAuth } from '../firebase';
@@ -397,48 +397,24 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
       return list;
     };
 
-    const unsub = onSnapshot(
-      teachersCol,
-      (snapshot) => {
-        if (!active) return;
-        const list = parseTeachersSnapshot(snapshot);
-        // Abaikan snapshot cache kosong kalau server belum merespon; kalau ada isi atau metadata !fromCache langsung selesai
-        if (list.length > 0 || !snapshot.metadata?.fromCache) {
-          settled = true;
-          clearTimeout(timeoutId);
-          setTeachers(list);
-          setTeachersLoading(false);
-          setTeachersError(null);
-        }
-      },
-      (err) => {
-        if (!active) return;
-        settled = true;
-        clearTimeout(timeoutId);
-        console.warn('[PiketPage] Gagal memuat koleksi teachers:', err?.message || err);
-        setTeachersLoading(false);
-        setTeachersError('Gagal memuat daftar guru. Cek koneksi / Firestore Rules.');
-      }
-    );
-
-    // Fallback getDocs paralel agar cepat muncul jika snapshot tertahan
-    getDocs(teachersCol)
+    waitForAnonymousAuth(2000)
+      .catch(() => null)
+      .then(() => getDocsFromServer(teachersCol))
+      .catch(() => getDocs(teachersCol))
       .then((snap) => {
         if (!active) return;
         const list = parseTeachersSnapshot(snap);
-        if (list.length > 0 || !settled) {
-          settled = true;
-          clearTimeout(timeoutId);
-          setTeachers(list);
-          setTeachersLoading(false);
-          setTeachersError(null);
-        }
+        settled = true;
+        clearTimeout(timeoutId);
+        setTeachers(list);
+        setTeachersLoading(false);
+        setTeachersError(null);
       })
       .catch((err) => {
         if (!active || settled) return;
         settled = true;
         clearTimeout(timeoutId);
-        console.warn('[PiketPage] getDocs teachers error:', err?.message || err);
+        console.warn('[PiketPage] getDocsFromServer teachers error:', err?.message || err);
         setTeachersLoading(false);
         setTeachersError('Gagal memuat daftar guru. Cek koneksi / Firestore Rules.');
       });
@@ -446,7 +422,6 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
     return () => {
       active = false;
       clearTimeout(timeoutId);
-      unsub();
     };
   }, [teachersRetryKey, school.id]);
 

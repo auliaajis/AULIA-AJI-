@@ -278,9 +278,66 @@
         "schoolId": { "type": "string" },
         "schoolName": { "type": "string" }
       }
+    },
+    "school_meta": {
+      "title": "Sentinel Sinkronisasi Sekolah",
+      "description": "Dokumen meta ringan untuk mendeteksi pembaruan data lintas platform (meta/school_{schoolId})",
+      "type": "object",
+      "properties": {
+        "schoolId": { "type": "string" },
+        "updatedAtMs": { "type": "number" },
+        "lastUpdatedAt": { "type": "string" },
+        "lastUpdatedBy": { "type": "string" }
+      },
+      "required": ["schoolId", "updatedAtMs"]
+    },
+    "evaluations": {
+      "title": "Evaluasi Layanan & Program BK",
+      "description": "Evaluasi proses, hasil layanan BK, dan agregasi evaluasi program",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "schoolId": { "type": "string" },
+        "npsn": { "type": "string" },
+        "schoolName": { "type": "string" },
+        "serviceId": { "type": "string" },
+        "studentId": { "type": "string" },
+        "date": { "type": "string" }
+      }
+    },
+    "follow_ups": {
+      "title": "Tindak Lanjut & Kontrak Pembinaan",
+      "description": "Catatan tindak lanjut, surat perjanjian, kontrak perilaku, dan komitmen RTL",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "schoolId": { "type": "string" },
+        "npsn": { "type": "string" },
+        "schoolName": { "type": "string" },
+        "studentId": { "type": "string" }
+      }
+    },
+    "classes": {
+      "title": "Data Rombel / Kelas",
+      "description": "Konfigurasi rombongan belajar dan wali kelas",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "schoolId": { "type": "string" },
+        "npsn": { "type": "string" },
+        "className": { "type": "string" }
+      }
     }
   },
   "firestore": {
+    "/meta/{metaId}": {
+      "schema": "school_meta",
+      "description": "Dokumen sentinel pembaruan data per sekolah untuk sinkronisasi hemat reads"
+    },
+    "/pengaturan/{schoolId}": {
+      "schema": "app_config",
+      "description": "Pengaturan aplikasi dan jadwal per sekolah"
+    },
     "/schools/{schoolId}": {
       "schema": "schools",
       "description": "Profil dan metadata sekolah multi-tenancy"
@@ -292,6 +349,10 @@
     "/users/{userId}": {
       "schema": "users",
       "description": "Koleksi akun pengguna guru BK"
+    },
+    "/counselors/{counselorId}": {
+      "schema": "users",
+      "description": "Koleksi profil konselor / guru BK"
     },
     "/school_requests/{requestId}": {
       "schema": "school_requests",
@@ -305,9 +366,17 @@
       "schema": "students",
       "description": "Koleksi siswa bimbingan konseling"
     },
+    "/siswa/{studentId}": {
+      "schema": "students",
+      "description": "Alias koleksi siswa hasil impor"
+    },
     "/attendances/{attendanceId}": {
       "schema": "attendances",
       "description": "Koleksi bersama presensi siswa harian (in-app dan Form Share)"
+    },
+    "/attendance_history/{attendanceId}": {
+      "schema": "attendance_history",
+      "description": "Riwayat rekap absensi siswa"
     },
     "/daily_journals/{journalId}": {
       "schema": "daily_journals",
@@ -325,9 +394,49 @@
       "schema": "services",
       "description": "Koleksi layanan BK siswa"
     },
+    "/layanan_bk/{serviceId}": {
+      "schema": "services",
+      "description": "Koleksi layanan BK hasil impor Excel"
+    },
+    "/catatan_layanan/{serviceId}": {
+      "schema": "services",
+      "description": "Koleksi catatan layanan BK hasil impor Excel"
+    },
     "/counseling/{counselingId}": {
       "schema": "counseling",
       "description": "Koleksi layanan konseling siswa"
+    },
+    "/service_evaluations/{evalId}": {
+      "schema": "evaluations",
+      "description": "Koleksi evaluasi tiap layanan BK"
+    },
+    "/program_evaluations/{evalId}": {
+      "schema": "evaluations",
+      "description": "Koleksi agregasi evaluasi program BK"
+    },
+    "/evaluations/{evalId}": {
+      "schema": "evaluations",
+      "description": "Koleksi evaluasi hasil impor"
+    },
+    "/evaluasi_layanan/{evalId}": {
+      "schema": "evaluations",
+      "description": "Koleksi evaluasi layanan hasil impor"
+    },
+    "/follow_ups/{followUpId}": {
+      "schema": "follow_ups",
+      "description": "Koleksi tindak lanjut BK"
+    },
+    "/tindak_lanjut/{followUpId}": {
+      "schema": "follow_ups",
+      "description": "Koleksi tindak lanjut BK hasil impor"
+    },
+    "/classes/{classId}": {
+      "schema": "classes",
+      "description": "Koleksi kelas / rombel"
+    },
+    "/rombel/{classId}": {
+      "schema": "classes",
+      "description": "Koleksi rombel hasil impor"
     },
     "/schools/{schoolId}/counselors/{counselorId}": {
       "schema": "users",

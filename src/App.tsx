@@ -91,6 +91,11 @@ import {
   ensureDefaultSuperAdminDoc,
   clearSessionMemoryCaches,
   cleanResetBeforeAccountSwitch,
+  getCachedServerSchoolCounts,
+  syncViewDataFromServer,
+  triggerManualCloudRefresh,
+  CloudConnectionInfo,
+  ServerSchoolCounts,
   UserAccountDoc
 } from './utils/firestoreSync';
 import { firebaseConfig, auth } from './firebase';
@@ -110,7 +115,7 @@ import { ensureSchoolDocumentExists } from './utils/multiSchoolMigration';
 
 import { Student, ViolationRecord, CounselingService, BKComponentType, ActivityLog, Counselor, StudentAchievement, PresetServiceData, ProgramEvaluation, ActiveRoleMode, AttendanceStatusCode } from './types';
 import { HeartHandshake, Calendar, Clock, Plus, UserCheck, Download, Edit2, Trash2, CheckCircle2, Search, Filter, Home, Mail, Layers, Info, Sparkles, BookOpen, Target, ShieldAlert, Settings, FileText, Printer, ArrowLeft, AlertTriangle, RefreshCw } from 'lucide-react';
-import { filterStudents, filterViolations, filterServices, filterAchievements, filterHomeVisits, filterLogs, canAccessLayananBK, isAdministrator } from './utils/accessControl';
+import { filterStudents, filterViolations, filterServices, filterAchievements, filterHomeVisits, filterLogs, canAccessLayananBK, isAdministrator, getAssignedRombelList, shouldFilterByAssignedClasses } from './utils/accessControl';
 import { BK_COMPONENTS_DATA, getBKComponentForService, getComponentColorConfig, getPilarBadge, SIKLUS_LAYANAN_TERPADU } from './utils/bkKomprehensif';
 
 function isPiketPublicPath(): boolean {
@@ -730,6 +735,9 @@ function AuthenticatedBkApp() {
     return null;
   });
   const [isReconnectingCloud, setIsReconnectingCloud] = useState(false);
+  const [cloudStatusInfo, setCloudStatusInfo] = useState<CloudConnectionInfo>(() => getCloudConnectionInfo());
+  const [serverCounts, setServerCounts] = useState<ServerSchoolCounts | null>(() => getCachedServerSchoolCounts());
+  const [isManualRefreshing, setIsManualRefreshing] = useState(false);
 
   const [students, setStudents] = useState<Student[]>([]);
   const [violations, setViolations] = useState<ViolationRecord[]>([]);
@@ -898,6 +906,7 @@ function AuthenticatedBkApp() {
     const handleCloudStatus = (e: any) => {
       const info = e?.detail;
       if (!info) return;
+      setCloudStatusInfo(info);
       if ((info.status === 'error' || info.status === 'quota_exceeded') && info.lastError) {
         if (isTargetAlreadyExistsError(info.lastError)) {
           setFirebaseConnectionError(null);
@@ -908,7 +917,14 @@ function AuthenticatedBkApp() {
         setFirebaseConnectionError(null);
       }
     };
+    const handleCountsUpdated = (e: any) => {
+      const next = e?.detail?.counts;
+      if (next) {
+        setServerCounts(next);
+      }
+    };
     window.addEventListener('bk_cloud_status', handleCloudStatus);
+    window.addEventListener('bk_student_counts_updated', handleCountsUpdated);
 
     const tryRestoreTabSession = async (): Promise<boolean> => {
       let tabUid: string | null = null;
@@ -1370,6 +1386,7 @@ function AuthenticatedBkApp() {
     return () => {
       unsubAuth();
       window.removeEventListener('bk_cloud_status', handleCloudStatus);
+      window.removeEventListener('bk_student_counts_updated', handleCountsUpdated);
       window.removeEventListener('bk_realtime_sync', handleRealtimeSync);
       window.removeEventListener('bk_school_changed', handleSchoolChanged);
       window.removeEventListener('bk_account_requests_updated', handleAccountRequestsUpdated);
@@ -1386,29 +1403,28 @@ function AuthenticatedBkApp() {
   const isInitialMount = useRef(true);
 
   useEffect(() => {
-    if (!isLoggedIn) return;
-    if (isSuperAdmin(activeCounselor) && !activeCounselor?.schoolId) return;
-    if (
-      (currentView === 'layanan-bk' ||
-        currentView === 'layanan' ||
-        currentView === 'riwayat-layanan' ||
-        currentView === 'riwayat' ||
-        currentView === 'riwayat-konseling') &&
-      services.length === 0
-    ) {
-      let cancelled = false;
-      fetchCollectionFallbackOnce('services', activeCounselor?.schoolId)
-        .then((docs) => {
-          if (!cancelled && Array.isArray(docs) && docs.length > 0) {
-            setServices(docs as CounselingService[]);
-          }
-        })
-        .catch(() => {});
-      return () => {
-        cancelled = true;
-      };
+    const cached = getCachedServerSchoolCounts(activeCounselor?.schoolId);
+    if (cached) setServerCounts(cached);
+  }, [activeCounselor?.schoolId]);
+
+  const handleManualRefresh = async () => {
+    if (isManualRefreshing) return;
+    setIsManualRefreshing(true);
+    try {
+      const assigned = shouldFilterByAssignedClasses(activeCounselor, effectiveActiveRole, showAllSchoolStudents)
+        ? getAssignedRombelList(activeCounselor)
+        : undefined;
+      await triggerManualCloudRefresh(currentView, assigned);
+      showToast('Data terbaru berhasil disinkronkan dari server Cloud.', 'success');
+    } catch (err: any) {
+      const msg = err?.message || String(err);
+      if (!isTargetAlreadyExistsError(msg)) {
+        showToast(`Gagal memperbarui data: ${msg}`, 'error');
+      }
+    } finally {
+      setIsManualRefreshing(false);
     }
-  }, [isLoggedIn, currentView, services.length, activeCounselor]);
+  };
 
   useEffect(() => {
     if (isInitialMount.current) {
@@ -3127,6 +3143,15 @@ function AuthenticatedBkApp() {
     setShowAllSchoolStudents(false);
   }, [currentView, effectiveActiveRole]);
 
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    if (isSuperAdmin(activeCounselor) && !activeCounselor?.schoolId) return;
+    const assigned = shouldFilterByAssignedClasses(activeCounselor, effectiveActiveRole, showAllSchoolStudents)
+      ? getAssignedRombelList(activeCounselor)
+      : undefined;
+    void syncViewDataFromServer(currentView, activeCounselor?.schoolId, false, assigned);
+  }, [isLoggedIn, currentView, activeCounselor, effectiveActiveRole, showAllSchoolStudents]);
+
   // Rigorous Role-Based & School-Partitioned Filtered States (Zero Data-Leakage, DB students stays intact)
   const schoolAllStudents = useMemo(
     () => filterStudents(students, activeCounselor, 'admin_sekolah'),
@@ -3135,6 +3160,24 @@ function AuthenticatedBkApp() {
   const assignedOnlyStudentsCount = useMemo(
     () => filterStudents(students, activeCounselor, 'guru_bk', { showAllSchoolStudents: false }).length,
     [students, activeCounselor]
+  );
+  const effectiveSchoolStudentsCount = useMemo(() => {
+    const srv = serverCounts?.students ?? 0;
+    return Math.max(schoolAllStudents.length, srv);
+  }, [schoolAllStudents.length, serverCounts]);
+  const effectiveAssignedStudentsCount = useMemo(() => {
+    const srvAssigned = serverCounts?.assignedStudents;
+    if (typeof srvAssigned === 'number') {
+      return Math.max(assignedOnlyStudentsCount, srvAssigned);
+    }
+    return assignedOnlyStudentsCount;
+  }, [assignedOnlyStudentsCount, serverCounts]);
+  const effectiveNavStudentCount = useMemo(
+    () =>
+      shouldFilterByAssignedClasses(activeCounselor, effectiveActiveRole, showAllSchoolStudents)
+        ? effectiveAssignedStudentsCount
+        : effectiveSchoolStudentsCount,
+    [activeCounselor, effectiveActiveRole, showAllSchoolStudents, effectiveAssignedStudentsCount, effectiveSchoolStudentsCount]
   );
 
   const filteredStudents = useMemo(
@@ -3278,8 +3321,8 @@ function AuthenticatedBkApp() {
         return (
           <DashboardView
             students={filteredStudents}
-            totalSchoolStudentsCount={schoolAllStudents.length}
-            assignedOnlyStudentsCount={assignedOnlyStudentsCount}
+            totalSchoolStudentsCount={effectiveSchoolStudentsCount}
+            assignedOnlyStudentsCount={effectiveAssignedStudentsCount}
             showAllSchoolStudents={showAllSchoolStudents}
             onToggleShowAllSchoolStudents={setShowAllSchoolStudents}
             onOpenRombelAmpuSetting={handleOpenRombelAmpuSetting}
@@ -3312,8 +3355,8 @@ function AuthenticatedBkApp() {
         return (
           <AbsensiView
             students={filteredStudents}
-            totalSchoolStudentsCount={schoolAllStudents.length}
-            assignedOnlyStudentsCount={assignedOnlyStudentsCount}
+            totalSchoolStudentsCount={effectiveSchoolStudentsCount}
+            assignedOnlyStudentsCount={effectiveAssignedStudentsCount}
             showAllSchoolStudents={showAllSchoolStudents}
             onToggleShowAllSchoolStudents={setShowAllSchoolStudents}
             activeCounselor={activeCounselor}
@@ -3329,8 +3372,8 @@ function AuthenticatedBkApp() {
         return (
           <DataSiswaView
             students={filteredStudents}
-            totalSchoolStudentsCount={schoolAllStudents.length}
-            assignedOnlyStudentsCount={assignedOnlyStudentsCount}
+            totalSchoolStudentsCount={effectiveSchoolStudentsCount}
+            assignedOnlyStudentsCount={effectiveAssignedStudentsCount}
             showAllSchoolStudents={showAllSchoolStudents}
             onToggleShowAllSchoolStudents={setShowAllSchoolStudents}
             activeRole={effectiveActiveRole}
@@ -4338,21 +4381,45 @@ function AuthenticatedBkApp() {
               ? 'bg-red-50/85 backdrop-blur-md text-red-800 border border-red-200/80 shadow-xs'
               : 'liquid-glass text-[#005049]'
           }`}>
-            <div className="flex items-center gap-2">
-              <span className={`w-2 h-2 rounded-full shrink-0 ${firebaseConnectionError ? 'bg-red-600' : 'bg-emerald-600'}`} />
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className={`w-2 h-2 rounded-full shrink-0 ${
+                firebaseConnectionError
+                  ? 'bg-red-600'
+                  : (isManualRefreshing || cloudStatusInfo.isRefreshing || cloudStatusInfo.status === 'syncing')
+                    ? 'bg-amber-500 animate-pulse'
+                    : 'bg-emerald-600'
+              }`} />
               <span>
                 {isSuperAdminViewActive
                   ? `Mode Super Admin Global (${firebaseConfig.projectId}) • Isolasi Data Siswa Aktif`
-                  : `Cloud: ${firebaseConfig.projectId} - students: ${students.length} data`}
+                  : `Cloud: ${firebaseConfig.projectId} • Siswa: ${effectiveSchoolStudentsCount} • Layanan: ${Math.max(services.length, serverCounts?.services ?? 0)}`}
               </span>
+              {(isManualRefreshing || cloudStatusInfo.isRefreshing || cloudStatusInfo.status === 'syncing') && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-100/80 text-amber-900 text-[11px] font-extrabold">
+                  <RefreshCw className="w-3 h-3 animate-spin" />
+                  Memperbarui...
+                </span>
+              )}
             </div>
-            <span className="text-[11px] opacity-80 font-mono">
-              {firebaseConnectionError
-                ? `Error: ${firebaseConnectionError}`
-                : isSuperAdminViewActive
-                  ? `TERHUBUNG • projectId: ${firebaseConfig.projectId} • Akses Lintas Sekolah`
-                  : `TERHUBUNG • projectId: ${firebaseConfig.projectId} • violations: ${violations.length} • services: ${services.length}`}
-            </span>
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <span className="text-[11px] opacity-85 font-mono">
+                {firebaseConnectionError
+                  ? `Error: ${firebaseConnectionError}`
+                  : `Terakhir diperbarui: ${cloudStatusInfo.lastSyncTime || '--:--:--'}`}
+              </span>
+              {!isSuperAdminViewActive && (
+                <button
+                  type="button"
+                  onClick={handleManualRefresh}
+                  disabled={isManualRefreshing || cloudStatusInfo.isRefreshing}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-[#00685f] hover:bg-[#005049] disabled:opacity-60 text-white text-[11px] font-extrabold shadow-2xs transition-all cursor-pointer shrink-0"
+                  title="Ambil data terbaru dari server Cloud tanpa menghapus data layar"
+                >
+                  <RefreshCw className={`w-3 h-3 ${(isManualRefreshing || cloudStatusInfo.isRefreshing) ? 'animate-spin' : ''}`} />
+                  <span>{(isManualRefreshing || cloudStatusInfo.isRefreshing) ? 'Memperbarui...' : 'Refresh'}</span>
+                </button>
+              )}
+            </div>
           </div>
           {firebaseConnectionError && (
             <div className="max-w-7xl mx-auto mb-4 bg-red-600 text-white px-4 py-3 rounded-2xl shadow-md flex flex-wrap items-center justify-between gap-3 border border-red-700">
@@ -4471,7 +4538,7 @@ function AuthenticatedBkApp() {
       <BottomNavBar
         currentView={currentView}
         onNavigate={handleNavigateToTab}
-        studentCount={filteredStudents.length}
+        studentCount={effectiveNavStudentCount}
         rujukanBaruCount={rujukanBaruCount}
         isSuperAdmin={isSuperAdminViewActive}
         activeRole={effectiveActiveRole}

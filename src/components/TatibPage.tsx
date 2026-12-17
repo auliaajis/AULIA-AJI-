@@ -166,6 +166,7 @@ export default function TatibPage({ schoolCode }: TatibPageProps) {
       setStudents([]);
 
       try {
+        await waitForAnonymousAuth(2000).catch(() => null);
         let matched: ResolvedSchoolInfo | null = null;
 
         const matchDocToSchool = (d: any): ResolvedSchoolInfo | null => {

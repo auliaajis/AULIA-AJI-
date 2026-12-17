@@ -1,5 +1,5 @@
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
-import { db, waitForAnonymousAuth } from '../firebase';
+import { auth, db, waitForAnonymousAuth } from '../firebase';
 import { Counselor, Student } from '../types';
 import {
   getCloudCollectionData,
@@ -7,6 +7,8 @@ import {
   broadcastRealtimeChange,
   getCurrentUserSchoolIdSync,
   getCurrentAuthCounselorProfile,
+  touchSchoolMeta,
+  fetchServerStudentCountForSchool,
 } from './firestoreSync';
 import { getActiveSchoolId, getSchoolConfig, sanitizeSchoolId } from './schoolConfig';
 
@@ -18,6 +20,8 @@ export interface ParsedCsvStudentRow {
   kelas: string;
   jenis_kelamin: 'L' | 'P' | '';
   gender: 'L' | 'P' | '';
+  schoolId?: string;
+  npsn?: string;
   parseError?: string;
 }
 
@@ -41,6 +45,7 @@ export interface CsvImportFailedRow {
 
 export interface CsvImportResult {
   abortedReason?: string;
+  schoolId?: string;
   totalRows: number;
   successCount: number;
   failCount: number;
@@ -48,7 +53,7 @@ export interface CsvImportResult {
   failedRows: CsvImportFailedRow[];
 }
 
-type CanonicalHeaderKey = 'nama' | 'kelas' | 'nisn' | 'jenis_kelamin';
+type CanonicalHeaderKey = 'nama' | 'kelas' | 'nisn' | 'jenis_kelamin' | 'schoolid' | 'npsn';
 
 const HEADER_ALIAS_MAP: Record<string, CanonicalHeaderKey> = {
   nama: 'nama',
@@ -63,6 +68,11 @@ const HEADER_ALIAS_MAP: Record<string, CanonicalHeaderKey> = {
   jk: 'jenis_kelamin',
   'l/p': 'jenis_kelamin',
   gender: 'jenis_kelamin',
+  schoolid: 'schoolid',
+  school_id: 'schoolid',
+  id_sekolah: 'schoolid',
+  npsn: 'npsn',
+  npsn_sekolah: 'npsn',
 };
 
 export const INVALID_CSV_HEADER_MESSAGE =
@@ -373,6 +383,8 @@ export function parseStudentCsvContent(csvText: string): CsvParseResult {
   const kelasIdx = canonicalIndexMap.kelas;
   const nisnIdx = canonicalIndexMap.nisn;
   const jkIdx = canonicalIndexMap.jenis_kelamin;
+  const schoolIdIdx = canonicalIndexMap.schoolid;
+  const npsnIdx = canonicalIndexMap.npsn;
 
   const rows: ParsedCsvStudentRow[] = [];
   for (let i = 1; i < nonEmptyLines.length; i++) {
@@ -383,6 +395,8 @@ export function parseStudentCsvContent(csvText: string): CsvParseResult {
     const nisn = nisnIdx !== undefined ? cleanNisnString(cols[nisnIdx]) : '';
     const rawJk = jkIdx !== undefined ? cols[jkIdx] ?? '' : '';
     const normalizedJk = normalizeStudentGenderValue(rawJk);
+    const rowSchoolId = schoolIdIdx !== undefined ? String(cols[schoolIdIdx] ?? '').trim() : '';
+    const rowNpsn = npsnIdx !== undefined ? cleanNisnString(cols[npsnIdx]) : '';
 
     let parseError: string | undefined;
     if (!nama) {
@@ -399,6 +413,8 @@ export function parseStudentCsvContent(csvText: string): CsvParseResult {
       kelas,
       jenis_kelamin: normalizedJk,
       gender: normalizedJk,
+      ...(rowSchoolId ? { schoolId: rowSchoolId } : {}),
+      ...(rowNpsn ? { npsn: rowNpsn } : {}),
       parseError,
     });
   }
@@ -421,6 +437,8 @@ export async function importParsedStudentRowsToFirestore(params: {
     kelas: string;
     jenis_kelamin?: unknown;
     gender?: unknown;
+    schoolId?: string;
+    npsn?: string;
     parseError?: string;
   }>;
   schoolId?: string;
@@ -485,6 +503,12 @@ export async function importParsedStudentRowsToFirestore(params: {
       getSchoolConfig(activeSchoolId).npsn ||
       (activeSchoolId === 'sch_20320123' ? '20320123' : activeSchoolId.replace(/^sch_/, ''))
   ).trim();
+  const importedByUid = String(
+    auth.currentUser?.uid ||
+      params.activeCounselor?.uid ||
+      params.activeCounselor?.id ||
+      'bk_user'
+  ).trim();
 
   const importedStudents: Student[] = [];
   const failedRows: CsvImportFailedRow[] = [];
@@ -500,6 +524,8 @@ export async function importParsedStudentRowsToFirestore(params: {
         ? row.jenis_kelamin
         : row.gender;
     const normalizedJk = normalizeStudentGenderValue(rawJkInput);
+    const cleanRowNpsn = cleanNisnString(row.npsn ?? '');
+    const cleanRowSchoolId = String(row.schoolId ?? '').trim();
 
     try {
       if (row.parseError) {
@@ -510,6 +536,12 @@ export async function importParsedStudentRowsToFirestore(params: {
       }
       if (!cleanKelas) {
         throw new Error('Kelas siswa wajib diisi');
+      }
+      if (cleanRowNpsn && activeNpsn && cleanRowNpsn !== activeNpsn) {
+        throw new Error(`Baris ke-${row.rowNumber} NPSN-nya beda`);
+      }
+      if (cleanRowSchoolId && sanitizeSchoolId(cleanRowSchoolId) !== activeSchoolId) {
+        throw new Error(`Baris ke-${row.rowNumber} NPSN-nya beda`);
       }
 
       // Simpan ke `students`: nisn (string, jaga 0 di depan), nama, kelas (uppercase), jenis_kelamin, gender, dan identitas sekolah aktif
@@ -528,6 +560,7 @@ export async function importParsedStudentRowsToFirestore(params: {
         schoolNpsn: activeNpsn,
         schoolName: activeSchoolName,
         namaSekolah: activeSchoolName,
+        importedBy: importedByUid,
         createdAt: serverTimestamp(),
       });
 
@@ -588,9 +621,12 @@ export async function importParsedStudentRowsToFirestore(params: {
       data: merged,
       schoolId: activeSchoolId,
     });
+    await touchSchoolMeta(activeSchoolId, params.activeCounselor?.name || 'Import CSV');
+    await fetchServerStudentCountForSchool(activeSchoolId);
   }
 
   return {
+    schoolId: activeSchoolId,
     totalRows: total,
     successCount: importedStudents.length,
     failCount: failedRows.length,

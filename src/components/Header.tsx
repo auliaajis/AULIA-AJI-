@@ -7,7 +7,7 @@ import UserManualModal from './UserManualModal';
 import ShareAppModal from './ShareAppModal';
 import PanduanBskap2022Modal from './PanduanBskap2022Modal';
 import { getIsDarkMode, toggleDarkMode } from '../utils/theme';
-import { getCloudConnectionInfo, reconnectRealtimeFirestoreSync, forceFullCloudSync, CloudConnectionInfo, syncPreviewDataToAuliaAccount } from '../utils/firestoreSync';
+import { getCloudConnectionInfo, triggerManualCloudRefresh, CloudConnectionInfo, syncPreviewDataToAuliaAccount } from '../utils/firestoreSync';
 import { getActiveSchoolId, getSchoolConfig } from '../utils/schoolConfig';
 import { isAdministrator, getRoleDisplayLabel } from '../utils/accessControl';
 import { isSuperAdmin, getSafeUserDisplayName } from '../utils/superAdminConfig';
@@ -410,13 +410,9 @@ export default function Header({
   const handleRefreshConnection = async () => {
     setIsRefreshingCloud(true);
     try {
-      await forceFullCloudSync();
-      const info = getCloudConnectionInfo();
-      if (info.status !== 'connected') {
-        await reconnectRealtimeFirestoreSync(500);
-      }
+      await triggerManualCloudRefresh();
       setCloudInfo(getCloudConnectionInfo());
-      showToast('Data berhasil disinkronkan dari Cloud! (Laptop ⇄ HP up-to-date)', 'success');
+      showToast('Data terbaru berhasil disinkronkan dari Cloud! (Laptop ⇄ HP up-to-date)', 'success');
     } catch (err: any) {
       showToast('Gagal sinkronisasi dari Cloud: ' + (err?.message || err), 'error');
     } finally {
@@ -1053,9 +1049,9 @@ export default function Header({
                                 >
                                   {cloudInfo.status === 'error' || cloudInfo.status === 'quota_exceeded'
                                     ? cloudInfo.lastError || 'Gagal Konek Firebase'
-                                    : cloudInfo.status === 'syncing'
-                                    ? 'Menyinkronkan...'
-                                    : 'TERHUBUNG'}
+                                    : (isRefreshingCloud || cloudInfo.isRefreshing || cloudInfo.status === 'syncing')
+                                    ? 'Memperbarui...'
+                                    : `Terakhir diperbarui: ${cloudInfo.lastSyncTime || '--:--:--'}`}
                                 </p>
                               </div>
                             </div>
@@ -1064,7 +1060,7 @@ export default function Header({
                               onClick={handleRefreshConnection}
                               disabled={isRefreshingCloud}
                               className="p-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-lg transition-colors cursor-pointer shrink-0 disabled:opacity-50"
-                              title="Sinkronkan Cloud"
+                              title="Refresh data dari Cloud"
                             >
                               <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingCloud ? 'animate-spin' : ''}`} />
                             </button>
@@ -1654,7 +1650,7 @@ export default function Header({
                       </div>
                       <div>
                         <h4 className="text-xs font-black text-[#0b1c30]">Status Cloud Database</h4>
-                        <p className="text-[10px] text-gray-500 font-semibold">Firebase Firestore Realtime</p>
+                        <p className="text-[10px] text-gray-500 font-semibold">Firebase Firestore Server Sync (Hemat Kuota)</p>
                       </div>
                     </div>
                     <button
@@ -1721,8 +1717,8 @@ export default function Header({
                     </div>
 
                     <div className="flex items-center justify-between px-2 text-[11px]">
-                      <span className="text-gray-500">Terakhir Sinkron:</span>
-                      <span className="font-bold text-[#0b1c30]">{cloudInfo.lastSyncTime} WIB</span>
+                      <span className="text-gray-500">Terakhir Diperbarui:</span>
+                      <span className="font-bold text-[#0b1c30]">{cloudInfo.lastSyncTime || '--:--:--'} WIB</span>
                     </div>
 
                     {!isSuperAdminViewActive && Boolean(cloudInfo.conflictsPrevented && cloudInfo.conflictsPrevented > 0) && (

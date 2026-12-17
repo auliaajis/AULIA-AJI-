@@ -3,7 +3,7 @@ import {
   collection,
   doc,
   getDocs,
-  onSnapshot,
+  getDocsFromServer,
   setDoc,
 } from 'firebase/firestore';
 import { auth, db, waitForAnonymousAuth } from '../firebase';
@@ -538,46 +538,22 @@ export default function JurnalWizardModal({
       return list;
     };
 
-    const unsub = onSnapshot(
-      teachersCol,
-      (snapshot) => {
-        if (!active) return;
-        const list = parseTeachersSnapshot(snapshot);
-        if (list.length > 0 || !snapshot.metadata?.fromCache) {
-          settled = true;
-          clearTimeout(timeoutId);
-          setTeachers(list);
-          setTeachersLoading(false);
-          setTeachersError(null);
-        }
-      },
-      (err) => {
-        if (!active) return;
-        settled = true;
-        clearTimeout(timeoutId);
-        console.warn('[JurnalWizardModal] Gagal memuat koleksi teachers:', err?.message || err);
-        setTeachersLoading(false);
-        setTeachersError('Gagal memuat daftar guru. Cek koneksi / Firestore Rules.');
-      }
-    );
-
-    getDocs(teachersCol)
+    getDocsFromServer(teachersCol)
+      .catch(() => getDocs(teachersCol))
       .then((snap) => {
         if (!active) return;
         const list = parseTeachersSnapshot(snap);
-        if (list.length > 0 || !settled) {
-          settled = true;
-          clearTimeout(timeoutId);
-          setTeachers(list);
-          setTeachersLoading(false);
-          setTeachersError(null);
-        }
+        settled = true;
+        clearTimeout(timeoutId);
+        setTeachers(list);
+        setTeachersLoading(false);
+        setTeachersError(null);
       })
       .catch((err) => {
         if (!active || settled) return;
         settled = true;
         clearTimeout(timeoutId);
-        console.warn('[JurnalWizardModal] getDocs teachers error:', err?.message || err);
+        console.warn('[JurnalWizardModal] getDocsFromServer teachers error:', err?.message || err);
         setTeachersLoading(false);
         setTeachersError('Gagal memuat daftar guru. Cek koneksi / Firestore Rules.');
       });
@@ -585,7 +561,6 @@ export default function JurnalWizardModal({
     return () => {
       active = false;
       clearTimeout(timeoutId);
-      unsub();
     };
   }, [isOpen, teachersRetryKey, schoolId]);
 

@@ -1,16 +1,41 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_.\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
     function isCallerSuperAdmin() {
-      return request.auth != null && (
+      return isSignedIn() && (
         request.auth.uid in ['xfLJhStzschLVQlldshy6Y6tCtF3', 'uid-akun-utama', 'usr_auliasasongko12']
-        || ('email' in request.auth.token && request.auth.token.email == 'auliasasongko12@guru.smp.belajar.id')
+        || (
+          'email' in request.auth.token
+          && request.auth.token.email == 'auliasasongko12@guru.smp.belajar.id'
+          && ('email_verified' in request.auth.token && request.auth.token.email_verified == true)
+        )
       );
     }
 
     function isApprovedNonPendingUser() {
       return isCallerSuperAdmin() || (
-        request.auth != null && (
+        isSignedIn() && (
           !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
           (
             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status != 'pending'
@@ -24,14 +49,38 @@ service cloud.firestore {
       );
     }
 
+    function hasValidSchoolId(data) {
+      return 'schoolId' in data
+        && data.schoolId is string
+        && data.schoolId.size() > 0
+        && data.schoolId.size() <= 64;
+    }
+
+    function isSchoolScopedDocUpdate() {
+      return hasValidSchoolId(incoming()) && (
+        !('schoolId' in existing())
+        || existing().schoolId == null
+        || existing().schoolId == ''
+        || incoming().schoolId == existing().schoolId
+      );
+    }
+
     function isValidSchoolDoc(data) {
-      return data.schoolName is string
+      return 'schoolName' in data
+        && data.schoolName is string
         && data.schoolName.size() > 0
         && data.schoolName.size() <= 160;
     }
 
+    function isValidMetaWrite(data) {
+      return hasValidSchoolId(data)
+        && 'updatedAtMs' in data
+        && data.updatedAtMs is number
+        && (!('lastUpdatedBy' in data) || (data.lastUpdatedBy is string && data.lastUpdatedBy.size() <= 160));
+    }
+
     function isValidSchoolRequestCreate(data) {
-      return request.auth != null
+      return isSignedIn()
         && data.status in ['pending', 'pending_school']
         && data.schoolName is string
         && data.schoolName.size() > 0
@@ -48,9 +97,7 @@ service cloud.firestore {
     }
 
     function isValidViolationCreate(data) {
-      return data.schoolId is string
-        && data.schoolId.size() > 0
-        && data.schoolId.size() <= 64
+      return hasValidSchoolId(data)
         && data.studentName is string
         && data.studentName.size() > 0
         && data.studentName.size() <= 120
@@ -61,9 +108,7 @@ service cloud.firestore {
     }
 
     function isValidAttendanceWrite(data) {
-      return data.schoolId is string
-        && data.schoolId.size() > 0
-        && data.schoolId.size() <= 64
+      return hasValidSchoolId(data)
         && data.date is string
         && data.date.size() >= 8
         && data.date.size() <= 20
@@ -85,9 +130,7 @@ service cloud.firestore {
     }
 
     function isValidDailyJournalCreate(data) {
-      return data.schoolId is string
-        && data.schoolId.size() > 0
-        && data.schoolId.size() <= 64
+      return hasValidSchoolId(data)
         && data.date is string
         && data.date.size() >= 8
         && data.date.size() <= 20
@@ -101,7 +144,7 @@ service cloud.firestore {
     }
 
     function isValidUserCreate(data) {
-      return request.auth != null
+      return isSignedIn()
         && data.name is string
         && data.name.size() > 0
         && data.name.size() <= 160
@@ -116,73 +159,283 @@ service cloud.firestore {
               data.uid in ['xfLJhStzschLVQlldshy6Y6tCtF3', 'uid-akun-utama', 'usr_auliasasongko12']
               && data.email == 'auliasasongko12@guru.smp.belajar.id'
             ))
-            && (!('schoolId' in data) || data.schoolId == null || data.schoolId is string)
+            && (!('schoolId' in data) || data.schoolId == null || (data.schoolId is string && data.schoolId.size() <= 64))
           ) || (
             data.role in ['guru', 'guru_bk', 'GURU_BK', 'admin', 'koordinator_bk', 'ADMIN_SEKOLAH']
-            && data.schoolId is string
-            && data.schoolId.size() > 0
-            && data.schoolId.size() <= 64
+            && hasValidSchoolId(data)
           )
         );
     }
 
-    // PIKET PUBLIK: boleh baca daftar guru untuk dropdown /piket & /absensi
-    match /teachers/{docId} {
-      allow read: if true;
-      allow create, update, delete: if isApprovedNonPendingUser();
+    // SENTINEL META SINKRONISASI SEKOLAH (hemat reads lintas platform)
+    match /meta/{metaId} {
+      allow get: if isValidId(metaId) && isApprovedNonPendingUser();
+      allow list: if isApprovedNonPendingUser();
+      allow create: if isValidId(metaId) && isApprovedNonPendingUser() && isValidMetaWrite(incoming());
+      allow update: if isValidId(metaId) && isApprovedNonPendingUser() && isValidMetaWrite(incoming());
+      allow delete: if isValidId(metaId) && isCallerSuperAdmin();
     }
 
-    // PIKET, TATA TERTIB, ABSENSI & IMPORT SISWA: boleh diakses pengguna sekolah aktif & sesi Form Share
+    // PIKET PUBLIK: boleh baca daftar guru untuk dropdown /piket & /absensi (anonymous auth aktif)
+    match /teachers/{docId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isValidId(docId) && isApprovedNonPendingUser();
+    }
+
+    // DATA SISWA (termasuk migrasi client-side Excel yang mengisi schoolId kosong)
     match /students/{docId} {
-      allow read, create, update, delete: if isApprovedNonPendingUser();
+      allow get: if isValidId(docId) && isApprovedNonPendingUser();
+      allow list: if isApprovedNonPendingUser();
+      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
+      allow update: if isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate();
+      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
     }
 
     match /siswa/{docId} {
-      allow read: if isApprovedNonPendingUser();
-      allow create, update, delete: if isApprovedNonPendingUser();
+      allow get: if isValidId(docId) && isApprovedNonPendingUser();
+      allow list: if isApprovedNonPendingUser();
+      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
+      allow update: if isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate();
+      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
     }
 
-    // ABSENSI BERSAMA (IN-APP & FORM SHARE): boleh dibaca & diinput Guru BK, Admin Sekolah, Wali Kelas, Guru Piket, Guru Mapel
+    // LAYANAN BK & CATATAN KONSELING (termasuk koleksi hasil import Excel)
+    match /services/{docId} {
+      allow get: if isValidId(docId) && isApprovedNonPendingUser();
+      allow list: if isApprovedNonPendingUser();
+      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
+      allow update: if isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate();
+      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+    }
+
+    match /counseling/{docId} {
+      allow get: if isValidId(docId) && isApprovedNonPendingUser();
+      allow list: if isApprovedNonPendingUser();
+      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
+      allow update: if isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate();
+      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+    }
+
+    match /layanan_bk/{docId} {
+      allow get: if isValidId(docId) && isApprovedNonPendingUser();
+      allow list: if isApprovedNonPendingUser();
+      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
+      allow update: if isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate();
+      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+    }
+
+    match /catatan_layanan/{docId} {
+      allow get: if isValidId(docId) && isApprovedNonPendingUser();
+      allow list: if isApprovedNonPendingUser();
+      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
+      allow update: if isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate();
+      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+    }
+
+    match /layanan/{docId} {
+      allow get: if isValidId(docId) && isApprovedNonPendingUser();
+      allow list: if isApprovedNonPendingUser();
+      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
+      allow update: if isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate();
+      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+    }
+
+    // EVALUASI LAYANAN & EVALUASI PROGRAM BK
+    match /service_evaluations/{docId} {
+      allow get: if isValidId(docId) && isApprovedNonPendingUser();
+      allow list: if isApprovedNonPendingUser();
+      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
+      allow update: if isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate();
+      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+    }
+
+    match /program_evaluations/{docId} {
+      allow get: if isValidId(docId) && isApprovedNonPendingUser();
+      allow list: if isApprovedNonPendingUser();
+      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
+      allow update: if isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate();
+      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+    }
+
+    match /evaluations/{docId} {
+      allow get: if isValidId(docId) && isApprovedNonPendingUser();
+      allow list: if isApprovedNonPendingUser();
+      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
+      allow update: if isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate();
+      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+    }
+
+    match /evaluasi_layanan/{docId} {
+      allow get: if isValidId(docId) && isApprovedNonPendingUser();
+      allow list: if isApprovedNonPendingUser();
+      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
+      allow update: if isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate();
+      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+    }
+
+    // TINDAK LANJUT & KONTRAK PEMBINAAN
+    match /follow_ups/{docId} {
+      allow get: if isValidId(docId) && isApprovedNonPendingUser();
+      allow list: if isApprovedNonPendingUser();
+      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
+      allow update: if isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate();
+      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+    }
+
+    match /tindak_lanjut/{docId} {
+      allow get: if isValidId(docId) && isApprovedNonPendingUser();
+      allow list: if isApprovedNonPendingUser();
+      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
+      allow update: if isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate();
+      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+    }
+
+    match /surat_perjanjian_list/{docId} {
+      allow get: if isValidId(docId) && isApprovedNonPendingUser();
+      allow list: if isApprovedNonPendingUser();
+      allow create, update: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
+      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+    }
+
+    match /kontrak_perilaku_list/{docId} {
+      allow get: if isValidId(docId) && isApprovedNonPendingUser();
+      allow list: if isApprovedNonPendingUser();
+      allow create, update: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
+      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+    }
+
+    match /jurnal_pembinaan_disiplin_list/{docId} {
+      allow get: if isValidId(docId) && isApprovedNonPendingUser();
+      allow list: if isApprovedNonPendingUser();
+      allow create, update: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
+      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+    }
+
+    match /komitmen_rtl_list/{docId} {
+      allow get: if isValidId(docId) && isApprovedNonPendingUser();
+      allow list: if isApprovedNonPendingUser();
+      allow create, update: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
+      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+    }
+
+    // ROMBEL & KONFIGURASI WALI KELAS
+    match /classes/{docId} {
+      allow get: if isValidId(docId) && isApprovedNonPendingUser();
+      allow list: if isApprovedNonPendingUser();
+      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
+      allow update: if isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate();
+      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+    }
+
+    match /rombel/{docId} {
+      allow get: if isValidId(docId) && isApprovedNonPendingUser();
+      allow list: if isApprovedNonPendingUser();
+      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
+      allow update: if isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate();
+      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+    }
+
+    match /walikelas_config/{docId} {
+      allow get: if isValidId(docId) && isApprovedNonPendingUser();
+      allow list: if isApprovedNonPendingUser();
+      allow create, update: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
+      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+    }
+
+    // ABSENSI BERSAMA (IN-APP & FORM SHARE)
     match /attendances/{docId} {
-      allow read: if true;
-      allow create, update: if isApprovedNonPendingUser() || isValidAttendanceWrite(request.resource.data);
-      allow delete: if isApprovedNonPendingUser();
+      allow read: if isSignedIn();
+      allow create, update: if isValidId(docId) && (isApprovedNonPendingUser() || isValidAttendanceWrite(incoming()));
+      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+    }
+
+    match /attendance_history/{docId} {
+      allow get: if isValidId(docId) && isApprovedNonPendingUser();
+      allow list: if isApprovedNonPendingUser();
+      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
+      allow update: if isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate();
+      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
     }
 
     // JURNAL KEGIATAN HARIAN (IN-APP & FORM SHARE)
     match /daily_journals/{docId} {
-      allow create, update: if isApprovedNonPendingUser() || isValidDailyJournalCreate(request.resource.data);
+      allow create, update: if isValidId(docId) && (isApprovedNonPendingUser() || isValidDailyJournalCreate(incoming()));
       allow read, delete: if isApprovedNonPendingUser();
     }
 
     match /journals/{docId} {
-      allow create, update: if isApprovedNonPendingUser() || isValidDailyJournalCreate(request.resource.data);
+      allow create, update: if isValidId(docId) && (isApprovedNonPendingUser() || isValidDailyJournalCreate(incoming()));
       allow read, delete: if isApprovedNonPendingUser();
     }
 
     match /jurnal_kegiatan/{docId} {
-      allow create, update: if isApprovedNonPendingUser() || isValidDailyJournalCreate(request.resource.data);
+      allow create, update: if isValidId(docId) && (isApprovedNonPendingUser() || isValidDailyJournalCreate(incoming()));
       allow read, delete: if isApprovedNonPendingUser();
     }
 
     // LAPORAN PIKET & TATA TERTIB: create publik tervalidasi, read/update/delete hanya pengguna aktif
     match /violations/{docId} {
-      allow create: if isValidViolationCreate(request.resource.data);
+      allow create: if isValidId(docId) && (isApprovedNonPendingUser() || isValidViolationCreate(incoming()));
       allow read, update, delete: if isApprovedNonPendingUser();
     }
 
-    // PENDAFTARAN SEKOLAH BARU: wajib disetujui Super Admin sebelum masuk koleksi schools aktif
+    match /cases/{docId} {
+      allow get: if isValidId(docId) && isApprovedNonPendingUser();
+      allow list: if isApprovedNonPendingUser();
+      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
+      allow update: if isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate();
+      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+    }
+
+    match /home_visits/{docId} {
+      allow get: if isValidId(docId) && isApprovedNonPendingUser();
+      allow list: if isApprovedNonPendingUser();
+      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
+      allow update: if isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate();
+      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+    }
+
+    match /parent_summons/{docId} {
+      allow get: if isValidId(docId) && isApprovedNonPendingUser();
+      allow list: if isApprovedNonPendingUser();
+      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
+      allow update: if isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate();
+      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+    }
+
+    match /achievements/{docId} {
+      allow get: if isValidId(docId) && isApprovedNonPendingUser();
+      allow list: if isApprovedNonPendingUser();
+      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
+      allow update: if isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate();
+      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+    }
+
+    match /student_achievements/{docId} {
+      allow get: if isValidId(docId) && isApprovedNonPendingUser();
+      allow list: if isApprovedNonPendingUser();
+      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
+      allow update: if isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate();
+      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+    }
+
+    // PENDAFTARAN SEKOLAH & AKUN BARU
     match /school_requests/{requestId} {
       allow read: if isCallerSuperAdmin() || isApprovedNonPendingUser();
-      allow create: if isValidSchoolRequestCreate(request.resource.data);
-      allow update, delete: if isCallerSuperAdmin() || isApprovedNonPendingUser();
+      allow create: if isValidId(requestId) && isValidSchoolRequestCreate(incoming());
+      allow update, delete: if isValidId(requestId) && (isCallerSuperAdmin() || isApprovedNonPendingUser());
+    }
+
+    match /account_requests/{requestId} {
+      allow read: if isCallerSuperAdmin() || isApprovedNonPendingUser();
+      allow create, update, delete: if isValidId(requestId) && (isCallerSuperAdmin() || isApprovedNonPendingUser());
     }
 
     // SEKOLAH & REGISTRI: boleh baca daftar sekolah aktif untuk login & /tatib/[KODE_SEKOLAH]
     match /schools/{docId} {
-      allow read: if true;
-      allow create, update: if isApprovedNonPendingUser() && isValidSchoolDoc(request.resource.data);
-      allow delete: if isApprovedNonPendingUser();
+      allow read: if isSignedIn();
+      allow create, update: if isValidId(docId) && isApprovedNonPendingUser() && isValidSchoolDoc(incoming());
+      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
 
       match /{subCol}/{subDocId} {
         allow read, write: if isApprovedNonPendingUser();
@@ -190,47 +443,51 @@ service cloud.firestore {
     }
 
     match /schools_registry/{docId} {
-      allow read: if true;
-      allow create, update: if isApprovedNonPendingUser() && isValidSchoolDoc(request.resource.data);
-      allow delete: if isApprovedNonPendingUser();
+      allow read: if isSignedIn();
+      allow create, update: if isValidId(docId) && isApprovedNonPendingUser() && isValidSchoolDoc(incoming());
+      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
     }
 
     match /pengaturan/{docId} {
-      allow read, write: if isApprovedNonPendingUser();
+      allow read, write: if isValidId(docId) && isApprovedNonPendingUser();
+    }
+
+    match /userSettings/{docId} {
+      allow read, write: if isValidId(docId) && isApprovedNonPendingUser();
+    }
+
+    match /hapusLog/{docId} {
+      allow read, write: if isValidId(docId) && isApprovedNonPendingUser();
     }
 
     // AKUN PENGGUNA: dilarang plaintext password; akun pending tidak bisa mengaktifkan/mempromosikan diri sendiri
     match /users/{userId} {
-      allow read: if true;
-      allow create: if isValidUserCreate(request.resource.data);
-      allow update: if !('password' in request.resource.data)
+      allow read: if isSignedIn();
+      allow create: if isValidId(userId) && isValidUserCreate(incoming());
+      allow update: if isValidId(userId)
+        && !('password' in incoming())
         && (
           isCallerSuperAdmin()
           || (
             isApprovedNonPendingUser()
-            && (!('role' in request.resource.data) || request.resource.data.role != 'SUPER_ADMIN' || resource.data.role == 'SUPER_ADMIN')
+            && (!('role' in incoming()) || incoming().role != 'SUPER_ADMIN' || existing().role == 'SUPER_ADMIN')
             && (
               request.auth.uid != userId ||
               (
-                (!('isApproved' in request.resource.data) || request.resource.data.isApproved == resource.data.isApproved)
-                && (!('isActive' in request.resource.data) || request.resource.data.isActive == resource.data.isActive)
-                && (!('status' in request.resource.data) || request.resource.data.status == resource.data.status)
-                && (!('approvalStatus' in request.resource.data) || request.resource.data.approvalStatus == resource.data.approvalStatus)
-                && (!('role' in request.resource.data) || request.resource.data.role == resource.data.role)
+                (!('isApproved' in incoming()) || incoming().isApproved == existing().isApproved)
+                && (!('isActive' in incoming()) || incoming().isActive == existing().isActive)
+                && (!('status' in incoming()) || incoming().status == existing().status)
+                && (!('approvalStatus' in incoming()) || incoming().approvalStatus == existing().approvalStatus)
+                && (!('role' in incoming()) || incoming().role == existing().role)
               )
             )
           )
         );
-      allow delete: if isCallerSuperAdmin() || isApprovedNonPendingUser();
+      allow delete: if isValidId(userId) && (isCallerSuperAdmin() || isApprovedNonPendingUser());
     }
 
-    // KOLEKSI KONSELOR & OPERASIONAL BK LAINNYA
     match /counselors/{docId} {
-      allow read, write: if isApprovedNonPendingUser();
-    }
-
-    match /{document=**} {
-      allow read, write: if isApprovedNonPendingUser();
+      allow read, write: if isValidId(docId) && isApprovedNonPendingUser();
     }
   }
 }

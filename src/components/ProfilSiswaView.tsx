@@ -1,4 +1,7 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { db } from '../firebase';
+import { fetchStudentRecordsFromServer } from '../utils/firestoreSync';
 import {
   Student,
   ViolationRecord,
@@ -121,45 +124,124 @@ export default function ProfilSiswaView({
   const [modalDeadline, setModalDeadline] = useState('');
   const [modalSupervisor, setModalSupervisor] = useState('');
 
+  // SATU-SATUNYA onSnapshot DI SELURUH APLIKASI: hanya untuk Detail Siswa yang sedang dibuka
+  const [liveStudent, setLiveStudent] = useState<Student>(student);
+  const [serverRecords, setServerRecords] = useState<{
+    services: CounselingService[];
+    violations: ViolationRecord[];
+    achievements: StudentAchievement[];
+    homeVisits: any[];
+  } | null>(null);
+
+  useEffect(() => {
+    setLiveStudent(student);
+  }, [student]);
+
+  useEffect(() => {
+    if (!student?.id) return;
+    let active = true;
+
+    const studentDocRef = doc(db, 'students', student.id);
+    const unsubscribe = onSnapshot(
+      studentDocRef,
+      (docSnap) => {
+        if (!active) return;
+        if (docSnap.exists()) {
+          setLiveStudent({
+            ...student,
+            ...(docSnap.data() as any),
+            id: docSnap.id,
+          });
+        }
+      },
+      (err) => {
+        console.warn('[ProfilSiswaView] Listener siswa dilewati:', err?.message || err);
+      }
+    );
+
+    // Pastikan Catatan Layanan BK & riwayat siswa ditarik segar dari server (termasuk data migrasi Excel)
+    fetchStudentRecordsFromServer(activeCounselor?.schoolId)
+      .then((records) => {
+        if (active) setServerRecords(records);
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [student?.id, activeCounselor?.schoolId]);
+
+  const activeStudent = liveStudent || student;
+
+  // Gabungkan data props + hasil server agar Catatan Layanan hasil migrasi Excel selalu tampil
+  const mergedViolations = useMemo(() => {
+    const map = new Map<string, ViolationRecord>();
+    (violations || []).forEach((v) => v?.id && map.set(v.id, v));
+    (serverRecords?.violations || []).forEach((v) => v?.id && map.set(v.id, v));
+    return Array.from(map.values());
+  }, [violations, serverRecords]);
+
+  const mergedServices = useMemo(() => {
+    const map = new Map<string, CounselingService>();
+    (services || []).forEach((s) => s?.id && map.set(s.id, s));
+    (serverRecords?.services || []).forEach((s) => s?.id && map.set(s.id, s));
+    return Array.from(map.values());
+  }, [services, serverRecords]);
+
+  const mergedAchievements = useMemo(() => {
+    const map = new Map<string, StudentAchievement>();
+    (achievements || []).forEach((a) => a?.id && map.set(a.id, a));
+    (serverRecords?.achievements || []).forEach((a) => a?.id && map.set(a.id, a));
+    return Array.from(map.values());
+  }, [achievements, serverRecords]);
+
+  const mergedHomeVisits = useMemo(() => {
+    const map = new Map<string, any>();
+    (homeVisits || []).forEach((h) => h?.id && map.set(h.id, h));
+    (serverRecords?.homeVisits || []).forEach((h) => h?.id && map.set(h.id, h));
+    return Array.from(map.values());
+  }, [homeVisits, serverRecords]);
+
   // 1. Data Siswa Terkait
   const studentViolations = useMemo(() => {
-    if (!Array.isArray(violations) || !student) return [];
-    return violations.filter((v) => doesStudentMatchRecord(v, student));
-  }, [violations, student]);
+    if (!activeStudent) return [];
+    return mergedViolations.filter((v) => doesStudentMatchRecord(v, activeStudent));
+  }, [mergedViolations, activeStudent]);
 
   const studentAchievements = useMemo(() => {
-    if (!Array.isArray(achievements) || !student) return [];
-    return achievements.filter((a) => doesStudentMatchRecord(a, student));
-  }, [achievements, student]);
+    if (!activeStudent) return [];
+    return mergedAchievements.filter((a) => doesStudentMatchRecord(a, activeStudent));
+  }, [mergedAchievements, activeStudent]);
 
   const studentServices = useMemo(() => {
-    if (!Array.isArray(services) || !student) return [];
-    return services.filter((s) => doesServiceMatchStudent(s, student));
-  }, [services, student]);
+    if (!activeStudent) return [];
+    return mergedServices.filter((s) => doesServiceMatchStudent(s, activeStudent));
+  }, [mergedServices, activeStudent]);
 
   const studentHomeVisits = useMemo(() => {
-    if (!Array.isArray(homeVisits) || !student) return [];
-    return homeVisits.filter((h) => doesStudentMatchRecord(h, student));
-  }, [homeVisits, student]);
+    if (!activeStudent) return [];
+    return mergedHomeVisits.filter((h) => doesStudentMatchRecord(h, activeStudent));
+  }, [mergedHomeVisits, activeStudent]);
 
   // Wali Kelas Lookup
   const waliKelasInfo = useMemo(() => {
-    if (!student?.class) return null;
-    const norm = getNormalizedClassKey(student.class);
+    if (!activeStudent?.class) return null;
+    const norm = getNormalizedClassKey(activeStudent.class);
     return defaultWaliKelasList.find((w) => getNormalizedClassKey(w.class) === norm) || null;
-  }, [student]);
+  }, [activeStudent]);
 
   // Nomor HP Orang Tua (Deterministik jika belum ada)
   const parentPhoneRaw = useMemo(() => {
-    const sAny = student as any;
+    const sAny = activeStudent as any;
     if (sAny.parentPhone) return sAny.parentPhone;
     if (sAny.phoneOrtu) return sAny.phoneOrtu;
     if (sAny.noHpOrtu) return sAny.noHpOrtu;
     // Deterministik berbasis NIS
-    const cleanNis = String(student.nis || '1001').replace(/\D/g, '');
+    const cleanNis = String(activeStudent.nis || '1001').replace(/\D/g, '');
     const suffix = cleanNis.slice(-4).padStart(4, '0');
     return `0821-3456-${suffix}`;
-  }, [student]);
+  }, [activeStudent]);
 
   // Status Kedisiplinan Besar
   const activeRestitutions = useMemo(() => {
@@ -176,7 +258,7 @@ export default function ProfilSiswaView({
       return Math.floor((Date.now() - d.getTime()) / (1000 * 60 * 60 * 24)) >= 7;
     });
 
-    if (isOverdue || activeRestitutions.length > 0 || student.violationPoints > 40) {
+    if (isOverdue || activeRestitutions.length > 0 || activeStudent.violationPoints > 40) {
       return {
         label: 'Perlu Perhatian',
         colorBadge: 'bg-red-50 text-red-900 border-red-300',
@@ -184,7 +266,7 @@ export default function ProfilSiswaView({
         desc: 'Terdapat catatan restitusi aktif atau poin kedisiplinan membutuhkan pendampingan intensif.',
       };
     }
-    if (student.violationPoints > 15 || studentViolations.length > 0) {
+    if (activeStudent.violationPoints > 15 || studentViolations.length > 0) {
       return {
         label: 'Sedang Dipantau',
         colorBadge: 'bg-amber-50 text-amber-900 border-amber-300',
@@ -198,11 +280,11 @@ export default function ProfilSiswaView({
       colorDot: 'bg-emerald-600',
       desc: 'Perkembangan perilaku sangat positif dan mematuhi seluruh kesepakatan sekolah.',
     };
-  }, [studentViolations, activeRestitutions, student]);
+  }, [studentViolations, activeRestitutions, activeStudent]);
 
   // Ringkasan 3 Angka
   const totalViolationsCount = studentViolations.length;
-  const totalViolationsPoints = student.violationPoints || studentViolations.reduce((acc, v) => acc + (v.pointsAdded || 0), 0);
+  const totalViolationsPoints = activeStudent.violationPoints || studentViolations.reduce((acc, v) => acc + (v.pointsAdded || 0), 0);
   const totalRewardPoints = studentAchievements.reduce((acc, a) => acc + (a.pointsReward || (a as any).points || 10), 0);
   const totalServicesCount = studentServices.length + studentHomeVisits.length;
 
@@ -353,14 +435,14 @@ export default function ProfilSiswaView({
   const handleOpenWhatsApp = () => {
     const cleanPhone = parentPhoneRaw.replace(/\D/g, '');
     const intlPhone = cleanPhone.startsWith('0') ? '62' + cleanPhone.slice(1) : cleanPhone;
-    const msg = `Assalamu'alaikum Wr. Wb. Selamat Pagi/Siang Bapak/Ibu Wali dari Ananda ${student.name} (${student.class}). Kami dari Ruang Bimbingan & Konseling (BK) SMP Negeri 2 Susukan bermaksud menginformasikan rekam perkembangan dan evaluasi pendampingan belajar ananda di sekolah. Mohon konfirmasi kesediaan waktu Bapak/Ibu. Terima kasih.`;
+    const msg = `Assalamu'alaikum Wr. Wb. Selamat Pagi/Siang Bapak/Ibu Wali dari Ananda ${activeStudent.name} (${activeStudent.class}). Kami dari Ruang Bimbingan & Konseling (BK) SMP Negeri 2 Susukan bermaksud menginformasikan rekam perkembangan dan evaluasi pendampingan belajar ananda di sekolah. Mohon konfirmasi kesediaan waktu Bapak/Ibu. Terima kasih.`;
     window.open(`https://wa.me/${intlPhone}?text=${encodeURIComponent(msg)}`, '_blank');
   };
 
   // Aksi Cetak PDF
   const handleExportPDF = () => {
     generateStudentProfilePdf({
-      student,
+      student: activeStudent,
       violations: studentViolations,
       services: studentServices,
       achievements: studentAchievements,
@@ -515,35 +597,35 @@ export default function ProfilSiswaView({
           {/* Avatar & Identitas */}
           <div className="flex items-start gap-4 sm:gap-5">
             <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-gradient-to-br from-teal-700 to-[#00685f] text-white flex items-center justify-center text-2xl sm:text-3xl font-black shadow-sm shrink-0 overflow-hidden border-2 border-white">
-              {student.avatarUrl ? (
+              {activeStudent.avatarUrl ? (
                 <img
-                  src={student.avatarUrl}
-                  alt={student.name}
+                  src={activeStudent.avatarUrl}
+                  alt={activeStudent.name}
                   className="w-full h-full object-cover"
                   referrerPolicy="no-referrer"
                 />
               ) : (
-                <span>{student.initials}</span>
+                <span>{activeStudent.initials}</span>
               )}
             </div>
 
             <div className="space-y-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs font-black px-2.5 py-0.5 rounded-md bg-[#00685f]/10 text-[#00685f] border border-[#00685f]/20">
-                  {student.class}
+                  {activeStudent.class}
                 </span>
                 <span className="text-xs font-bold text-gray-500">
-                  NIS: {student.nis}
+                  NIS: {activeStudent.nis}
                 </span>
               </div>
 
               <h2 className="text-xl sm:text-2xl font-black text-[#0b1c30] tracking-tight">
-                {student.name}
+                {activeStudent.name}
               </h2>
 
               <p className="text-xs text-gray-600 font-semibold flex items-center gap-1.5 pt-0.5">
                 <User className="w-3.5 h-3.5 text-gray-400" />
-                <span>Wali Kelas: <strong className="text-[#0b1c30]">{waliKelasInfo?.name || 'Wali Kelas ' + student.class}</strong></span>
+                <span>Wali Kelas: <strong className="text-[#0b1c30]">{waliKelasInfo?.name || 'Wali Kelas ' + activeStudent.class}</strong></span>
               </p>
 
               {/* No HP Ortu (Disensor) */}
@@ -565,7 +647,7 @@ export default function ProfilSiswaView({
               <div className="flex items-center gap-2 pt-0.5 text-xs">
                 <span className="text-gray-400 font-bold">•</span>
                 <span className="font-bold text-gray-700">
-                  NISN: <strong className="text-[#0b1c30]">{isNisnShown ? (student.nisn || student.nis) : `****${(student.nisn || student.nis).slice(-4)}`}</strong>
+                  NISN: <strong className="text-[#0b1c30]">{isNisnShown ? (activeStudent.nisn || activeStudent.nis) : `****${String(activeStudent.nisn || activeStudent.nis || '').slice(-4)}`}</strong>
                 </span>
                 <button
                   type="button"

@@ -49,7 +49,14 @@ import EmailNotificationModal from './EmailNotificationModal';
 import { showToast } from '../utils/toast';
 import { isValidDeleteId } from '../utils/safeDelete';
 import { formatCardDateTime, formatCardDate, formatCardTime } from '../utils/dateFormatter';
-import { getCloudCollectionData, subscribeCloudCollection } from '../utils/firestoreSync';
+import {
+  getCloudCollectionData,
+  subscribeCloudCollection,
+  fetchStudentsPageFromServer,
+  fetchServerStudentCountForSchool,
+  getCachedServerSchoolCounts,
+} from '../utils/firestoreSync';
+import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import {
   parseStudentCsvContent,
   importParsedStudentRowsToFirestore,
@@ -139,6 +146,19 @@ export default function DataSiswaView({
   const [selectedDetailStudent, setSelectedDetailStudent] = useState<Student | null>(null);
   const [confirmDeleteStudentId, setConfirmDeleteStudentId] = useState<string | null>(null);
 
+  // Server-side pagination state (STRICTLY 50 siswa/halaman — hemat reads)
+  const PAGE_SIZE = 50;
+  const [pageNumber, setPageNumber] = useState<number>(1);
+  const [cursorStack, setCursorStack] = useState<Array<QueryDocumentSnapshot<DocumentData> | null>>([null]);
+  const [nextCursorDoc, setNextCursorDoc] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [hasNextPage, setHasNextPage] = useState<boolean>(false);
+  const [pageStudents, setPageStudents] = useState<Student[]>([]);
+  const [isLoadingPage, setIsLoadingPage] = useState<boolean>(false);
+  const [serverTotalStudents, setServerTotalStudents] = useState<number>(
+    () => totalSchoolStudentsCount ?? getCachedServerSchoolCounts(activeCounselor?.schoolId)?.students ?? 0
+  );
+  const [pageRefreshNonce, setPageRefreshNonce] = useState<number>(0);
+
   const resetCsvImportState = () => {
     setCsvFileName('');
     setCsvParsed(null);
@@ -222,7 +242,10 @@ export default function DataSiswaView({
         onStudentsImported(res.importedStudents);
       }
 
-      const summary = `Berhasil: ${res.successCount}, Gagal: ${res.failCount}`;
+      const targetSid = res.schoolId || activeCounselor?.schoolId || 'sch_20320123';
+      const summary = res.failCount > 0
+        ? `Berhasil import ${res.successCount} siswa ke ${targetSid} (Gagal: ${res.failCount})`
+        : `Berhasil import ${res.successCount} siswa ke ${targetSid}`;
       showToast(summary, res.failCount > 0 ? 'warning' : 'success');
     } catch (err: any) {
       const msg = err?.message || 'Gagal mengimpor data CSV.';
@@ -648,10 +671,128 @@ export default function DataSiswaView({
     setNewClass(initialAddClass);
   }, [initialAddClass]);
 
+  const assignedRombels = useMemo(() => getAssignedRombelList(activeCounselor), [activeCounselor]);
+  const isAmpuFilterActive = shouldFilterByAssignedClasses(activeCounselor, activeRole, showAllSchoolStudents);
+
+  // Fetch exact 50-row page directly from Firestore server
+  useEffect(() => {
+    let active = true;
+    const currentCursor = cursorStack[pageNumber - 1] ?? null;
+    setIsLoadingPage(true);
+
+    const runFetch = async () => {
+      try {
+        const res = await fetchStudentsPageFromServer({
+          schoolId: activeCounselor?.schoolId,
+          pageSize: PAGE_SIZE,
+          cursorDoc: currentCursor,
+          classFilter: filterClass !== 'Semua Kelas' ? filterClass : undefined,
+          assignedClasses: isAmpuFilterActive ? assignedRombels : undefined,
+        });
+        if (!active) return;
+        setPageStudents(res.items);
+        setNextCursorDoc(res.lastDoc);
+        setHasNextPage(res.hasMore);
+        if (typeof res.totalCount === 'number' && res.totalCount >= 0) {
+          setServerTotalStudents(res.totalCount);
+        }
+      } catch (err) {
+        if (!active) return;
+        console.warn('[DataSiswaView] Gagal memuat halaman siswa dari server:', err);
+      } finally {
+        if (active) setIsLoadingPage(false);
+      }
+    };
+
+    runFetch();
+
+    const onSyncEvent = (e: any) => {
+      const k = e?.detail?.key;
+      if (!k || k === 'bk_students' || k === 'bk_force_full_sync') {
+        setPageRefreshNonce((n) => n + 1);
+      }
+    };
+    window.addEventListener('bk_realtime_sync', onSyncEvent);
+    return () => {
+      active = false;
+      window.removeEventListener('bk_realtime_sync', onSyncEvent);
+    };
+  }, [
+    activeCounselor?.schoolId,
+    pageNumber,
+    filterClass,
+    isAmpuFilterActive,
+    assignedRombels,
+    pageRefreshNonce,
+  ]);
+
+  // Reset to page 1 when class filter or school scope changes
+  useEffect(() => {
+    setPageNumber(1);
+    setCursorStack([null]);
+  }, [filterClass, activeCounselor?.schoolId, isAmpuFilterActive]);
+
+  // Keep server student count synced (without reading all docs)
+  useEffect(() => {
+    if (typeof totalSchoolStudentsCount === 'number' && totalSchoolStudentsCount > 0) {
+      setServerTotalStudents(totalSchoolStudentsCount);
+      return;
+    }
+    let active = true;
+    const cached = getCachedServerSchoolCounts(activeCounselor?.schoolId);
+    if (cached && cached.students > 0) {
+      setServerTotalStudents(cached.students);
+    }
+    fetchServerStudentCountForSchool(
+      activeCounselor?.schoolId,
+      isAmpuFilterActive ? assignedRombels : undefined
+    ).then((res) => {
+      if (!active) return;
+      const resolvedCount =
+        isAmpuFilterActive && typeof res.assignedStudents === 'number'
+          ? res.assignedStudents
+          : res.totalStudents;
+      if (resolvedCount > 0) {
+        setServerTotalStudents(resolvedCount);
+      }
+    }).catch(() => {});
+
+    const onCountsUpdated = (e: any) => {
+      const nextCount = e?.detail?.counts?.students;
+      if (active && typeof nextCount === 'number') {
+        setServerTotalStudents(nextCount);
+      }
+    };
+    window.addEventListener('bk_student_counts_updated', onCountsUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener('bk_student_counts_updated', onCountsUpdated);
+    };
+  }, [activeCounselor?.schoolId, totalSchoolStudentsCount, isAmpuFilterActive, assignedRombels]);
+
+  // Active list on screen: strictly <= 50 rows per page from server (falls back to parent slice if offline/empty)
+  const visibleStudentsSource = useMemo(() => {
+    if (pageStudents.length > 0) return pageStudents;
+    if (Array.isArray(students) && students.length > 0) {
+      const startIdx = (pageNumber - 1) * PAGE_SIZE;
+      return students.slice(startIdx, startIdx + PAGE_SIZE);
+    }
+    return [];
+  }, [pageStudents, students, pageNumber]);
+
   // Dynamic lists of unique normalized classes sorted 7A..7H, 8A..8H, 9A..9H
   const classesList = useMemo(() => {
     const normalizedMap = new Map<string, string>();
-    students.forEach((s) => {
+    const defaultClasses = [
+      '7A', '7B', '7C', '7D', '7E', '7F', '7G', '7H',
+      '8A', '8B', '8C', '8D', '8E', '8F', '8G', '8H',
+      '9A', '9B', '9C', '9D', '9E', '9F', '9G', '9H',
+    ];
+    defaultClasses.forEach((cls) => {
+      const k = getNormalizedClassKey(cls);
+      normalizedMap.set(k, `Kelas ${cls}`);
+    });
+    visibleStudentsSource.forEach((s) => {
       const key = getNormalizedClassKey(s.class);
       if (!key) return;
       const cleanLabel = formatShortClassLabel(s.class) || key.toUpperCase();
@@ -667,10 +808,7 @@ export default function DataSiswaView({
       'Tingkat 9 (9A - 9H)',
       ...sortedRombels
     ];
-  }, [students]);
-
-  const assignedRombels = useMemo(() => getAssignedRombelList(activeCounselor), [activeCounselor]);
-  const isAmpuFilterActive = shouldFilterByAssignedClasses(activeCounselor, activeRole, showAllSchoolStudents);
+  }, [visibleStudentsSource]);
 
   useEffect(() => {
     if (filterClass !== 'Semua Kelas' && !classesList.includes(filterClass)) {
@@ -678,10 +816,10 @@ export default function DataSiswaView({
     }
   }, [classesList, filterClass]);
 
-  // Nomor urut absensi (1, 2, 3...) dihitung permanen per kelas berdasarkan abjad A-Z (selaras dengan AbsensiView)
+  // Nomor urut absensi (1, 2, 3...) dihitung per kelas berdasarkan abjad A-Z
   const absenNumberMap = useMemo(() => {
     const byClass = new Map<string, Student[]>();
-    students.forEach((s) => {
+    visibleStudentsSource.forEach((s) => {
       const key = getNormalizedClassKey(s.class) || 'LAINNYA';
       if (!byClass.has(key)) byClass.set(key, []);
       byClass.get(key)!.push(s);
@@ -694,7 +832,7 @@ export default function DataSiswaView({
       });
     });
     return map;
-  }, [students]);
+  }, [visibleStudentsSource]);
 
   const getStudentGenderCode = (s: Student): 'L' | 'P' | '' => {
     const raw = String((s as any)?.gender || (s as any)?.jenis_kelamin || '').trim().toUpperCase();
@@ -703,7 +841,7 @@ export default function DataSiswaView({
     return '';
   };
 
-  // Top Summary Statistics (1 compact line)
+  // Top Summary Statistics (page stats + server total)
   const studentStats = useMemo(() => {
     let totalL = 0;
     let totalP = 0;
@@ -711,7 +849,7 @@ export default function DataSiswaView({
     let pendampinganCount = 0;
     let kritisCount = 0;
 
-    students.forEach((s) => {
+    visibleStudentsSource.forEach((s) => {
       const g = getStudentGenderCode(s);
       if (g === 'L') totalL++;
       if (g === 'P') totalP++;
@@ -728,22 +866,29 @@ export default function DataSiswaView({
       }
     });
 
+    const totalAll = Math.max(
+      visibleStudentsSource.length,
+      isAmpuFilterActive
+        ? (assignedOnlyStudentsCount ?? serverTotalStudents)
+        : (totalSchoolStudentsCount ?? serverTotalStudents)
+    );
+
     return {
-      total: students.length,
+      total: totalAll,
+      pageCount: visibleStudentsSource.length,
       totalL,
       totalP,
       primaCount,
       pendampinganCount,
       kritisCount,
     };
-  }, [students]);
+  }, [visibleStudentsSource, isAmpuFilterActive, assignedOnlyStudentsCount, totalSchoolStudentsCount, serverTotalStudents]);
 
-  // Filter & Search Logic
+  // Filter & Search Logic (on current 50-row page)
   const filteredStudents = useMemo(() => {
-    if (!Array.isArray(students)) return [];
     const q = (searchQuery || '').toLowerCase().trim();
 
-    return students
+    return visibleStudentsSource
       .filter((student) => {
         if (!student) return false;
 
@@ -803,7 +948,7 @@ export default function DataSiswaView({
         }
         return compareStudentsByClassAndName(a, b);
       });
-  }, [students, searchQuery, filterClass, filterGender, filterDisciplineStatus, sortBy]);
+  }, [visibleStudentsSource, searchQuery, filterClass, filterGender, filterDisciplineStatus, sortBy]);
 
   // Grouping per kelas ketika urutan default (Per Kelas lalu Nama A-Z) aktif
   const groupedStudentSections = useMemo(() => {
@@ -2447,9 +2592,57 @@ export default function DataSiswaView({
         )}
       </div>
 
-      {/* Daftar Siswa Ringkas (Kartu 1 Baris ~72px dengan Sticky Header Kelas) */}
+      {/* Daftar Siswa Ringkas (Paginasi 50 siswa/halaman agar hemat reads Firebase) */}
       <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-2xs overflow-hidden">
-        {filteredStudents.length === 0 ? (
+        {/* Pagination Info Header */}
+        <div className="px-4 py-2.5 bg-[#f8faf9] border-b border-[#bcc9c6]/30 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 font-bold text-[#3d4947]">
+            <span>
+              Halaman <strong className="text-[#00685f]">{pageNumber}</strong> &bull; Menampilkan{' '}
+              <strong className="text-[#0b1c30]">{filteredStudents.length}</strong> siswa (maks. 50/halaman)
+              {studentStats.total > 0 ? ` dari ${studentStats.total} total siswa` : ''}
+            </span>
+            {isLoadingPage && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#00685f]">
+                <span className="w-2.5 h-2.5 rounded-full border-2 border-[#00685f] border-t-transparent animate-spin" />
+                Memuat...
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={pageNumber <= 1 || isLoadingPage}
+              onClick={() => setPageNumber((p) => Math.max(1, p - 1))}
+              className="px-3 py-1.5 rounded-xl border border-[#bcc9c6]/60 bg-white hover:bg-gray-50 disabled:opacity-40 text-xs font-extrabold text-[#0b1c30] cursor-pointer disabled:cursor-not-allowed"
+            >
+              &larr; Sebelumnya
+            </button>
+            <button
+              type="button"
+              disabled={!hasNextPage || !nextCursorDoc || isLoadingPage}
+              onClick={() => {
+                if (!nextCursorDoc) return;
+                setCursorStack((prev) => {
+                  const next = [...prev];
+                  next[pageNumber] = nextCursorDoc;
+                  return next;
+                });
+                setPageNumber((p) => p + 1);
+              }}
+              className="px-3 py-1.5 rounded-xl bg-[#00685f] hover:bg-[#005049] disabled:opacity-40 text-white text-xs font-extrabold cursor-pointer disabled:cursor-not-allowed"
+            >
+              Berikutnya &rarr;
+            </button>
+          </div>
+        </div>
+
+        {isLoadingPage && filteredStudents.length === 0 ? (
+          <div className="px-6 py-14 text-center space-y-2.5">
+            <div className="w-8 h-8 rounded-full border-4 border-[#00685f]/20 border-t-[#00685f] animate-spin mx-auto" />
+            <p className="text-xs font-bold text-[#3d4947]">Mengambil 50 siswa halaman {pageNumber} dari server...</p>
+          </div>
+        ) : filteredStudents.length === 0 ? (
           <div className="px-6 py-14 text-center space-y-2.5">
             <div className="w-11 h-11 rounded-full bg-gray-100 text-gray-400 flex items-center justify-center mx-auto">
               <Search className="w-5 h-5" />
@@ -2722,6 +2915,38 @@ export default function DataSiswaView({
                 })}
           </div>
         )}
+        {/* Footer Pagination Controls */}
+        <div className="px-4 py-3 bg-[#f8faf9] border-t border-[#bcc9c6]/30 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-semibold text-[#3d4947]">
+            Halaman {pageNumber} &bull; {filteredStudents.length} siswa ditampilkan
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={pageNumber <= 1 || isLoadingPage}
+              onClick={() => setPageNumber((p) => Math.max(1, p - 1))}
+              className="px-3.5 py-1.5 rounded-xl border border-[#bcc9c6]/60 bg-white hover:bg-gray-50 disabled:opacity-40 text-xs font-extrabold text-[#0b1c30] cursor-pointer disabled:cursor-not-allowed"
+            >
+              &larr; Sebelumnya
+            </button>
+            <button
+              type="button"
+              disabled={!hasNextPage || !nextCursorDoc || isLoadingPage}
+              onClick={() => {
+                if (!nextCursorDoc) return;
+                setCursorStack((prev) => {
+                  const next = [...prev];
+                  next[pageNumber] = nextCursorDoc;
+                  return next;
+                });
+                setPageNumber((p) => p + 1);
+              }}
+              className="px-3.5 py-1.5 rounded-xl bg-[#00685f] hover:bg-[#005049] disabled:opacity-40 text-white text-xs font-extrabold cursor-pointer disabled:cursor-not-allowed"
+            >
+              Berikutnya &rarr;
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* MODAL EDIT PROFIL SISWA */}
@@ -2752,7 +2977,7 @@ export default function DataSiswaView({
                 e.preventDefault();
                 if (onUpdateStudent && editingStudent) {
                   onUpdateStudent(editingStudent);
-                  alert(`Data siswa ${editingStudent.name} berhasil diperbarui!`);
+                  showToast(`Data siswa ${editingStudent.name} berhasil diperbarui!`, 'success');
                 }
                 setEditingStudent(null);
               }}
@@ -2862,7 +3087,7 @@ export default function DataSiswaView({
                   onUpdateViolation(editingViolation);
                 }
                 setEditingViolation(null);
-                alert('Catatan pelanggaran berhasil diperbarui.');
+                showToast('Catatan pelanggaran berhasil diperbarui.', 'success');
               }}
               className="p-6 space-y-4 overflow-y-auto flex-1 text-xs"
             >
@@ -3025,7 +3250,7 @@ export default function DataSiswaView({
                   onUpdateService(editingService);
                 }
                 setEditingService(null);
-                alert('Data layanan BK berhasil diperbarui.');
+                showToast('Data layanan BK berhasil diperbarui.', 'success');
               }}
               className="p-6 space-y-4 overflow-y-auto flex-1 text-xs"
             >
@@ -3188,7 +3413,7 @@ export default function DataSiswaView({
                   onUpdateAchievement(editingAchievement);
                 }
                 setEditingAchievement(null);
-                alert('Bobot apresiasi berhasil diperbarui.');
+                showToast('Bobot apresiasi berhasil diperbarui.', 'success');
               }}
               className="p-6 space-y-4 overflow-y-auto flex-1 text-xs"
             >

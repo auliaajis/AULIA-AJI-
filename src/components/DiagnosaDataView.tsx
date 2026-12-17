@@ -29,7 +29,7 @@ import {
   restoreOldSchoolWorkspace,
   SchoolCloudDiagnosticResult,
 } from '../utils/firestoreSync';
-import { fixMissingSchoolId, type FixMissingSchoolIdResult } from '../utils/multiSchoolMigration';
+import { fixMissingSchoolId, type FixMissingSchoolIdResult, type MigrationProgressInfo } from '../utils/multiSchoolMigration';
 import { getAssignedRombelList } from '../utils/accessControl';
 import { showToast } from '../utils/toast';
 
@@ -83,6 +83,7 @@ export default function DiagnosaDataView({
   const [manualRestoreNpsn, setManualRestoreNpsn] = useState('');
   const [isRestoring, setIsRestoring] = useState(false);
   const [isFixingImport, setIsFixingImport] = useState(false);
+  const [fixProgress, setFixProgress] = useState<MigrationProgressInfo | null>(null);
   const [fixImportResult, setFixImportResult] = useState<FixMissingSchoolIdResult | null>(null);
   const [isSwitchingAccount, setIsSwitchingAccount] = useState(false);
   const [lastRestoreReport, setLastRestoreReport] = useState<string | null>(null);
@@ -152,8 +153,11 @@ export default function DiagnosaDataView({
 
   const handleFixAllImportCollections = async () => {
     setIsFixingImport(true);
+    setFixProgress({ processed: 0, total: 0, collection: 'students' });
     try {
-      const res = await fixMissingSchoolId(activeCounselor);
+      const res = await fixMissingSchoolId(activeCounselor, (progress) => {
+        setFixProgress(progress);
+      });
       setFixImportResult(res);
       setLastRestoreReport(res.message);
       showToast(res.message, res.success ? 'success' : 'error');
@@ -167,6 +171,7 @@ export default function DiagnosaDataView({
       showToast(err?.message || 'Gagal memigrasi data import lama.', 'error');
     } finally {
       setIsFixingImport(false);
+      setFixProgress(null);
     }
   };
 
@@ -387,15 +392,19 @@ export default function DiagnosaDataView({
         </div>
       </div>
 
-      {/* Perbaiki Data Import Lama (Semua Koleksi) */}
-      <div className="liquid-glass-strong p-5 sm:p-6 rounded-3xl space-y-3 border border-[#00685f]/25">
+      {/* Perbaiki Data Import Lama - Migrasi schoolId */}
+      <div className={`liquid-glass-strong p-5 sm:p-6 rounded-3xl space-y-3 ${
+        accountSchoolId === 'sch_20320123'
+          ? 'border-2 border-[#00685f]/50 ring-2 ring-[#00685f]/15'
+          : 'border border-[#00685f]/25'
+      }`}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
             <h2 className="text-base font-black text-[#0b1c30]">
-              Perbaiki Data Import Lama (Semua Koleksi)
+              Perbaiki Data Import Lama - Migrasi schoolId
             </h2>
             <p className="text-xs text-[#3d4947]">
-              Memindai dokumen hasil import Excel yang belum memiliki <code className="font-mono font-bold">schoolId</code> pada semua koleksi (<code className="font-mono">students</code>, <code className="font-mono">services / layanan_bk / catatan_layanan</code>, <code className="font-mono">evaluasi</code>, <code className="font-mono">tindak_lanjut</code>, <code className="font-mono">classes / rombel</code>) dan memperbarui <code className="font-mono font-bold">schoolId</code> &amp; <code className="font-mono font-bold">npsn</code> tanpa membuat duplikat atau mengubah isi catatan asli.
+              Dijalankan langsung dari browser Anda. Memindai dokumen hasil import Excel yang belum memiliki <code className="font-mono font-bold">schoolId</code> pada semua koleksi (<code className="font-mono">students</code>, <code className="font-mono">services / layanan_bk / catatan_layanan</code>, <code className="font-mono">evaluasi</code>, <code className="font-mono">tindak_lanjut</code>, <code className="font-mono">classes / rombel</code>) dan menambahkan <code className="font-mono font-bold">{accountSchoolId}</code> &amp; NPSN <code className="font-mono font-bold">{activeNpsn}</code> tanpa membuat duplikat atau mengubah isi catatan asli.
             </p>
           </div>
           <button
@@ -405,9 +414,18 @@ export default function DiagnosaDataView({
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#00685f] hover:bg-[#005049] disabled:opacity-50 text-white text-xs sm:text-sm font-black shadow-xs cursor-pointer shrink-0"
           >
             <Database className={`w-4 h-4 ${isFixingImport ? 'animate-spin' : ''}`} />
-            <span>{isFixingImport ? 'Memigrasi Semua Koleksi...' : 'Perbaiki Data Import Lama'}</span>
+            <span>{isFixingImport ? 'Memigrasi Semua Koleksi...' : 'Perbaiki Data Import Lama - Migrasi schoolId'}</span>
           </button>
         </div>
+
+        {isFixingImport && fixProgress && (
+          <div className="p-3 rounded-2xl bg-teal-50/90 border border-teal-200 flex items-center justify-between gap-3 text-xs font-extrabold text-[#005049]">
+            <span className="flex items-center gap-2">
+              <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+              Memproses {fixProgress.processed} dari {fixProgress.total || fixProgress.processed} ({fixProgress.collection})...
+            </span>
+          </div>
+        )}
 
         {cloudDiag && (
           <div className="flex flex-wrap gap-2 text-[11px] font-bold">
@@ -457,7 +475,7 @@ export default function DiagnosaDataView({
             <div>
               <h2 className="text-base font-black text-[#0b1c30]">Pulihkan Data Sekolah Lama</h2>
               <p className="text-xs text-[#3d4947] mt-0.5">
-                Jika Anda baru saja mencoba akun/NPSN baru lalu data sekolah lama (595 siswa &amp; layanan BK) tidak terlihat, pilih NPSN sekolah lama di bawah untuk memutus sesi cache baru dan memuat ulang data sekolah lama dari Cloud Firestore tanpa input ulang.
+                Jika Anda baru saja mencoba akun/NPSN baru lalu data sekolah lama ({(cloudDiag?.cloudStudents ?? students.length) > 0 ? `${cloudDiag?.cloudStudents ?? students.length} siswa & layanan BK` : 'data siswa & layanan BK sekolah lama'}) tidak terlihat, pilih NPSN sekolah lama di bawah untuk memutus sesi cache baru dan memuat ulang data sekolah lama dari Cloud Firestore tanpa input ulang.
               </p>
             </div>
           </div>

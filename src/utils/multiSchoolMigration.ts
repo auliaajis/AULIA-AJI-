@@ -1,4 +1,4 @@
-import { doc, getDoc, setDoc, collection, getDocs, writeBatch, query, where, deleteDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc, collection, getDocs, getDocsFromServer, writeBatch, query, where, deleteDoc } from 'firebase/firestore';
 import { db, ensureFirebaseAuth } from './firestoreSync';
 import { 
   getActiveSchoolId, 
@@ -458,8 +458,15 @@ const ALL_MIGRATION_COLLECTIONS: Array<{
   { colName: 'counselors', label: 'counselors', group: 'others' },
 ];
 
+export interface MigrationProgressInfo {
+  processed: number;
+  total: number;
+  collection: string;
+}
+
 /**
  * MIGRASI SEMUA KOLEKSI IMPORT EXCEL LAMA: fixMissingSchoolId
+ * - Dijalankan 100% CLIENT-SIDE memakai Auth user yang login di browser.
  * - Memeriksa SEMUA koleksi di Firestore (students, services/layanan_bk/catatan_layanan,
  *   evaluations/evaluasi_layanan, follow_ups/tindak_lanjut, classes/rombel, violations, dll).
  * - Hanya mengambil dokumen yang field `schoolId`-nya TIDAK ADA / null / "".
@@ -468,7 +475,8 @@ const ALL_MIGRATION_COLLECTIONS: Array<{
  * - Mengembalikan ringkasan hasil per koleksi.
  */
 export async function fixMissingSchoolId(
-  adminCounselor?: Counselor
+  adminCounselor?: Counselor,
+  onProgress?: (progress: MigrationProgressInfo) => void
 ): Promise<FixMissingSchoolIdResult> {
   const targetSchoolId = sanitizeSchoolId(adminCounselor?.schoolId || getActiveSchoolId() || CANONICAL_SCHOOL_ID);
   const cfg = getSchoolConfig(targetSchoolId);
@@ -489,6 +497,8 @@ export async function fixMissingSchoolId(
   let countFollowUps = 0;
   let countClasses = 0;
   let totalMigrated = 0;
+  let processedDocs = 0;
+  let estimatedTotal = 0;
   const collectionResults: CollectionMigrationStat[] = [];
 
   try {
@@ -503,12 +513,28 @@ export async function fixMissingSchoolId(
       let colSkippedOther = 0;
       const seenDocPaths = new Set<string>();
 
+      onProgress?.({
+        processed: processedDocs,
+        total: Math.max(estimatedTotal, processedDocs),
+        collection: def.colName,
+      });
+
       const processCollectionSnap = async (snap: any) => {
         if (!snap || snap.empty) return;
+        estimatedTotal += snap.size;
         let batch = writeBatch(db);
         let bCount = 0;
 
         for (const d of snap.docs) {
+          processedDocs++;
+          if (processedDocs % 25 === 0) {
+            onProgress?.({
+              processed: processedDocs,
+              total: Math.max(estimatedTotal, processedDocs),
+              collection: def.colName,
+            });
+          }
+
           if (seenDocPaths.has(d.ref.path)) continue;
           seenDocPaths.add(d.ref.path);
 
@@ -547,18 +573,36 @@ export async function fixMissingSchoolId(
             await batch.commit();
             batch = writeBatch(db);
             bCount = 0;
+            onProgress?.({
+              processed: processedDocs,
+              total: Math.max(estimatedTotal, processedDocs),
+              collection: def.colName,
+            });
           }
         }
 
         if (bCount > 0) {
           await batch.commit();
         }
+        onProgress?.({
+          processed: processedDocs,
+          total: Math.max(estimatedTotal, processedDocs),
+          collection: def.colName,
+        });
       };
 
-      // Cek root collection dan subcollection sekolah tanpa menduplikasi dokumen
+      const fetchServerOrCache = async (colRef: ReturnType<typeof collection>) => {
+        try {
+          return await getDocsFromServer(colRef);
+        } catch {
+          return await getDocs(colRef);
+        }
+      };
+
+      // Cek root collection dan subcollection sekolah langsung dari server tanpa menduplikasi dokumen
       const [rootRes, subRes] = await Promise.allSettled([
-        getDocs(collection(db, def.colName)),
-        getDocs(collection(db, 'schools', targetSchoolId, def.colName)),
+        fetchServerOrCache(collection(db, def.colName)),
+        fetchServerOrCache(collection(db, 'schools', targetSchoolId, def.colName)),
       ]);
 
       if (rootRes.status === 'fulfilled') {
@@ -586,10 +630,20 @@ export async function fixMissingSchoolId(
       else if (def.group === 'classes') countClasses += colMigrated;
     }
 
-    // Refresh cache dari Cloud Firestore agar UI & Dashboard langsung menampilkan semua koleksi yang baru dimigrasi
+    // Sentuh dokumen meta sekolah & segarkan ringkasan server (hemat reads) agar UI & semua perangkat langsung ter-update
     try {
-      const { forceFullCloudSync, getCloudCollectionData } = await import('./firestoreSync');
-      await forceFullCloudSync();
+      const {
+        touchSchoolMeta,
+        fetchServerStudentCountForSchool,
+        syncDashboardLightweight,
+        getCloudCollectionData,
+      } = await import('./firestoreSync');
+
+      await touchSchoolMeta(targetSchoolId, adminCounselor?.name || 'Migrasi Excel Client');
+      await Promise.all([
+        fetchServerStudentCountForSchool(targetSchoolId),
+        syncDashboardLightweight(targetSchoolId),
+      ]);
 
       if (typeof window !== 'undefined') {
         const keysToBroadcast = [
