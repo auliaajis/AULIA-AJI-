@@ -363,9 +363,9 @@ export function downloadStudentRecapPDF(
   doc.text(splitStudentName, 60, currentY);
 
   doc.setFont('Helvetica', 'normal');
-  doc.text('NISN / NIS', 20, currentY + 6);
+  doc.text('NISN', 20, currentY + 6);
   doc.text(':', 55, currentY + 6);
-  doc.text(student.nis, 60, currentY + 6);
+  doc.text(student.nisn || student.nis || '-', 60, currentY + 6);
 
   doc.text('Kelas & Rombe', 20, currentY + 12);
   doc.text(':', 55, currentY + 12);
@@ -692,11 +692,12 @@ export function downloadStudentRecapPDF(
   }
 
   // Save the PDF file
-  const filename = `Rekap_BK_${student.nis}_${student.name.replace(/\s+/g, '_')}.pdf`;
+  const studentNisnVal = student.nisn || student.nis || '-';
+  const filename = `Rekap_BK_${studentNisnVal}_${student.name.replace(/\s+/g, '_')}.pdf`;
   finalizeAndSavePdf(doc, filename, {
     category: 'rekap',
     studentName: student.name,
-    nisn: student.nis,
+    nisn: studentNisnVal,
     successToastMessage: 'Dokumen PDF Rekap Perkembangan Siswa berhasil diunduh!',
   });
 }
@@ -1065,7 +1066,7 @@ export function buildServicePdfDoc(service: CounselingService): jsPDF {
     doc.setFont('Helvetica', 'bold');
     doc.text(`${idx + 1}. ${student.name}`, 20, currentY);
     doc.setFont('Helvetica', 'normal');
-    doc.text(`Kelas: ${student.class} | NISN: ${student.nis}`, 100, currentY);
+    doc.text(`Kelas: ${student.class} | NISN: ${student.nisn || student.nis || '-'}`, 100, currentY);
     currentY += 6;
   });
 
@@ -1329,7 +1330,7 @@ export function downloadCommitmentLetterPDF(service: CounselingService) {
   const studentList = service.students || [];
   studentList.forEach((st, idx) => {
     doc.text(`Nama Lengkap: ${st.name}`, 20, currentY);
-    doc.text(`Kelas: ${st.class}  |  NISN: ${st.nis}`, 120, currentY);
+    doc.text(`Kelas: ${st.class}  |  NISN: ${st.nisn || st.nis || '-'}`, 120, currentY);
     currentY += 6;
   });
 
@@ -1482,7 +1483,7 @@ export function downloadBeritaAcaraLayananPDF(service: CounselingService) {
   currentY += 12;
   doc.setFont('Helvetica', 'normal');
   (service.students || []).forEach((st, idx) => {
-    doc.text(`${idx + 1}. ${st.name} (Kelas ${st.class} / NISN ${st.nis})`, 25, currentY);
+    doc.text(`${idx + 1}. ${st.name} (Kelas ${st.class} / NISN ${st.nisn || st.nis || '-'})`, 25, currentY);
     currentY += 5.5;
   });
 
@@ -1707,7 +1708,7 @@ export function downloadAttendanceRecapPDF(
 
       doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
       doc.text(`${index + 1}`, 18, currentY + 4.5);
-      doc.text(student.nis, 26, currentY + 4.5);
+      doc.text(student.nisn || student.nis || '-', 26, currentY + 4.5);
       doc.setFont('Helvetica', 'bold');
       doc.text(splitStudentName, 48, currentY + 4.5);
       
@@ -2526,7 +2527,7 @@ export function downloadParentAttendancePDF(summon: any, counselor: any) {
   doc.text('Data Peserta Didik:', 18, currentY);
   doc.setFont('Helvetica', 'normal');
   doc.text(`• Nama Siswa       : ${summon.studentName || '-'}`, 18, currentY + 4.5);
-  doc.text(`• Kelas / NISN     : Kelas ${summon.studentClass || '-'} (NISN: ${summon.studentNis || '-'})`, 18, currentY + 9);
+  doc.text(`• Kelas / NISN     : Kelas ${summon.studentClass || '-'} (NISN: ${(summon as any).studentNisn || (summon as any).nisn || summon.studentNis || '-'})`, 18, currentY + 9);
   doc.text(`• Bidang Bimbingan : ${summon.bidangBimbingan ? 'Bidang ' + summon.bidangBimbingan : 'Bidang Pribadi'}`, 18, currentY + 13.5);
 
   // Right: Data Orang Tua / Wali
@@ -3043,7 +3044,7 @@ export function downloadAgreementPDF(
   doc.setFont('Helvetica', 'bold');
   doc.text('2. NISN / KELAS', 20, currentY + 12);
   doc.setFont('Helvetica', 'normal');
-  doc.text(`: ${record.studentNis} / Kelas ${record.studentClass}`, 60, currentY + 12);
+  doc.text(`: ${(record as any).studentNisn || (record as any).nisn || record.studentNis || '-'} / Kelas ${record.studentClass}`, 60, currentY + 12);
 
   doc.setFont('Helvetica', 'bold');
   doc.text('3. NAMA ORANG TUA/WALI', 20, currentY + 18);
@@ -3167,7 +3168,7 @@ export function downloadBehaviorContractPDF(
   doc.setFontSize(9);
   doc.setTextColor(11, 28, 48);
   doc.text(`Siswa: ${contract.studentName} (${contract.studentClass})`, 20, currentY + 6);
-  doc.text(`NISN: ${contract.studentNis}`, 20, currentY + 12);
+  doc.text(`NISN: ${(contract as any).studentNisn || (contract as any).nisn || contract.studentNis || '-'}`, 20, currentY + 12);
   doc.text(`Evaluator / Pendamping: ${contract.evaluator}`, 20, currentY + 18);
 
   currentY += 28;
@@ -3626,7 +3627,7 @@ export function downloadJurnalPembinaanPDF(record: JurnalPembinaanDisiplinRecord
   doc.setFont('Helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.text(`Nama Siswa : ${record.studentName} (${record.studentClass})`, 20, currentY + 12);
-  doc.text(`NISN / NIS  : ${record.studentNis || '-'}`, 20, currentY + 17);
+  doc.text(`NISN        : ${(record as any).studentNisn || (record as any).nisn || record.studentNis || '-'}`, 20, currentY + 17);
 
   doc.text(`Guru BK     : ${record.counselorName}`, 110, currentY + 12);
   doc.text(`Status Form : ${record.status}`, 110, currentY + 17);
@@ -3720,7 +3721,7 @@ export function downloadKomitmenRtlPDF(record: KomitmenRtlRecord) {
   doc.setFontSize(8.5);
   doc.setTextColor(darkSlate[0], darkSlate[1], darkSlate[2]);
   doc.text(`Nama Siswa : ${record.studentName} (${record.studentClass})`, 20, currentY + 6);
-  doc.text(`NISN / NIS  : ${record.studentNis || '-'}`, 20, currentY + 12);
+  doc.text(`NISN        : ${(record as any).studentNisn || (record as any).nisn || record.studentNis || '-'}`, 20, currentY + 12);
 
   doc.text(`Guru Pendamping : ${record.counselorName}`, 110, currentY + 6);
   doc.text(`Sekolah         : ${schoolConfig.schoolName}`, 110, currentY + 12);
@@ -3867,7 +3868,7 @@ export function downloadHomeVisitPDF(record: HomeVisitRecord) {
     doc.setFont('Helvetica', 'normal');
     doc.text('NISN', 20, 77);
     doc.text(':', 55, 77);
-    doc.text(String(record.studentNis || '-'), 60, 77);
+    doc.text(String((record as any).studentNisn || (record as any).nisn || record.studentNis || '-'), 60, 77);
 
     doc.text('Kelas', 20, 82);
     doc.text(':', 55, 82);
@@ -4206,7 +4207,7 @@ export function downloadRekapHomeVisitPDF(options: RekapHomeVisitOptions) {
     doc.text('No. Laporan', x + 2, currentY + 4.5); x += 25;
     doc.text('Tgl Kunjungan', x + 2, currentY + 4.5); x += 22;
     doc.text('Nama Siswa', x + 2, currentY + 4.5); x += 36;
-    doc.text('NIS / Kelas', x + 2, currentY + 4.5); x += 22;
+    doc.text('NISN / Kelas', x + 2, currentY + 4.5); x += 22;
     doc.text('Wali yang Ditemui', x + 2, currentY + 4.5); x += 32;
     doc.text('Alamat Rumah Dikunjungi', x + 2, currentY + 4.5); x += 40;
     doc.text('Bidang & Maksud Kunjungan', x + 2, currentY + 4.5); x += 40;
@@ -4226,7 +4227,7 @@ export function downloadRekapHomeVisitPDF(options: RekapHomeVisitOptions) {
     homeVisits.forEach((hv, idx) => {
       const reportNum = hv.reportNumber || `HV-${idx + 1}`;
       const studentName = hv.studentName || '-';
-      const nisClass = `${hv.studentNis || '-'} / ${hv.studentClass || '-'}`;
+      const nisClass = `${(hv as any).studentNisn || (hv as any).nisn || hv.studentNis || '-'} / ${hv.studentClass || '-'}`;
       const parentMet = hv.parentNameMet || hv.parentName || 'Orang Tua / Wali';
       const address = hv.address || '-';
       const purpose = hv.purpose || hv.reason || `Bidang ${hv.bidangBimbingan || 'Pribadi'}`;
@@ -4430,7 +4431,7 @@ export function downloadRekapPelanggaranPDF(options: RekapPelanggaranOptions) {
     doc.text('No', x + 4, currentY + 4.5, { align: 'center' }); x += 8;
     doc.text('Tanggal & Jam', x + 2, currentY + 4.5); x += 24;
     doc.text('Nama Siswa', x + 2, currentY + 4.5); x += 36;
-    doc.text('NIS / NISN', x + 2, currentY + 4.5); x += 20;
+    doc.text('NISN', x + 2, currentY + 4.5); x += 20;
     doc.text('Kelas', x + 7, currentY + 4.5, { align: 'center' }); x += 14;
     doc.text('Bentuk Pelanggaran Tata Tertib', x + 2, currentY + 4.5); x += 55;
     doc.text('Kategori', x + 2, currentY + 4.5); x += 28;
@@ -4451,7 +4452,7 @@ export function downloadRekapPelanggaranPDF(options: RekapPelanggaranOptions) {
   } else {
     violations.forEach((v, idx) => {
       const studentName = v.studentName || '-';
-      const studentNis = (v as any).studentNis || '-';
+      const studentNis = (v as any).nisn || (v as any).studentNis || v.nis || '-';
       const studentClass = v.studentClass || '-';
       const violationName = v.category || '-';
       const cat = (v as any).violationType || 'Kedisiplinan';
@@ -4867,7 +4868,7 @@ export function downloadRekapSiswaKritisPDF(options: RekapSiswaKritisOptions) {
 
     let x = 15;
     doc.text('No', x + 4, currentY + 4.5, { align: 'center' }); x += 8;
-    doc.text('NIS / NISN', x + 2, currentY + 4.5); x += 22;
+    doc.text('NISN', x + 2, currentY + 4.5); x += 22;
     doc.text('Nama Peserta Didik', x + 2, currentY + 4.5); x += 42;
     doc.text('Kelas', x + 8, currentY + 4.5, { align: 'center' }); x += 16;
     doc.text('Poin Net', x + 8, currentY + 4.5, { align: 'center' }); x += 16;
@@ -4889,7 +4890,7 @@ export function downloadRekapSiswaKritisPDF(options: RekapSiswaKritisOptions) {
   } else {
     criticalStudentsList.forEach((item, idx) => {
       const studentName = item.student.name || '-';
-      const studentNis = item.student.nis || '-';
+      const studentNis = item.student.nisn || item.student.nis || '-';
       const studentClass = item.student.class || '-';
       const latestCase = item.latestViolation || '-';
       const recAction = item.recommendedAction || 'Konseling individual intensif, pembinaan wali kelas, dan koordinasi orang tua.';
@@ -5263,9 +5264,9 @@ export function downloadRekapLayananPerSiswaPDF(options: {
   doc.text(`: ${student.name}`, 50, currentY + 5);
 
   doc.setFont('Helvetica', 'bold');
-  doc.text('NIS / NISN', 20, currentY + 10);
+  doc.text('NISN', 20, currentY + 10);
   doc.setFont('Helvetica', 'normal');
-  doc.text(`: ${student.nis || '-'}`, 50, currentY + 10);
+  doc.text(`: ${student.nisn || student.nis || '-'}`, 50, currentY + 10);
 
   doc.setFont('Helvetica', 'bold');
   doc.text('Kelas Asuhan', 20, currentY + 15);

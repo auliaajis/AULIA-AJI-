@@ -280,7 +280,7 @@ export default function LayananDetailModal({
                 <div className="flex flex-wrap gap-2">
                   {(service.students || []).map((st) => (
                     <div
-                      key={st.id || st.nis}
+                      key={st.id || st.nisn || st.nis}
                       className="inline-flex items-center gap-2 bg-white px-3 py-1.5 rounded-lg border border-[#bcc9c6]/40 text-xs shadow-2xs"
                     >
                       <div className="w-6 h-6 rounded-full bg-[#00685f]/10 text-[#00685f] flex items-center justify-center font-bold text-[10px]">
@@ -289,7 +289,7 @@ export default function LayananDetailModal({
                       <div>
                         <div className="font-bold text-[#0b1c30]">{st.name}</div>
                         <div className="text-[10px] text-gray-500">
-                          Kelas {st.class} • NISN: {st.nis || '-'}
+                          Kelas {st.class} • NISN: {st.nisn || st.nis || '-'}
                         </div>
                       </div>
                     </div>

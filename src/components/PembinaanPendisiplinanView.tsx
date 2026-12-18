@@ -241,7 +241,7 @@ export default function PembinaanPendisiplinanView({
             (r) =>
               r.studentId === st.id ||
               (r.studentName.toLowerCase() === st.name.toLowerCase() && att.class === st.class) ||
-              (r.nis && r.nis === st.nis)
+              ((r.nisn || r.nis) && (r.nisn || r.nis) === (st.nisn || st.nis))
           );
           if (match && match.status === 'A') {
             alpaEntries.push({ date: att.date, notes: match.notes });
@@ -620,7 +620,9 @@ export default function PembinaanPendisiplinanView({
       studentId: currentSpAnalytics.student.id,
       studentName: currentSpAnalytics.student.name,
       studentClass: currentSpAnalytics.student.class,
-      studentNis: currentSpAnalytics.student.nis,
+      studentNisn: currentSpAnalytics.student.nisn || currentSpAnalytics.student.nis,
+      studentNis: currentSpAnalytics.student.nisn || currentSpAnalytics.student.nis,
+      nisn: currentSpAnalytics.student.nisn || currentSpAnalytics.student.nis,
       parentName: parentName || 'Orang Tua / Wali',
       parentJob,
       parentPhone,
@@ -675,7 +677,9 @@ export default function PembinaanPendisiplinanView({
       studentId: currentKpAnalytics.student.id,
       studentName: currentKpAnalytics.student.name,
       studentClass: currentKpAnalytics.student.class,
-      studentNis: currentKpAnalytics.student.nis,
+      studentNisn: currentKpAnalytics.student.nisn || currentKpAnalytics.student.nis,
+      studentNis: currentKpAnalytics.student.nisn || currentKpAnalytics.student.nis,
+      nisn: currentKpAnalytics.student.nisn || currentKpAnalytics.student.nis,
       witnessHomeroomTeacher: kpWitnessHomeroom,
       targetBehavior: targetBehavior || 'Perilaku sasaran pengembangan diri positif',
       agreedPositiveBehaviors: positiveBehaviors,
@@ -728,7 +732,9 @@ export default function PembinaanPendisiplinanView({
       studentId: currentJrnAnalytics.student.id,
       studentName: currentJrnAnalytics.student.name,
       studentClass: currentJrnAnalytics.student.class,
-      studentNis: currentJrnAnalytics.student.nis,
+      studentNisn: currentJrnAnalytics.student.nisn || currentJrnAnalytics.student.nis,
+      studentNis: currentJrnAnalytics.student.nisn || currentJrnAnalytics.student.nis,
+      nisn: currentJrnAnalytics.student.nisn || currentJrnAnalytics.student.nis,
       location: jrnLocation,
       counselingType: jrnCounselingType,
       problemDescription: jrnProblem,
@@ -780,7 +786,9 @@ export default function PembinaanPendisiplinanView({
       studentId: currentRtlAnalytics.student.id,
       studentName: currentRtlAnalytics.student.name,
       studentClass: currentRtlAnalytics.student.class,
-      studentNis: currentRtlAnalytics.student.nis,
+      studentNisn: currentRtlAnalytics.student.nisn || currentRtlAnalytics.student.nis,
+      studentNis: currentRtlAnalytics.student.nisn || currentRtlAnalytics.student.nis,
+      nisn: currentRtlAnalytics.student.nisn || currentRtlAnalytics.student.nis,
       personalCommitment: rtlPersonalCommitment,
       actionSteps: rtlActionSteps,
       successIndicators: rtlSuccessIndicators,
@@ -836,7 +844,7 @@ export default function PembinaanPendisiplinanView({
                     Kelas {currentAnalytics.student.class}
                   </span>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-gray-100 text-gray-700">
-                    NISN: {currentAnalytics.student.nis}
+                    NISN: {currentAnalytics.student.nisn || currentAnalytics.student.nis || '-'}
                   </span>
                 </div>
                 <div className="flex items-center gap-2 mt-1 flex-wrap">
@@ -1072,7 +1080,7 @@ export default function PembinaanPendisiplinanView({
                             )}
                           </p>
                           <p className="text-[10px] text-gray-500 font-medium">
-                            NISN: {item.student.nis || '-'} {item.knownParentName ? `| Ortu: ${item.knownParentName}` : ''}
+                            NISN: {item.student.nisn || item.student.nis || '-'} {item.knownParentName ? `| Ortu: ${item.knownParentName}` : ''}
                           </p>
                         </div>
                       </div>
@@ -1394,7 +1402,7 @@ export default function PembinaanPendisiplinanView({
                         <div>
                           <h4 className="text-xs font-black text-[#0b1c30]">{item.student.name}</h4>
                           <p className="text-[10px] text-gray-500 font-bold">
-                            Kelas {item.student.class} | NISN: {item.student.nis || '-'}
+                            Kelas {item.student.class} | NISN: {item.student.nisn || item.student.nis || '-'}
                           </p>
                         </div>
                         {isSelected && (

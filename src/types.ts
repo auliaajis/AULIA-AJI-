@@ -87,8 +87,12 @@ export interface ViolationRecord {
   schoolCode?: string;
   canonicalSchoolId?: string;
   schoolName?: string;
+  npsn?: string;
+  schoolNpsn?: string;
   counselorId?: string;
+  nisn?: string;
   nis?: string;
+  studentNisn?: string;
   reportedVia?: string;
   source?: string;
   reporterRole?: string;
@@ -322,7 +326,9 @@ export interface CounselingService {
   bkComponent?: BKComponentType;
   bidangBimbingan?: BidangBimbinganType;
   focusIssue?: string;
-  students: { id: string; name: string; class: string; nis: string }[];
+  students: { id: string; name: string; class: string; nis: string; nisn?: string }[];
+  nisn?: string;
+  nis?: string;
   problem: string;
   description: string;
   output: string;
@@ -346,6 +352,8 @@ export interface CounselingService {
   counselorName?: string;
   schoolId?: string;
   schoolName?: string;
+  npsn?: string;
+  schoolNpsn?: string;
   linkedViolationId?: string;
   linkedTicketId?: string;
   isLegacyUnmigrated?: boolean;
@@ -420,6 +428,7 @@ export interface AttendanceDoc {
   studentId: string;
   studentName: string;
   nis?: string;
+  nisn?: string;
   status: AttendanceStatusLabel;
   note: string;
   inputBy: string;
@@ -438,6 +447,7 @@ export interface StudentAttendance {
   studentId: string;
   studentName: string;
   nis: string;
+  nisn?: string;
   status: AttendanceStatusCode;
   notes: string;
   inputBy?: string;
@@ -578,6 +588,8 @@ export interface ParentSummon {
   studentName: string;
   studentClass: string;
   studentNis: string;
+  nisn?: string;
+  studentNisn?: string;
   parentName: string;
   summonDate: string; // YYYY-MM-DD (tanggal kehadiran orang tua)
   summonTime: string; // HH:MM
@@ -589,6 +601,7 @@ export interface ParentSummon {
   createdAt: string;
   attendanceDetails?: ParentAttendanceDetails;
   schoolId?: string;
+  npsn?: string;
   isDeleted?: boolean;
   deletedAt?: string;
   deletedBy?: string;
@@ -603,6 +616,8 @@ export interface HomeVisitRecord {
   studentName: string;
   studentClass: string;
   studentNis: string;
+  nisn?: string;
+  studentNisn?: string;
   parentNameMet: string;
   address: string;
   bidangBimbingan?: BidangBimbinganType;
@@ -655,6 +670,8 @@ export interface SuratPerjanjianRecord {
   studentName: string;
   studentClass: string;
   studentNis: string;
+  nisn?: string;
+  studentNisn?: string;
   parentName: string;
   parentJob?: string;
   parentPhone?: string;
@@ -683,6 +700,8 @@ export interface KontrakPerilakuRecord {
   studentName: string;
   studentClass: string;
   studentNis: string;
+  nisn?: string;
+  studentNisn?: string;
   targetBehavior: string;
   agreedPositiveBehaviors: string[];
   rewards: string;
@@ -708,6 +727,8 @@ export interface JurnalPembinaanDisiplinRecord {
   studentName: string;
   studentClass: string;
   studentNis: string;
+  nisn?: string;
+  studentNisn?: string;
   location?: string;
   counselingType?: string;
   problemDescription: string;
@@ -730,6 +751,8 @@ export interface KomitmenRtlRecord {
   studentName: string;
   studentClass: string;
   studentNis: string;
+  nisn?: string;
+  studentNisn?: string;
   personalCommitment: string;
   actionSteps: string[];
   successIndicators: string;

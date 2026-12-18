@@ -175,7 +175,7 @@ export default function RujukanPiketView({
     return sourceList.filter((v) => {
       const name = String(v.studentName || '').toLowerCase();
       const cls = String(v.studentClass || '').toLowerCase();
-      const nis = String(v.nis || '').toLowerCase();
+      const nis = String((v as any).nisn || v.nis || '').toLowerCase();
       const cat = getRujukanCategoryLabel(v).toLowerCase();
       const rawCat = String(v.category || '').toLowerCase();
       const chips = getRujukanSpecificBehaviors(v).join(' ').toLowerCase();

@@ -688,7 +688,9 @@ _{NAMA_SEKOLAH}_`);
       studentId: student.id,
       studentName: student.name,
       studentClass: student.class,
-      studentNis: student.nis,
+      studentNisn: student.nisn || student.nis,
+      studentNis: student.nisn || student.nis,
+      nisn: student.nisn || student.nis,
       parentName: parentName.trim(),
       summonDate,
       summonTime,
@@ -875,7 +877,9 @@ _{NAMA_SEKOLAH}_`);
       studentId: student.id,
       studentName: student.name,
       studentClass: student.class,
-      studentNis: student.nis,
+      studentNisn: student.nisn || student.nis,
+      studentNis: student.nisn || student.nis,
+      nisn: student.nisn || student.nis,
       parentName: attAttendeeName,
       summonDate: attActualDate,
       summonTime: attActualTime,
@@ -942,7 +946,7 @@ _{NAMA_SEKOLAH}_`);
     const formatted = formatSummonWaMessage(templates[0]?.waMessageTemplate || DEFAULT_SUMMON_TEMPLATES[0].waMessageTemplate, {
       studentName: summon.studentName,
       studentClass: summon.studentClass,
-      studentNis: summon.studentNis,
+      studentNis: (summon as any).studentNisn || (summon as any).nisn || summon.studentNis,
       parentName: summon.parentName,
       summonDate: summon.summonDate,
       summonTime: summon.summonTime,
@@ -967,7 +971,7 @@ _{NAMA_SEKOLAH}_`);
     const formatted = formatSummonWaMessage(tpl.waMessageTemplate, {
       studentName: selectedSummonForWhatsApp.studentName,
       studentClass: selectedSummonForWhatsApp.studentClass,
-      studentNis: selectedSummonForWhatsApp.studentNis,
+      studentNis: (selectedSummonForWhatsApp as any).studentNisn || (selectedSummonForWhatsApp as any).nisn || selectedSummonForWhatsApp.studentNis,
       parentName: selectedSummonForWhatsApp.parentName,
       summonDate: selectedSummonForWhatsApp.summonDate,
       summonTime: selectedSummonForWhatsApp.summonTime,
@@ -1029,7 +1033,7 @@ _{NAMA_SEKOLAH}_`);
     return formatSummonWaMessage(rawTemplate, {
       studentName: currentSelectedStudent?.name || '(Pilih Siswa)',
       studentClass: currentSelectedStudent?.class || '(Kelas)',
-      studentNis: currentSelectedStudent?.nis || '-',
+      studentNis: currentSelectedStudent?.nisn || currentSelectedStudent?.nis || '-',
       parentName: parentName || 'Bapak / Ibu Wali Murid',
       summonDate,
       summonTime,
@@ -1456,7 +1460,7 @@ _{NAMA_SEKOLAH}_`);
                             <div>
                               <p className="text-xs font-bold text-[#0b1c30]">{s.name}</p>
                               <p className="text-[10px] text-gray-500 font-semibold">
-                                NISN: {s.nis} | Kelas: {s.class}
+                                NISN: {s.nisn || s.nis || '-'} | Kelas: {s.class}
                               </p>
                             </div>
                             {selectedStudentId === s.id && (
@@ -1816,7 +1820,7 @@ _{NAMA_SEKOLAH}_`);
                           key={s.id}
                           onClick={() => {
                             setDocStudentId(s.id);
-                            setDocStudentSearchQuery(`${s.name} (${s.class}) - NIS: ${s.nis || '-'}`);
+                            setDocStudentSearchQuery(`${s.name} (${s.class}) - NISN: ${s.nisn || s.nis || '-'}`);
                             setAttAttendeeName(`Orang Tua / Wali ${s.name}`);
                             setShowDocStudentDropdown(false);
                           }}
@@ -1826,7 +1830,7 @@ _{NAMA_SEKOLAH}_`);
                         >
                           <div>
                             <p className="text-xs font-bold text-[#0b1c30]">{s.name}</p>
-                            <p className="text-[10px] text-gray-500 font-semibold">NIS: {s.nis} | Kelas: {s.class}</p>
+                            <p className="text-[10px] text-gray-500 font-semibold">NISN: {s.nisn || s.nis || '-'} | Kelas: {s.class}</p>
                           </div>
                           {docStudentId === s.id && (
                             <span className="text-[10px] font-bold text-[#00685f] bg-teal-100 px-2 py-0.5 rounded">
@@ -2166,7 +2170,7 @@ _{NAMA_SEKOLAH}_`);
                           {summon.studentName}
                         </h4>
                         <p className="text-xs font-bold text-[#00685f] mt-0.5">
-                          Kelas {summon.studentClass} • NIS {summon.studentNis}
+                          Kelas {summon.studentClass} • NISN {(summon as any).studentNisn || (summon as any).nisn || summon.studentNis || '-'}
                         </p>
                       </div>
 

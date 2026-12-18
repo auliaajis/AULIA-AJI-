@@ -187,8 +187,8 @@ export default function DataSiswaView({
       const parsed = parseStudentCsvContent(content);
       if (!parsed.ok) {
         setCsvParsed(null);
-        setCsvError(parsed.error || 'Header CSV tidak dikenali, pakai: nama,kelas,nis,jenis_kelamin');
-        showToast(parsed.error || 'Header CSV tidak dikenali, pakai: nama,kelas,nis,jenis_kelamin', 'error');
+        setCsvError(parsed.error || 'Header CSV tidak dikenali, pakai: nisn,nama,kelas,jenis_kelamin');
+        showToast(parsed.error || 'Header CSV tidak dikenali, pakai: nisn,nama,kelas,jenis_kelamin', 'error');
         return;
       }
       if (parsed.rows.length === 0) {
@@ -293,7 +293,7 @@ export default function DataSiswaView({
         const gLabel = gCode === 'L' ? 'Laki-laki' : gCode === 'P' ? 'Perempuan' : '-';
         csvRows.push([
           String(counter++),
-          student.nis,
+          String(student.nisn || student.nis || '-'),
           student.name,
           student.class,
           gLabel,
@@ -315,7 +315,7 @@ export default function DataSiswaView({
         studentViolations.forEach((v) => {
           csvRows.push([
             String(counter++),
-            student.nis,
+            String(student.nisn || student.nis || '-'),
             student.name,
             student.class,
             gLabel,
@@ -1071,7 +1071,7 @@ export default function DataSiswaView({
       }
 
       doc.text(String(index + 1), 16, currentY);
-      doc.text(student.nis, 26, currentY);
+      doc.text(String(student.nisn || student.nis || '-'), 26, currentY);
       const splitName = doc.splitTextToSize(student.name, 58);
       doc.text(splitName[0], 52, currentY);
       doc.text(student.class, 115, currentY);
@@ -1114,6 +1114,7 @@ export default function DataSiswaView({
       return;
     }
     onAddStudent({
+      nisn: newNis,
       nis: newNis,
       name: newName,
       class: newClass,
@@ -1159,7 +1160,7 @@ export default function DataSiswaView({
                   {currentStudent.name}
                 </h3>
                 <p className="text-xs text-[#3d4947] font-semibold opacity-75">
-                  NISN: {currentStudent.nis} | Kelas: {currentStudent.class}
+                  NISN: {currentStudent.nisn || currentStudent.nis || '-'} | Kelas: {currentStudent.class}
                 </p>
                 <p className="text-[10px] bg-[#eff4ff] text-[#00685f] font-bold px-2 py-0.5 rounded-full inline-block mt-1">
                   Gender: {getStudentGenderCode(currentStudent) === 'L' ? 'Laki-laki' : getStudentGenderCode(currentStudent) === 'P' ? 'Perempuan' : '-'}
@@ -1179,7 +1180,7 @@ export default function DataSiswaView({
                       setEmailDraftData({
                         studentName: currentStudent.name,
                         studentClass: currentStudent.class,
-                        studentNis: currentStudent.nis,
+                        studentNis: currentStudent.nisn || currentStudent.nis,
                         netPoints: Math.max(0, currentStudent.violationPoints - (currentStudent.achievementPoints || 0)),
                         riskLevel: currentStudent.violationPoints >= 50 ? 'Kritis' : currentStudent.violationPoints >= 25 ? 'Perhatian Khusus' : 'Sedang'
                       })
@@ -2002,12 +2003,12 @@ export default function DataSiswaView({
 
             {/* Form Fields */}
             <div className="space-y-1">
-              <label className="text-xs font-bold text-[#0b1c30]">NISN Siswa</label>
+              <label className="text-xs font-bold text-[#0b1c30]">NISN</label>
               <input
                 type="text"
                 value={newNis}
                 onChange={(e) => setNewNis(e.target.value.replace(/\D/g, ''))}
-                placeholder="Misal: 21221005"
+                placeholder="Misal: 0118019827 (10 digit)"
                 maxLength={10}
                 required
                 className="w-full bg-[#f8f9ff] border border-[#bcc9c6]/40 rounded-xl px-3.5 py-2.5 text-sm text-[#0b1c30] focus:outline-none focus:ring-1 focus:ring-[#00685f]/50"
@@ -2142,7 +2143,7 @@ export default function DataSiswaView({
                   <div className="min-w-0">
                     <h3 className="text-base font-extrabold text-[#0b1c30] leading-snug break-words">{s.name}</h3>
                     <p className="text-xs text-[#3d4947] font-semibold mt-0.5">
-                      Absen {absenNo} • Kelas {formatShortClassLabel(s.class)} • NIS: {s.nis || '-'}
+                      Absen {absenNo} • Kelas {formatShortClassLabel(s.class)} • NISN: {s.nisn || s.nis || '-'}
                     </p>
                     <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                       <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${statusBadge.cls}`}>
@@ -2279,7 +2280,7 @@ export default function DataSiswaView({
                     setEmailDraftData({
                       studentName: s.name,
                       studentClass: s.class,
-                      studentNis: s.nis,
+                      studentNis: s.nisn || s.nis,
                       netPoints,
                       riskLevel: s.violationPoints >= 50 ? 'Kritis' : s.violationPoints >= 25 ? 'Perhatian Khusus' : 'Sedang'
                     });
@@ -2989,13 +2990,19 @@ export default function DataSiswaView({
             >
               <div className="space-y-1">
                 <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">
-                  NIS / NISN
+                  NISN
                 </label>
                 <input
                   type="text"
                   required
-                  value={editingStudent.nis}
-                  onChange={(e) => setEditingStudent({ ...editingStudent, nis: e.target.value })}
+                  value={editingStudent.nisn || editingStudent.nis || ''}
+                  onChange={(e) =>
+                    setEditingStudent({
+                      ...editingStudent,
+                      nisn: e.target.value,
+                      nis: e.target.value,
+                    })
+                  }
                   className="w-full bg-[#f8f9ff] border border-[#bcc9c6]/40 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-[#0b1c30] focus:outline-none focus:ring-1 focus:ring-[#00685f]"
                 />
               </div>
@@ -3701,9 +3708,9 @@ export default function DataSiswaView({
                       <span className="font-extrabold text-gray-900 uppercase">{printStudent.name}</span>
                     </div>
                     <div className="flex">
-                      <span className="w-24 font-bold text-gray-500">NISN / NIS</span>
+                      <span className="w-24 font-bold text-gray-500">NISN</span>
                       <span className="mr-2">:</span>
-                      <span className="font-semibold text-gray-900">{printStudent.nis}</span>
+                      <span className="font-semibold text-gray-900">{printStudent.nisn || printStudent.nis || '-'}</span>
                     </div>
                     <div className="flex">
                       <span className="w-24 font-bold text-gray-500">Kelas / Rombel</span>
@@ -3922,7 +3929,7 @@ export default function DataSiswaView({
         <BehavioralDiagnosisModal
           studentName={diagnosisStudent.name}
           studentClass={diagnosisStudent.class}
-          studentNis={diagnosisStudent.nis}
+          studentNis={diagnosisStudent.nisn || diagnosisStudent.nis}
           netPoints={Math.max(0, diagnosisStudent.violationPoints - (diagnosisStudent.achievementPoints || 0))}
           alpaCount={0}
           violations={violations.filter((v) => doesStudentMatchRecord(v, diagnosisStudent))}

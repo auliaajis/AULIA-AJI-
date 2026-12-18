@@ -409,8 +409,9 @@ export default function CatatPelanggaranForm({
   const studentNisMap = useMemo(() => {
     const map = new Map<string, string>();
     (students || []).forEach((s) => {
-      if (s.id && s.nis) map.set(String(s.id), String(s.nis));
-      if (s.name && s.nis) map.set(s.name.trim().toLowerCase(), String(s.nis));
+      const code = String(s.nisn || s.nis || '').trim();
+      if (s.id && code) map.set(String(s.id), code);
+      if (s.name && code) map.set(s.name.trim().toLowerCase(), code);
     });
     return map;
   }, [students]);
@@ -627,10 +628,10 @@ export default function CatatPelanggaranForm({
       if (archiveOriginTab === 'rujukan' && !isPiket) return false;
       if (archiveOriginTab === 'lama' && isPiket) return false;
 
-      // 2. Instant search query filter (>= 2 huruf langsung filter Nama Siswa / NIS)
+      // 2. Instant search query filter (>= 2 huruf langsung filter Nama Siswa / NISN)
       if (q) {
         const resolvedNis =
-          String(v.nis || '').trim() ||
+          String((v as any).nisn || v.nis || '').trim() ||
           studentNisMap.get(String(v.studentId || '')) ||
           studentNisMap.get(String(v.studentName || '').trim().toLowerCase()) ||
           '';
@@ -1022,7 +1023,7 @@ export default function CatatPelanggaranForm({
                 <Search className="w-4.5 h-4.5 text-[#00685f] absolute left-4 top-3.5 pointer-events-none" />
                 <input
                   type="text"
-                  placeholder="🔍 Cari Nama Siswa / NIS..."
+                  placeholder="🔍 Cari Nama Siswa / NISN..."
                   value={archiveSearch}
                   onChange={(e) => setArchiveSearch(e.target.value)}
                   className="w-full bg-white border-2 border-[#bcc9c6]/60 focus:border-[#00685f] rounded-xl pl-11 pr-24 py-3 text-sm font-bold text-[#0b1c30] focus:outline-none shadow-xs transition-colors"
@@ -1038,7 +1039,7 @@ export default function CatatPelanggaranForm({
                 )}
                 {archiveSearch.trim().length === 1 && (
                   <p className="text-[11px] text-amber-700 font-semibold mt-1 pl-1">
-                    Ketik minimal 2 huruf untuk langsung memfilter nama siswa atau NIS...
+                    Ketik minimal 2 huruf untuk langsung memfilter nama siswa atau NISN...
                   </p>
                 )}
               </div>
@@ -1274,7 +1275,7 @@ export default function CatatPelanggaranForm({
                   const cfg = RESTITUTION_STATUS_CONFIG[curStatus];
                   const origin = getViolationOriginDisplay(v);
                   const resolvedNis =
-                    String(v.nis || '').trim() ||
+                    String((v as any).nisn || v.nis || '').trim() ||
                     studentNisMap.get(String(v.studentId || '')) ||
                     studentNisMap.get(String(v.studentName || '').trim().toLowerCase()) ||
                     '';
@@ -1325,7 +1326,7 @@ export default function CatatPelanggaranForm({
                                     setSelectedStudentForEdit(st);
                                     setEditStudentName(st.name);
                                     setEditStudentClass(st.class);
-                                    setEditStudentNis(st.nis);
+                                    setEditStudentNis(st.nisn || st.nis || '');
                                   }
                                 }
                               }}
@@ -1335,7 +1336,7 @@ export default function CatatPelanggaranForm({
                               {isPrivacyMode ? `Siswa ${index + 1} (${v.studentClass})` : v.studentName}
                             </button>
                             {resolvedNis && !isPrivacyMode && (
-                              <span className="text-xs font-mono text-gray-500">NIS: {resolvedNis}</span>
+                              <span className="text-xs font-mono text-gray-500">NISN: {resolvedNis}</span>
                             )}
                           </div>
 
@@ -1396,6 +1397,7 @@ export default function CatatPelanggaranForm({
                                       id: v.studentId,
                                       name: v.studentName,
                                       class: v.studentClass,
+                                      nisn: resolvedNis || '-',
                                       nis: resolvedNis || '-',
                                       gender: 'L',
                                       violationPoints: v.pointsAdded,
@@ -1675,7 +1677,7 @@ export default function CatatPelanggaranForm({
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-bold text-gray-700 block mb-1">NIS / NISN</label>
+                  <label className="text-xs font-bold text-gray-700 block mb-1">NISN</label>
                   <input
                     type="text"
                     value={editStudentNis}
@@ -1728,6 +1730,7 @@ export default function CatatPelanggaranForm({
                         ...selectedStudentForEdit,
                         name: editStudentName,
                         class: editStudentClass,
+                        nisn: editStudentNis,
                         nis: editStudentNis,
                       });
                       setSelectedStudentForEdit(null);

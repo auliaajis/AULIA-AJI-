@@ -74,7 +74,7 @@ export default function EditLayananModal({
     service?.targetType || 'Individu'
   );
   const [selectedStudents, setSelectedStudents] = useState<
-    { id: string; name: string; class: string; nis: string }[]
+    { id: string; name: string; class: string; nis: string; nisn?: string }[]
   >(service?.students || []);
 
   const [date, setDate] = useState(service?.date || new Date().toISOString().split('T')[0]);
@@ -187,9 +187,11 @@ export default function EditLayananModal({
       showToast('Siswa sudah ada dalam daftar peserta.', 'info');
       return;
     }
+    const stNisn = String(st.nisn || st.nis || '').trim();
+    const cleanNisn = stNisn === '-' ? '' : stNisn;
     setSelectedStudents([
       ...selectedStudents,
-      { id: st.id, name: st.name, class: st.class, nis: st.nis }
+      { id: st.id, name: st.name, class: st.class, nisn: cleanNisn, nis: String(st.nis || cleanNisn || '-').trim() }
     ]);
   };
 
@@ -231,6 +233,18 @@ export default function EditLayananModal({
       return;
     }
 
+    const normalizedStudents = selectedStudents.map((st) => {
+      const stNisn = String(st.nisn || st.nis || '').trim();
+      const cleanSt = stNisn === '-' ? '' : stNisn;
+      return {
+        ...st,
+        nisn: cleanSt,
+        nis: String(st.nis && st.nis !== '-' ? st.nis : cleanSt || '-').trim(),
+      };
+    });
+    const primaryNisn = String(normalizedStudents[0]?.nisn || normalizedStudents[0]?.nis || service.nisn || service.nis || '').trim();
+    const cleanPrimaryNisn = primaryNisn === '-' ? '' : primaryNisn;
+
     const updated: CounselingService = {
       ...service,
       bkComponent,
@@ -238,7 +252,8 @@ export default function EditLayananModal({
       bidangBimbingan: isBidangBimbinganApplicable(bkComponent) ? bidangBimbingan : 'Non-Bidang (Dukungan Sistem)',
       focusIssue: focusIssue.trim() || undefined,
       targetType,
-      students: selectedStudents,
+      students: normalizedStudents,
+      ...(cleanPrimaryNisn ? { nisn: cleanPrimaryNisn, nis: String(service.nis && service.nis !== '-' ? service.nis : cleanPrimaryNisn) } : {}),
       date,
       startTime,
       endTime,

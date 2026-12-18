@@ -104,7 +104,7 @@ export default function CatatApresiasiForm({
     if (!studentQuery.trim()) return [];
     const q = studentQuery.toLowerCase().trim();
     return students
-      .filter((s) => s && (String(s.name || '').toLowerCase().includes(q) || String(s.nis || '').toLowerCase().includes(q) || String(s.class || '').toLowerCase().includes(q)))
+      .filter((s) => s && (String(s.name || '').toLowerCase().includes(q) || String(s.nisn || s.nis || '').toLowerCase().includes(q) || String(s.nis || '').toLowerCase().includes(q) || String(s.class || '').toLowerCase().includes(q)))
       .filter((s) => !selectedStudents.some((selected) => selected.id === s.id))
       .slice(0, 8);
   }, [students, studentQuery, selectedStudents]);
@@ -318,7 +318,7 @@ export default function CatatApresiasiForm({
                         <div>
                           <p className="text-xs font-bold text-[#0b1c30]">{st.name}</p>
                           <p className="text-[10px] text-gray-500">
-                            NISN: {st.nis} • Kelas: {st.class}
+                            NISN: {st.nisn || st.nis || '-'} • Kelas: {st.class}
                           </p>
                         </div>
                         <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
@@ -610,7 +610,7 @@ export default function CatatApresiasiForm({
                                 setSelectedStudentForEdit(st);
                                 setEditStudentName(st.name);
                                 setEditStudentClass(st.class);
-                                setEditStudentNis(st.nis);
+                                setEditStudentNis(st.nisn || st.nis || '');
                               } else {
                                 alert(`Siswa: ${ach.studentName} (${ach.studentClass})`);
                               }
@@ -786,7 +786,7 @@ export default function CatatApresiasiForm({
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-bold text-gray-700 block mb-1">NIS / NISN</label>
+                  <label className="text-xs font-bold text-gray-700 block mb-1">NISN</label>
                   <input
                     type="text"
                     value={editStudentNis}
@@ -831,6 +831,7 @@ export default function CatatApresiasiForm({
                         ...selectedStudentForEdit,
                         name: editStudentName,
                         class: editStudentClass,
+                        nisn: editStudentNis,
                         nis: editStudentNis,
                       });
                       setSelectedStudentForEdit(null);

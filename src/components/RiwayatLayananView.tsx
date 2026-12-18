@@ -360,12 +360,13 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
             (st) =>
               String(st.name || '').toLowerCase().includes(q) ||
               String(st.class || '').toLowerCase().includes(q) ||
+              String(st.nisn || st.nis || '').toLowerCase().includes(q) ||
               String(st.nis || '').toLowerCase().includes(q)
           );
           const matchTopStudent =
             String(anySrv.studentName || anySrv.namaSiswa || anySrv.nama || '').toLowerCase().includes(q) ||
             String(anySrv.studentClass || anySrv.kelas || anySrv.className || anySrv.rombel || '').toLowerCase().includes(q) ||
-            String(anySrv.nis || anySrv.nisn || anySrv.studentNis || '').toLowerCase().includes(q);
+            String(anySrv.nisn || anySrv.nis || anySrv.studentNis || '').toLowerCase().includes(q);
           const klasikalClass = String(
             srv.specificDetails?.klasikal?.kelas || srv.specificDetails?.blokC?.klasikal?.kelas || ''
           ).toLowerCase();

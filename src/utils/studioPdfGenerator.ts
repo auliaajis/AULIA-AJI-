@@ -1295,7 +1295,7 @@ function renderCustomMatrixTable(
   
   const headers = [
     { label: 'No', width: 8, align: 'center' as const },
-    { label: 'NIS / NISN', width: 25 },
+    { label: 'NISN', width: 25 },
     { label: 'Nama Lengkap Siswa', width: 55 },
     { label: 'Kelas', width: 15, align: 'center' as const },
     { label: 'L/P', width: 12, align: 'center' as const },

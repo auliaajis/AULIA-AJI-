@@ -454,7 +454,7 @@ export default function LaporanRekapView({
           return (
             String(st.name || '').toLowerCase().includes(queryLower) ||
             String(st.class || '').toLowerCase().includes(queryLower) ||
-            String(st.nis ?? '').toLowerCase().includes(queryLower)
+            String(st.nisn || st.nis || '').toLowerCase().includes(queryLower)
           );
         }
         return true;
@@ -1294,7 +1294,7 @@ ${
                         <td className="p-3.5 text-center font-bold text-gray-500">{idx + 1}</td>
                         <td className="p-3.5">
                           <p className="font-bold text-[#0b1c30]">{student.name}</p>
-                          <p className="text-[10px] text-gray-500 font-medium">NIS: {student.nis || '-'}</p>
+                          <p className="text-[10px] text-gray-500 font-medium">NISN: {student.nisn || student.nis || '-'}</p>
                         </td>
                         <td className="p-3.5 font-bold text-gray-700">{student.class}</td>
                         <td className="p-3.5 text-center font-black text-red-600 text-sm">{netPoints}</td>
@@ -1325,7 +1325,7 @@ ${
                                 setDiagnosisStudentData({
                                   name: student.name,
                                   class: student.class,
-                                  nis: student.nis,
+                                  nis: student.nisn || student.nis,
                                   netPoints,
                                   alpaCount,
                                 })
@@ -1343,7 +1343,7 @@ ${
                                 setEmailModalData({
                                   studentName: student.name,
                                   studentClass: student.class,
-                                  studentNis: student.nis,
+                                  studentNis: student.nisn || student.nis,
                                   netPoints,
                                   alpaCount,
                                   riskLevel,
@@ -1854,7 +1854,7 @@ ${
                           <td className="p-3.5">
                             <p className="font-bold text-[#0b1c30]">{hv.studentName}</p>
                             <p className="text-[10px] text-gray-500 font-medium">
-                              Kelas {hv.studentClass} &bull; NIS: {hv.studentNis || '-'}
+                              Kelas {hv.studentClass} &bull; NISN: {(hv as any).studentNisn || (hv as any).nisn || hv.studentNis || '-'}
                             </p>
                           </td>
                           <td className="p-3.5 font-bold text-gray-800">{hv.parentNameMet || hv.parentName || 'Orang Tua / Wali'}</td>

@@ -629,7 +629,7 @@ export default function JurnalWizardModal({
     const q = studentSearch.trim().toLowerCase();
     if (!q) return attendanceStudentsInClass;
     return attendanceStudentsInClass.filter(
-      (s) => s.name.toLowerCase().includes(q) || (s.nis || '').toLowerCase().includes(q)
+      (s) => s.name.toLowerCase().includes(q) || (s.nisn || s.nis || '').toLowerCase().includes(q)
     );
   }, [attendanceStudentsInClass, studentSearch]);
 
@@ -1110,7 +1110,8 @@ export default function JurnalWizardModal({
         const recordsToSave: StudentAttendance[] = attendanceStudentsInClass.map((st) => ({
           studentId: st.id,
           studentName: st.name,
-          nis: st.nis || '',
+          nisn: st.nisn || st.nis || '',
+          nis: st.nisn || st.nis || '',
           status: toAttendanceCode(getStudentEffectiveStatus(st.id)),
           notes: getStudentEffectiveNote(st.id).trim(),
         }));

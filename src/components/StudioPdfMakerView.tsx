@@ -1441,7 +1441,7 @@ export default function StudioPdfMakerView({
                     <thead>
                       <tr className="bg-[#00685f] text-white font-bold">
                         <th className="border border-gray-400 p-1 text-center w-6">No</th>
-                        <th className="border border-gray-400 p-1 text-left">NIS/NISN</th>
+                        <th className="border border-gray-400 p-1 text-left">NISN</th>
                         <th className="border border-gray-400 p-1 text-left">Nama Siswa</th>
                         <th className="border border-gray-400 p-1 text-center">Kelas</th>
                         <th className="border border-gray-400 p-1 text-center">L/P</th>

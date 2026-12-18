@@ -494,10 +494,10 @@ export default function DiagnosaDataView({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
             <h2 className="text-base font-black text-[#0b1c30]">
-              Perbaiki Data Import Lama - Migrasi schoolId
+              Perbaiki Data Import Lama - Migrasi schoolId &amp; NISN
             </h2>
             <p className="text-xs text-[#3d4947]">
-              Dijalankan langsung dari browser Anda. Memindai dokumen hasil import Excel yang belum memiliki <code className="font-mono font-bold">schoolId</code> pada semua koleksi (<code className="font-mono">students</code>, <code className="font-mono">services / layanan_bk / catatan_layanan</code>, <code className="font-mono">evaluasi</code>, <code className="font-mono">tindak_lanjut</code>, <code className="font-mono">classes / rombel</code>) dan menambahkan <code className="font-mono font-bold">{accountSchoolId}</code> &amp; NPSN <code className="font-mono font-bold">{activeNpsn}</code> tanpa membuat duplikat atau mengubah isi catatan asli.
+              Dijalankan langsung dari browser Anda. Memindai dokumen hasil import Excel pada semua koleksi (<code className="font-mono">students</code>, <code className="font-mono">services / layanan_bk / catatan_layanan</code>, <code className="font-mono">evaluasi</code>, <code className="font-mono">tindak_lanjut</code>, <code className="font-mono">classes / rombel</code>): menyalin field <code className="font-mono font-bold">nis &rarr; nisn</code> (tanpa menghapus <code className="font-mono">nis</code> lama sebagai cadangan) serta menandai <code className="font-mono font-bold">{accountSchoolId}</code> &amp; NPSN <code className="font-mono font-bold">{activeNpsn}</code> tanpa mengubah nilai NISN atau isi catatan asli.
             </p>
           </div>
           <button
@@ -507,7 +507,7 @@ export default function DiagnosaDataView({
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#00685f] hover:bg-[#005049] disabled:opacity-50 text-white text-xs sm:text-sm font-black shadow-xs cursor-pointer shrink-0"
           >
             <Database className={`w-4 h-4 ${isFixingImport ? 'animate-spin' : ''}`} />
-            <span>{isFixingImport ? 'Memigrasi Semua Koleksi...' : 'Perbaiki Data Import Lama - Migrasi schoolId'}</span>
+            <span>{isFixingImport ? 'Memigrasi Semua Koleksi...' : 'Perbaiki Data Import Lama (schoolId & NISN)'}</span>
           </button>
         </div>
 
@@ -557,6 +557,11 @@ export default function DiagnosaDataView({
                 <p className="text-xs sm:text-sm font-black">
                   {fixImportResult.message}
                 </p>
+                {(fixImportResult.countNisnMigrated ?? 0) > 0 && (
+                  <p className="text-[11px] font-bold text-teal-800">
+                    Field nis &rarr; nisn disalin pada {fixImportResult.countNisnMigrated} dokumen (field nis lama tetap disimpan sebagai cadangan).
+                  </p>
+                )}
                 {fixImportResult.errorCode && (
                   <p className="text-[11px] font-mono font-bold text-rose-800">
                     Kode Error Firebase: {fixImportResult.errorCode}

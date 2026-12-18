@@ -236,6 +236,7 @@ ${diagnosis.suggestedInterventionType}`;
                   onOpenEmailModal({
                     studentName,
                     studentClass,
+                    studentNis,
                     netPoints,
                     alpaCount,
                     followUpPlan: diagnosis.followUpRecommendations.join('; '),

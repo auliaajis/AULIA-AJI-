@@ -615,6 +615,26 @@ export async function migrateLegacyUnassignedData(
           if (targetSchoolName && !String(data.schoolName || '').trim()) patch.schoolName = targetSchoolName;
           if (targetSchoolName && !String(data.namaSekolah || '').trim()) patch.namaSekolah = targetSchoolName;
 
+          const legacyTopNis = String(data.nis ?? data.studentNis ?? '').trim();
+          const curTopNisn = String(data.nisn ?? '').trim();
+          if ((!curTopNisn || curTopNisn === '-') && legacyTopNis && legacyTopNis !== '-') {
+            patch.nisn = legacyTopNis;
+          }
+          if (Array.isArray(data.students) && data.students.length > 0) {
+            let stChanged = false;
+            const nextStudents = data.students.map((st: any) => {
+              if (!st || typeof st !== 'object') return st;
+              const sCur = String(st.nisn ?? '').trim();
+              const sLeg = String(st.nis ?? st.studentNis ?? '').trim();
+              if ((!sCur || sCur === '-') && sLeg && sLeg !== '-') {
+                stChanged = true;
+                return { ...st, nisn: sLeg, nis: String(st.nis ?? sLeg).trim() };
+              }
+              return st;
+            });
+            if (stChanged) patch.students = nextStudents;
+          }
+
           const refPath = d.ref.path;
           if (!touchedRefPaths.has(refPath)) {
             touchedRefPaths.add(refPath);
@@ -823,7 +843,10 @@ export async function relocateOtherSchoolDataToCurrentSchool(
     migratedAt: migratedAtLabel,
     isLegacyUnmigrated: false
   };
-  if (npsn) stampFields.npsn = npsn;
+  if (npsn) {
+    stampFields.npsn = npsn;
+    stampFields.schoolNpsn = npsn;
+  }
 
   let migratedStudents = 0;
   let migratedHomeVisits = 0;
@@ -848,7 +871,27 @@ export async function relocateOtherSchoolDataToCurrentSchool(
   const seenKeyId = new Set<string>();
 
   for (const item of candidates) {
-    const updatedObj = { ...item.raw, ...stampFields, id: item.id };
+    const raw = item.raw || {};
+    const legacyNis = String(raw.nis ?? raw.studentNis ?? '').trim();
+    const curNisn = String(raw.nisn ?? '').trim();
+    const nisnCopyFields: Record<string, any> = {};
+    if ((!curNisn || curNisn === '-') && legacyNis && legacyNis !== '-') {
+      nisnCopyFields.nisn = legacyNis;
+    }
+    if (Array.isArray(raw.students) && raw.students.length > 0) {
+      nisnCopyFields.students = raw.students.map((st: any) => {
+        if (!st || typeof st !== 'object') return st;
+        const sCur = String(st.nisn ?? '').trim();
+        const sLeg = String(st.nis ?? st.studentNis ?? '').trim();
+        const resolved = (sCur && sCur !== '-') ? sCur : (sLeg && sLeg !== '-' ? sLeg : '');
+        return {
+          ...st,
+          nisn: resolved,
+          nis: String(st.nis ?? resolved).trim(),
+        };
+      });
+    }
+    const updatedObj = { ...raw, ...nisnCopyFields, ...stampFields, id: item.id };
     for (const colName of item.colNames) {
       batch.set(doc(db, 'schools', targetSchoolId, colName, item.id), updatedObj, { merge: true });
       batch.set(doc(db, colName, item.id), updatedObj, { merge: true });

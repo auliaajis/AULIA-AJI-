@@ -513,7 +513,7 @@ export default function Header({
     const q = searchQuery.toLowerCase().trim();
     return activeStudents.filter((s) => {
       const name = (s.name || '').toLowerCase();
-      const nisn = String(s.nis || (s as any).nisn || '');
+      const nisn = String(s.nisn || s.nis || '');
       const cls = (s.class || '').toLowerCase();
       return name.includes(q) || nisn.includes(q) || cls.includes(q);
     }).slice(0, 8);
@@ -1507,7 +1507,7 @@ export default function Header({
                                   <div className="min-w-0">
                                     <p className="text-xs font-black text-[#0b1c30] truncate">{st.name}</p>
                                     <p className="text-[10px] text-gray-500 truncate">
-                                      Kelas {st.class} {st.nis ? `• NIS: ${st.nis}` : ''}
+                                      Kelas {st.class} {(st.nisn || st.nis) ? `• NISN: ${st.nisn || st.nis}` : ''}
                                     </p>
                                   </div>
                                 </div>
@@ -1908,7 +1908,7 @@ export default function Header({
                             type="button"
                             onClick={() => {
                               setShowEarlyWarningMenu(false);
-                              onSearchChange(st.nis || st.name);
+                              onSearchChange(st.nisn || st.nis || st.name);
                               onNavigateToStudent();
                             }}
                             className="py-1 px-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-[10px] font-bold transition-all cursor-pointer"

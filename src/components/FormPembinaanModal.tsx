@@ -106,7 +106,7 @@ export default function FormPembinaanModal({
   const categoryLabel = getRujukanCategoryLabel(violation);
   const behaviorChips = getRujukanSpecificBehaviors(violation);
   const piketNotes = getRujukanPiketNotes(violation);
-  const resolvedNis = student?.nis || violation.nis || '-';
+  const resolvedNis = student?.nisn || (violation as any).nisn || student?.nis || violation.nis || '-';
 
   const handleApplyTemplate = (templateText: string) => {
     setPembinaanKronologi((prev) => {
@@ -266,7 +266,7 @@ export default function FormPembinaanModal({
                     <span className="text-sm font-extrabold text-[#00685f]">{violation.studentClass}</span>
                   </div>
                   <div>
-                    <span className="text-[11px] font-bold text-gray-500 block">NIS / ID Tiket</span>
+                    <span className="text-[11px] font-bold text-gray-500 block">NISN / ID Tiket</span>
                     <span className="text-xs font-mono font-bold text-gray-700">
                       {resolvedNis} {violation.ticketId ? `• #${violation.ticketId}` : ''}
                     </span>

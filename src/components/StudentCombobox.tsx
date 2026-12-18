@@ -17,7 +17,7 @@ export const StudentCombobox: React.FC<StudentComboboxProps> = ({
   students,
   selectedStudentId,
   onSelectStudent,
-  placeholder = 'Cari berdasarkan Nama, NIS, NISN, atau Kelas...',
+  placeholder = 'Cari berdasarkan Nama, NISN, atau Kelas...',
   label,
   required = false,
   className = '',
@@ -69,7 +69,7 @@ export const StudentCombobox: React.FC<StudentComboboxProps> = ({
           </span>
           {selectedStudent && (
             <span className="text-[10px] font-extrabold text-[#00685f]">
-              ID: {selectedStudent.nis || selectedStudent.id}
+              NISN: {selectedStudent.nisn || selectedStudent.nis || selectedStudent.id}
             </span>
           )}
         </label>
@@ -101,7 +101,7 @@ export const StudentCombobox: React.FC<StudentComboboxProps> = ({
                 </span>
               </div>
               <div className="flex items-center gap-2 text-[11px] text-gray-600 mt-0.5">
-                <span>NIS: {selectedStudent.nis || '-'}</span>
+                <span>NISN: {selectedStudent.nisn || selectedStudent.nis || '-'}</span>
                 <span>•</span>
                 <span>Bobot Pembinaan: <strong className={selectedStudent.violationPoints >= 50 ? 'text-red-600 font-black' : selectedStudent.violationPoints >= 20 ? 'text-amber-700 font-bold' : 'text-emerald-700 font-bold'}>{selectedStudent.violationPoints || 0}</strong></span>
               </div>
@@ -220,8 +220,7 @@ export const StudentCombobox: React.FC<StudentComboboxProps> = ({
                             </span>
                           </div>
                           <div className="text-[10px] text-gray-500 mt-0.5 flex items-center gap-2">
-                            <span>NIS: {st.nis || '-'}</span>
-                            {st.nisn && <span>NISN: {st.nisn}</span>}
+                            <span>NISN: {st.nisn || st.nis || '-'}</span>
                           </div>
                         </div>
                       </div>

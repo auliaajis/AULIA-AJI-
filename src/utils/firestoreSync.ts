@@ -265,13 +265,15 @@ function normalizeRecordOnRead(colName: string, rawItem: any): any {
         .map((w: string) => w[0])
         .join('')
         .toUpperCase() || 'S');
-    const resolvedNisn = String(normalizedItem.nisn ?? normalizedItem.nis ?? '').trim();
+    const rawNisn = String(normalizedItem.nisn || normalizedItem.nis || '').trim();
+    const resolvedNisn = rawNisn === '-' ? '' : rawNisn;
+    const rawBackupNis = String(normalizedItem.nis || resolvedNisn).trim();
     return {
       ...normalizedItem,
       name: resolvedName,
       class: resolvedClass,
       nisn: resolvedNisn,
-      nis: String(normalizedItem.nis ?? resolvedNisn).trim(),
+      nis: rawBackupNis === '-' ? resolvedNisn : rawBackupNis,
       gender: resolvedGender,
       jenis_kelamin: String(normalizedItem.jenis_kelamin ?? resolvedGender),
       violationPoints: Number(normalizedItem.violationPoints) || 0,
@@ -333,17 +335,38 @@ function normalizeRecordOnRead(colName: string, rawItem: any): any {
       normalizedItem.rombel ||
       ''
     ).trim();
-    const resolvedNis = String(normalizedItem.nis || normalizedItem.nisn || normalizedItem.studentNis || '').trim();
+    const firstStuNisn = Array.isArray(normalizedItem.students) && normalizedItem.students.length > 0
+      ? String(normalizedItem.students[0]?.nisn || normalizedItem.students[0]?.nis || '').trim()
+      : '';
+    const rawTopNisn = String(
+      normalizedItem.nisn ||
+      normalizedItem.nis ||
+      normalizedItem.studentNis ||
+      (firstStuNisn === '-' ? '' : firstStuNisn) ||
+      ''
+    ).trim();
+    const resolvedNisn = rawTopNisn === '-' ? '' : rawTopNisn;
+    const resolvedBackupNis = String(normalizedItem.nis || resolvedNisn).trim();
 
-    let resolvedStudents = Array.isArray(normalizedItem.students) ? normalizedItem.students : [];
-    if (resolvedStudents.length === 0 && (resolvedStudentName || resolvedStudentId || resolvedNis)) {
+    let resolvedStudents = Array.isArray(normalizedItem.students)
+      ? normalizedItem.students.map((st: any) => {
+          const stNisn = String(st?.nisn || st?.nis || resolvedNisn || '').trim();
+          const cleanStNisn = stNisn === '-' ? '' : stNisn;
+          return {
+            ...st,
+            nisn: cleanStNisn,
+            nis: String(st?.nis || cleanStNisn || '').trim(),
+          };
+        })
+      : [];
+    if (resolvedStudents.length === 0 && (resolvedStudentName || resolvedStudentId || resolvedNisn)) {
       resolvedStudents = [
         {
-          id: resolvedStudentId || resolvedNis || `stu_${String(normalizedItem.id || '')}`,
-          name: resolvedStudentName || (resolvedNis ? `Siswa (${resolvedNis})` : 'Siswa'),
+          id: resolvedStudentId || resolvedNisn || `stu_${String(normalizedItem.id || '')}`,
+          name: resolvedStudentName || (resolvedNisn ? `Siswa (${resolvedNisn})` : 'Siswa'),
           class: resolvedStudentClass,
-          nis: resolvedNis,
-          nisn: String(normalizedItem.nisn || resolvedNis).trim()
+          nisn: resolvedNisn,
+          nis: resolvedBackupNis === '-' ? resolvedNisn : resolvedBackupNis,
         }
       ];
     }
@@ -358,13 +381,28 @@ function normalizeRecordOnRead(colName: string, rawItem: any): any {
       studentId: resolvedStudentId || normalizedItem.studentId,
       studentName: resolvedStudentName || normalizedItem.studentName,
       studentClass: resolvedStudentClass || normalizedItem.studentClass,
-      nis: resolvedNis || normalizedItem.nis,
+      nisn: resolvedNisn || normalizedItem.nisn || '',
+      nis: (resolvedBackupNis === '-' ? resolvedNisn : resolvedBackupNis) || normalizedItem.nis || '',
       students: resolvedStudents,
     };
   }
 
   if (colName === 'violations' && normalizedItem.migratedAt === undefined) {
     normalizedItem.migratedAt = null;
+  }
+
+  if (
+    colName === 'violations' ||
+    colName === 'home_visits' ||
+    colName === 'parent_summons' ||
+    colName === 'achievements'
+  ) {
+    const recNisn = String(normalizedItem.nisn || normalizedItem.studentNisn || normalizedItem.nis || normalizedItem.studentNis || '').trim();
+    if (recNisn && recNisn !== '-') {
+      normalizedItem.nisn = recNisn;
+      if (!normalizedItem.nis) normalizedItem.nis = recNisn;
+      if (!normalizedItem.studentNisn) normalizedItem.studentNisn = recNisn;
+    }
   }
 
   return normalizedItem;
@@ -488,7 +526,7 @@ export function deduplicateCollectionItems(key: string, items: any[], schoolId?:
         continue;
       }
 
-      const nis = String(item.nis || '').trim();
+      const nis = String(item.nisn || item.nis || '').trim();
       const matchedByNis = nis ? seenNis.get(nis) : undefined;
       const isCurrentLegacy = /^s\d+$/.test(itemId);
       const isMatchedLegacy = matchedByNis ? /^s\d+$/.test(matchedByNis) : false;
@@ -1585,12 +1623,64 @@ export async function saveToFirestore(
   ).trim();
   const docRef = getSchoolDocRef(colName, itemId, schoolId);
 
+  const normalizeWriteNisnFields = (rawObj: any): Record<string, any> => {
+    if (!rawObj || typeof rawObj !== 'object') return {};
+    if (colName === 'students') {
+      const cleanNisn = String(rawObj.nisn || rawObj.nis || '').trim();
+      const finalNisn = cleanNisn === '-' ? '' : cleanNisn;
+      return {
+        nisn: finalNisn,
+        nis: String(rawObj.nis || finalNisn).trim(),
+      };
+    }
+    if (colName === 'services') {
+      const normalizedStudents = Array.isArray(rawObj.students)
+        ? rawObj.students.map((st: any) => {
+            const stNisn = String(st?.nisn || st?.nis || '').trim();
+            const cleanSt = stNisn === '-' ? '' : stNisn;
+            return {
+              ...st,
+              nisn: cleanSt,
+              nis: String(st?.nis || cleanSt).trim(),
+            };
+          })
+        : rawObj.students;
+      const firstNisn = Array.isArray(normalizedStudents) && normalizedStudents.length > 0
+        ? String(normalizedStudents[0]?.nisn || normalizedStudents[0]?.nis || '').trim()
+        : '';
+      const topRaw = String(rawObj.nisn || rawObj.nis || rawObj.studentNis || firstNisn || '').trim();
+      const finalNisn = topRaw === '-' ? '' : topRaw;
+      return {
+        ...(Array.isArray(normalizedStudents) ? { students: normalizedStudents } : {}),
+        ...(finalNisn ? { nisn: finalNisn, nis: String(rawObj.nis && rawObj.nis !== '-' ? rawObj.nis : finalNisn).trim() } : {}),
+      };
+    }
+    if (
+      colName === 'violations' ||
+      colName === 'home_visits' ||
+      colName === 'parent_summons' ||
+      colName === 'achievements'
+    ) {
+      const recNisn = String(rawObj.nisn || rawObj.studentNisn || rawObj.nis || rawObj.studentNis || '').trim();
+      if (recNisn && recNisn !== '-') {
+        return {
+          nisn: recNisn,
+          ...(rawObj.nis ? {} : { nis: recNisn }),
+        };
+      }
+    }
+    return {};
+  };
+
+  const nisnStamp = normalizeWriteNisnFields(item);
+
   // 1. Optimistic fast update: update local cache and broadcast immediately (<1ms response)
   const optimisticVersion = (getItemVersion(item) || 0) + 1;
   const optimisticNow = Date.now();
   const optimisticNowIso = new Date(optimisticNow).toISOString();
   const optimisticItem = {
     ...item,
+    ...nisnStamp,
     id: itemId,
     isDeleted: false,
     schoolId,
@@ -1712,6 +1802,7 @@ export async function saveToFirestore(
 
         const stampedItem = {
           ...item,
+          ...nisnStamp,
           id: itemId,
           isDeleted: false,
           schoolId: fixedSchoolId,
@@ -1767,6 +1858,7 @@ export async function saveToFirestore(
       const nowIso = new Date(now).toISOString();
       const stampedItem = {
         ...item,
+        ...nisnStamp,
         id: itemId,
         isDeleted: false,
         schoolId,
@@ -2660,8 +2752,35 @@ export async function pushCollectionToFirestore(
           if (options?.stampMissingSchoolId) {
             delete cleanItem.isLegacyUnmigrated;
           }
+          let extraNisnPayload: Record<string, any> = {};
+          if (colName === 'students') {
+            const stNisn = String(cleanItem.nisn || cleanItem.nis || '').trim();
+            const cleanStNisn = stNisn === '-' ? '' : stNisn;
+            extraNisnPayload = {
+              nisn: cleanStNisn,
+              nis: String(cleanItem.nis || cleanStNisn).trim(),
+            };
+          } else if (colName === 'services') {
+            const normStudents = Array.isArray(cleanItem.students)
+              ? cleanItem.students.map((st: any) => {
+                  const sNisn = String(st?.nisn || st?.nis || '').trim();
+                  const cleanS = sNisn === '-' ? '' : sNisn;
+                  return { ...st, nisn: cleanS, nis: String(st?.nis || cleanS).trim() };
+                })
+              : cleanItem.students;
+            const firstS = Array.isArray(normStudents) && normStudents.length > 0
+              ? String(normStudents[0]?.nisn || normStudents[0]?.nis || '').trim()
+              : '';
+            const topRaw = String(cleanItem.nisn || cleanItem.nis || cleanItem.studentNis || firstS || '').trim();
+            const cleanTop = topRaw === '-' ? '' : topRaw;
+            extraNisnPayload = {
+              ...(Array.isArray(normStudents) ? { students: normStudents } : {}),
+              ...(cleanTop ? { nisn: cleanTop, nis: String(cleanItem.nis && cleanItem.nis !== '-' ? cleanItem.nis : cleanTop).trim() } : {}),
+            };
+          }
           const payload = {
             ...cleanItem,
+            ...extraNisnPayload,
             id: itemId,
             isDeleted: false,
             schoolId,
@@ -3502,6 +3621,105 @@ export async function fetchStudentsPageFromServer(params: {
 /**
  * Ambil seluruh catatan layanan / pelanggaran / prestasi / home visit milik 1 siswa saat Detail Siswa dibuka.
  */
+export async function fetchServicesByStudentNisnSequential(
+  student: { id?: string; nisn?: string; nis?: string; name?: string; class?: string },
+  schoolIdInput?: string
+): Promise<{
+  services: any[];
+  matchedStage: 'nisn' | 'nis-fallback' | 'collection-fallback' | 'empty';
+}> {
+  const sid = sanitizeSchoolId(schoolIdInput || getActiveSchoolId());
+  const rawNisn = String(student?.nisn || student?.nis || '').trim();
+  const targetNisn = rawNisn === '-' ? '' : rawNisn;
+  const serviceCollections = ['services', 'layanan_bk', 'catatan_layanan', 'counseling', 'layanan'];
+  const deletedSet = new Set(getDeletedIds());
+  const docMap = new Map<string, any>();
+
+  const collectFromSnap = (snap: any) => {
+    if (!snap || snap.empty) return;
+    snap.forEach((d: any) => {
+      const item = { id: d.id, ...d.data() } as any;
+      if (!item || !isValidDeleteId(item.id)) return;
+      const rid = String(item.id).trim();
+      if (item.isDeleted === true || deletedSet.has(rid)) return;
+      if (isDummyRecord(item, 'bk_services')) return;
+      const itemSid = extractRecordSchoolId(item);
+      if (itemSid && itemSid !== sid) return;
+      docMap.set(rid, normalizeRecordOnRead('services', { ...item, schoolId: itemSid || sid }));
+    });
+  };
+
+  try {
+    await ensureFirebaseAuth();
+    await enableNetwork(db).catch(() => {});
+
+    let matchedStage: 'nisn' | 'nis-fallback' | 'collection-fallback' | 'empty' = 'empty';
+
+    if (targetNisn) {
+      // Langkah A (Utama): query where nisn == targetNisn dan schoolId == sid
+      const primaryQueries = [
+        ...serviceCollections.map((col) =>
+          getDocsFromServer(
+            query(collection(db, col), where('schoolId', '==', sid), where('nisn', '==', targetNisn))
+          )
+        ),
+        getDocsFromServer(
+          query(getSchoolColRef('services', sid), where('schoolId', '==', sid), where('nisn', '==', targetNisn))
+        ),
+      ];
+      const primaryResults = await Promise.allSettled(primaryQueries);
+      primaryResults.forEach((res) => {
+        if (res.status === 'fulfilled') collectFromSnap(res.value);
+      });
+      if (docMap.size > 0) {
+        matchedStage = 'nisn';
+      }
+
+      // Langkah B (Cadangan): hanya dijalankan jika Langkah A hasilnya 0 -> fallback where nis == targetNisn
+      if (docMap.size === 0) {
+        const backupQueries = [
+          ...serviceCollections.map((col) =>
+            getDocsFromServer(
+              query(collection(db, col), where('schoolId', '==', sid), where('nis', '==', targetNisn))
+            )
+          ),
+          getDocsFromServer(
+            query(getSchoolColRef('services', sid), where('schoolId', '==', sid), where('nis', '==', targetNisn))
+          ),
+        ];
+        const backupResults = await Promise.allSettled(backupQueries);
+        backupResults.forEach((res) => {
+          if (res.status === 'fulfilled') collectFromSnap(res.value);
+        });
+        if (docMap.size > 0) {
+          matchedStage = 'nis-fallback';
+        }
+      }
+    }
+
+    // Juga gabungkan koleksi layanan sekolah untuk layanan kelompok/klasikal yang NISN-nya di array students[] atau belum termigrasi field top-level
+    const schoolServices = await fetchCollectionFallbackOnce('services', sid);
+    schoolServices.forEach((srv: any) => {
+      if (srv?.id && !docMap.has(String(srv.id).trim())) {
+        docMap.set(String(srv.id).trim(), srv);
+      }
+    });
+    if (matchedStage === 'empty' && docMap.size > 0) {
+      matchedStage = 'collection-fallback';
+    }
+
+    return {
+      services: Array.from(docMap.values()),
+      matchedStage,
+    };
+  } catch {
+    return {
+      services: getCloudCollectionData('bk_services', sid),
+      matchedStage: 'empty',
+    };
+  }
+}
+
 export async function fetchStudentRecordsFromServer(
   schoolId?: string
 ): Promise<{

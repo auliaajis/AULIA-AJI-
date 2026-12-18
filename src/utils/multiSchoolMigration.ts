@@ -422,6 +422,7 @@ export interface FixMissingSchoolIdResult {
   countEvaluations: number;
   countFollowUps: number;
   countClasses: number;
+  countNisnMigrated?: number;
   totalMigrated: number;
   totalVerified: number;
   attemptedWrites: number;
@@ -508,6 +509,7 @@ export async function fixMissingSchoolId(
   let countEvaluations = 0;
   let countFollowUps = 0;
   let countClasses = 0;
+  let countNisnMigrated = 0;
   let totalVerified = 0;
   let attemptedWrites = 0;
   let processedDocs = 0;
@@ -591,8 +593,105 @@ export async function fixMissingSchoolId(
           const exactSchoolId = typeof data.schoolId === 'string' ? data.schoolId.trim() : '';
           const docNpsn = String(data.npsn ?? data.schoolNpsn ?? '').replace(/[^0-9a-zA-Z]/g, '').trim();
 
+          const isNisnCandidateCollection =
+            def.group === 'services' ||
+            def.group === 'students' ||
+            def.colName === 'violations' ||
+            def.colName === 'cases' ||
+            def.colName === 'home_visits' ||
+            def.colName === 'parent_summons' ||
+            def.colName === 'achievements';
+
+          const buildNisnBackfillPatch = (): { patch: Record<string, any>; hasBackfill: boolean } => {
+            if (!isNisnCandidateCollection) return { patch: {}, hasBackfill: false };
+            const nisnPatch: Record<string, any> = {};
+            let hasBackfill = false;
+
+            const curNisnRaw = String(data.nisn ?? '').trim();
+            const curNisn = curNisnRaw === '-' ? '' : curNisnRaw;
+            const firstArrNis =
+              Array.isArray(data.students) && data.students.length > 0
+                ? String(data.students[0]?.nisn ?? data.students[0]?.nis ?? data.students[0]?.studentNis ?? '').trim()
+                : '';
+            const rawLegacyNis = String(
+              data.nis ?? data.studentNis ?? (firstArrNis === '-' ? '' : firstArrNis) ?? ''
+            ).trim();
+            const legacyNis = rawLegacyNis === '-' ? '' : rawLegacyNis;
+
+            // Salin nilai nis lama ke nisn tanpa mengubah angkanya dan TANPA menghapus nis lama (cadangan)
+            if (!curNisn && legacyNis) {
+              nisnPatch.nisn = legacyNis;
+              if (!data.nis && !data.studentNis) {
+                nisnPatch.nis = legacyNis;
+              }
+              hasBackfill = true;
+            } else if (curNisn && !String(data.nis ?? '').trim()) {
+              nisnPatch.nis = curNisn;
+              hasBackfill = true;
+            }
+
+            if (Array.isArray(data.students) && data.students.length > 0) {
+              let arrayUpdated = false;
+              const updatedStudents = data.students.map((st: any) => {
+                if (!st || typeof st !== 'object') return st;
+                const stCurNisn = String(st.nisn ?? '').trim();
+                const stLegacyNis = String(st.nis ?? st.studentNis ?? '').trim();
+                const cleanStCur = stCurNisn === '-' ? '' : stCurNisn;
+                const cleanStLegacy = stLegacyNis === '-' ? '' : stLegacyNis;
+                if (!cleanStCur && cleanStLegacy) {
+                  arrayUpdated = true;
+                  return {
+                    ...st,
+                    nisn: cleanStLegacy,
+                    nis: String(st.nis ?? cleanStLegacy).trim(),
+                  };
+                }
+                if (cleanStCur && !String(st.nis ?? '').trim()) {
+                  arrayUpdated = true;
+                  return {
+                    ...st,
+                    nis: cleanStCur,
+                  };
+                }
+                return st;
+              });
+              if (arrayUpdated) {
+                nisnPatch.students = updatedStudents;
+                hasBackfill = true;
+              }
+            }
+
+            return { patch: nisnPatch, hasBackfill };
+          };
+
+          const nisnBackfill = buildNisnBackfillPatch();
+
           if (exactSchoolId === targetSchoolId) {
-            colAlreadyOwned++;
+            const needsNpsnOnOwned = Boolean(
+              targetNpsn &&
+              (def.group === 'services' || def.group === 'students') &&
+              (!data.npsn || String(data.npsn).trim() === '')
+            );
+
+            if (!nisnBackfill.hasBackfill && !needsNpsnOnOwned) {
+              colAlreadyOwned++;
+              continue;
+            }
+
+            const ownedPatch: Record<string, any> = {
+              schoolId: targetSchoolId,
+              ...nisnBackfill.patch,
+            };
+            if (targetNpsn && (!data.npsn || String(data.npsn).trim() === '')) {
+              ownedPatch.npsn = targetNpsn;
+            }
+            if (targetNpsn && (!data.schoolNpsn || String(data.schoolNpsn).trim() === '')) {
+              ownedPatch.schoolNpsn = targetNpsn;
+            }
+            if (nisnBackfill.hasBackfill) {
+              countNisnMigrated++;
+            }
+            pendingUpdates.push({ ref: d.ref, patch: ownedPatch });
             continue;
           }
 
@@ -607,11 +706,12 @@ export async function fixMissingSchoolId(
             continue;
           }
 
-          // Hanya UPDATE field identitas sekolah tanpa mengubah data asli Excel (nama, NIS, catatan, tanggal, skor)
+          // Hanya UPDATE field identitas sekolah + salin nis -> nisn tanpa menghapus nis lama atau mengubah data isi Excel
           const patch: Record<string, any> = {
             schoolId: targetSchoolId,
             migratedAt: nowIso,
             isLegacyUnmigrated: false,
+            ...nisnBackfill.patch,
           };
           if (!data.sekolahId || String(data.sekolahId).trim() !== targetSchoolId) {
             patch.sekolahId = targetSchoolId;
@@ -623,6 +723,9 @@ export async function fixMissingSchoolId(
           if (!data.schoolName || String(data.schoolName).trim() === '') patch.schoolName = targetSchoolName;
           if (!data.namaSekolah || String(data.namaSekolah).trim() === '') patch.namaSekolah = targetSchoolName;
 
+          if (nisnBackfill.hasBackfill) {
+            countNisnMigrated++;
+          }
           pendingUpdates.push({ ref: d.ref, patch });
         }
       };
@@ -781,6 +884,7 @@ export async function fixMissingSchoolId(
         countEvaluations,
         countFollowUps,
         countClasses,
+        countNisnMigrated,
         totalMigrated: totalVerified,
         totalVerified,
         attemptedWrites,
@@ -835,10 +939,11 @@ export async function fixMissingSchoolId(
       .filter((r) => r.verifiedServerCount > 0)
       .map((r) => `${r.collection}: ${r.verifiedServerCount} terverifikasi`);
 
+    const nisnInfo = countNisnMigrated > 0 ? ` • ${countNisnMigrated} dokumen disalin field nis → nisn` : '';
     const message =
       verifiedLines.length > 0
-        ? `Migrasi permanen & terverifikasi di server Firestore (${totalVerified} dokumen): ${verifiedLines.join(' • ')}`
-        : 'Tidak ada dokumen tanpa schoolId yang perlu dimigrasi. Semua data di server sudah terverifikasi.';
+        ? `Migrasi permanen & terverifikasi di server Firestore (${totalVerified} dokumen${nisnInfo}): ${verifiedLines.join(' • ')}`
+        : 'Tidak ada dokumen tanpa schoolId / NISN yang perlu dimigrasi. Semua data di server sudah terverifikasi.';
 
     console.log(`[MultiCollection Fix] Selesai: ${message}`);
 
@@ -850,6 +955,7 @@ export async function fixMissingSchoolId(
       countEvaluations,
       countFollowUps,
       countClasses,
+      countNisnMigrated,
       totalMigrated: totalVerified,
       totalVerified,
       attemptedWrites,
@@ -869,6 +975,7 @@ export async function fixMissingSchoolId(
       countEvaluations,
       countFollowUps,
       countClasses,
+      countNisnMigrated,
       totalMigrated: 0,
       totalVerified: 0,
       attemptedWrites,

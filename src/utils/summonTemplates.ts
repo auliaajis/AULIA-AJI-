@@ -16,7 +16,7 @@ export const DEFAULT_SUMMON_TEMPLATES: ParentSummonTemplate[] = [
 
 Yth. Bapak/Ibu Orang Tua / Wali dari:
 👤 *Nama Siswa:* {NAMA_SISWA}
-🏫 *Kelas / NIS:* {KELAS} / {NIS}
+🏫 *Kelas / NISN:* {KELAS} / {NIS}
 
 Dengan hormat,
 Sehubungan dengan pembinaan kedisiplinan dan tata tertib sekolah terkait kehadiran, kami mengundang Bapak/Ibu untuk hadir pada:

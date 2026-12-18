@@ -1663,8 +1663,11 @@ function AuthenticatedBkApp() {
 
     const stamp = buildSchoolStamp(schoolValidation, activeCounselor?.name || 'Guru BK');
     const currentSchoolId = schoolValidation.schoolId;
+    const rawNisn = String(newStudent.nisn || newStudent.nis || '').trim();
     const added: Student = {
       ...newStudent,
+      nisn: rawNisn,
+      nis: String(newStudent.nis || rawNisn).trim(),
       ...stamp,
       id: generateUniqueId('s'),
       initials,
@@ -1690,8 +1693,11 @@ function AuthenticatedBkApp() {
     const currentSchoolName = activeCounselor?.schoolName || getSchoolConfig(currentSchoolId).schoolName || 'SMP N 2 Susukan';
     const nameWords = updatedStudent.name.trim().split(' ');
     const initials = nameWords.map((w) => w[0]).join('').substring(0, 2).toUpperCase();
+    const resolvedNisn = String(updatedStudent.nisn || updatedStudent.nis || '').trim();
     const studentWithInitials: Student = { 
       ...updatedStudent, 
+      nisn: resolvedNisn,
+      nis: String(updatedStudent.nis || resolvedNisn).trim(),
       initials, 
       schoolId: updatedStudent.schoolId || currentSchoolId,
       schoolName: updatedStudent.schoolName || currentSchoolName
@@ -1798,9 +1804,14 @@ function AuthenticatedBkApp() {
     const currentSchoolId = schoolValidation.schoolId;
     const stamp = buildSchoolStamp(schoolValidation, activeCounselor?.name || newViolation.reportedBy || 'Guru BK');
 
+    const matchedViolationStudent = students.find((s) => s.id === newViolation.studentId);
+    const resolvedViolationNisn = String(
+      (newViolation as any).nisn || matchedViolationStudent?.nisn || matchedViolationStudent?.nis || newViolation.nis || ''
+    ).trim();
     const added: ViolationRecord = {
       ...newViolation,
       ...stamp,
+      ...(resolvedViolationNisn ? { nisn: resolvedViolationNisn, nis: String(newViolation.nis || resolvedViolationNisn).trim() } : {}),
       id: generateUniqueId('v'),
       ticketId: generatedTicketId,
       counselorId: activeCounselor?.id,
@@ -1948,6 +1959,7 @@ function AuthenticatedBkApp() {
         const randomTicketNum = Math.floor(1000 + Math.random() * 9000);
         const generatedTicketId = `PLG-${new Date().getFullYear()}-${randomTicketNum}`;
 
+        const resolvedAttNisn = String(studentObj?.nisn || studentObj?.nis || rec.nis || '').trim();
         const stamp = buildSchoolStamp(schoolValidation, activeCounselor?.name || 'Guru BK');
         const newV: ViolationRecord = {
           ...stamp,
@@ -1956,6 +1968,7 @@ function AuthenticatedBkApp() {
           studentId: rec.studentId,
           studentName,
           studentClass: className,
+          ...(resolvedAttNisn ? { nisn: resolvedAttNisn, nis: String(rec.nis || resolvedAttNisn).trim() } : {}),
           category: 'Kedisiplinan & Ketertiban: Tidak Masuk Tanpa Keterangan (Alpa)',
           pointsAdded: pointWeight,
           date,
@@ -2045,9 +2058,29 @@ function AuthenticatedBkApp() {
     const effectiveCounselorId =
       (newService as Partial<CounselingService>).counselorId || getEffectiveCounselorId(activeCounselor);
     const stamp = buildSchoolStamp(schoolValidation, newService.counselorName || activeCounselor?.name || 'Guru BK');
+    const normalizedStudents = (newService.students || []).map((st) => {
+      const stNisn = String(st?.nisn || st?.nis || '').trim();
+      const cleanSt = stNisn === '-' ? '' : stNisn;
+      return {
+        ...st,
+        nisn: cleanSt,
+        nis: String(st?.nis && st.nis !== '-' ? st.nis : cleanSt || '-').trim(),
+      };
+    });
+    const primaryNisn = String(
+      (newService as any).nisn ||
+      (newService as any).nis ||
+      normalizedStudents[0]?.nisn ||
+      normalizedStudents[0]?.nis ||
+      ''
+    ).trim();
+    const cleanPrimaryNisn = primaryNisn === '-' ? '' : primaryNisn;
+
     const added: CounselingService = {
       ...newService,
       ...stamp,
+      students: normalizedStudents,
+      ...(cleanPrimaryNisn ? { nisn: cleanPrimaryNisn, nis: cleanPrimaryNisn } : {}),
       schoolId: currentSchoolId,
       counselorId: effectiveCounselorId,
       id: (newService as Partial<CounselingService>).id || generateUniqueId('srv'),
@@ -2728,8 +2761,35 @@ function AuthenticatedBkApp() {
 
     const currentSchoolId = updated.schoolId || oldService.schoolId || activeCounselor?.schoolId || getActiveSchoolId();
     const nowIso = new Date().toISOString();
+    const normalizedStudents = (updated.students || []).map((st) => {
+      const stNisn = String(st?.nisn || st?.nis || '').trim();
+      const cleanSt = stNisn === '-' ? '' : stNisn;
+      return {
+        ...st,
+        nisn: cleanSt,
+        nis: String(st?.nis && st.nis !== '-' ? st.nis : cleanSt || '-').trim(),
+      };
+    });
+    const primaryNisn = String(
+      updated.nisn ||
+      updated.nis ||
+      normalizedStudents[0]?.nisn ||
+      normalizedStudents[0]?.nis ||
+      oldService.nisn ||
+      oldService.nis ||
+      ''
+    ).trim();
+    const cleanPrimaryNisn = primaryNisn === '-' ? '' : primaryNisn;
+    const resolvedNpsn = String(
+      updated.npsn ||
+      oldService.npsn ||
+      (currentSchoolId === 'sch_20320123' ? '20320123' : currentSchoolId.replace(/^sch_/, ''))
+    ).trim();
     const ensuredUpdated: CounselingService = {
       ...updated,
+      students: normalizedStudents,
+      ...(cleanPrimaryNisn ? { nisn: cleanPrimaryNisn, nis: String(updated.nis && updated.nis !== '-' ? updated.nis : cleanPrimaryNisn) } : {}),
+      ...(resolvedNpsn ? { npsn: resolvedNpsn, schoolNpsn: updated.schoolNpsn || resolvedNpsn } : {}),
       schoolId: currentSchoolId,
       counselorId: updated.counselorId || oldService.counselorId || getEffectiveCounselorId(activeCounselor),
       updatedAt: nowIso,

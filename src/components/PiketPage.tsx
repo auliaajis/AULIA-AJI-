@@ -451,7 +451,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
             const lowName = rawName.toLowerCase();
             if (lowName.startsWith('siswa demo') || lowName.startsWith('dummy ')) return;
             const className = String(data.class || data.kelas || '-').trim();
-            const nisSearch = String(data.nis || data.nisn || '').trim();
+            const nisSearch = String(data.nisn || data.nis || '').trim();
             const avatarUrl =
               typeof data.avatarUrl === 'string' && data.avatarUrl.trim()
                 ? data.avatarUrl.trim()
@@ -755,6 +755,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
             studentId: stu.isManual ? 'manual' : stu.id,
             studentName: stu.name,
             studentClass: stu.className,
+            ...(stu.nisSearch ? { nisn: stu.nisSearch, nis: stu.nisSearch } : {}),
             category: categoryShort,
             specificBehaviors: behaviorsToSubmit,
             reportedBy: activeReporterName,
@@ -1209,7 +1210,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
               )}
             </section>
 
-            {/* 3. Pilih Siswa (Cari Nama / NIS, bisa banyak; hanya tampilkan Nama + Kelas + Foto kecil dari hasil pencarian) */}
+            {/* 3. Pilih Siswa (Cari Nama / NISN, bisa banyak; hanya tampilkan Nama + Kelas + Foto kecil dari hasil pencarian) */}
             <section className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-sm font-extrabold text-[#0b1c30] flex items-center gap-2">
@@ -1277,7 +1278,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
                   type="text"
                   value={studentQuery}
                   onChange={(e) => setStudentQuery(e.target.value)}
-                  placeholder="Cari Nama / NIS siswa (ketik minimal 2 huruf)..."
+                  placeholder="Cari Nama / NISN siswa (ketik minimal 2 huruf)..."
                   className="w-full bg-white/65 backdrop-blur-sm border border-[#bcc9c6]/70 focus:border-[#00685f] focus:bg-white rounded-xl pl-10 pr-10 py-3 text-sm font-semibold text-[#0b1c30] focus:outline-none"
                 />
                 {studentQuery && (
@@ -1335,7 +1336,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
                   ) : (
                     <div className="p-3.5 text-xs text-[#3d4947] space-y-2">
                       <p className="font-semibold">
-                        Tidak ditemukan / Gagal memuat. Coba ketik NIS atau pakai tombol [Tambah Siswa Manual].
+                        Tidak ditemukan / Gagal memuat. Coba ketik NISN atau pakai tombol [Tambah Siswa Manual].
                       </p>
                       <div className="flex flex-wrap items-center gap-2">
                         {studentsError && (

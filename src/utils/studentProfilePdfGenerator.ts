@@ -125,10 +125,11 @@ export function generateStudentProfilePdf({
   doc.text(`:  ${student.class}`, 55, currentY + 12);
 
   doc.setFont('Helvetica', 'bold');
-  doc.text('NIS / NISN', 20, currentY + 18);
+  doc.text('NISN', 20, currentY + 18);
   doc.setFont('Helvetica', 'normal');
-  const nisnText = includeNisn ? (student.nisn || student.nis) : `****${(student.nisn || student.nis).slice(-4)}`;
-  doc.text(`:  ${student.nis} / ${nisnText}`, 55, currentY + 18);
+  const rawNisn = String(student.nisn || student.nis || '-');
+  const nisnText = includeNisn ? rawNisn : `****${rawNisn.slice(-4)}`;
+  doc.text(`:  ${nisnText}`, 55, currentY + 18);
 
   doc.setFont('Helvetica', 'bold');
   doc.text('Jenis Kelamin', 20, currentY + 24);

@@ -252,10 +252,10 @@ export default function HomeVisitView({ students, activeCounselor }: HomeVisitVi
       .filter((s) => {
         if (!s) return false;
         const name = String(s.name || '').toLowerCase();
+        const nisn = String(s.nisn || s.nis || '').toLowerCase();
         const nis = String(s.nis ?? '').toLowerCase();
-        const nisn = String(s.nisn ?? '').toLowerCase();
         const sClass = String(s.class || '').toLowerCase();
-        return name.includes(query) || nis.includes(query) || nisn.includes(query) || sClass.includes(query);
+        return name.includes(query) || nisn.includes(query) || nis.includes(query) || sClass.includes(query);
       })
       .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'id'));
   }, [studentSearch, students]);
@@ -287,7 +287,9 @@ export default function HomeVisitView({ students, activeCounselor }: HomeVisitVi
       studentId: selectedStudent.id,
       studentName: selectedStudent.name || '',
       studentClass: selectedStudent.class || '',
-      studentNis: String(selectedStudent.nis ?? ''),
+      studentNisn: String(selectedStudent.nisn || selectedStudent.nis || ''),
+      studentNis: String(selectedStudent.nisn || selectedStudent.nis || ''),
+      nisn: String(selectedStudent.nisn || selectedStudent.nis || ''),
       parentNameMet,
       address,
       purpose,
@@ -409,7 +411,7 @@ export default function HomeVisitView({ students, activeCounselor }: HomeVisitVi
     return counselorAllowedVisits.filter((v) => {
       if (!v) return false;
       const sName = String(v.studentName || '').toLowerCase();
-      const sNis = String(v.studentNis ?? '').toLowerCase();
+      const sNis = String((v as any).studentNisn || (v as any).nisn || v.studentNis || '').toLowerCase();
       const sClass = String(v.studentClass || '').toLowerCase();
       const repNo = String(v.reportNumber || '').toLowerCase();
       const purposeText = String(v.purpose || '').toLowerCase();
@@ -527,7 +529,7 @@ export default function HomeVisitView({ students, activeCounselor }: HomeVisitVi
                             <div>
                               <p className="text-xs font-bold text-[#0b1c30]">{s.name}</p>
                               <p className="text-[10px] text-gray-500 font-semibold">
-                                NISN: {s.nis || '-'} | Kelas: {s.class || '-'}
+                                NISN: {s.nisn || s.nis || '-'} | Kelas: {s.class || '-'}
                               </p>
                             </div>
                             <span className="text-[10px] font-bold text-[#00685f] bg-[#e6fcf5] px-2 py-0.5 rounded">
@@ -553,7 +555,7 @@ export default function HomeVisitView({ students, activeCounselor }: HomeVisitVi
                         {selectedStudent.name} ({selectedStudent.class})
                       </p>
                       <p className="text-[10px] text-gray-500 font-semibold">
-                        NISN: {selectedStudent.nis || '-'} | Akumulasi Pelanggaran: {selectedStudent.violationPoints || 0} Poin
+                        NISN: {selectedStudent.nisn || selectedStudent.nis || '-'} | Akumulasi Pelanggaran: {selectedStudent.violationPoints || 0} Poin
                       </p>
                     </div>
                     <span className="bg-[#00685f]/10 text-[#00685f] p-1.5 rounded-lg">
@@ -807,7 +809,7 @@ export default function HomeVisitView({ students, activeCounselor }: HomeVisitVi
                         {v.studentName}
                       </h4>
                       <p className="text-[11px] text-gray-500 font-semibold">
-                        Kelas: {v.studentClass || '-'} | NISN: {v.studentNis || '-'}
+                        Kelas: {v.studentClass || '-'} | NISN: {(v as any).studentNisn || (v as any).nisn || v.studentNis || '-'}
                       </p>
                     </div>
 
@@ -915,7 +917,7 @@ export default function HomeVisitView({ students, activeCounselor }: HomeVisitVi
                 <div>
                   <span className="block text-[10px] text-gray-400 font-extrabold uppercase tracking-wide">Nama Siswa:</span>
                   <span className="font-extrabold text-[#0b1c30] text-sm block mt-0.5">{selectedVisit.studentName}</span>
-                  <span className="text-[10px] text-gray-500 font-semibold block">NISN: {selectedVisit.studentNis || '-'} | Kelas {selectedVisit.studentClass || '-'}</span>
+                  <span className="text-[10px] text-gray-500 font-semibold block">NISN: {(selectedVisit as any).studentNisn || (selectedVisit as any).nisn || selectedVisit.studentNis || '-'} | Kelas {selectedVisit.studentClass || '-'}</span>
                 </div>
                 <div>
                   <span className="block text-[10px] text-gray-400 font-extrabold uppercase tracking-wide">Wali yang Ditemui:</span>

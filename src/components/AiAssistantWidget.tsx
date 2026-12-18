@@ -551,7 +551,7 @@ Kesepakatan: Ibu berjanji mengatur waktu agar Siswa A fokus sekolah, sekolah mem
         <div className="mt-4 pt-3.5 border-t border-white/15 flex items-center gap-2 text-[11px] text-teal-100/95 font-medium">
           <ShieldCheck className="w-4 h-4 text-cyan-300 shrink-0" />
           <span>
-            <strong>Aturan Privasi:</strong> Dilarang memasukkan nama asli, NIS, nama ortu, atau foto. Jika tertulis, Si Becik akan mengalihkan ke sebutan <strong>"Siswa A"</strong>.
+            <strong>Aturan Privasi:</strong> Dilarang memasukkan nama asli, NISN, nama ortu, atau foto. Jika tertulis, Si Becik akan mengalihkan ke sebutan <strong>"Siswa A"</strong>.
           </span>
         </div>
       </div>

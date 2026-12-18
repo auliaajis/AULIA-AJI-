@@ -547,7 +547,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
               id: d.id,
               name,
               className: formatClassLabelDisplay(rawClass),
-              nis: String(data.nis || data.nisn || '').trim(),
+              nis: String(data.nisn || data.nis || '').trim(),
               schoolId: recSchool ? sanitizeSchoolId(recSchool) : sId,
             });
           });
@@ -949,6 +949,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
       const recordsToSave: StudentAttendance[] = allStudentsInClass.map((st) => ({
         studentId: st.id,
         studentName: st.name,
+        nisn: st.nis,
         nis: st.nis,
         status: toAttendanceCode(getStudentEffectiveStatus(st.id)),
         notes: getStudentEffectiveNote(st.id).trim(),

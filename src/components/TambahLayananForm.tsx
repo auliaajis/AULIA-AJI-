@@ -1044,7 +1044,8 @@ export default function TambahLayananForm({
         if (!homeVisitTtdOrtu) setHomeVisitTtdOrtu(pName);
       }
       if (!homeVisitNoHpOrtu) {
-        const nisDigits = s.nis ? s.nis.replace(/\D/g, '').slice(-4) : '2489';
+        const rawNisn = String(s.nisn || s.nis || '').trim();
+        const nisDigits = rawNisn ? rawNisn.replace(/\D/g, '').slice(-4) : '2489';
         setHomeVisitNoHpOrtu(`0812-34${nisDigits}-7890`);
       }
     }
@@ -1271,7 +1272,8 @@ export default function TambahLayananForm({
         return (
           s.name.toLowerCase().includes(q) ||
           s.class.toLowerCase().includes(q) ||
-          (s.nis || '').toLowerCase().includes(q)
+          String(s.nisn || s.nis || '').toLowerCase().includes(q) ||
+          String(s.nis || '').toLowerCase().includes(q)
         );
       })
       .slice(0, 10);
@@ -1605,17 +1607,27 @@ export default function TambahLayananForm({
     const endH = String((parseInt(startH, 10) + 1) % 24).padStart(2, '0');
     const endTimeStr = `${endH}:${startM}`;
 
+    const primaryNisn = String(selectedStudents[0]?.nisn || selectedStudents[0]?.nis || '').trim();
+    const cleanPrimaryNisn = primaryNisn === '-' ? '' : primaryNisn;
+    const activeNpsn = String((activeCounselorInfo as any)?.schoolNpsn || (activeCounselorInfo.schoolId === 'sch_20320123' ? '20320123' : '') || '').trim();
+
     return {
       id: `srv-${Date.now()}-${Math.floor(Math.random() * 100000)}`,
       serviceType: selectedService.type,
       bkComponent: mapJenisMasalahToBidang(stdBlokB.jenisMasalah) as BKComponentType,
       bidangBimbingan: selectedService.bidangDefault,
-      students: selectedStudents.map((s) => ({
-        id: s.id,
-        name: s.name,
-        class: s.class,
-        nis: s.nis || '-',
-      })),
+      students: selectedStudents.map((s) => {
+        const stNisn = String(s.nisn || s.nis || '').trim();
+        const cleanSt = stNisn === '-' ? '' : stNisn;
+        return {
+          id: s.id,
+          name: s.name,
+          class: s.class,
+          nisn: cleanSt,
+          nis: String(s.nis && s.nis !== '-' ? s.nis : cleanSt || '-').trim(),
+        };
+      }),
+      ...(cleanPrimaryNisn ? { nisn: cleanPrimaryNisn, nis: cleanPrimaryNisn } : {}),
       problem: `Konseling Individual: ${stdBlokB.jenisMasalah}${stdBlokB.alasanMasalahLainnya ? ` (${stdBlokB.alasanMasalahLainnya})` : ''}`,
       description: descParts,
       output: outputParts || `Siswa telah menyelesaikan konseling individual dengan capaian ${counselingHasilKategori}.`,
@@ -1629,6 +1641,7 @@ export default function TambahLayananForm({
       counselorId: activeCounselorInfo.id,
       counselorName: activeCounselorInfo.name,
       schoolId: activeCounselorInfo.schoolId,
+      ...(activeNpsn ? { npsn: activeNpsn, schoolNpsn: activeNpsn } : {}),
       specificDetails: {
         akarMasalah: `${stdBlokB.jenisMasalah}${stdBlokB.alasanMasalahLainnya ? ` (${stdBlokB.alasanMasalahLainnya})` : ''}`,
         pendekatanKonseling: indDetails.prosesPendekatan,
@@ -1706,17 +1719,27 @@ export default function TambahLayananForm({
       stdBlokD.penanggungJawab ? `PJ: ${stdBlokD.penanggungJawab}` : '',
     ].filter(Boolean).join(' | ');
 
+    const primaryNisn = String(selectedStudents[0]?.nisn || selectedStudents[0]?.nis || '').trim();
+    const cleanPrimaryNisn = primaryNisn === '-' ? '' : primaryNisn;
+    const activeNpsn = String((activeCounselorInfo as any)?.schoolNpsn || (activeCounselorInfo.schoolId === 'sch_20320123' ? '20320123' : '') || '').trim();
+
     return {
       id: `srv-${Date.now()}-${Math.floor(Math.random() * 100000)}`,
       serviceType: 'Bimbingan Klasikal',
       bkComponent: mapJenisMasalahToBidang(stdBlokB.jenisMasalah) as BKComponentType,
       bidangBimbingan: klasikalBidang,
-      students: selectedStudents.map((s) => ({
-        id: s.id,
-        name: s.name,
-        class: s.class,
-        nis: s.nis || '-',
-      })),
+      students: selectedStudents.map((s) => {
+        const stNisn = String(s.nisn || s.nis || '').trim();
+        const cleanSt = stNisn === '-' ? '' : stNisn;
+        return {
+          id: s.id,
+          name: s.name,
+          class: s.class,
+          nisn: cleanSt,
+          nis: String(s.nis && s.nis !== '-' ? s.nis : cleanSt || '-').trim(),
+        };
+      }),
+      ...(cleanPrimaryNisn ? { nisn: cleanPrimaryNisn, nis: cleanPrimaryNisn } : {}),
       problem: `Bimbingan Klasikal (${klasikalDetails.kelas}): ${klasikalTopik}`,
       description: descParts,
       output: outputParts,
@@ -1730,6 +1753,7 @@ export default function TambahLayananForm({
       counselorId: activeCounselorInfo.id,
       counselorName: activeCounselorInfo.name,
       schoolId: activeCounselorInfo.schoolId,
+      ...(activeNpsn ? { npsn: activeNpsn, schoolNpsn: activeNpsn } : {}),
       specificDetails: {
         bidangBimbingan: klasikalBidang,
         aspekSkkpd: klasikalTopik,
@@ -1777,8 +1801,12 @@ export default function TambahLayananForm({
       id: 'unknown',
       name: 'Siswa',
       class: '8A',
+      nisn: '',
       nis: '-'
     };
+    const stNisn = String((st as any).nisn || st.nis || '').trim();
+    const cleanStNisn = stNisn === '-' ? '' : stNisn;
+    const activeNpsn = String((activeCounselorInfo as any)?.schoolNpsn || (activeCounselorInfo.schoolId === 'sch_20320123' ? '20320123' : '') || '').trim();
     const effectivePerson = homeVisitYangDitemui === 'Lainnya' && homeVisitYangDitemuiLainnya.trim()
       ? homeVisitYangDitemuiLainnya.trim()
       : homeVisitYangDitemui;
@@ -1811,7 +1839,9 @@ export default function TambahLayananForm({
       studentId: st.id,
       studentName: st.name,
       studentClass: st.class,
-      studentNis: String(st.nis || '-'),
+      nisn: cleanStNisn,
+      studentNisn: cleanStNisn,
+      studentNis: String(st.nis && st.nis !== '-' ? st.nis : cleanStNisn || '-'),
       parentNameMet: homeVisitNamaOrtu || effectivePerson,
       address: hvDetails.alamat,
       bidangBimbingan: 'Sosial',
@@ -1837,8 +1867,10 @@ export default function TambahLayananForm({
         id: st.id,
         name: st.name,
         class: st.class,
-        nis: st.nis || '-'
+        nisn: cleanStNisn,
+        nis: String(st.nis && st.nis !== '-' ? st.nis : cleanStNisn || '-').trim()
       }],
+      ...(cleanStNisn ? { nisn: cleanStNisn, nis: cleanStNisn } : {}),
       problem: `Home Visit: ${st.name} (${st.class}) - ${stdBlokB.jenisMasalah}`,
       description: `[IDENTITAS] Layanan Ke-${stdPertemuanKe} (${stdSifatLayanan}) di ${hvDetails.alamat} (${formatTanggalIndonesia(date)}).\n[BLOK B] Masalah: ${stdBlokB.jenisMasalah}${stdBlokB.alasanMasalahLainnya ? ` (${stdBlokB.alasanMasalahLainnya})` : ''} | Tujuan: ${stdBlokB.tujuanLayanan}.\n[BLOK C - HOME VISIT] Ditemui: ${effectivePerson} (${homeVisitNamaOrtu || '-'}, HP: ${homeVisitNoHpOrtu || '-'})\nKondisi Rumah: ${homeVisitKondisiRumah || '-'}\nHasil Pembicaraan: ${effectiveResult}`,
       output: `Status Kunjungan: ${homeVisitStatus}. Kesepakatan Orang Tua: ${effectiveKesepakatanOrtu}`,
@@ -1852,6 +1884,7 @@ export default function TambahLayananForm({
       counselorId: activeCounselorInfo.id,
       counselorName: activeCounselorInfo.name,
       schoolId: activeCounselorInfo.schoolId,
+      ...(activeNpsn ? { npsn: activeNpsn, schoolNpsn: activeNpsn } : {}),
       specificDetails: {
         bidangBimbingan: 'Sosial',
         aspekSkkpd: stdBlokB.jenisMasalah,
@@ -1916,17 +1949,27 @@ export default function TambahLayananForm({
       .map((p) => `- ${p.nama} (${p.kelas || '-'}) | Peran: ${p.peran} | Keterbukaan: ${p.keterbukaan}/5 | Kesepakatan: ${p.kesepakatanSiswa || '-'}`)
       .join('\n');
 
+    const primaryNisn = String(selectedStudents[0]?.nisn || selectedStudents[0]?.nis || '').trim();
+    const cleanPrimaryNisn = primaryNisn === '-' ? '' : primaryNisn;
+    const activeNpsn = String((activeCounselorInfo as any)?.schoolNpsn || (activeCounselorInfo.schoolId === 'sch_20320123' ? '20320123' : '') || '').trim();
+
     return {
       id: `srv-${Date.now()}-${Math.floor(Math.random() * 100000)}`,
       serviceType: 'Layanan Konseling Kelompok',
       bkComponent: mapJenisMasalahToBidang(stdBlokB.jenisMasalah) as BKComponentType,
       bidangBimbingan: 'Sosial',
-      students: selectedStudents.map((s) => ({
-        id: s.id,
-        name: s.name,
-        class: s.class,
-        nis: s.nis || '-',
-      })),
+      students: selectedStudents.map((s) => {
+        const stNisn = String(s.nisn || s.nis || '').trim();
+        const cleanSt = stNisn === '-' ? '' : stNisn;
+        return {
+          id: s.id,
+          name: s.name,
+          class: s.class,
+          nisn: cleanSt,
+          nis: String(s.nis && s.nis !== '-' ? s.nis : cleanSt || '-').trim(),
+        };
+      }),
+      ...(cleanPrimaryNisn ? { nisn: cleanPrimaryNisn, nis: cleanPrimaryNisn } : {}),
       problem: `Konseling Kelompok: ${stdBlokB.jenisMasalah}${stdBlokB.alasanMasalahLainnya ? ` (${stdBlokB.alasanMasalahLainnya})` : ''}`,
       description: `[BLOK B - KONTEKS] Masalah: ${stdBlokB.jenisMasalah} | Tujuan: ${stdBlokB.tujuanLayanan} | Teknik: ${stdBlokB.teknik}\n\n[BLOK C - PESERTA KELOMPOK]\n${participantSummary || '-'}\n\n[PROSES KELOMPOK]\n${prosesSummary || '-'}`,
       output: kelompokKomitmenBersama || stdBlokD.kesepakatan || 'Peserta kelompok menyepakati komitmen perubahan bersama.',
@@ -1940,6 +1983,7 @@ export default function TambahLayananForm({
       counselorId: activeCounselorInfo.id,
       counselorName: activeCounselorInfo.name,
       schoolId: activeCounselorInfo.schoolId,
+      ...(activeNpsn ? { npsn: activeNpsn, schoolNpsn: activeNpsn } : {}),
       specificDetails: {
         bidangBimbingan: 'Sosial',
         aspekSkkpd: stdBlokB.jenisMasalah,
@@ -1978,17 +2022,27 @@ export default function TambahLayananForm({
         ? mediasiData.kesepakatanBersama
         : `Tidak Sepakat (${mediasiData.alasanTidakSepakat}). Rencana Berikutnya: ${mediasiData.rencanaBerikutnya}`;
 
+    const primaryNisn = String(selectedStudents[0]?.nisn || selectedStudents[0]?.nis || '').trim();
+    const cleanPrimaryNisn = primaryNisn === '-' ? '' : primaryNisn;
+    const activeNpsn = String((activeCounselorInfo as any)?.schoolNpsn || (activeCounselorInfo.schoolId === 'sch_20320123' ? '20320123' : '') || '').trim();
+
     return {
       id: `srv-${Date.now()}-${Math.floor(Math.random() * 100000)}`,
       serviceType: 'Layanan Mediasi',
       bkComponent: 'Layanan Responsif',
       bidangBimbingan: 'Sosial',
-      students: selectedStudents.map((s) => ({
-        id: s.id,
-        name: s.name,
-        class: s.class,
-        nis: s.nis || '-',
-      })),
+      students: selectedStudents.map((s) => {
+        const stNisn = String(s.nisn || s.nis || '').trim();
+        const cleanSt = stNisn === '-' ? '' : stNisn;
+        return {
+          id: s.id,
+          name: s.name,
+          class: s.class,
+          nisn: cleanSt,
+          nis: String(s.nis && s.nis !== '-' ? s.nis : cleanSt || '-').trim(),
+        };
+      }),
+      ...(cleanPrimaryNisn ? { nisn: cleanPrimaryNisn, nis: cleanPrimaryNisn } : {}),
       problem: `Mediasi: ${mediasiData.pihak1Nama || 'Pihak 1'} vs ${mediasiData.pihak2Nama || 'Pihak 2'} (${stdBlokB.jenisMasalah})`,
       description: `[BLOK B] Masalah: ${stdBlokB.jenisMasalah} | Tujuan: ${stdBlokB.tujuanLayanan}\n\n[BLOK C - MEDIASI]\nPihak 1 (${mediasiData.pihak1Nama}): ${mediasiData.versiPihak1 || '-'}\nPihak 2 (${mediasiData.pihak2Nama}): ${mediasiData.versiPihak2 || '-'}\nTitik Konflik Utama: ${mediasiData.titikKonflikUtama}\nStatus: ${mediasiData.statusMediasi}`,
       output: kesepakatanText,
@@ -2002,6 +2056,7 @@ export default function TambahLayananForm({
       counselorId: activeCounselorInfo.id,
       counselorName: activeCounselorInfo.name,
       schoolId: activeCounselorInfo.schoolId,
+      ...(activeNpsn ? { npsn: activeNpsn, schoolNpsn: activeNpsn } : {}),
       specificDetails: {
         bidangBimbingan: 'Sosial',
         aspekSkkpd: mediasiData.titikKonflikUtama,
@@ -2042,17 +2097,27 @@ export default function TambahLayananForm({
         ? `Narasumber: ${obsWawRefData.diwawancarai} | Pertanyaan Kunci: ${obsWawRefData.pertanyaanKunci || '-'} | Ringkasan Jawaban: ${obsWawRefData.ringkasanJawaban}`
         : `Yang Diamati: ${obsWawRefData.yangDiamati || '-'} | Tempat: ${obsWawRefData.tempat || '-'} | Durasi: ${obsWawRefData.durasi || '-'} | Hasil Pengamatan: ${obsWawRefData.hasilPengamatan}`;
 
+    const primaryNisn = String(selectedStudents[0]?.nisn || selectedStudents[0]?.nis || '').trim();
+    const cleanPrimaryNisn = primaryNisn === '-' ? '' : primaryNisn;
+    const activeNpsn = String((activeCounselorInfo as any)?.schoolNpsn || (activeCounselorInfo.schoolId === 'sch_20320123' ? '20320123' : '') || '').trim();
+
     return {
       id: `srv-${Date.now()}-${Math.floor(Math.random() * 100000)}`,
       serviceType: finalServiceType,
       bkComponent: 'Layanan Responsif',
       bidangBimbingan: 'Pribadi',
-      students: selectedStudents.map((s) => ({
-        id: s.id,
-        name: s.name,
-        class: s.class,
-        nis: s.nis || '-',
-      })),
+      students: selectedStudents.map((s) => {
+        const stNisn = String(s.nisn || s.nis || '').trim();
+        const cleanSt = stNisn === '-' ? '' : stNisn;
+        return {
+          id: s.id,
+          name: s.name,
+          class: s.class,
+          nisn: cleanSt,
+          nis: String(s.nis && s.nis !== '-' ? s.nis : cleanSt || '-').trim(),
+        };
+      }),
+      ...(cleanPrimaryNisn ? { nisn: cleanPrimaryNisn, nis: cleanPrimaryNisn } : {}),
       problem: isRef
         ? `Referal ke ${obsWawRefData.dirujukKe}: ${stdBlokB.jenisMasalah}`
         : `${obsWawRefData.subJenis}: ${stdBlokB.jenisMasalah} (${selectedStudents[0]?.name || 'Siswa'})`,
@@ -2068,6 +2133,7 @@ export default function TambahLayananForm({
       counselorId: activeCounselorInfo.id,
       counselorName: activeCounselorInfo.name,
       schoolId: activeCounselorInfo.schoolId,
+      ...(activeNpsn ? { npsn: activeNpsn, schoolNpsn: activeNpsn } : {}),
       specificDetails: {
         bidangBimbingan: 'Pribadi',
         aspekSkkpd: stdBlokB.jenisMasalah,
@@ -2247,16 +2313,26 @@ export default function TambahLayananForm({
     const endH = String((parseInt(startH, 10) + 1) % 24).padStart(2, '0');
     const endTimeStr = `${endH}:${startM}`;
 
+    const primaryNisn = String(selectedStudents[0]?.nisn || selectedStudents[0]?.nis || '').trim();
+    const cleanPrimaryNisn = primaryNisn === '-' ? '' : primaryNisn;
+    const activeNpsn = String((activeCounselorInfo as any)?.schoolNpsn || (activeCounselorInfo.schoolId === 'sch_20320123' ? '20320123' : '') || '').trim();
+
     const newServicePayload: Omit<CounselingService, 'id'> = {
       serviceType: selectedService.type,
       bkComponent: selectedService.pilarId,
       bidangBimbingan: selectedService.bidangDefault,
-      students: selectedStudents.map((s) => ({
-        id: s.id,
-        name: s.name,
-        class: s.class,
-        nis: s.nis || '-',
-      })),
+      students: selectedStudents.map((s) => {
+        const stNisn = String(s.nisn || s.nis || '').trim();
+        const cleanSt = stNisn === '-' ? '' : stNisn;
+        return {
+          id: s.id,
+          name: s.name,
+          class: s.class,
+          nisn: cleanSt,
+          nis: String(s.nis && s.nis !== '-' ? s.nis : cleanSt || '-').trim(),
+        };
+      }),
+      ...(cleanPrimaryNisn ? { nisn: cleanPrimaryNisn, nis: cleanPrimaryNisn } : {}),
       problem: finalProblem,
       description: finalDesc,
       output: finalOutput,
@@ -2270,6 +2346,7 @@ export default function TambahLayananForm({
       counselorId: activeCounselorInfo.id,
       counselorName: activeCounselorInfo.name,
       schoolId: activeCounselorInfo.schoolId,
+      ...(activeNpsn ? { npsn: activeNpsn, schoolNpsn: activeNpsn } : {}),
       linkedViolationId: presetServiceData?.linkedViolationId,
       linkedTicketId: presetServiceData?.linkedTicketId,
     };
@@ -2927,7 +3004,8 @@ export default function TambahLayananForm({
                           const pName = `Bapak / Ibu Wali dari ${st.name}`;
                           setHomeVisitNamaOrtu(pName);
                           setHomeVisitTtdOrtu(pName);
-                          const nisDigits = st.nis ? st.nis.replace(/\D/g, '').slice(-4) : '2489';
+                          const rawStNisn = String(st.nisn || st.nis || '').trim();
+                          const nisDigits = rawStNisn ? rawStNisn.replace(/\D/g, '').slice(-4) : '2489';
                           setHomeVisitNoHpOrtu(`0812-34${nisDigits}-7890`);
                         }}
                         className="p-3 rounded-xl border border-gray-200 bg-gray-50/70 hover:bg-teal-50 hover:border-teal-300 transition-all text-left flex items-center justify-between cursor-pointer"
@@ -2938,7 +3016,7 @@ export default function TambahLayananForm({
                           </div>
                           <div>
                             <p className="text-xs font-black text-[#0b1c30]">{st.name}</p>
-                            <p className="text-[10px] text-gray-500 font-semibold">Kelas {st.class} • NIS: {st.nis || '-'}</p>
+                            <p className="text-[10px] text-gray-500 font-semibold">Kelas {st.class} • NISN: {st.nisn || st.nis || '-'}</p>
                           </div>
                         </div>
                         <span className="text-xs font-bold text-[#00685f]">Pilih →</span>
@@ -2957,7 +3035,7 @@ export default function TambahLayananForm({
                         Siswa Terpilih untuk Home Visit
                       </span>
                       <h4 className="text-base font-black text-[#0b1c30] mt-0.5">{selectedStudents[0].name}</h4>
-                      <p className="text-xs text-gray-600 font-medium">Kelas {selectedStudents[0].class} • NIS: {selectedStudents[0].nis || '-'}</p>
+                      <p className="text-xs text-gray-600 font-medium">Kelas {selectedStudents[0].class} • NISN: {selectedStudents[0].nisn || selectedStudents[0].nis || '-'}</p>
                     </div>
                   </div>
                   <button
@@ -3204,7 +3282,7 @@ export default function TambahLayananForm({
                               </div>
                               <div>
                                 <p className="text-xs font-black text-[#0b1c30] group-hover:text-[#00685f]">{st.name}</p>
-                                <p className="text-[10px] text-gray-500">Kelas {st.class} {st.nis ? `• NIS: ${st.nis}` : ''}</p>
+                                <p className="text-[10px] text-gray-500">Kelas {st.class} {(st.nisn || st.nis) ? `• NISN: ${st.nisn || st.nis}` : ''}</p>
                               </div>
                             </div>
                             <span className="text-xs font-bold text-[#00685f]">Pilih Siswa →</span>
@@ -3231,7 +3309,7 @@ export default function TambahLayananForm({
                           </span>
                         </div>
                         <p className="text-xs text-gray-600 mt-0.5">
-                          NIS: {selectedStudents[0].nis || '-'} • Poin Kasus: {selectedStudents[0].violationPoints || 0}
+                          NISN: {selectedStudents[0].nisn || selectedStudents[0].nis || '-'} • Poin Kasus: {selectedStudents[0].violationPoints || 0}
                         </p>
                       </div>
                     </div>

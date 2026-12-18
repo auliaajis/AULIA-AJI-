@@ -467,7 +467,8 @@ export default function AbsensiView({
           newRecords[student.id] = {
             studentId: student.id,
             studentName: student.name,
-            nis: student.nis,
+            nisn: student.nisn || student.nis || '',
+            nis: student.nisn || student.nis || '',
             status: 'H',
             notes: '',
           };
@@ -478,7 +479,8 @@ export default function AbsensiView({
         newRecords[student.id] = {
           studentId: student.id,
           studentName: student.name,
-          nis: student.nis,
+          nisn: student.nisn || student.nis || '',
+          nis: student.nisn || student.nis || '',
           status: 'H',
           notes: '',
         };
@@ -1278,13 +1280,14 @@ export default function AbsensiView({
                   const record = attendanceRecords[student.id] || {
                     studentId: student.id,
                     studentName: student.name,
-                    nis: student.nis,
+                    nisn: student.nisn || student.nis || '',
+                    nis: student.nisn || student.nis || '',
                     status: 'H' as const,
                     notes: '',
                   };
                   const isSwipingThis = swipeState?.studentId === student.id && swipeState.isHorizontal;
                   const dragX = isSwipingThis ? swipeState.deltaX : 0;
-                  const fullNis = String(student.nis || student.nisn || '-').trim();
+                  const fullNis = String(student.nisn || student.nis || '-').trim();
                   const absenNo = absenNumberMap.get(student.id) || '-';
 
                   return (
@@ -1360,7 +1363,7 @@ export default function AbsensiView({
                             {student.name}
                           </p>
                           <p className="text-[11px] font-semibold text-[#3d4947] mt-0.5 break-words">
-                            NIS: {fullNis} &bull; Absen {absenNo}
+                            NISN: {fullNis} &bull; Absen {absenNo}
                             {record.notes ? ` • Ket: ${record.notes}` : ''}
                             {record.inputBy ? ` • Diinput: ${record.inputBy}${record.inputByRole ? ` (${record.inputByRole})` : ''}` : ''}
                           </p>
@@ -1546,7 +1549,7 @@ export default function AbsensiView({
                           {item.student.class}
                         </span>
                       </div>
-                      <p className="text-[10px] text-gray-500 font-mono">NISN: {item.student.nis}</p>
+                      <p className="text-[10px] text-gray-500 font-mono">NISN: {item.student.nisn || item.student.nis || '-'}</p>
                     </div>
 
                     {/* Breakdown Badges */}
@@ -1654,7 +1657,7 @@ export default function AbsensiView({
                         <tr key={student.id} className="hover:bg-[#f8f9ff] transition-colors">
                           <td className="p-3 pl-6 font-bold text-gray-400">{idx + 1}</td>
                           <td className="p-3 font-extrabold text-[#0b1c30]">{student.name}</td>
-                          <td className="p-3 font-mono text-[10px] text-gray-500">{student.nis}</td>
+                          <td className="p-3 font-mono text-[10px] text-gray-500">{student.nisn || student.nis || '-'}</td>
 
                           {/* Daily matrix status cells */}
                           {matrixData.datesRecorded.map((dateStr) => {
@@ -2008,7 +2011,7 @@ export default function AbsensiView({
                       return (
                         <tr key={r.studentId} className="hover:bg-gray-50">
                           <td className="p-3 font-extrabold text-[#0b1c30]">{r.studentName}</td>
-                          <td className="p-3 font-mono text-[10px] text-gray-500">{r.nis}</td>
+                          <td className="p-3 font-mono text-[10px] text-gray-500">{(r as any).nisn || r.nis || '-'}</td>
                           <td className="p-3 text-center">
                             <span className={`px-2.5 py-1 rounded-md text-[10px] font-extrabold ${badge}`}>
                               {r.status}

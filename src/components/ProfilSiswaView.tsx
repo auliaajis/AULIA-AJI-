@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
-import { fetchStudentRecordsFromServer } from '../utils/firestoreSync';
+import { fetchServicesByStudentNisnSequential, fetchStudentRecordsFromServer } from '../utils/firestoreSync';
 import {
   Student,
   ViolationRecord,
@@ -126,6 +126,7 @@ export default function ProfilSiswaView({
 
   // SATU-SATUNYA onSnapshot DI SELURUH APLIKASI: hanya untuk Detail Siswa yang sedang dibuka
   const [liveStudent, setLiveStudent] = useState<Student>(student);
+  const [isLoadingServices, setIsLoadingServices] = useState<boolean>(true);
   const [serverRecords, setServerRecords] = useState<{
     services: CounselingService[];
     violations: ViolationRecord[];
@@ -140,6 +141,7 @@ export default function ProfilSiswaView({
   useEffect(() => {
     if (!student?.id) return;
     let active = true;
+    setIsLoadingServices(true);
 
     const studentDocRef = doc(db, 'students', student.id);
     const unsubscribe = onSnapshot(
@@ -159,18 +161,31 @@ export default function ProfilSiswaView({
       }
     );
 
-    // Pastikan Catatan Layanan BK & riwayat siswa ditarik segar dari server (termasuk data migrasi Excel)
-    fetchStudentRecordsFromServer(activeCounselor?.schoolId)
-      .then((records) => {
-        if (active) setServerRecords(records);
+    // Query berurutan: Langkah A (where nisn == NISN siswa), jika 0 -> Langkah B (fallback where nis == NISN siswa)
+    Promise.all([
+      fetchServicesByStudentNisnSequential(student, activeCounselor?.schoolId),
+      fetchStudentRecordsFromServer(activeCounselor?.schoolId),
+    ])
+      .then(([seqRes, records]) => {
+        if (!active) return;
+        const serviceMap = new Map<string, CounselingService>();
+        (records?.services || []).forEach((s: any) => s?.id && serviceMap.set(s.id, s));
+        (seqRes?.services || []).forEach((s: any) => s?.id && serviceMap.set(s.id, s));
+        setServerRecords({
+          ...records,
+          services: Array.from(serviceMap.values()),
+        });
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (active) setIsLoadingServices(false);
+      });
 
     return () => {
       active = false;
       unsubscribe();
     };
-  }, [student?.id, activeCounselor?.schoolId]);
+  }, [student?.id, student?.nisn, student?.nis, activeCounselor?.schoolId]);
 
   const activeStudent = liveStudent || student;
 
@@ -237,8 +252,8 @@ export default function ProfilSiswaView({
     if (sAny.parentPhone) return sAny.parentPhone;
     if (sAny.phoneOrtu) return sAny.phoneOrtu;
     if (sAny.noHpOrtu) return sAny.noHpOrtu;
-    // Deterministik berbasis NIS
-    const cleanNis = String(activeStudent.nis || '1001').replace(/\D/g, '');
+    // Deterministik berbasis NISN
+    const cleanNis = String(activeStudent.nisn || activeStudent.nis || '1001').replace(/\D/g, '');
     const suffix = cleanNis.slice(-4).padStart(4, '0');
     return `0821-3456-${suffix}`;
   }, [activeStudent]);
@@ -615,7 +630,7 @@ export default function ProfilSiswaView({
                   {activeStudent.class}
                 </span>
                 <span className="text-xs font-bold text-gray-500">
-                  NIS: {activeStudent.nis}
+                  NISN: {activeStudent.nisn || activeStudent.nis || '-'}
                 </span>
               </div>
 
@@ -705,7 +720,7 @@ export default function ProfilSiswaView({
           <div className="bg-[#f8faf9] border border-[#bcc9c6]/40 rounded-xl p-4 shadow-2xs">
             <span className="text-xs font-bold text-gray-500 block mb-1">Total Layanan BK</span>
             <div className="text-2xl font-black text-[#00685f]">
-              {totalServicesCount} Sesi
+              {isLoadingServices && totalServicesCount === 0 ? 'Memuat...' : `${totalServicesCount} Sesi`}
             </div>
             <span className="text-xs text-[#00685f] font-bold block mt-0.5">
               Konseling & Home Visit
@@ -980,6 +995,10 @@ export default function ProfilSiswaView({
                   </div>
                 );
               })}
+            </div>
+          ) : isLoadingServices ? (
+            <div className="py-12 text-center text-[#00685f] text-xs font-bold">
+              Memuat riwayat layanan &amp; catatan siswa...
             </div>
           ) : (
             <div className="py-12 text-center text-gray-400 text-xs italic">
