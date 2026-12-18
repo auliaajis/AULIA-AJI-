@@ -553,15 +553,17 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
           });
         };
 
-        try {
-          const qRoot = query(collection(db, 'students'), where('schoolId', '==', sId));
-          ingest(await getDocs(qRoot), true);
-        } catch {}
+        if (sId) {
+          try {
+            const qRoot = query(collection(db, 'students'), where('schoolId', '==', sId));
+            ingest(await getDocs(qRoot), true);
+          } catch {}
 
-        try {
-          const qSub = collection(db, 'schools', sId, 'students');
-          ingest(await getDocs(qSub), false);
-        } catch {}
+          try {
+            const qSub = collection(db, 'schools', sId, 'students');
+            ingest(await getDocs(qSub), false);
+          } catch {}
+        }
 
         if (collected.size === 0) {
           try {

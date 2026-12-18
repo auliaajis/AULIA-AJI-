@@ -56,6 +56,7 @@ import {
   fetchServerStudentCountForSchool,
   getCachedServerSchoolCounts,
 } from '../utils/firestoreSync';
+import { getActiveSchoolId, isValidSchoolId } from '../utils/schoolConfig';
 import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import {
   parseStudentCsvContent,
@@ -673,11 +674,16 @@ export default function DataSiswaView({
     setNewClass(initialAddClass);
   }, [initialAddClass]);
 
+  const resolvedSchoolId = getActiveSchoolId();
   const assignedRombels = useMemo(() => getAssignedRombelList(activeCounselor), [activeCounselor]);
   const isAmpuFilterActive = shouldFilterByAssignedClasses(activeCounselor, activeRole, showAllSchoolStudents);
 
   // Fetch exact 50-row page directly from Firestore server
   useEffect(() => {
+    if (!isValidSchoolId(resolvedSchoolId)) {
+      setIsLoadingPage(true);
+      return;
+    }
     let active = true;
     const currentCursor = cursorStack[pageNumber - 1] ?? null;
     setIsLoadingPage(true);
@@ -685,7 +691,7 @@ export default function DataSiswaView({
     const runFetch = async () => {
       try {
         const res = await fetchStudentsPageFromServer({
-          schoolId: activeCounselor?.schoolId,
+          schoolId: resolvedSchoolId,
           pageSize: PAGE_SIZE,
           cursorDoc: currentCursor,
           classFilter: filterClass !== 'Semua Kelas' ? filterClass : undefined,
@@ -720,7 +726,7 @@ export default function DataSiswaView({
       window.removeEventListener('bk_realtime_sync', onSyncEvent);
     };
   }, [
-    activeCounselor?.schoolId,
+    resolvedSchoolId,
     pageNumber,
     filterClass,
     isAmpuFilterActive,
@@ -732,21 +738,30 @@ export default function DataSiswaView({
   useEffect(() => {
     setPageNumber(1);
     setCursorStack([null]);
-  }, [filterClass, activeCounselor?.schoolId, isAmpuFilterActive]);
+  }, [filterClass, resolvedSchoolId, isAmpuFilterActive]);
 
   // Keep server student count synced (without reading all docs)
   useEffect(() => {
-    if (typeof totalSchoolStudentsCount === 'number' && totalSchoolStudentsCount > 0) {
+    if (!isValidSchoolId(resolvedSchoolId)) return;
+    if (isAmpuFilterActive && typeof assignedOnlyStudentsCount === 'number' && assignedOnlyStudentsCount > 0) {
+      setServerTotalStudents(assignedOnlyStudentsCount);
+      return;
+    }
+    if (!isAmpuFilterActive && typeof totalSchoolStudentsCount === 'number' && totalSchoolStudentsCount > 0) {
       setServerTotalStudents(totalSchoolStudentsCount);
       return;
     }
     let active = true;
-    const cached = getCachedServerSchoolCounts(activeCounselor?.schoolId);
-    if (cached && cached.students > 0) {
-      setServerTotalStudents(cached.students);
+    const cached = getCachedServerSchoolCounts(resolvedSchoolId);
+    if (cached) {
+      const cachedVal =
+        isAmpuFilterActive && typeof cached.assignedStudents === 'number'
+          ? cached.assignedStudents
+          : cached.students;
+      if (cachedVal > 0) setServerTotalStudents(cachedVal);
     }
     fetchServerStudentCountForSchool(
-      activeCounselor?.schoolId,
+      resolvedSchoolId,
       isAmpuFilterActive ? assignedRombels : undefined
     ).then((res) => {
       if (!active) return;
@@ -760,7 +775,9 @@ export default function DataSiswaView({
     }).catch(() => {});
 
     const onCountsUpdated = (e: any) => {
-      const nextCount = e?.detail?.counts?.students;
+      const nextCount = isAmpuFilterActive
+        ? e?.detail?.counts?.assignedStudents
+        : e?.detail?.counts?.students;
       if (active && typeof nextCount === 'number') {
         setServerTotalStudents(nextCount);
       }
@@ -770,7 +787,7 @@ export default function DataSiswaView({
       active = false;
       window.removeEventListener('bk_student_counts_updated', onCountsUpdated);
     };
-  }, [activeCounselor?.schoolId, totalSchoolStudentsCount, isAmpuFilterActive, assignedRombels]);
+  }, [resolvedSchoolId, totalSchoolStudentsCount, assignedOnlyStudentsCount, isAmpuFilterActive, assignedRombels]);
 
   // Active list on screen: strictly <= 50 rows per page from server (falls back to parent slice if offline/empty)
   const visibleStudentsSource = useMemo(() => {

@@ -170,10 +170,38 @@ export function resolveImmutableSchoolId(params?: {
   return 'sch_20320123';
 }
 
+export const CANONICAL_SCHOOL_ID = 'sch_20320123';
+export const CANONICAL_NPSN = '20320123';
+export const CANONICAL_SCHOOL_NAME = 'SMP N 2 Susukan';
+
+let _runtimeActiveSchoolId: string | null = null;
+
+export function isValidSchoolId(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  const low = trimmed.toLowerCase();
+  return low !== 'null' && low !== 'undefined' && low !== 'nan';
+}
+
+export function clearRuntimeActiveSchoolId(): void {
+  _runtimeActiveSchoolId = null;
+}
+
 export function getActiveSchoolId(): string {
-  if (typeof localStorage === 'undefined') return 'sch_20320123';
+  if (_runtimeActiveSchoolId && isValidSchoolId(_runtimeActiveSchoolId)) {
+    return _runtimeActiveSchoolId;
+  }
+  if (typeof localStorage === 'undefined') return CANONICAL_SCHOOL_ID;
   const saved = localStorage.getItem('bk_active_school_id');
-  if (saved && saved.trim()) return sanitizeSchoolId(saved);
+  if (isValidSchoolId(saved)) {
+    const clean = sanitizeSchoolId(saved);
+    _runtimeActiveSchoolId = clean;
+    if (saved !== clean) {
+      localStorage.setItem('bk_active_school_id', clean);
+    }
+    return clean;
+  }
 
   // Read saved config without calling getSchoolConfig to avoid circular recursion
   try {
@@ -181,19 +209,28 @@ export function getActiveSchoolId(): string {
     if (rawConfig) {
       const parsed = JSON.parse(rawConfig);
       const derived = generateSchoolIdFromConfig(parsed);
+      _runtimeActiveSchoolId = derived;
       localStorage.setItem('bk_active_school_id', derived);
       return derived;
     }
   } catch (e) {}
 
-  localStorage.setItem('bk_active_school_id', 'sch_20320123');
-  return 'sch_20320123';
+  _runtimeActiveSchoolId = CANONICAL_SCHOOL_ID;
+  localStorage.setItem('bk_active_school_id', CANONICAL_SCHOOL_ID);
+  return CANONICAL_SCHOOL_ID;
 }
 
 export function setActiveSchoolId(schoolId: string): void {
-  if (typeof localStorage === 'undefined') return;
+  if (!isValidSchoolId(schoolId)) return;
   const cleanId = sanitizeSchoolId(schoolId);
-  localStorage.setItem('bk_active_school_id', cleanId);
+  const prev = _runtimeActiveSchoolId;
+  _runtimeActiveSchoolId = cleanId;
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem('bk_active_school_id', cleanId);
+  }
+  if (typeof window !== 'undefined' && prev !== cleanId) {
+    window.dispatchEvent(new CustomEvent('bk_active_school_id_changed', { detail: { schoolId: cleanId } }));
+  }
 }
 
 export function normalizeSchoolCode(input: string): string {

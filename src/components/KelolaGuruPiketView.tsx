@@ -116,7 +116,7 @@ export default function KelolaGuruPiketView({
   onUpdateCounselor,
   onBack,
 }: KelolaGuruPiketViewProps) {
-  const schoolId = sanitizeSchoolId(activeCounselor?.schoolId || getActiveSchoolId());
+  const schoolId = getActiveSchoolId();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [teachers, setTeachers] = useState<TeacherItem[]>([]);
@@ -148,6 +148,10 @@ export default function KelolaGuruPiketView({
 
   // One-shot server fetch for Firestore `teachers` collection (zero onSnapshot listeners)
   useEffect(() => {
+    if (!schoolId) {
+      setLoading(false);
+      return;
+    }
     let active = true;
     const loadTeachersFromServer = async () => {
       setLoading(true);

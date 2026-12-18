@@ -40,6 +40,11 @@ import { isValidDeleteId } from './safeDelete';
 import { 
   getActiveSchoolId, 
   setActiveSchoolId,
+  clearRuntimeActiveSchoolId,
+  isValidSchoolId,
+  CANONICAL_SCHOOL_ID,
+  CANONICAL_NPSN,
+  CANONICAL_SCHOOL_NAME,
   getSchoolConfig, 
   saveSchoolConfig,
   switchSchoolWorkspace as switchSchoolWorkspaceConfig,
@@ -76,37 +81,82 @@ let currentAuthCounselorProfile: Counselor | null = null;
 let authRegistrationInProgress = false;
 
 /**
- * Gets the current authenticated user's deterministic schoolId from token claims / users doc.
- * Never generates random IDs or relies on editable profile overrides.
+ * Helper internal untuk memastikan schoolId query tidak pernah kosong/null.
+ * Jika caller mengirim string kosong/null eksplisit, mengembalikan '' agar query dibatalkan (loading state).
+ */
+function resolveQuerySchoolId(schoolIdInput?: string | null): string {
+  if (schoolIdInput !== undefined) {
+    if (!isValidSchoolId(schoolIdInput)) return '';
+    return sanitizeSchoolId(schoolIdInput);
+  }
+  const active = getActiveSchoolId();
+  return isValidSchoolId(active) ? sanitizeSchoolId(active) : '';
+}
+
+/**
+ * Ekspansi varian nama rombel agar query Firestore (`in`) cocok baik untuk format "8A" maupun "Kelas 8A".
+ */
+function expandClassFilterVariants(classes: string[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const add = (val: string) => {
+    const clean = String(val || '').trim();
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    out.push(clean);
+  };
+  for (const raw of classes) {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) continue;
+    add(trimmed);
+    const bare = trimmed.replace(/^kelas\s+/i, '').trim();
+    if (bare) {
+      add(bare);
+      add(`Kelas ${bare}`);
+    }
+  }
+  return out.slice(0, 30);
+}
+
+/**
+ * Gets the current authenticated user's deterministic schoolId from single source (getActiveSchoolId / users/{uid}).
+ * If users/{uid} exists without schoolId, writes CANONICAL_SCHOOL_ID ('sch_20320123') immediately.
  */
 export async function getCurrentUserSchoolId(): Promise<string> {
   try {
-    if (auth.currentUser) {
+    if (auth.currentUser && !auth.currentUser.isAnonymous) {
       const tokenResult = await auth.currentUser.getIdTokenResult();
-      if (tokenResult?.claims?.schoolId) {
-        return resolveImmutableSchoolId({ schoolId: String(tokenResult.claims.schoolId) });
+      if (tokenResult?.claims?.schoolId && isValidSchoolId(String(tokenResult.claims.schoolId))) {
+        const sid = resolveImmutableSchoolId({ schoolId: String(tokenResult.claims.schoolId) });
+        setActiveSchoolId(sid);
+        return sid;
       }
-      if (!auth.currentUser.isAnonymous) {
-        const userSnap = await getDoc(doc(db, 'users', auth.currentUser.uid));
-        if (userSnap.exists()) {
-          const ud = userSnap.data() as any;
-          if (ud?.schoolId || ud?.schoolNpsn || ud?.schoolName) {
-            return resolveImmutableSchoolId({
-              schoolId: ud.schoolId,
-              schoolNpsn: ud.schoolNpsn,
-              schoolName: ud.schoolName,
-            });
-          }
+      const userSnap = await getDoc(doc(db, 'users', auth.currentUser.uid));
+      if (userSnap.exists()) {
+        const ud = userSnap.data() as any;
+        if (isValidSchoolId(ud?.schoolId) || isValidSchoolId(ud?.schoolNpsn) || isValidSchoolId(ud?.npsn)) {
+          const sid = resolveImmutableSchoolId({
+            schoolId: ud.schoolId,
+            npsn: ud.npsn,
+            schoolNpsn: ud.schoolNpsn,
+            schoolName: ud.schoolName || ud.namaSekolah,
+          });
+          setActiveSchoolId(sid);
+          return sid;
         }
+        // Auto-repair users/{uid} yang kosong di Firestore
+        await ensureUserDocSchoolFields({
+          uid: auth.currentUser.uid,
+          email: auth.currentUser.email,
+          displayName: auth.currentUser.displayName,
+        }).catch(() => {});
+        return getActiveSchoolId();
       }
-    }
-    if (currentAuthCounselorProfile?.schoolId || currentAuthCounselorProfile?.schoolNpsn) {
-      return resolveImmutableSchoolId(currentAuthCounselorProfile);
     }
   } catch (err) {
-    console.warn('[FirestoreSync] Error reading schoolId from auth token:', err);
+    console.warn('[FirestoreSync] Error reading schoolId from auth:', err);
   }
-  return resolveImmutableSchoolId({ schoolId: getActiveSchoolId() });
+  return getActiveSchoolId();
 }
 
 export function setAuthRegistrationInProgress(inProgress: boolean): void {
@@ -119,6 +169,15 @@ export function isAuthRegistrationInProgress(): boolean {
 
 export function setCurrentAuthCounselorProfile(counselor: Counselor | null): void {
   currentAuthCounselorProfile = counselor;
+  if (counselor && (isValidSchoolId(counselor.schoolId) || isValidSchoolId(counselor.schoolNpsn))) {
+    setActiveSchoolId(
+      resolveImmutableSchoolId({
+        schoolId: counselor.schoolId,
+        schoolNpsn: counselor.schoolNpsn,
+        schoolName: counselor.schoolName,
+      })
+    );
+  }
 }
 
 export function getCurrentAuthCounselorProfile(): Counselor | null {
@@ -126,10 +185,7 @@ export function getCurrentAuthCounselorProfile(): Counselor | null {
 }
 
 export function getCurrentUserSchoolIdSync(): string {
-  if (currentAuthCounselorProfile?.schoolId || currentAuthCounselorProfile?.schoolNpsn) {
-    return resolveImmutableSchoolId(currentAuthCounselorProfile);
-  }
-  return resolveImmutableSchoolId({ schoolId: getActiveSchoolId() });
+  return getActiveSchoolId();
 }
 
 // Mapping between internal cache keys and EXISTING Firestore Collection names (never create siswa/pelanggaran/layanan/agenda)
@@ -2476,14 +2532,16 @@ export async function fetchSoftDeletedRecordsFromFirestore(customSchoolId?: stri
               if (l && !l.permanentlyDeleted) logMap.set(l.id, l);
             });
           } catch {}
-          try {
-            const rootLogsQ = query(collection(db, 'hapusLog'), where('schoolId', '==', schoolId));
-            const rootLogs = await getDocs(rootLogsQ);
-            rootLogs.forEach(d => {
-              const l = { id: d.id, ...d.data() } as HapusLogEntry;
-              if (l && !l.permanentlyDeleted) logMap.set(l.id, l);
-            });
-          } catch {}
+          if (isValidSchoolId(schoolId)) {
+            try {
+              const rootLogsQ = query(collection(db, 'hapusLog'), where('schoolId', '==', schoolId));
+              const rootLogs = await getDocs(rootLogsQ);
+              rootLogs.forEach(d => {
+                const l = { id: d.id, ...d.data() } as HapusLogEntry;
+                if (l && !l.permanentlyDeleted) logMap.set(l.id, l);
+              });
+            } catch {}
+          }
         })()
       ]);
     } catch (err) {
@@ -3334,7 +3392,10 @@ export async function fetchCollectionFallbackOnce(
   schoolId?: string,
   maxDocs?: number
 ): Promise<any[]> {
-  const currentSchoolId = sanitizeSchoolId(schoolId || getActiveSchoolId());
+  const currentSchoolId = resolveQuerySchoolId(schoolId);
+  if (!currentSchoolId) {
+    return [];
+  }
   const canonicalCols = getCanonicalRootCollections(colName);
   const resolvedCol = canonicalCols[0] || colName;
   const dedupeKey = `${currentSchoolId}_${resolvedCol}_${maxDocs || 'all'}`;
@@ -3453,7 +3514,10 @@ export async function fetchServerStudentCountForSchool(
   schoolIdInput?: string,
   assignedClasses?: string[]
 ): Promise<{ totalStudents: number; assignedStudents?: number }> {
-  const sid = sanitizeSchoolId(schoolIdInput || getActiveSchoolId());
+  const sid = resolveQuerySchoolId(schoolIdInput);
+  if (!sid) {
+    return { totalStudents: 0, assignedStudents: undefined };
+  }
   try {
     await ensureFirebaseAuth();
     const [rootTotalRes, rootDelRes, subTotalRes, subDelRes] = await Promise.allSettled([
@@ -3472,7 +3536,7 @@ export async function fetchServerStudentCountForSchool(
     let assignedStudents: number | undefined = undefined;
 
     if (Array.isArray(assignedClasses) && assignedClasses.length > 0) {
-      const cleanClasses = Array.from(new Set(assignedClasses.map((c) => String(c || '').trim()).filter(Boolean)));
+      const cleanClasses = expandClassFilterVariants(assignedClasses);
       if (cleanClasses.length > 0 && cleanClasses.length <= 30) {
         try {
           const [aRoot, aRootDel] = await Promise.all([
@@ -3488,7 +3552,7 @@ export async function fetchServerStudentCountForSchool(
             assignedStudents = cnt;
           }
         } catch {
-          // Composite index might not exist yet; try className or skip gracefully
+          // Composite index might not exist yet; skip gracefully
         }
       }
     }
@@ -3519,33 +3583,39 @@ export async function fetchStudentsPageFromServer(params: {
   classFilter?: string;
   assignedClasses?: string[];
 }): Promise<StudentsServerPageResult> {
-  const sid = sanitizeSchoolId(params.schoolId || getActiveSchoolId());
+  const sid = resolveQuerySchoolId(params.schoolId);
+  if (!sid) {
+    return { items: [], lastDoc: null, hasMore: false, totalCount: 0 };
+  }
   const pageSize = Math.min(Math.max(params.pageSize || 50, 10), 50);
   await ensureFirebaseAuth();
 
   const constraints: any[] = [where('schoolId', '==', sid)];
   const trimmedClass = params.classFilter && params.classFilter !== 'all' ? String(params.classFilter).trim() : '';
 
-  let countConstraintClass = trimmedClass;
-  if (trimmedClass) {
-    constraints.push(where('class', '==', trimmedClass));
-  } else if (Array.isArray(params.assignedClasses) && params.assignedClasses.length > 0 && params.assignedClasses.length <= 30) {
-    const cleanAssigned = Array.from(new Set(params.assignedClasses.map((c) => String(c || '').trim()).filter(Boolean)));
-    if (cleanAssigned.length > 0) {
-      constraints.push(where('class', 'in', cleanAssigned));
-    }
+  const classFilterVariants = trimmedClass ? expandClassFilterVariants([trimmedClass]) : [];
+  const assignedVariants = !trimmedClass && Array.isArray(params.assignedClasses) && params.assignedClasses.length > 0
+    ? expandClassFilterVariants(params.assignedClasses)
+    : [];
+
+  if (classFilterVariants.length > 0) {
+    constraints.push(
+      classFilterVariants.length === 1
+        ? where('class', '==', classFilterVariants[0])
+        : where('class', 'in', classFilterVariants)
+    );
+  } else if (assignedVariants.length > 0) {
+    constraints.push(where('class', 'in', assignedVariants));
   }
 
   let totalCount = serverSchoolCountsMap[sid]?.students || 0;
   try {
-    const countQ = countConstraintClass
-      ? query(collection(db, 'students'), where('schoolId', '==', sid), where('class', '==', countConstraintClass))
-      : constraints.length > 1
-        ? query(collection(db, 'students'), ...constraints)
-        : query(collection(db, 'students'), where('schoolId', '==', sid));
+    const countQ = constraints.length > 1
+      ? query(collection(db, 'students'), ...constraints)
+      : query(collection(db, 'students'), where('schoolId', '==', sid));
     const countSnap = await getCountFromServer(countQ);
     totalCount = countSnap.data().count;
-    if (!countConstraintClass && (!params.assignedClasses || params.assignedClasses.length === 0)) {
+    if (!trimmedClass && assignedVariants.length === 0) {
       setCachedServerSchoolCounts(sid, { students: totalCount });
     }
   } catch {
@@ -3600,10 +3670,11 @@ export async function fetchStudentsPageFromServer(params: {
       const snap = await getDocsFromServer(query(collection(db, 'students'), ...qBase));
       const hasMore = snap.docs.length > pageSize;
       const slicedDocs = hasMore ? snap.docs.slice(0, pageSize) : snap.docs;
+      const normalizeClassCmp = (v: string) => String(v || '').replace(/^kelas\s+/i, '').trim().toLowerCase();
       const items = parseSnap({ docs: slicedDocs }).filter((st: any) => {
-        if (trimmedClass) return String(st.class || '').trim().toLowerCase() === trimmedClass.toLowerCase();
+        if (trimmedClass) return normalizeClassCmp(st.class) === normalizeClassCmp(trimmedClass);
         if (params.assignedClasses && params.assignedClasses.length > 0) {
-          return params.assignedClasses.some((ac) => ac.trim().toLowerCase() === String(st.class || '').trim().toLowerCase());
+          return params.assignedClasses.some((ac) => normalizeClassCmp(ac) === normalizeClassCmp(st.class));
         }
         return true;
       });
@@ -3628,7 +3699,10 @@ export async function fetchServicesByStudentNisnSequential(
   services: any[];
   matchedStage: 'nisn' | 'nis-fallback' | 'collection-fallback' | 'empty';
 }> {
-  const sid = sanitizeSchoolId(schoolIdInput || getActiveSchoolId());
+  const sid = resolveQuerySchoolId(schoolIdInput);
+  if (!sid) {
+    return { services: [], matchedStage: 'empty' };
+  }
   const rawNisn = String(student?.nisn || student?.nis || '').trim();
   const targetNisn = rawNisn === '-' ? '' : rawNisn;
   const serviceCollections = ['services', 'layanan_bk', 'catatan_layanan', 'counseling', 'layanan'];
@@ -3819,7 +3893,10 @@ export async function syncDashboardLightweight(
   schoolIdInput?: string,
   assignedClasses?: string[]
 ): Promise<void> {
-  const sid = sanitizeSchoolId(schoolIdInput || getActiveSchoolId());
+  const sid = resolveQuerySchoolId(schoolIdInput);
+  if (!sid) {
+    return;
+  }
   if (isSuperAdmin(currentAuthCounselorProfile) && !currentAuthCounselorProfile?.schoolId) {
     notifyCloudStatusChange('connected', true);
     return;
@@ -3827,7 +3904,17 @@ export async function syncDashboardLightweight(
   if (isQuotaExceeded) return;
 
   const existing = inFlightDashboardSyncs.get(sid);
-  if (existing) return existing;
+  if (existing) {
+    await existing;
+    if (
+      Array.isArray(assignedClasses) &&
+      assignedClasses.length > 0 &&
+      typeof serverSchoolCountsMap[sid]?.assignedStudents !== 'number'
+    ) {
+      await fetchServerStudentCountForSchool(sid, assignedClasses);
+    }
+    return;
+  }
 
   const run = (async () => {
     notifyCloudStatusChange('syncing');
@@ -3876,6 +3963,7 @@ export async function syncDashboardLightweight(
 const VIEW_COLLECTION_MAP: Record<string, string[]> = {
   dashboard: ['dashboard'],
   'data-siswa': ['students_count'],
+  'diagnosa-data': ['students_count', 'services'],
   'layanan-bk': ['services', 'home_visits', 'parent_summons'],
   'tambah-layanan': ['services', 'students'],
   'input-konseling': ['services', 'students'],
@@ -3923,7 +4011,10 @@ export async function syncViewDataFromServer(
   force = false,
   assignedClasses?: string[]
 ): Promise<void> {
-  const sid = sanitizeSchoolId(schoolIdInput || getActiveSchoolId());
+  const sid = resolveQuerySchoolId(schoolIdInput);
+  if (!sid) {
+    return;
+  }
   lastActiveViewName = viewName || 'dashboard';
 
   if (isSuperAdmin(currentAuthCounselorProfile) && !currentAuthCounselorProfile?.schoolId) {
@@ -3935,7 +4026,16 @@ export async function syncViewDataFromServer(
   if (cols.length === 0) return;
 
   if (cols.includes('dashboard')) {
-    if (!force && isCollectionLoaded(sid, 'dashboard')) return;
+    const needsAssignedCount =
+      Array.isArray(assignedClasses) &&
+      assignedClasses.length > 0 &&
+      typeof serverSchoolCountsMap[sid]?.assignedStudents !== 'number';
+    if (!force && isCollectionLoaded(sid, 'dashboard')) {
+      if (needsAssignedCount) {
+        await fetchServerStudentCountForSchool(sid, assignedClasses);
+      }
+      return;
+    }
     await syncDashboardLightweight(sid, assignedClasses);
     return;
   }
@@ -3990,7 +4090,10 @@ export async function syncSchoolWithMetaGuard(params?: {
   viewHint?: string;
   assignedClasses?: string[];
 }): Promise<void> {
-  const sid = sanitizeSchoolId(params?.schoolId || getActiveSchoolId());
+  const sid = resolveQuerySchoolId(params?.schoolId);
+  if (!sid) {
+    return;
+  }
   if (isSuperAdmin(currentAuthCounselorProfile) && !currentAuthCounselorProfile?.schoolId) {
     notifyCloudStatusChange('connected', true);
     return;
@@ -4052,7 +4155,10 @@ export async function triggerManualCloudRefresh(viewHint?: string, assignedClass
 /**
  * Cleanly stop any leftover sync state & run lightweight meta-guarded server refresh.
  */
-export async function reconnectRealtimeFirestoreSync(waitMs = 150): Promise<void> {
+export async function reconnectRealtimeFirestoreSync(
+  waitMs = 150,
+  assignedClasses?: string[]
+): Promise<void> {
   if (activeReconnectPromise) return activeReconnectPromise;
   activeReconnectPromise = (async () => {
     try {
@@ -4060,7 +4166,7 @@ export async function reconnectRealtimeFirestoreSync(waitMs = 150): Promise<void
       if (waitMs > 0) {
         await new Promise((resolve) => setTimeout(resolve, waitMs));
       }
-      await initRealtimeFirestoreSync();
+      await initRealtimeFirestoreSync(assignedClasses);
     } finally {
       activeReconnectPromise = null;
     }
@@ -4071,7 +4177,7 @@ export async function reconnectRealtimeFirestoreSync(waitMs = 150): Promise<void
 /**
  * Initialize lightweight server-backed sync (ZERO bulk onSnapshot listeners).
  */
-export async function initRealtimeFirestoreSync(): Promise<void> {
+export async function initRealtimeFirestoreSync(assignedClasses?: string[]): Promise<void> {
   if (isSuperAdmin(currentAuthCounselorProfile) && !currentAuthCounselorProfile?.schoolId) {
     notifyCloudStatusChange('connected', true);
     return;
@@ -4080,9 +4186,10 @@ export async function initRealtimeFirestoreSync(): Promise<void> {
   if (activeInitPromise) return activeInitPromise;
 
   const currentSchoolId = getActiveSchoolId();
+  if (!isValidSchoolId(currentSchoolId)) return;
   isSyncingActive = true;
 
-  activeInitPromise = syncDashboardLightweight(currentSchoolId)
+  activeInitPromise = syncDashboardLightweight(currentSchoolId, assignedClasses)
     .finally(() => {
       activeInitPromise = null;
     });
@@ -5805,8 +5912,174 @@ export async function createUserRegistrationInFirestore(userData: {
 }
 
 /**
+ * Auto-repair users/{uid} saat login/refresh: jika field schoolId / npsn / namaSekolah di Firestore users/{uid}
+ * masih kosong atau belum ada, langsung isi default sch_20320123 / 20320123 / SMP N 2 Susukan
+ * dan selaraskan getActiveSchoolId().
+ */
+export async function ensureUserDocSchoolFields(params: {
+  uid: string;
+  userDoc?: UserAccountDoc | null;
+  email?: string | null;
+  displayName?: string | null;
+  username?: string | null;
+}): Promise<{
+  schoolId: string;
+  npsn: string;
+  namaSekolah: string;
+  userDoc: UserAccountDoc | null;
+}> {
+  const uid = String(params.uid || '').trim();
+  let currentDoc = params.userDoc ?? null;
+
+  if (uid && !currentDoc) {
+    try {
+      const snap = await getDocFromServer(doc(db, 'users', uid)).catch(() => getDoc(doc(db, 'users', uid)));
+      if (snap.exists()) {
+        currentDoc = { id: snap.id, uid: snap.id, ...(snap.data() as any) } as UserAccountDoc;
+      }
+    } catch {}
+  }
+
+  const rawExistingSid = String(currentDoc?.schoolId || '').trim();
+  const rawExistingNpsn = String((currentDoc as any)?.npsn || currentDoc?.schoolNpsn || '').replace(/[^0-9a-zA-Z]/g, '').trim();
+  const rawExistingName = String((currentDoc as any)?.namaSekolah || currentDoc?.schoolName || '').trim();
+
+  const resolvedSchoolId =
+    isValidSchoolId(rawExistingSid) || rawExistingNpsn.length >= 4 || rawExistingName
+      ? resolveImmutableSchoolId({
+          schoolId: rawExistingSid,
+          npsn: rawExistingNpsn,
+          schoolName: rawExistingName,
+        })
+      : CANONICAL_SCHOOL_ID;
+
+  const cfg = getSchoolConfig(resolvedSchoolId);
+  const resolvedNpsn =
+    rawExistingNpsn ||
+    (resolvedSchoolId === CANONICAL_SCHOOL_ID ? CANONICAL_NPSN : String(cfg.npsn || resolvedSchoolId.replace(/^sch_/, '')).trim());
+  const resolvedSchoolName =
+    rawExistingName ||
+    (resolvedSchoolId === CANONICAL_SCHOOL_ID ? CANONICAL_SCHOOL_NAME : String(cfg.schoolName || cfg.namaSekolah || resolvedSchoolId).trim());
+
+  const needsRepair =
+    !currentDoc ||
+    !isValidSchoolId((currentDoc as any).schoolId) ||
+    sanitizeSchoolId(String((currentDoc as any).schoolId)) !== resolvedSchoolId ||
+    !String((currentDoc as any).npsn || '').trim() ||
+    !String((currentDoc as any).schoolNpsn || '').trim() ||
+    !String((currentDoc as any).namaSekolah || '').trim() ||
+    !String((currentDoc as any).schoolName || '').trim();
+
+  const fallbackName = String(
+    currentDoc?.name ||
+    params.displayName ||
+    params.username ||
+    (params.email ? String(params.email).split('@')[0] : '') ||
+    'Guru BK'
+  ).trim().slice(0, 160) || 'Guru BK';
+  const fallbackUsername = normalizeUsername(
+    currentDoc?.username ||
+    params.username ||
+    (params.email ? String(params.email).split('@')[0] : '') ||
+    uid ||
+    'guru_bk'
+  ).slice(0, 100) || 'guru_bk';
+  const fallbackEmail = String(currentDoc?.email || params.email || '').trim();
+  const fallbackRole = String(currentDoc?.role || 'guru_bk').trim();
+  const allowedCreateRoles = ['guru', 'guru_bk', 'GURU_BK', 'admin', 'koordinator_bk', 'ADMIN_SEKOLAH', 'SUPER_ADMIN'];
+  const safeCreateRole = allowedCreateRoles.includes(fallbackRole) ? fallbackRole : 'guru_bk';
+
+  const patch: Record<string, any> = {
+    schoolId: resolvedSchoolId,
+    npsn: resolvedNpsn,
+    schoolNpsn: resolvedNpsn,
+    namaSekolah: resolvedSchoolName,
+    schoolName: resolvedSchoolName,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (uid && needsRepair) {
+    try {
+      const writePayload = currentDoc
+        ? patch
+        : {
+            uid,
+            id: uid,
+            name: fallbackName,
+            displayName: fallbackName,
+            username: fallbackUsername,
+            ...(fallbackEmail ? { email: fallbackEmail } : {}),
+            role: safeCreateRole,
+            isApproved: true,
+            isActive: true,
+            status: 'approved',
+            approvalStatus: 'approved',
+            ...patch,
+          };
+      await setDoc(doc(db, 'users', uid), writePayload, { merge: true });
+    } catch (err) {
+      console.warn('[AutoRepair] Gagal menulis schoolId ke users/' + uid + ':', err);
+    }
+  }
+
+  // Juga pastikan dokumen users/{auth.currentUser.uid} terisi jika login bukan anonymous dan berbeda uid
+  if (auth.currentUser && !auth.currentUser.isAnonymous && auth.currentUser.uid !== uid) {
+    try {
+      const authUid = auth.currentUser.uid;
+      const authSnap = await getDocFromServer(doc(db, 'users', authUid)).catch(() => getDoc(doc(db, 'users', authUid)));
+      const authData = authSnap.exists() ? (authSnap.data() as any) : null;
+      if (!authData || !isValidSchoolId(authData.schoolId) || !String(authData.npsn || '').trim() || !String(authData.namaSekolah || '').trim()) {
+        const authDisplayName = String(auth.currentUser.displayName || fallbackName).trim().slice(0, 160) || 'Guru BK';
+        const authUsername = normalizeUsername(
+          authData?.username ||
+          (auth.currentUser.email ? auth.currentUser.email.split('@')[0] : '') ||
+          authUid
+        ).slice(0, 100) || authUid;
+        const authWritePayload = authData
+          ? patch
+          : {
+              uid: authUid,
+              id: authUid,
+              name: authDisplayName,
+              displayName: authDisplayName,
+              username: authUsername,
+              ...(auth.currentUser.email ? { email: auth.currentUser.email } : {}),
+              role: 'guru_bk',
+              isApproved: true,
+              isActive: true,
+              status: 'approved',
+              approvalStatus: 'approved',
+              ...patch,
+            };
+        await setDoc(doc(db, 'users', authUid), authWritePayload, { merge: true });
+      }
+    } catch {}
+  }
+
+  setActiveSchoolId(resolvedSchoolId);
+
+  const mergedDoc: UserAccountDoc | null = currentDoc
+    ? ({
+        ...currentDoc,
+        schoolId: resolvedSchoolId,
+        npsn: resolvedNpsn,
+        schoolNpsn: resolvedNpsn,
+        namaSekolah: resolvedSchoolName,
+        schoolName: resolvedSchoolName,
+      } as UserAccountDoc)
+    : null;
+
+  return {
+    schoolId: resolvedSchoolId,
+    npsn: resolvedNpsn,
+    namaSekolah: resolvedSchoolName,
+    userDoc: mergedDoc,
+  };
+}
+
+/**
  * Pastikan dokumen Super Admin default (`users/{uid}`) tersedia untuk akun yang masuk config SUPER_ADMIN.
- * JANGAN menimpa field `isSuperAdmin`, `role`, `schoolId`, `schoolName`, `schoolNpsn`, atau `status` yang sudah ada di Firestore.
+ * Jika field schoolId / npsn / namaSekolah kosong, otomatis tulis sch_20320123 / 20320123 / SMP N 2 Susukan ke users/{uid}.
  */
 export async function ensureDefaultSuperAdminDoc(
   uid: string,
@@ -5833,9 +6106,11 @@ export async function ensureDefaultSuperAdminDoc(
     jabatan: 'Koordinator BK & Administrator Sekolah',
     role: 'Koordinator BK & Administrator Sekolah',
     isSuperAdmin: true,
-    schoolId: 'sch_20320123',
-    schoolName: 'SMP N 2 Susukan',
-    schoolNpsn: '20320123',
+    schoolId: CANONICAL_SCHOOL_ID,
+    npsn: CANONICAL_NPSN,
+    schoolNpsn: CANONICAL_NPSN,
+    namaSekolah: CANONICAL_SCHOOL_NAME,
+    schoolName: CANONICAL_SCHOOL_NAME,
     isApproved: true,
     isActive: true,
     isBlocked: false,
@@ -5851,7 +6126,7 @@ export async function ensureDefaultSuperAdminDoc(
   try {
     const [existingSnap, counselorC1] = await Promise.all([
       getDoc(doc(db, 'users', uid)),
-      getCounselorDocFromFirestore('c1', 'sch_20320123')
+      getCounselorDocFromFirestore('c1', CANONICAL_SCHOOL_ID)
     ]);
 
     const c1Ids = Array.isArray(counselorC1?.assignedClassIds) ? counselorC1!.assignedClassIds : [];
@@ -5869,6 +6144,7 @@ export async function ensureDefaultSuperAdminDoc(
         createdAt: serverTimestamp()
       };
       await setDoc(doc(db, 'users', uid), payloadToCreate, { merge: true });
+      setActiveSchoolId(CANONICAL_SCHOOL_ID);
       await setDoc(doc(db, 'counselors', 'c1'), {
         id: 'c1',
         uid,
@@ -5876,9 +6152,11 @@ export async function ensureDefaultSuperAdminDoc(
         name: cleanName,
         email: cleanEmail,
         username: cleanUsername || 'auliasasongko12',
-        schoolId: 'sch_20320123',
-        schoolName: 'SMP N 2 Susukan',
-        schoolNpsn: '20320123',
+        schoolId: CANONICAL_SCHOOL_ID,
+        npsn: CANONICAL_NPSN,
+        schoolNpsn: CANONICAL_NPSN,
+        namaSekolah: CANONICAL_SCHOOL_NAME,
+        schoolName: CANONICAL_SCHOOL_NAME,
         allowedClasses: initClasses,
         assignedClassIds: initClasses,
         assignedRombel: initClasses,
@@ -5901,6 +6179,23 @@ export async function ensureDefaultSuperAdminDoc(
         uAllowed.length > 0 ? uAllowed :
         c1Effective;
 
+      const resolvedFixedSchoolId =
+        isValidSchoolId(existingData.schoolId) || isValidSchoolId(existingData.schoolNpsn) || isValidSchoolId(existingData.npsn)
+          ? resolveImmutableSchoolId({
+              schoolId: existingData.schoolId,
+              npsn: existingData.npsn,
+              schoolNpsn: existingData.schoolNpsn,
+              schoolName: existingData.namaSekolah || existingData.schoolName,
+            })
+          : CANONICAL_SCHOOL_ID;
+
+      const resolvedNpsn =
+        String(existingData.npsn || existingData.schoolNpsn || '').trim() ||
+        (resolvedFixedSchoolId === CANONICAL_SCHOOL_ID ? CANONICAL_NPSN : '');
+      const resolvedSchoolName =
+        String(existingData.namaSekolah || existingData.schoolName || '').trim() ||
+        (resolvedFixedSchoolId === CANONICAL_SCHOOL_ID ? CANONICAL_SCHOOL_NAME : '');
+
       // Pastikan counselors/c1 selalu memiliki field assignedClassIds & assignedRombel
       if (!counselorC1 || !Array.isArray(counselorC1.assignedClassIds) || !Array.isArray(counselorC1.assignedRombel)) {
         setDoc(doc(db, 'counselors', 'c1'), {
@@ -5910,9 +6205,11 @@ export async function ensureDefaultSuperAdminDoc(
           name: resolvedExistingName,
           email: existingData.email || cleanEmail,
           username: existingData.username || cleanUsername || 'auliasasongko12',
-          schoolId: existingData.schoolId || 'sch_20320123',
-          schoolName: existingData.schoolName || 'SMP N 2 Susukan',
-          schoolNpsn: existingData.schoolNpsn || '20320123',
+          schoolId: resolvedFixedSchoolId,
+          npsn: resolvedNpsn || CANONICAL_NPSN,
+          schoolNpsn: resolvedNpsn || CANONICAL_NPSN,
+          namaSekolah: resolvedSchoolName || CANONICAL_SCHOOL_NAME,
+          schoolName: resolvedSchoolName || CANONICAL_SCHOOL_NAME,
           allowedClasses: resolvedAssigned,
           assignedClassIds: resolvedAssigned,
           assignedRombel: resolvedAssigned,
@@ -5920,19 +6217,25 @@ export async function ensureDefaultSuperAdminDoc(
         }, { merge: true }).catch(() => {});
       }
 
-      const resolvedFixedSchoolId = resolveImmutableSchoolId({
-        schoolId: existingData.schoolId,
-        schoolNpsn: existingData.schoolNpsn,
-        schoolName: existingData.schoolName,
-      });
-      if (!existingData.schoolId || String(existingData.schoolId).trim() !== resolvedFixedSchoolId) {
-        setDoc(doc(db, 'users', uid), {
+      if (
+        !isValidSchoolId(existingData.schoolId) ||
+        String(existingData.schoolId).trim() !== resolvedFixedSchoolId ||
+        !String(existingData.npsn || '').trim() ||
+        !String(existingData.schoolNpsn || '').trim() ||
+        !String(existingData.namaSekolah || '').trim() ||
+        !String(existingData.schoolName || '').trim()
+      ) {
+        await setDoc(doc(db, 'users', uid), {
           schoolId: resolvedFixedSchoolId,
-          schoolNpsn: existingData.schoolNpsn || (resolvedFixedSchoolId === 'sch_20320123' ? '20320123' : ''),
-          schoolName: existingData.schoolName || (resolvedFixedSchoolId === 'sch_20320123' ? 'SMP N 2 Susukan' : ''),
+          npsn: resolvedNpsn,
+          schoolNpsn: resolvedNpsn,
+          namaSekolah: resolvedSchoolName,
+          schoolName: resolvedSchoolName,
           updatedAt: serverTimestamp()
         }, { merge: true }).catch(() => {});
       }
+
+      setActiveSchoolId(resolvedFixedSchoolId);
 
       return {
         id: uid,
@@ -5940,8 +6243,10 @@ export async function ensureDefaultSuperAdminDoc(
         counselorId: existingData.counselorId || 'c1',
         ...existingData,
         schoolId: resolvedFixedSchoolId,
-        schoolNpsn: existingData.schoolNpsn || (resolvedFixedSchoolId === 'sch_20320123' ? '20320123' : ''),
-        schoolName: existingData.schoolName || (resolvedFixedSchoolId === 'sch_20320123' ? 'SMP N 2 Susukan' : ''),
+        npsn: resolvedNpsn,
+        schoolNpsn: resolvedNpsn,
+        namaSekolah: resolvedSchoolName,
+        schoolName: resolvedSchoolName,
         name: resolvedExistingName,
         displayName: existingData.displayName && String(existingData.displayName).toLowerCase() !== 'super admin sikap-bk'
           ? existingData.displayName
@@ -5961,6 +6266,7 @@ export async function ensureDefaultSuperAdminDoc(
     console.warn('[SuperAdmin] Tidak dapat membaca users/{uid}, menggunakan profil sesi fallback:', err);
   }
 
+  setActiveSchoolId(CANONICAL_SCHOOL_ID);
   return {
     ...defaultSuperAdminPayload,
     createdAt: new Date().toISOString()
@@ -6259,6 +6565,7 @@ export async function cleanResetBeforeAccountSwitch(waitMs = 500): Promise<void>
   stopRealtimeFirestoreSync();
   clearSessionMemoryCaches();
   setCurrentAuthCounselorProfile(null);
+  clearRuntimeActiveSchoolId();
   if (typeof sessionStorage !== 'undefined') {
     try {
       sessionStorage.removeItem('bk_active_tab_uid');
@@ -6388,17 +6695,12 @@ export interface AuthVsProfileSchoolDiagnostic {
 export async function diagnoseAuthVsProfileSchoolId(
   activeCounselor?: Counselor | null
 ): Promise<AuthVsProfileSchoolDiagnostic> {
-  const profileSchoolId = activeCounselor
-    ? resolveImmutableSchoolId({
-        schoolId: activeCounselor.schoolId,
-        schoolNpsn: activeCounselor.schoolNpsn,
-        schoolName: activeCounselor.schoolName,
-      })
-    : '';
-  const workspaceSchoolId = getActiveSchoolId();
+  const unifiedSchoolId = getActiveSchoolId();
+  const profileSchoolId = unifiedSchoolId;
+  const workspaceSchoolId = unifiedSchoolId;
   const profileNpsn = String(
     activeCounselor?.schoolNpsn ||
-    (profileSchoolId === 'sch_20320123' ? '20320123' : profileSchoolId.replace(/^sch_/, ''))
+    (unifiedSchoolId === CANONICAL_SCHOOL_ID ? CANONICAL_NPSN : unifiedSchoolId.replace(/^sch_/, ''))
   ).trim();
 
   let authSchoolId = '';
@@ -6413,9 +6715,13 @@ export async function diagnoseAuthVsProfileSchoolId(
     authUid = currentUser?.uid || '';
     isAnonymous = Boolean(currentUser?.isAnonymous);
 
+    const targetRepairUid =
+      (currentUser && !currentUser.isAnonymous ? currentUser.uid : '') ||
+      String(activeCounselor?.uid || activeCounselor?.id || '').trim();
+
     if (currentUser) {
       const tokenRes = await currentUser.getIdTokenResult().catch(() => null);
-      if (tokenRes?.claims?.schoolId) {
+      if (tokenRes?.claims?.schoolId && isValidSchoolId(String(tokenRes.claims.schoolId))) {
         authSchoolId = resolveImmutableSchoolId({ schoolId: String(tokenRes.claims.schoolId) });
       }
 
@@ -6423,11 +6729,12 @@ export async function diagnoseAuthVsProfileSchoolId(
         const authUserSnap = await getDocFromServer(doc(db, 'users', currentUser.uid)).catch(() => null);
         if (authUserSnap?.exists()) {
           const d = authUserSnap.data() as any;
-          if (d?.schoolId || d?.schoolNpsn || d?.schoolName) {
+          if (isValidSchoolId(d?.schoolId) || isValidSchoolId(d?.schoolNpsn) || isValidSchoolId(d?.npsn)) {
             authSchoolId = resolveImmutableSchoolId({
               schoolId: d.schoolId,
+              npsn: d.npsn,
               schoolNpsn: d.schoolNpsn,
-              schoolName: d.schoolName,
+              schoolName: d.namaSekolah || d.schoolName,
             });
           }
         }
@@ -6438,14 +6745,26 @@ export async function diagnoseAuthVsProfileSchoolId(
       const docSnap = await getDocFromServer(doc(db, 'users', activeCounselor.uid)).catch(() => null);
       if (docSnap?.exists()) {
         const d = docSnap.data() as any;
-        if (d?.schoolId || d?.schoolNpsn || d?.schoolName) {
+        if (isValidSchoolId(d?.schoolId) || isValidSchoolId(d?.schoolNpsn) || isValidSchoolId(d?.npsn)) {
           authSchoolId = resolveImmutableSchoolId({
             schoolId: d.schoolId,
+            npsn: d.npsn,
             schoolNpsn: d.schoolNpsn,
-            schoolName: d.schoolName,
+            schoolName: d.namaSekolah || d.schoolName,
           });
         }
       }
+    }
+
+    // Auto-repair users/{uid} jika masih kosong di Auth/users
+    if (!authSchoolId && targetRepairUid) {
+      const repaired = await ensureUserDocSchoolFields({
+        uid: targetRepairUid,
+        email: currentUser?.email || activeCounselor?.email,
+        displayName: currentUser?.displayName || activeCounselor?.name,
+        username: activeCounselor?.username,
+      });
+      authSchoolId = repaired.schoolId;
     }
 
     if (profileNpsn) {
@@ -6473,16 +6792,13 @@ export async function diagnoseAuthVsProfileSchoolId(
   } else if (profileSchoolId && authSchoolId !== profileSchoolId) {
     mismatchReasons.push(`schoolId Auth (${authSchoolId}) berbeda dengan profil user (${profileSchoolId})`);
   }
-  if (profileSchoolId && workspaceSchoolId && workspaceSchoolId !== profileSchoolId) {
-    mismatchReasons.push(`Workspace aktif (${workspaceSchoolId}) berbeda dengan profil (${profileSchoolId})`);
-  }
   if (npsnSchoolId && profileSchoolId && npsnSchoolId !== profileSchoolId) {
     mismatchReasons.push(`Koleksi schools untuk NPSN ${profileNpsn} tercatat sebagai ${npsnSchoolId}`);
   }
 
   return {
-    authSchoolId: authSchoolId || '(tidak ditemukan di Auth/users)',
-    profileSchoolId: profileSchoolId || '(kosong)',
+    authSchoolId: authSchoolId || unifiedSchoolId,
+    profileSchoolId,
     workspaceSchoolId,
     npsnSchoolId,
     authUid,

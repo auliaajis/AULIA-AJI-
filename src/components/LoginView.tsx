@@ -40,7 +40,7 @@ import {
   setAuthRegistrationInProgress,
   ensureFirebaseAuth,
   ensureDefaultSuperAdminDoc,
-  updateUserDocInFirestore,
+  ensureUserDocSchoolFields,
   UserAccountDoc
 } from '../utils/firestoreSync';
 import { normalizeUsername, usernameToSyntheticEmail } from '../utils/passwordAuth';
@@ -48,6 +48,7 @@ import {
   getSchoolConfig,
   getRegisteredSchools,
   switchSchoolWorkspace,
+  setActiveSchoolId,
   sanitizeSchoolId,
   resolveImmutableSchoolId,
   recordSchoolLoginHistory,
@@ -311,43 +312,40 @@ export default function LoginView({
     setShowRegisterModal(true);
   };
 
-  const proceedWithUserDoc = (uid: string, userDoc: UserAccountDoc, userEmail?: string | null, displayName?: string | null) => {
-    const counselor = buildCounselorFromUserDoc(uid, userDoc, userEmail, displayName);
-    const sid = resolveImmutableSchoolId({
-      schoolId: counselor.schoolId,
-      schoolNpsn: counselor.schoolNpsn,
-      schoolName: counselor.schoolName
+  const proceedWithUserDoc = async (uid: string, userDoc: UserAccountDoc, userEmail?: string | null, displayName?: string | null) => {
+    const repaired = await ensureUserDocSchoolFields({
+      uid,
+      userDoc,
+      email: userEmail || userDoc.email,
+      displayName: displayName || userDoc.name,
+      username: userDoc.username,
     });
-    const canonicalNpsn = counselor.schoolNpsn || (sid === 'sch_20320123' ? '20320123' : getSchoolConfig(sid).npsn || '');
+    const finalUserDoc = repaired.userDoc || userDoc;
+    const counselor = buildCounselorFromUserDoc(uid, finalUserDoc, userEmail, displayName);
+    const sid = repaired.schoolId;
+    const canonicalNpsn = repaired.npsn || counselor.schoolNpsn || (sid === 'sch_20320123' ? '20320123' : getSchoolConfig(sid).npsn || '');
+    const resolvedName = counselor.schoolName || repaired.namaSekolah || getSchoolConfig(sid).schoolName || 'SMP N 2 Susukan';
+
     if (sid) {
       const targetCfg = getSchoolConfig(sid);
       switchSchoolWorkspace(
         {
           ...targetCfg,
           schoolId: sid,
-          schoolName: counselor.schoolName || targetCfg.schoolName,
+          schoolName: resolvedName,
+          namaSekolah: resolvedName,
           npsn: canonicalNpsn || targetCfg.npsn
         },
         { skipReconnectEvent: true }
       );
+      setActiveSchoolId(sid);
       recordSchoolLoginHistory({
         schoolId: sid,
         npsn: canonicalNpsn || targetCfg.npsn,
-        schoolName: counselor.schoolName || targetCfg.schoolName,
+        schoolName: resolvedName,
         email: counselor.email,
         counselorName: counselor.name
       });
-      if (
-        auth.currentUser &&
-        !auth.currentUser.isAnonymous &&
-        (!userDoc.schoolId || sanitizeSchoolId(userDoc.schoolId) !== sid)
-      ) {
-        void updateUserDocInFirestore(uid, {
-          schoolId: sid,
-          schoolNpsn: canonicalNpsn,
-          schoolName: counselor.schoolName || targetCfg.schoolName
-        }).catch(() => {});
-      }
     }
     // Saat pertama login, default activeRole = 'guru_bk' untuk akun multi-peran yang punya sekolah
     if (isSuperAdminIdentity(counselor)) {
@@ -356,7 +354,12 @@ export default function LoginView({
         localStorage.removeItem('sikap_viewMode');
       } catch {}
     }
-    onLoginSuccess(counselor);
+    onLoginSuccess({
+      ...counselor,
+      schoolId: sid,
+      schoolNpsn: canonicalNpsn,
+      schoolName: resolvedName,
+    });
   };
 
   const verifyUserDocAndProceed = async (uid: string, userEmail?: string | null, displayName?: string | null) => {
@@ -370,7 +373,7 @@ export default function LoginView({
         displayName || userDoc?.name,
         userDoc?.username
       );
-      proceedWithUserDoc(uid, saDoc, userEmail, displayName);
+      await proceedWithUserDoc(uid, saDoc, userEmail, displayName);
       return;
     }
 
@@ -411,7 +414,7 @@ export default function LoginView({
       return;
     }
 
-    proceedWithUserDoc(uid, userDoc, userEmail, displayName);
+    await proceedWithUserDoc(uid, userDoc, userEmail, displayName);
   };
 
   // Submit Login dengan Username + Kata Sandi
@@ -450,7 +453,7 @@ export default function LoginView({
         }
 
         const uid = matched.uid || matched.id || `usr_${normalizeUsername(cleanInput)}`;
-        proceedWithUserDoc(uid, matched, matched.email, matched.name);
+        await proceedWithUserDoc(uid, matched, matched.email, matched.name);
         return;
       }
 
@@ -525,7 +528,7 @@ export default function LoginView({
       // Cek SUPER_ADMIN terlebih dahulu sebelum membuat akun guru pending
       if (isSuperAdminIdentity({ uid: fbUser.uid, email: fbUser.email || undefined })) {
         const saDoc = await ensureDefaultSuperAdminDoc(fbUser.uid, fbUser.email, fbUser.displayName);
-        proceedWithUserDoc(fbUser.uid, saDoc, fbUser.email, fbUser.displayName);
+        await proceedWithUserDoc(fbUser.uid, saDoc, fbUser.email, fbUser.displayName);
         return;
       }
 

@@ -8,7 +8,7 @@ import {
   where
 } from 'firebase/firestore';
 import { db, SYNC_MAP, saveToFirestore, softDeleteFromFirestore, saveBulkToFirestore, isQuotaExceeded, getCurrentUserSchoolIdSync } from '../utils/firestoreSync';
-import { matchesSchoolOrLegacy, isLegacyUnassignedRecord } from '../utils/schoolConfig';
+import { matchesSchoolOrLegacy, isLegacyUnassignedRecord, isValidSchoolId } from '../utils/schoolConfig';
 import { getDeletedIds, registerDeletedId } from '../utils/deletionTracker';
 import { isDummyRecord } from '../utils/purgeDummyData';
 
@@ -54,6 +54,7 @@ export function useRealtimeData<T = any>(
         if (Array.isArray(parsed) && parsed.length > 0) {
           const deletedSet = new Set(getDeletedIds());
           const schoolIdUser = getCurrentUserSchoolIdSync();
+          if (!isValidSchoolId(schoolIdUser)) return initialFallback;
           return parsed.filter(
             (item: any) =>
               item?.isDeleted !== true &&
@@ -83,6 +84,7 @@ export function useRealtimeData<T = any>(
     const processSnapshot = (snapshot: any) => {
       if (isDisposed) return;
       const schoolIdUser = getCurrentUserSchoolIdSync();
+      if (!isValidSchoolId(schoolIdUser)) return;
       const deletedSet = new Set(getDeletedIds());
       const remoteList: T[] = [];
 
@@ -117,6 +119,10 @@ export function useRealtimeData<T = any>(
     const loadOnceFromServer = async () => {
       try {
         const schoolIdUser = getCurrentUserSchoolIdSync();
+        if (!isValidSchoolId(schoolIdUser)) {
+          if (!isDisposed) setIsRealtimeActive(false);
+          return;
+        }
         const colRef = collection(db, colName);
         let q: any = query(colRef, where('schoolId', '==', schoolIdUser));
         if (sortField) {

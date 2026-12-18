@@ -502,6 +502,24 @@ export async function fixMissingSchoolId(
     (targetSchoolId === CANONICAL_SCHOOL_ID ? '20320123' : targetSchoolId.replace(/^sch_/, ''))
   ).trim();
 
+  if (!targetSchoolId) {
+    return {
+      success: false,
+      verificationFailed: true,
+      errorCode: 'invalid-school-id',
+      countStudents: 0,
+      countServices: 0,
+      countEvaluations: 0,
+      countFollowUps: 0,
+      countClasses: 0,
+      totalMigrated: 0,
+      totalVerified: 0,
+      attemptedWrites: 0,
+      collectionResults: [],
+      message: 'Migrasi Gagal: schoolId aktif kosong. Tunggu sesi sekolah dimuat lalu coba kembali.',
+    };
+  }
+
   console.log(`[MultiCollection Fix] Menjalankan migrasi & verifikasi server untuk ${targetSchoolName} (${targetSchoolId}, NPSN: ${targetNpsn})...`);
 
   let countStudents = 0;
@@ -519,6 +537,8 @@ export async function fixMissingSchoolId(
   let firstErrorCode = '';
   let firstErrorMessage = '';
   const collectionResults: CollectionMigrationStat[] = [];
+  const targetStudentNisns = new Set<string>();
+  const activeOtherSchoolIdsWithStudents = new Set<string>();
 
   const captureErr = (err: any) => {
     const code = String(err?.code || '').trim();
@@ -592,6 +612,26 @@ export async function fixMissingSchoolId(
 
           const exactSchoolId = typeof data.schoolId === 'string' ? data.schoolId.trim() : '';
           const docNpsn = String(data.npsn ?? data.schoolNpsn ?? '').replace(/[^0-9a-zA-Z]/g, '').trim();
+
+          // Catat NISN siswa milik sekolah target & schoolId sekolah lain yang aktif punya siswa
+          if (def.group === 'students') {
+            const stNisn = String(data.nisn ?? '').trim();
+            const stNis = String(data.nis ?? '').trim();
+            const belongsToTarget =
+              exactSchoolId === '' ||
+              exactSchoolId === targetSchoolId ||
+              sanitizeSchoolId(exactSchoolId) === targetSchoolId ||
+              (Boolean(targetNpsn) && docNpsn === targetNpsn);
+            if (belongsToTarget) {
+              if (stNisn && stNisn !== '-') targetStudentNisns.add(stNisn);
+              if (stNis && stNis !== '-') targetStudentNisns.add(stNis);
+            } else if (exactSchoolId) {
+              const sanitizedOther = sanitizeSchoolId(exactSchoolId);
+              if (sanitizedOther && sanitizedOther !== targetSchoolId) {
+                activeOtherSchoolIdsWithStudents.add(sanitizedOther);
+              }
+            }
+          }
 
           const isNisnCandidateCollection =
             def.group === 'services' ||
@@ -701,7 +741,31 @@ export async function fixMissingSchoolId(
             exactSchoolId !== '' &&
             (sanitizeSchoolId(exactSchoolId) === targetSchoolId || (Boolean(targetNpsn) && docNpsn === targetNpsn));
 
-          if (!isUnassigned && !isSameSchoolAlias) {
+          // Untuk koleksi layanan: tangkap juga dokumen layanan lama yang salah tempel schoolId (mis. dari NPSN lama sebelum perbaikan),
+          // yakni yang NISN/NIS-nya cocok dengan siswa targetSchoolId atau schoolId lamanya tidak punya data siswa aktif.
+          let isLegacyMisassignedService = false;
+          if (!isUnassigned && !isSameSchoolAlias && def.group === 'services' && targetSchoolId === CANONICAL_SCHOOL_ID) {
+            const serviceCandidateNisns = [
+              String(data.nisn ?? '').trim(),
+              String(data.nis ?? '').trim(),
+              String(data.studentNis ?? '').trim(),
+              ...(Array.isArray(data.students)
+                ? data.students.flatMap((st: any) => [
+                    String(st?.nisn ?? '').trim(),
+                    String(st?.nis ?? '').trim(),
+                    String(st?.studentNis ?? '').trim(),
+                  ])
+                : []),
+            ].filter((v) => v && v !== '-');
+            const matchesTargetStudentNisn = serviceCandidateNisns.some((n) => targetStudentNisns.has(n));
+            const oldSchoolSanitized = sanitizeSchoolId(exactSchoolId);
+            const isOrphanSchoolId = Boolean(oldSchoolSanitized) && !activeOtherSchoolIdsWithStudents.has(oldSchoolSanitized);
+            if (matchesTargetStudentNisn || isOrphanSchoolId) {
+              isLegacyMisassignedService = true;
+            }
+          }
+
+          if (!isUnassigned && !isSameSchoolAlias && !isLegacyMisassignedService) {
             colSkippedOther++;
             continue;
           }
@@ -717,11 +781,11 @@ export async function fixMissingSchoolId(
             patch.sekolahId = targetSchoolId;
           }
           if (targetNpsn) {
-            if (!data.npsn || String(data.npsn).trim() === '') patch.npsn = targetNpsn;
-            if (!data.schoolNpsn || String(data.schoolNpsn).trim() === '') patch.schoolNpsn = targetNpsn;
+            if (isLegacyMisassignedService || !data.npsn || String(data.npsn).trim() === '') patch.npsn = targetNpsn;
+            if (isLegacyMisassignedService || !data.schoolNpsn || String(data.schoolNpsn).trim() === '') patch.schoolNpsn = targetNpsn;
           }
-          if (!data.schoolName || String(data.schoolName).trim() === '') patch.schoolName = targetSchoolName;
-          if (!data.namaSekolah || String(data.namaSekolah).trim() === '') patch.namaSekolah = targetSchoolName;
+          if (isLegacyMisassignedService || !data.schoolName || String(data.schoolName).trim() === '') patch.schoolName = targetSchoolName;
+          if (isLegacyMisassignedService || !data.namaSekolah || String(data.namaSekolah).trim() === '') patch.namaSekolah = targetSchoolName;
 
           if (nisnBackfill.hasBackfill) {
             countNisnMigrated++;

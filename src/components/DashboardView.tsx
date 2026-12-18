@@ -36,6 +36,7 @@ interface DashboardViewProps {
   students: Student[];
   totalSchoolStudentsCount?: number;
   assignedOnlyStudentsCount?: number;
+  totalServicesCount?: number;
   isLoadingCounts?: boolean;
   showAllSchoolStudents?: boolean;
   onToggleShowAllSchoolStudents?: (showAll: boolean) => void;
@@ -93,6 +94,7 @@ export default function DashboardView({
   students = [],
   totalSchoolStudentsCount,
   assignedOnlyStudentsCount,
+  totalServicesCount,
   isLoadingCounts = false,
   showAllSchoolStudents = false,
   onToggleShowAllSchoolStudents,
@@ -471,7 +473,11 @@ export default function DashboardView({
           </div>
           <div className="mt-2">
             <p className="text-2xl sm:text-[26px] font-extrabold text-[#0b1c30] leading-none">
-              {realServices.length}
+              {isLoadingCounts && realServices.length === 0 && !totalServicesCount
+                ? 'Memuat...'
+                : !isAmpuFilteredNow && typeof totalServicesCount === 'number'
+                  ? Math.max(realServices.length, totalServicesCount)
+                  : realServices.length}
             </p>
             <p className="text-[13px] font-medium text-emerald-900/85 mt-1.5 truncate">
               {servicesThisWeekCount} minggu ini

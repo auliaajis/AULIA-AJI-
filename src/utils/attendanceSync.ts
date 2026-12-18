@@ -178,7 +178,9 @@ export function subscribeSchoolAttendances(
 }
 
 export async function fetchSchoolAttendances(schoolId?: string): Promise<AttendanceDoc[]> {
+  if (schoolId !== undefined && !String(schoolId || '').trim()) return [];
   const resolvedSchoolId = sanitizeSchoolId(schoolId || getActiveSchoolId());
+  if (!resolvedSchoolId) return [];
   await waitForAnonymousAuth(2000).catch(() => null);
   try {
     const q = query(collection(db, 'attendances'), where('schoolId', '==', resolvedSchoolId));
@@ -324,7 +326,9 @@ export async function softDeleteClassAttendancesInCloud(
   deletedBy: string
 ): Promise<void> {
   await waitForAnonymousAuth(2000).catch(() => null);
+  if (!String(schoolId || '').trim() && !getActiveSchoolId()) return;
   const sId = sanitizeSchoolId(schoolId || getActiveSchoolId());
+  if (!sId) return;
   const dateStr = normalizeAttendanceDateStr(date);
   const targetClassKey = normalizeAttendanceClassKey(classId);
 

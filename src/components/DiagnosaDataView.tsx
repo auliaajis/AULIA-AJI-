@@ -22,7 +22,7 @@ import {
   getSchoolLoginHistory,
   getPreviousSchoolEntry,
   sanitizeSchoolId,
-  resolveImmutableSchoolId,
+  isValidSchoolId,
   SchoolLoginHistoryEntry,
 } from '../utils/schoolConfig';
 import {
@@ -59,12 +59,9 @@ export default function DiagnosaDataView({
   onSwitchAccountCleanly,
   onNavigate,
 }: DiagnosaDataViewProps) {
-  const accountSchoolId = resolveImmutableSchoolId({
-    schoolId: activeCounselor.schoolId,
-    schoolNpsn: activeCounselor.schoolNpsn,
-    schoolName: activeCounselor.schoolName,
-  });
-  const workspaceSchoolId = getActiveSchoolId();
+  const accountSchoolId = getActiveSchoolId();
+  const workspaceSchoolId = accountSchoolId;
+  const hasValidSchool = isValidSchoolId(accountSchoolId);
   const schoolCfg = getSchoolConfig(accountSchoolId);
   const activeNpsn = String(
     activeCounselor.schoolNpsn ||
@@ -76,7 +73,7 @@ export default function DiagnosaDataView({
 
   const [historyList, setHistoryList] = useState<SchoolLoginHistoryEntry[]>(() => getSchoolLoginHistory());
   const [previousSchool, setPreviousSchool] = useState<SchoolLoginHistoryEntry | null>(() =>
-    getPreviousSchoolEntry(accountSchoolId)
+    hasValidSchool ? getPreviousSchoolEntry(accountSchoolId) : null
   );
   const [cloudDiag, setCloudDiag] = useState<SchoolCloudDiagnosticResult | null>(null);
   const [isCheckingCloud, setIsCheckingCloud] = useState(false);
@@ -84,7 +81,7 @@ export default function DiagnosaDataView({
   const [isCheckingAuthDiag, setIsCheckingAuthDiag] = useState(false);
 
   const [selectedRestoreTarget, setSelectedRestoreTarget] = useState<string>(() => {
-    const prev = getPreviousSchoolEntry(accountSchoolId);
+    const prev = hasValidSchool ? getPreviousSchoolEntry(accountSchoolId) : null;
     if (prev?.npsn) return prev.npsn;
     if (prev?.schoolId) return prev.schoolId;
     return '20320123';
@@ -100,10 +97,13 @@ export default function DiagnosaDataView({
 
   const refreshHistory = useCallback(() => {
     setHistoryList(getSchoolLoginHistory());
-    setPreviousSchool(getPreviousSchoolEntry(accountSchoolId));
-  }, [accountSchoolId]);
+    if (hasValidSchool) {
+      setPreviousSchool(getPreviousSchoolEntry(accountSchoolId));
+    }
+  }, [accountSchoolId, hasValidSchool]);
 
   const runCloudDiagnostic = useCallback(async () => {
+    if (!hasValidSchool) return;
     setIsCheckingCloud(true);
     setIsCheckingAuthDiag(true);
     try {
@@ -117,16 +117,17 @@ export default function DiagnosaDataView({
       setIsCheckingCloud(false);
       setIsCheckingAuthDiag(false);
     }
-  }, [accountSchoolId, activeCounselor]);
+  }, [accountSchoolId, activeCounselor, hasValidSchool]);
 
   useEffect(() => {
+    if (!hasValidSchool) return;
     refreshHistory();
     void runCloudDiagnostic();
-  }, [accountSchoolId, refreshHistory, runCloudDiagnostic]);
+  }, [accountSchoolId, hasValidSchool, refreshHistory, runCloudDiagnostic]);
 
-  const hasSchoolMismatch = accountSchoolId !== workspaceSchoolId;
+  const hasSchoolMismatch = false;
   const hasAuthProfileMismatch = Boolean(authDiag?.hasMismatch);
-  const hasEmptyRombelWarning = assignedRombel.length > 0 && students.length === 0;
+  const hasEmptyRombelWarning = assignedRombel.length > 0 && students.length === 0 && (cloudDiag?.cloudStudents ?? 0) === 0;
   const hasFilterMismatchWarning = students.length > 0 && filteredStudents.length === 0 && assignedRombel.length > 0;
 
   const handleRestoreSchool = async (targetInput: string) => {
@@ -241,6 +242,15 @@ export default function DiagnosaDataView({
     }
     return Array.from(map.values());
   })();
+
+  if (!hasValidSchool) {
+    return (
+      <div className="max-w-3xl mx-auto my-12 p-8 liquid-glass-strong rounded-3xl text-center space-y-3">
+        <RefreshCw className="w-7 h-7 text-[#00685f] animate-spin mx-auto" />
+        <p className="text-sm font-black text-[#0b1c30]">Memuat identitas sekolah aktif...</p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5 max-w-5xl mx-auto pb-[104px] animate-in fade-in duration-300">

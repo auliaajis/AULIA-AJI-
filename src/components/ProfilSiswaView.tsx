@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 import { fetchServicesByStudentNisnSequential, fetchStudentRecordsFromServer } from '../utils/firestoreSync';
+import { getActiveSchoolId, isValidSchoolId } from '../utils/schoolConfig';
 import {
   Student,
   ViolationRecord,
@@ -139,7 +140,11 @@ export default function ProfilSiswaView({
   }, [student]);
 
   useEffect(() => {
-    if (!student?.id) return;
+    const activeSid = getActiveSchoolId();
+    if (!student?.id || !isValidSchoolId(activeSid)) {
+      setIsLoadingServices(true);
+      return;
+    }
     let active = true;
     setIsLoadingServices(true);
 
@@ -163,8 +168,8 @@ export default function ProfilSiswaView({
 
     // Query berurutan: Langkah A (where nisn == NISN siswa), jika 0 -> Langkah B (fallback where nis == NISN siswa)
     Promise.all([
-      fetchServicesByStudentNisnSequential(student, activeCounselor?.schoolId),
-      fetchStudentRecordsFromServer(activeCounselor?.schoolId),
+      fetchServicesByStudentNisnSequential(student, activeSid),
+      fetchStudentRecordsFromServer(activeSid),
     ])
       .then(([seqRes, records]) => {
         if (!active) return;
