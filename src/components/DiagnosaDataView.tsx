@@ -32,7 +32,12 @@ import {
   SchoolCloudDiagnosticResult,
   AuthVsProfileSchoolDiagnostic,
 } from '../utils/firestoreSync';
-import { fixMissingSchoolId, type FixMissingSchoolIdResult, type MigrationProgressInfo } from '../utils/multiSchoolMigration';
+import {
+  fixMissingSchoolId,
+  autoMigrateLegacyServicesIfNeeded,
+  type FixMissingSchoolIdResult,
+  type MigrationProgressInfo,
+} from '../utils/multiSchoolMigration';
 import { getAssignedRombelList } from '../utils/accessControl';
 import { showToast } from '../utils/toast';
 
@@ -43,6 +48,10 @@ interface DiagnosaDataViewProps {
   filteredStudents: Student[];
   services: CounselingService[];
   filteredServices: CounselingService[];
+  totalSchoolStudentsCount?: number;
+  assignedOnlyStudentsCount?: number;
+  totalServicesCount?: number;
+  showAllSchoolStudents?: boolean;
   onWorkspaceUpdated: (info: { schoolId: string; npsn: string; schoolName: string }) => void;
   onSwitchAccountCleanly: () => Promise<void>;
   onNavigate: (view: string) => void;
@@ -55,6 +64,10 @@ export default function DiagnosaDataView({
   filteredStudents,
   services,
   filteredServices,
+  totalSchoolStudentsCount,
+  assignedOnlyStudentsCount,
+  totalServicesCount,
+  showAllSchoolStudents = false,
   onWorkspaceUpdated,
   onSwitchAccountCleanly,
   onNavigate,
@@ -107,17 +120,31 @@ export default function DiagnosaDataView({
     setIsCheckingCloud(true);
     setIsCheckingAuthDiag(true);
     try {
-      const [cloudRes, authRes] = await Promise.all([
+      let [cloudRes, authRes] = await Promise.all([
         diagnoseSchoolCloudCounts(accountSchoolId),
         diagnoseAuthVsProfileSchoolId(activeCounselor),
       ]);
+      if (
+        accountSchoolId === 'sch_20320123' &&
+        ((cloudRes.legacyUnassignedServices ?? 0) > 0 || cloudRes.cloudServices <= 1)
+      ) {
+        const autoRes = await autoMigrateLegacyServicesIfNeeded(activeCounselor);
+        if (autoRes.ran && (autoRes.migratedCount > 0 || autoRes.verifiedCount > cloudRes.cloudServices)) {
+          cloudRes = await diagnoseSchoolCloudCounts(accountSchoolId);
+          onWorkspaceUpdated({
+            schoolId: accountSchoolId,
+            npsn: activeNpsn,
+            schoolName: activeSchoolName,
+          });
+        }
+      }
       setCloudDiag(cloudRes);
       setAuthDiag(authRes);
     } finally {
       setIsCheckingCloud(false);
       setIsCheckingAuthDiag(false);
     }
-  }, [accountSchoolId, activeCounselor, hasValidSchool]);
+  }, [accountSchoolId, activeCounselor, activeNpsn, activeSchoolName, hasValidSchool, onWorkspaceUpdated]);
 
   useEffect(() => {
     if (!hasValidSchool) return;
@@ -125,10 +152,30 @@ export default function DiagnosaDataView({
     void runCloudDiagnostic();
   }, [accountSchoolId, hasValidSchool, refreshHistory, runCloudDiagnostic]);
 
+  const isAmpuFiltered = activeRole === 'guru_bk' && assignedRombel.length > 0 && !showAllSchoolStudents;
+  const totalSchoolStudentDisplay = Math.max(
+    cloudDiag?.cloudStudents ?? 0,
+    totalSchoolStudentsCount ?? 0,
+    students.length
+  );
+  const dashboardStudentDisplay = isAmpuFiltered
+    ? Math.max(filteredStudents.length, assignedOnlyStudentsCount ?? 0)
+    : Math.max(filteredStudents.length, totalSchoolStudentDisplay);
+  const totalSchoolServiceDisplay = Math.max(
+    cloudDiag?.cloudServices ?? 0,
+    totalServicesCount ?? 0,
+    services.length
+  );
+  const dashboardServiceDisplay = isAmpuFiltered
+    ? filteredServices.length
+    : Math.max(filteredServices.length, totalSchoolServiceDisplay);
+
   const hasSchoolMismatch = false;
-  const hasAuthProfileMismatch = Boolean(authDiag?.hasMismatch);
-  const hasEmptyRombelWarning = assignedRombel.length > 0 && students.length === 0 && (cloudDiag?.cloudStudents ?? 0) === 0;
-  const hasFilterMismatchWarning = students.length > 0 && filteredStudents.length === 0 && assignedRombel.length > 0;
+  const hasAuthProfileMismatch = Boolean(
+    authDiag?.hasMismatch && authDiag.authSchoolId && authDiag.authSchoolId !== accountSchoolId
+  );
+  const hasEmptyRombelWarning = !isCheckingCloud && Boolean(cloudDiag) && assignedRombel.length > 0 && totalSchoolStudentDisplay === 0 && (cloudDiag?.cloudStudents ?? 0) === 0;
+  const hasFilterMismatchWarning = !isCheckingCloud && totalSchoolStudentDisplay > 0 && dashboardStudentDisplay === 0 && isAmpuFiltered;
 
   const handleRestoreSchool = async (targetInput: string) => {
     const cleanTarget = String(targetInput || '').trim();
@@ -344,7 +391,7 @@ export default function DiagnosaDataView({
               )}
               {hasFilterMismatchWarning && (
                 <p>
-                  • Terdapat <strong>{students.length} siswa</strong> di sekolah ini, tetapi <strong>0 siswa</strong> cocok dengan checklist Rombel Ampu ({assignedRombel.join(', ')}). Periksa pengaturan Rombel Ampu di menu Pengaturan.
+                  • Terdapat <strong>{totalSchoolStudentDisplay} siswa</strong> di sekolah ini, tetapi <strong>0 siswa</strong> cocok dengan checklist Rombel Ampu ({assignedRombel.join(', ')}). Periksa pengaturan Rombel Ampu di menu Pengaturan.
                 </p>
               )}
             </div>
@@ -429,16 +476,18 @@ export default function DiagnosaDataView({
             <div className="p-3 rounded-2xl bg-white/75 border border-white">
               <p className="text-[10px] font-bold text-gray-500 uppercase">Total Sekolah</p>
               <p className="text-2xl font-black text-[#0b1c30] mt-0.5 tabular-nums">
-                {isCheckingCloud && students.length === 0 && !cloudDiag ? 'Memuat...' : (cloudDiag?.cloudStudents ?? students.length)}
+                {isCheckingCloud && totalSchoolStudentDisplay === 0 && !cloudDiag ? 'Memuat...' : totalSchoolStudentDisplay}
               </p>
               <p className="text-[10px] text-[#3d4947]">Terverifikasi schoolId</p>
             </div>
             <div className="p-3 rounded-2xl bg-white/75 border border-white">
               <p className="text-[10px] font-bold text-gray-500 uppercase">Tampil di Dashboard</p>
               <p className="text-2xl font-black text-[#00685f] mt-0.5 tabular-nums">
-                {isCheckingCloud && filteredStudents.length === 0 && !cloudDiag ? 'Memuat...' : filteredStudents.length}
+                {isCheckingCloud && dashboardStudentDisplay === 0 && !cloudDiag ? 'Memuat...' : dashboardStudentDisplay}
               </p>
-              <p className="text-[10px] text-[#3d4947]">Sesuai filter ampu</p>
+              <p className="text-[10px] text-[#3d4947]">
+                {isAmpuFiltered ? `Sesuai ampu (dari ${totalSchoolStudentDisplay} total)` : 'Seluruh siswa sekolah'}
+              </p>
             </div>
           </div>
           <div className="p-3 rounded-2xl bg-teal-50/70 border border-teal-200/70 text-xs flex items-center justify-between gap-2">
@@ -447,7 +496,7 @@ export default function DiagnosaDataView({
               Cloud Firestore ({accountSchoolId}):
             </span>
             <span className="font-black text-[#00685f] tabular-nums text-right">
-              {isCheckingCloud ? 'Memuat...' : `${cloudDiag?.cloudStudents ?? 0} siswa`}
+              {isCheckingCloud ? 'Memuat...' : `${cloudDiag?.cloudStudents ?? totalSchoolStudentDisplay} siswa`}
             </span>
           </div>
           {(cloudDiag?.legacyUnassignedStudents ?? 0) > 0 && (
@@ -466,16 +515,18 @@ export default function DiagnosaDataView({
             <div className="p-3 rounded-2xl bg-white/75 border border-white">
               <p className="text-[10px] font-bold text-gray-500 uppercase">Total Sekolah</p>
               <p className="text-2xl font-black text-[#0b1c30] mt-0.5 tabular-nums">
-                {isCheckingCloud && services.length === 0 && !cloudDiag ? 'Memuat...' : (cloudDiag?.cloudServices ?? services.length)}
+                {isCheckingCloud && totalSchoolServiceDisplay === 0 && !cloudDiag ? 'Memuat...' : totalSchoolServiceDisplay}
               </p>
               <p className="text-[10px] text-[#3d4947]">Terverifikasi schoolId</p>
             </div>
             <div className="p-3 rounded-2xl bg-white/75 border border-white">
               <p className="text-[10px] font-bold text-gray-500 uppercase">Tampil di Dashboard</p>
               <p className="text-2xl font-black text-[#00685f] mt-0.5 tabular-nums">
-                {isCheckingCloud && filteredServices.length === 0 && !cloudDiag ? 'Memuat...' : filteredServices.length}
+                {isCheckingCloud && dashboardServiceDisplay === 0 && !cloudDiag ? 'Memuat...' : dashboardServiceDisplay}
               </p>
-              <p className="text-[10px] text-[#3d4947]">Sesuai filter ampu</p>
+              <p className="text-[10px] text-[#3d4947]">
+                {isAmpuFiltered ? 'Sesuai filter ampu' : 'Seluruh layanan sekolah'}
+              </p>
             </div>
           </div>
           <div className="p-3 rounded-2xl bg-teal-50/70 border border-teal-200/70 text-xs flex items-center justify-between gap-2">
@@ -484,9 +535,14 @@ export default function DiagnosaDataView({
               Cloud Firestore ({accountSchoolId}):
             </span>
             <span className="font-black text-[#00685f] tabular-nums text-right">
-              {isCheckingCloud ? 'Memuat...' : `${cloudDiag?.cloudServices ?? 0} layanan`}
+              {isCheckingCloud ? 'Memuat...' : `${cloudDiag?.cloudServices ?? totalSchoolServiceDisplay} layanan`}
             </span>
           </div>
+          {(cloudDiag?.legacyUnassignedServices ?? 0) > 0 && (
+            <p className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5">
+              +{cloudDiag?.legacyUnassignedServices} catatan layanan lama siap dimigrasi ke {accountSchoolId} &amp; NISN.
+            </p>
+          )}
           {cloudDiag?.checkedAt && (
             <p className="text-[10px] text-gray-500 text-right">
               Terakhir dicek pukul {cloudDiag.checkedAt} WIB

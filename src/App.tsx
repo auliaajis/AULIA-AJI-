@@ -112,7 +112,7 @@ import { getActiveSchoolId, setActiveSchoolId, isValidSchoolId, getSchoolConfig,
 import { runStartupStorageCheck } from './utils/storageQuota';
 import { purgeDummyData, purgeDummyStudents, isDummyStudent, deduplicateAndPurgeAllData, isRealNonDummyViolation } from './utils/purgeDummyData';
 import { applyTheme, getIsDarkMode } from './utils/theme';
-import { ensureSchoolDocumentExists } from './utils/multiSchoolMigration';
+import { ensureSchoolDocumentExists, autoMigrateLegacyServicesIfNeeded } from './utils/multiSchoolMigration';
 
 import { Student, ViolationRecord, CounselingService, BKComponentType, ActivityLog, Counselor, StudentAchievement, PresetServiceData, ProgramEvaluation, ActiveRoleMode, AttendanceStatusCode } from './types';
 import { HeartHandshake, Calendar, Clock, Plus, UserCheck, Download, Edit2, Trash2, CheckCircle2, Search, Filter, Home, Mail, Layers, Info, Sparkles, BookOpen, Target, ShieldAlert, Settings, FileText, Printer, ArrowLeft, AlertTriangle, RefreshCw } from 'lucide-react';
@@ -261,14 +261,16 @@ function AuthenticatedBkApp() {
     period?: string;
   } | null>(null);
 
-  // Active Role state for 3-role multi-account ('guru_bk' default on login for Guru BK / Admin Sekolah / Super Admin)
+  // Active Role state for 3-role multi-account
   const SIKAP_ACTIVE_ROLE_KEY = 'sikap_activeRole';
+  const SIKAP_ROLE_EXPLICIT_KEY = 'sikap_role_explicit';
   const [activeRole, setActiveRole] = useState<ActiveRoleMode>(() => {
     try {
+      const isExplicit = localStorage.getItem(SIKAP_ROLE_EXPLICIT_KEY) === 'true';
       const saved = localStorage.getItem(SIKAP_ACTIVE_ROLE_KEY);
-      if (saved === 'guru_bk' || saved === 'admin_sekolah' || saved === 'super_admin') return saved;
+      if (isExplicit && (saved === 'guru_bk' || saved === 'admin_sekolah' || saved === 'super_admin')) return saved;
     } catch {}
-    return 'guru_bk';
+    return 'admin_sekolah';
   });
   const [showAllSchoolStudents, setShowAllSchoolStudents] = useState<boolean>(false);
 
@@ -379,15 +381,16 @@ function AuthenticatedBkApp() {
     if (isSuper) {
       try {
         localStorage.removeItem('sikap_viewMode');
+        const isExplicit = localStorage.getItem(SIKAP_ROLE_EXPLICIT_KEY) === 'true';
         const storedRole = localStorage.getItem(SIKAP_ACTIVE_ROLE_KEY);
-        if (storedRole === 'guru_bk' || storedRole === 'admin_sekolah' || storedRole === 'super_admin') {
+        if (isExplicit && (storedRole === 'guru_bk' || storedRole === 'admin_sekolah' || storedRole === 'super_admin')) {
           resolvedRole = storedRole;
         } else {
-          resolvedRole = finalSchoolId ? 'guru_bk' : 'super_admin';
+          resolvedRole = finalSchoolId ? 'admin_sekolah' : 'super_admin';
           localStorage.setItem(SIKAP_ACTIVE_ROLE_KEY, resolvedRole);
         }
       } catch {
-        resolvedRole = finalSchoolId ? 'guru_bk' : 'super_admin';
+        resolvedRole = finalSchoolId ? 'admin_sekolah' : 'super_admin';
       }
     }
     setActiveRole(resolvedRole);
@@ -463,6 +466,26 @@ function AuthenticatedBkApp() {
         : undefined;
       await reconnectRealtimeFirestoreSync(200, assignedForReconnect);
       await flushPendingCloudQueue();
+
+      if (finalSchoolId === 'sch_20320123') {
+        const latestCounts = getCachedServerSchoolCounts(finalSchoolId);
+        const currentSrvCount = Math.max(latestCounts?.services ?? 0, cachedServices.length);
+        if (currentSrvCount <= 5) {
+          void autoMigrateLegacyServicesIfNeeded(finalizedCounselor).then((migRes) => {
+            if (migRes.ran && migRes.verifiedCount > 0) {
+              const latest = getCloudCollectionData<CounselingService>('bk_services', finalSchoolId);
+              if (Array.isArray(latest) && latest.length > 0) {
+                setServices(latest);
+              }
+              const updatedCounts = getCachedServerSchoolCounts(finalSchoolId);
+              if (updatedCounts) {
+                setServerCounts(updatedCounts);
+                setHasLoadedServerCounts(true);
+              }
+            }
+          }).catch(() => {});
+        }
+      }
     } catch (syncErr: any) {
       const msg = syncErr?.message || String(syncErr);
       if (!isTargetAlreadyExistsError(msg)) {
@@ -1547,10 +1570,16 @@ function AuthenticatedBkApp() {
     }
     if (tab === 'persetujuan-sekolah' && isSuperAdmin(activeCounselor)) {
       setActiveRole('super_admin');
-      try { localStorage.setItem(SIKAP_ACTIVE_ROLE_KEY, 'super_admin'); } catch {}
+      try {
+        localStorage.setItem(SIKAP_ACTIVE_ROLE_KEY, 'super_admin');
+        localStorage.setItem(SIKAP_ROLE_EXPLICIT_KEY, 'true');
+      } catch {}
     } else if (tab !== 'pengaturan' && isSuperAdmin(activeCounselor) && activeRole === 'super_admin') {
-      setActiveRole('guru_bk');
-      try { localStorage.setItem(SIKAP_ACTIVE_ROLE_KEY, 'guru_bk'); } catch {}
+      setActiveRole('admin_sekolah');
+      try {
+        localStorage.setItem(SIKAP_ACTIVE_ROLE_KEY, 'admin_sekolah');
+        localStorage.setItem(SIKAP_ROLE_EXPLICIT_KEY, 'true');
+      } catch {}
     }
     if (tab === 'absensi' && searchQueryOrClass) {
       setSelectedAbsensiClass(searchQueryOrClass);
@@ -3296,6 +3325,10 @@ function AuthenticatedBkApp() {
     }
     return assignedOnlyStudentsCount;
   }, [assignedOnlyStudentsCount, serverCounts]);
+  const effectiveServicesCount = useMemo(() => {
+    const srv = serverCounts?.services ?? 0;
+    return Math.max(services.length, srv);
+  }, [services.length, serverCounts]);
   const effectiveNavStudentCount = useMemo(
     () =>
       shouldFilterByAssignedClasses(activeCounselor, effectiveActiveRole, showAllSchoolStudents)
@@ -3373,6 +3406,7 @@ function AuthenticatedBkApp() {
     setActiveRole(nextRole);
     try {
       localStorage.setItem(SIKAP_ACTIVE_ROLE_KEY, nextRole);
+      localStorage.setItem(SIKAP_ROLE_EXPLICIT_KEY, 'true');
     } catch {}
     if (nextRole === 'super_admin') {
       setCurrentView((prev) => (prev === 'pengaturan' ? 'pengaturan' : 'persetujuan-sekolah'));
@@ -3436,6 +3470,10 @@ function AuthenticatedBkApp() {
             filteredStudents={filteredStudents}
             services={services}
             filteredServices={filteredServices}
+            totalSchoolStudentsCount={effectiveSchoolStudentsCount}
+            assignedOnlyStudentsCount={effectiveAssignedStudentsCount}
+            totalServicesCount={effectiveServicesCount}
+            showAllSchoolStudents={showAllSchoolStudents}
             onWorkspaceUpdated={handleWorkspaceRestoredOrSwitched}
             onSwitchAccountCleanly={handleLogout}
             onNavigate={handleNavigateToTab}
@@ -3996,8 +4034,10 @@ function AuthenticatedBkApp() {
         ) : (
           <DashboardView
             students={filteredStudents}
-            totalSchoolStudentsCount={schoolAllStudents.length}
-            assignedOnlyStudentsCount={assignedOnlyStudentsCount}
+            totalSchoolStudentsCount={effectiveSchoolStudentsCount}
+            assignedOnlyStudentsCount={effectiveAssignedStudentsCount}
+            totalServicesCount={serverCounts?.services}
+            isLoadingCounts={isLoadingCounts}
             showAllSchoolStudents={showAllSchoolStudents}
             onToggleShowAllSchoolStudents={setShowAllSchoolStudents}
             onOpenRombelAmpuSetting={handleOpenRombelAmpuSetting}
@@ -4034,6 +4074,10 @@ function AuthenticatedBkApp() {
             filteredStudents={filteredStudents}
             services={services}
             filteredServices={filteredServices}
+            totalSchoolStudentsCount={effectiveSchoolStudentsCount}
+            assignedOnlyStudentsCount={effectiveAssignedStudentsCount}
+            totalServicesCount={effectiveServicesCount}
+            showAllSchoolStudents={showAllSchoolStudents}
             onWorkspaceUpdated={handleWorkspaceRestoredOrSwitched}
             onSwitchAccountCleanly={handleLogout}
             onNavigate={handleNavigateToTab}
@@ -4280,9 +4324,10 @@ function AuthenticatedBkApp() {
       localStorage.removeItem('bk_active_counselor_id');
       localStorage.removeItem('bk_active_counselor');
       localStorage.removeItem(SIKAP_ACTIVE_ROLE_KEY);
+      localStorage.removeItem(SIKAP_ROLE_EXPLICIT_KEY);
       localStorage.removeItem('sikap_viewMode');
     } catch (e) {}
-    setActiveRole('guru_bk');
+    setActiveRole('admin_sekolah');
     setActiveCounselor(null);
     activeCounselorRef.current = null;
     setIsLoggedIn(false);

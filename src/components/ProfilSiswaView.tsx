@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { doc, getDoc, getDocFromServer } from 'firebase/firestore';
 import { db } from '../firebase';
 import { fetchServicesByStudentNisnSequential, fetchStudentRecordsFromServer } from '../utils/firestoreSync';
 import { getActiveSchoolId, isValidSchoolId } from '../utils/schoolConfig';
@@ -125,7 +125,7 @@ export default function ProfilSiswaView({
   const [modalDeadline, setModalDeadline] = useState('');
   const [modalSupervisor, setModalSupervisor] = useState('');
 
-  // SATU-SATUNYA onSnapshot DI SELURUH APLIKASI: hanya untuk Detail Siswa yang sedang dibuka
+  // Zero onSnapshot: gunakan getDocFromServer / getDocs sekali baca agar stabil & bebas internal assertion error
   const [liveStudent, setLiveStudent] = useState<Student>(student);
   const [isLoadingServices, setIsLoadingServices] = useState<boolean>(true);
   const [serverRecords, setServerRecords] = useState<{
@@ -149,22 +149,19 @@ export default function ProfilSiswaView({
     setIsLoadingServices(true);
 
     const studentDocRef = doc(db, 'students', student.id);
-    const unsubscribe = onSnapshot(
-      studentDocRef,
-      (docSnap) => {
-        if (!active) return;
-        if (docSnap.exists()) {
-          setLiveStudent({
-            ...student,
-            ...(docSnap.data() as any),
-            id: docSnap.id,
-          });
-        }
-      },
-      (err) => {
-        console.warn('[ProfilSiswaView] Listener siswa dilewati:', err?.message || err);
-      }
-    );
+    getDocFromServer(studentDocRef)
+      .catch(() => getDoc(studentDocRef))
+      .then((docSnap) => {
+        if (!active || !docSnap?.exists()) return;
+        setLiveStudent({
+          ...student,
+          ...(docSnap.data() as any),
+          id: docSnap.id,
+        });
+      })
+      .catch((err) => {
+        console.warn('[ProfilSiswaView] Baca profil siswa dilewati:', err?.message || err);
+      });
 
     // Query berurutan: Langkah A (where nisn == NISN siswa), jika 0 -> Langkah B (fallback where nis == NISN siswa)
     Promise.all([
@@ -188,7 +185,6 @@ export default function ProfilSiswaView({
 
     return () => {
       active = false;
-      unsubscribe();
     };
   }, [student?.id, student?.nisn, student?.nis, activeCounselor?.schoolId]);
 

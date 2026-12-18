@@ -2,7 +2,6 @@ import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
 import {
   getFirestore,
   initializeFirestore,
-  enableNetwork,
   getDocsFromServer,
   collection,
   query,
@@ -140,7 +139,6 @@ try {
 export async function testConnection(): Promise<{ ok: boolean; error?: string }> {
   try {
     await waitForAnonymousAuth(2000);
-    await enableNetwork(db).catch(() => {});
     await getDocsFromServer(query(collection(db, 'students'), limit(1)));
     return { ok: true };
   } catch (error: any) {

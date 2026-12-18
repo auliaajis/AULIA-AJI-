@@ -1049,6 +1049,249 @@ export async function fixMissingSchoolId(
   }
 }
 
+const autoServiceMigrationAttempted = new Set<string>();
+const inFlightAutoServiceMigrations = new Map<string, Promise<{ ran: boolean; verifiedCount: number; migratedCount: number; error?: string }>>();
+
+/**
+ * Migrasi otomatis ringan khusus koleksi layanan (`services`, `counseling`, `layanan_bk`, `catatan_layanan`, `layanan`)
+ * saat jumlah layanan terdeteksi masih <= 5 untuk sekolah kanonik, agar layanan lama yang salah/kosong `schoolId`
+ * langsung terikat ke `sch_20320123`, menyalin `nis -> nisn` (tanpa menghapus `nis` lama / mengubah digit NISN),
+ * lalu diverifikasi ulang dari server via `getDocsFromServer`.
+ */
+export async function autoMigrateLegacyServicesIfNeeded(
+  adminCounselor?: Counselor | null,
+  options?: { force?: boolean }
+): Promise<{ ran: boolean; verifiedCount: number; migratedCount: number; error?: string }> {
+  const targetSchoolId = CANONICAL_SCHOOL_ID;
+  const targetNpsn = '20320123';
+  const targetSchoolName = CANONICAL_SCHOOL_NAME;
+
+  if (!options?.force && autoServiceMigrationAttempted.has(targetSchoolId)) {
+    return { ran: false, verifiedCount: 0, migratedCount: 0 };
+  }
+
+  const existingFlight = inFlightAutoServiceMigrations.get(targetSchoolId);
+  if (existingFlight) return existingFlight;
+
+  const task = (async () => {
+    autoServiceMigrationAttempted.add(targetSchoolId);
+    try {
+      await ensureFirebaseAuth();
+      if (!auth.currentUser) {
+        return { ran: false, verifiedCount: 0, migratedCount: 0, error: 'auth/no-current-user' };
+      }
+
+      const targetStudentNisns = new Set<string>();
+      const activeOtherSchoolIdsWithStudents = new Set<string>();
+
+      const collectStudentsFromSnap = (snap: any, isSub: boolean) => {
+        if (!snap || snap.empty) return;
+        snap.forEach((d: any) => {
+          const data = d.data() || {};
+          if (data.isDeleted === true) return;
+          const exactSid = typeof data.schoolId === 'string' ? data.schoolId.trim() : '';
+          const docNpsn = String(data.npsn ?? data.schoolNpsn ?? '').replace(/[^0-9a-zA-Z]/g, '').trim();
+          const stNisn = String(data.nisn ?? '').trim();
+          const stNis = String(data.nis ?? '').trim();
+          const belongsToTarget =
+            isSub ||
+            exactSid === '' ||
+            exactSid === targetSchoolId ||
+            sanitizeSchoolId(exactSid) === targetSchoolId ||
+            docNpsn === targetNpsn;
+          if (belongsToTarget) {
+            if (stNisn && stNisn !== '-') targetStudentNisns.add(stNisn);
+            if (stNis && stNis !== '-') targetStudentNisns.add(stNis);
+          } else if (exactSid) {
+            const otherSan = sanitizeSchoolId(exactSid);
+            if (otherSan && otherSan !== targetSchoolId) activeOtherSchoolIdsWithStudents.add(otherSan);
+          }
+        });
+      };
+
+      const [rootStuRes, subStuRes] = await Promise.allSettled([
+        getDocsFromServer(collection(db, 'students')),
+        getDocsFromServer(collection(db, 'schools', targetSchoolId, 'students')),
+      ]);
+      if (rootStuRes.status === 'fulfilled') collectStudentsFromSnap(rootStuRes.value, false);
+      if (subStuRes.status === 'fulfilled') collectStudentsFromSnap(subStuRes.value, true);
+
+      const serviceCols = ['services', 'counseling', 'layanan_bk', 'catatan_layanan', 'layanan'];
+      const nowIso = new Date().toISOString();
+      const pendingUpdates: Array<{ ref: any; patch: Record<string, any> }> = [];
+      const seenPaths = new Set<string>();
+
+      const inspectSnap = (snap: any) => {
+        if (!snap || snap.empty) return;
+        for (const d of snap.docs) {
+          if (seenPaths.has(d.ref.path)) continue;
+          seenPaths.add(d.ref.path);
+          const data = d.data() || {};
+          if (data.isDeleted === true) continue;
+
+          const exactSid = typeof data.schoolId === 'string' ? data.schoolId.trim() : '';
+          const docNpsn = String(data.npsn ?? data.schoolNpsn ?? '').replace(/[^0-9a-zA-Z]/g, '').trim();
+
+          const curNisnRaw = String(data.nisn ?? '').trim();
+          const curNisn = curNisnRaw === '-' ? '' : curNisnRaw;
+          const firstArrNis =
+            Array.isArray(data.students) && data.students.length > 0
+              ? String(data.students[0]?.nisn ?? data.students[0]?.nis ?? data.students[0]?.studentNis ?? '').trim()
+              : '';
+          const rawLegacyNis = String(
+            data.nis ?? data.studentNis ?? (firstArrNis === '-' ? '' : firstArrNis) ?? ''
+          ).trim();
+          const legacyNis = rawLegacyNis === '-' ? '' : rawLegacyNis;
+
+          const nisnPatch: Record<string, any> = {};
+          let hasBackfill = false;
+          if (!curNisn && legacyNis) {
+            nisnPatch.nisn = legacyNis;
+            if (!data.nis && !data.studentNis) nisnPatch.nis = legacyNis;
+            hasBackfill = true;
+          } else if (curNisn && !String(data.nis ?? '').trim()) {
+            nisnPatch.nis = curNisn;
+            hasBackfill = true;
+          }
+
+          if (Array.isArray(data.students) && data.students.length > 0) {
+            let arrChanged = false;
+            const updatedStudents = data.students.map((st: any) => {
+              if (!st || typeof st !== 'object') return st;
+              const stCurNisn = String(st.nisn ?? '').trim();
+              const stLegacyNis = String(st.nis ?? st.studentNis ?? '').trim();
+              const cleanCur = stCurNisn === '-' ? '' : stCurNisn;
+              const cleanLeg = stLegacyNis === '-' ? '' : stLegacyNis;
+              if (!cleanCur && cleanLeg) {
+                arrChanged = true;
+                return { ...st, nisn: cleanLeg, nis: String(st.nis ?? cleanLeg).trim() };
+              }
+              if (cleanCur && !String(st.nis ?? '').trim()) {
+                arrChanged = true;
+                return { ...st, nis: cleanCur };
+              }
+              return st;
+            });
+            if (arrChanged) {
+              nisnPatch.students = updatedStudents;
+              hasBackfill = true;
+            }
+          }
+
+          if (exactSid === targetSchoolId) {
+            const needsNpsn = !data.npsn || String(data.npsn).trim() === '';
+            if (hasBackfill || needsNpsn) {
+              pendingUpdates.push({
+                ref: d.ref,
+                patch: {
+                  schoolId: targetSchoolId,
+                  ...nisnPatch,
+                  ...(needsNpsn ? { npsn: targetNpsn, schoolNpsn: data.schoolNpsn || targetNpsn } : {}),
+                },
+              });
+            }
+            continue;
+          }
+
+          const isUnassigned = exactSid === '';
+          const isSameSchoolAlias =
+            exactSid !== '' && (sanitizeSchoolId(exactSid) === targetSchoolId || docNpsn === targetNpsn);
+          const candNisns = [
+            String(data.nisn ?? '').trim(),
+            String(data.nis ?? '').trim(),
+            String(data.studentNis ?? '').trim(),
+            ...(Array.isArray(data.students)
+              ? data.students.flatMap((st: any) => [
+                  String(st?.nisn ?? '').trim(),
+                  String(st?.nis ?? '').trim(),
+                  String(st?.studentNis ?? '').trim(),
+                ])
+              : []),
+          ].filter((v) => v && v !== '-');
+          const matchesStudent = candNisns.some((n) => targetStudentNisns.has(n));
+          const oldSan = exactSid ? sanitizeSchoolId(exactSid) : '';
+          const isOrphanSchool = Boolean(oldSan) && !activeOtherSchoolIdsWithStudents.has(oldSan);
+
+          if (!isUnassigned && !isSameSchoolAlias && !matchesStudent && !isOrphanSchool) {
+            continue;
+          }
+
+          pendingUpdates.push({
+            ref: d.ref,
+            patch: {
+              schoolId: targetSchoolId,
+              sekolahId: targetSchoolId,
+              npsn: targetNpsn,
+              schoolNpsn: targetNpsn,
+              schoolName: targetSchoolName,
+              namaSekolah: targetSchoolName,
+              migratedAt: nowIso,
+              isLegacyUnmigrated: false,
+              ...nisnPatch,
+            },
+          });
+        }
+      };
+
+      const snaps = await Promise.allSettled([
+        ...serviceCols.map((col) => getDocsFromServer(collection(db, col))),
+        getDocsFromServer(collection(db, 'schools', targetSchoolId, 'services')),
+      ]);
+      snaps.forEach((res) => {
+        if (res.status === 'fulfilled') inspectSnap(res.value);
+      });
+
+      if (pendingUpdates.length > 0) {
+        const CHUNK_SIZE = 400;
+        for (let i = 0; i < pendingUpdates.length; i += CHUNK_SIZE) {
+          const chunk = pendingUpdates.slice(i, i + CHUNK_SIZE);
+          try {
+            const batch = writeBatch(db);
+            chunk.forEach((item) => batch.update(item.ref, item.patch));
+            await batch.commit();
+          } catch {
+            for (const item of chunk) {
+              await updateDoc(item.ref, item.patch).catch(() => {});
+            }
+          }
+        }
+      }
+
+      // Verifikasi ulang server menggunakan getDocsFromServer + sync cache layanan
+      const {
+        fetchCollectionFallbackOnce,
+        setCachedServerSchoolCounts,
+        touchSchoolMeta,
+      } = await import('./firestoreSync');
+
+      if (pendingUpdates.length > 0) {
+        await touchSchoolMeta(targetSchoolId, adminCounselor?.name || 'Auto Migrasi Layanan');
+      }
+      const verifiedList = await fetchCollectionFallbackOnce('services', targetSchoolId);
+      const verifiedCount = Array.isArray(verifiedList) ? verifiedList.length : 0;
+      setCachedServerSchoolCounts(targetSchoolId, { services: verifiedCount });
+
+      return {
+        ran: true,
+        verifiedCount,
+        migratedCount: pendingUpdates.length,
+      };
+    } catch (err: any) {
+      return {
+        ran: true,
+        verifiedCount: 0,
+        migratedCount: 0,
+        error: err?.message || String(err),
+      };
+    } finally {
+      inFlightAutoServiceMigrations.delete(targetSchoolId);
+    }
+  })();
+
+  inFlightAutoServiceMigrations.set(targetSchoolId, task);
+  return task;
+}
+
 function normalizeStudentClassLabel(cls: string): string {
   return String(cls || '').replace(/^kelas\s+/i, '').trim();
 }

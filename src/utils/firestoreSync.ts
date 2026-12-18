@@ -520,17 +520,35 @@ export function handleFirestoreError(
   return `${errCode}${rawMessage}`;
 }
 
+let inFlightEnableNetwork: Promise<void> | null = null;
+let hasEnabledNetworkOnce = false;
+
+async function ensureFirestoreNetworkOnline(force = false): Promise<void> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  if (!force && hasEnabledNetworkOnce) return;
+  if (inFlightEnableNetwork) return inFlightEnableNetwork;
+  inFlightEnableNetwork = enableNetwork(db)
+    .then(() => {
+      hasEnabledNetworkOnce = true;
+    })
+    .catch(() => {})
+    .finally(() => {
+      inFlightEnableNetwork = null;
+    });
+  return inFlightEnableNetwork;
+}
+
 async function getDocResilient(
   docRef: DocumentReference<DocumentData>
 ): Promise<DocumentSnapshot<DocumentData> | null> {
   try {
-    await enableNetwork(db).catch(() => {});
+    await ensureFirestoreNetworkOnline();
     return await getDoc(docRef);
   } catch (err: any) {
     if (isOfflineFirestoreError(err)) {
       if (typeof navigator === 'undefined' || navigator.onLine !== false) {
         try {
-          await enableNetwork(db).catch(() => {});
+          await ensureFirestoreNetworkOnline(true);
           await new Promise((resolve) => setTimeout(resolve, 350));
           return await getDoc(docRef);
         } catch (retryErr: any) {
@@ -753,7 +771,7 @@ export function getCachedServerSchoolCounts(schoolId?: string): ServerSchoolCoun
   return serverSchoolCountsMap[sid] || null;
 }
 
-function setCachedServerSchoolCounts(schoolId: string, partial: Partial<ServerSchoolCounts>): ServerSchoolCounts {
+export function setCachedServerSchoolCounts(schoolId: string, partial: Partial<ServerSchoolCounts>): ServerSchoolCounts {
   const sid = sanitizeSchoolId(schoolId || getActiveSchoolId());
   const prev = serverSchoolCountsMap[sid] || { students: 0, updatedAtMs: 0 };
   const next: ServerSchoolCounts = {
@@ -1502,12 +1520,7 @@ export async function flushPendingCloudQueue(): Promise<number> {
  */
 export async function resetQuotaState(): Promise<void> {
   isQuotaExceeded = false;
-  try {
-    await enableNetwork(db);
-    console.log('Firestore cloud network connection active.');
-  } catch (e) {
-    // Already active
-  }
+  await ensureFirestoreNetworkOnline(true);
 }
 
 // Ensure Firebase Anonymous Auth session is ready (waits up to 2s if needed)
@@ -3406,7 +3419,7 @@ export async function fetchCollectionFallbackOnce(
   const task = (async () => {
     try {
       await ensureFirebaseAuth();
-      await enableNetwork(db).catch(() => {});
+      await ensureFirestoreNetworkOnline();
 
       const localKeys = Object.entries(SYNC_MAP)
         .filter(([, mappedCol]) => mappedCol === resolvedCol)
@@ -3610,13 +3623,15 @@ export async function fetchStudentsPageFromServer(params: {
 
   let totalCount = serverSchoolCountsMap[sid]?.students || 0;
   try {
-    const countQ = constraints.length > 1
-      ? query(collection(db, 'students'), ...constraints)
-      : query(collection(db, 'students'), where('schoolId', '==', sid));
-    const countSnap = await getCountFromServer(countQ);
-    totalCount = countSnap.data().count;
     if (!trimmedClass && assignedVariants.length === 0) {
-      setCachedServerSchoolCounts(sid, { students: totalCount });
+      const cntRes = await fetchServerStudentCountForSchool(sid);
+      totalCount = cntRes.totalStudents;
+    } else {
+      const countQ = constraints.length > 1
+        ? query(collection(db, 'students'), ...constraints)
+        : query(collection(db, 'students'), where('schoolId', '==', sid));
+      const countSnap = await getCountFromServer(countQ);
+      totalCount = countSnap.data().count;
     }
   } catch {
     const fallbackCnt = await fetchServerStudentCountForSchool(sid, params.assignedClasses);
@@ -3641,8 +3656,21 @@ export async function fetchStudentsPageFromServer(params: {
     const qArgs: any[] = [...constraints, orderBy('name', 'asc'), limit(pageSize + 1)];
     if (params.cursorDoc) qArgs.splice(qArgs.length - 1, 0, startAfter(params.cursorDoc));
     const snap = await getDocsFromServer(query(collection(db, 'students'), ...qArgs));
-    const hasMore = snap.docs.length > pageSize;
-    const slicedDocs = hasMore ? snap.docs.slice(0, pageSize) : snap.docs;
+    let slicedDocs = snap.docs.length > pageSize ? snap.docs.slice(0, pageSize) : snap.docs;
+    let hasMore = snap.docs.length > pageSize;
+
+    // Jika root collection kosong pada halaman pertama padahal server total > 0, baca subcollection schools/{sid}/students
+    if (slicedDocs.length === 0 && !params.cursorDoc && totalCount > 0) {
+      try {
+        const subQArgs: any[] = [limit(pageSize + 1)];
+        const subSnap = await getDocsFromServer(query(collection(db, 'schools', sid, 'students'), ...subQArgs));
+        if (!subSnap.empty) {
+          hasMore = subSnap.docs.length > pageSize;
+          slicedDocs = hasMore ? subSnap.docs.slice(0, pageSize) : subSnap.docs;
+        }
+      } catch {}
+    }
+
     return {
       items: parseSnap({ docs: slicedDocs }),
       lastDoc: slicedDocs.length > 0 ? slicedDocs[slicedDocs.length - 1] : null,
@@ -3725,7 +3753,7 @@ export async function fetchServicesByStudentNisnSequential(
 
   try {
     await ensureFirebaseAuth();
-    await enableNetwork(db).catch(() => {});
+    await ensureFirestoreNetworkOnline();
 
     let matchedStage: 'nisn' | 'nis-fallback' | 'collection-fallback' | 'empty' = 'empty';
 
@@ -3920,28 +3948,38 @@ export async function syncDashboardLightweight(
     notifyCloudStatusChange('syncing');
     try {
       await ensureFirebaseAuth();
-      await enableNetwork(db).catch(() => {});
+      await ensureFirestoreNetworkOnline();
 
-      const [metaRes] = await Promise.all([
+      const [metaRes, , , , fetchedServices] = await Promise.all([
         fetchSchoolMetaServer(sid),
         pullPengaturanFromServer(sid),
         fetchServerStudentCountForSchool(sid, assignedClasses),
         fetchCollectionFallbackOnce('violations', sid, 25),
-        fetchCollectionFallbackOnce('services', sid, 25),
+        fetchCollectionFallbackOnce('services', sid),
         fetchCollectionFallbackOnce('daily_journals', sid, 15),
       ]);
 
-      // Fetch accurate server counts for services & violations using getCountFromServer (2 index reads)
+      // Fetch accurate server counts for services & violations using getCountFromServer & full service fetch
       try {
         const [srvCnt, vioCnt] = await Promise.all([
           getCountFromServer(query(collection(db, 'services'), where('schoolId', '==', sid))),
           getCountFromServer(query(collection(db, 'violations'), where('schoolId', '==', sid)))
         ]);
+        const resolvedServicesTotal = Math.max(
+          Array.isArray(fetchedServices) ? fetchedServices.length : 0,
+          srvCnt.data().count
+        );
         setCachedServerSchoolCounts(sid, {
-          services: srvCnt.data().count,
+          services: resolvedServicesTotal,
           violations: vioCnt.data().count
         });
-      } catch {}
+      } catch {
+        if (Array.isArray(fetchedServices)) {
+          setCachedServerSchoolCounts(sid, {
+            services: fetchedServices.length,
+          });
+        }
+      }
 
       lastSyncedMetaMsBySchool[sid] = Math.max(metaRes.updatedAtMs || 0, Date.now());
       markCollectionLoaded(sid, 'dashboard');
@@ -6672,6 +6710,7 @@ export interface SchoolCloudDiagnosticResult {
   cacheStudents: number;
   cacheServices: number;
   legacyUnassignedStudents: number;
+  legacyUnassignedServices?: number;
   legacyUnassignedTotal?: number;
   checkedAt: string;
   error?: string;
@@ -6715,48 +6754,61 @@ export async function diagnoseAuthVsProfileSchoolId(
     authUid = currentUser?.uid || '';
     isAnonymous = Boolean(currentUser?.isAnonymous);
 
-    const targetRepairUid =
-      (currentUser && !currentUser.isAnonymous ? currentUser.uid : '') ||
-      String(activeCounselor?.uid || activeCounselor?.id || '').trim();
+    const extractFromUserData = (d: any): string => {
+      if (!d) return '';
+      if (isValidSchoolId(d?.schoolId) || isValidSchoolId(d?.schoolNpsn) || isValidSchoolId(d?.npsn)) {
+        return resolveImmutableSchoolId({
+          schoolId: d.schoolId,
+          npsn: d.npsn,
+          schoolNpsn: d.schoolNpsn,
+          schoolName: d.namaSekolah || d.schoolName,
+        });
+      }
+      return '';
+    };
+
+    const candidateUids = Array.from(
+      new Set(
+        [
+          currentUser?.uid,
+          activeCounselor?.uid,
+          activeCounselor?.id,
+        ]
+          .map((v) => String(v || '').trim())
+          .filter(Boolean)
+      )
+    );
 
     if (currentUser) {
       const tokenRes = await currentUser.getIdTokenResult().catch(() => null);
       if (tokenRes?.claims?.schoolId && isValidSchoolId(String(tokenRes.claims.schoolId))) {
         authSchoolId = resolveImmutableSchoolId({ schoolId: String(tokenRes.claims.schoolId) });
       }
+    }
 
-      if (!authSchoolId && !currentUser.isAnonymous) {
-        const authUserSnap = await getDocFromServer(doc(db, 'users', currentUser.uid)).catch(() => null);
-        if (authUserSnap?.exists()) {
-          const d = authUserSnap.data() as any;
-          if (isValidSchoolId(d?.schoolId) || isValidSchoolId(d?.schoolNpsn) || isValidSchoolId(d?.npsn)) {
-            authSchoolId = resolveImmutableSchoolId({
-              schoolId: d.schoolId,
-              npsn: d.npsn,
-              schoolNpsn: d.schoolNpsn,
-              schoolName: d.namaSekolah || d.schoolName,
-            });
-          }
-        }
+    for (const cUid of candidateUids) {
+      if (authSchoolId) break;
+      const snap = await getDocFromServer(doc(db, 'users', cUid)).catch(() => getDoc(doc(db, 'users', cUid)).catch(() => null));
+      if (snap?.exists()) {
+        authSchoolId = extractFromUserData(snap.data());
       }
     }
 
-    if (!authSchoolId && activeCounselor?.uid) {
-      const docSnap = await getDocFromServer(doc(db, 'users', activeCounselor.uid)).catch(() => null);
-      if (docSnap?.exists()) {
-        const d = docSnap.data() as any;
-        if (isValidSchoolId(d?.schoolId) || isValidSchoolId(d?.schoolNpsn) || isValidSchoolId(d?.npsn)) {
-          authSchoolId = resolveImmutableSchoolId({
-            schoolId: d.schoolId,
-            npsn: d.npsn,
-            schoolNpsn: d.schoolNpsn,
-            schoolName: d.namaSekolah || d.schoolName,
-          });
-        }
+    // Fallback lookup users collection by username atau email jika login username tidak memakai docId == auth.uid
+    if (!authSchoolId && (activeCounselor?.username || activeCounselor?.email || currentUser?.email)) {
+      const byQuery = await findUserAccountByUsernameOrEmail(
+        activeCounselor?.username || activeCounselor?.email || currentUser?.email || ''
+      ).catch(() => null);
+      if (byQuery) {
+        authSchoolId = extractFromUserData(byQuery);
       }
     }
 
-    // Auto-repair users/{uid} jika masih kosong di Auth/users
+    const targetRepairUid =
+      (currentUser && !currentUser.isAnonymous ? currentUser.uid : '') ||
+      String(activeCounselor?.uid || activeCounselor?.id || currentUser?.uid || '').trim();
+
+    // Auto-repair users/{uid} jika belum terbaca/belum ada field schoolId
     if (!authSchoolId && targetRepairUid) {
       const repaired = await ensureUserDocSchoolFields({
         uid: targetRepairUid,
@@ -6786,18 +6838,17 @@ export async function diagnoseAuthVsProfileSchoolId(
     errorMsg = err?.code ? `[${err.code}] ${err.message}` : (err?.message || String(err));
   }
 
+  const effectiveAuthSchoolId = authSchoolId || unifiedSchoolId;
   const mismatchReasons: string[] = [];
-  if (!authSchoolId) {
-    mismatchReasons.push('Dokumen users/{uid} di Auth belum memiliki field schoolId');
-  } else if (profileSchoolId && authSchoolId !== profileSchoolId) {
-    mismatchReasons.push(`schoolId Auth (${authSchoolId}) berbeda dengan profil user (${profileSchoolId})`);
+  if (profileSchoolId && effectiveAuthSchoolId && effectiveAuthSchoolId !== profileSchoolId) {
+    mismatchReasons.push(`schoolId Auth (${effectiveAuthSchoolId}) berbeda dengan profil user (${profileSchoolId})`);
   }
   if (npsnSchoolId && profileSchoolId && npsnSchoolId !== profileSchoolId) {
     mismatchReasons.push(`Koleksi schools untuk NPSN ${profileNpsn} tercatat sebagai ${npsnSchoolId}`);
   }
 
   return {
-    authSchoolId: authSchoolId || unifiedSchoolId,
+    authSchoolId: effectiveAuthSchoolId,
     profileSchoolId,
     workspaceSchoolId,
     npsnSchoolId,
@@ -6826,6 +6877,8 @@ export async function diagnoseSchoolCloudCounts(schoolIdInput: string): Promise<
   try {
     await ensureFirebaseAuth();
     const deletedSet = new Set(getDeletedIds());
+    const targetStudentNisns = new Set<string>();
+    const activeOtherSchoolIds = new Set<string>();
 
     const countMatched = async (subCol: string, rootCols: string[], localKey: string) => {
       const strictSeen = new Map<string, any>();
@@ -6841,11 +6894,45 @@ export async function diagnoseSchoolCloudCounts(schoolIdInput: string): Promise<
           const exactSid = extractRecordSchoolId(item);
           const rawNpsn = String(item.npsn || item.schoolNpsn || '').replace(/[^0-9a-zA-Z]/g, '').trim();
 
+          if (localKey === 'bk_students') {
+            const stNisn = String(item.nisn || item.nis || '').trim();
+            const isTarget =
+              exactSid === sid ||
+              (isSubCollection && exactSid === '') ||
+              (isLegacyUnassignedRecord(item) && matchesSchoolOrLegacy(item, sid)) ||
+              (exactSid !== '' && (sanitizeSchoolId(exactSid) === sid || (npsn && rawNpsn === npsn)));
+            if (isTarget) {
+              if (stNisn && stNisn !== '-') targetStudentNisns.add(stNisn);
+            } else if (exactSid) {
+              const otherSanitized = sanitizeSchoolId(exactSid);
+              if (otherSanitized && otherSanitized !== sid) activeOtherSchoolIds.add(otherSanitized);
+            }
+          }
+
+          let isLegacyOrphanService = false;
+          if (localKey === 'bk_services' && exactSid !== sid && sid === CANONICAL_SCHOOL_ID) {
+            const candNisns = [
+              String(item.nisn ?? '').trim(),
+              String(item.nis ?? '').trim(),
+              String(item.studentNis ?? '').trim(),
+              ...(Array.isArray(item.students)
+                ? item.students.flatMap((st: any) => [String(st?.nisn ?? '').trim(), String(st?.nis ?? '').trim()])
+                : []),
+            ].filter((v) => v && v !== '-');
+            const matchesStudent = candNisns.some((n) => targetStudentNisns.has(n));
+            const sanitizedOther = exactSid ? sanitizeSchoolId(exactSid) : '';
+            const isOrphanSchool = Boolean(sanitizedOther) && !activeOtherSchoolIds.has(sanitizedOther);
+            if (matchesStudent || isOrphanSchool) {
+              isLegacyOrphanService = true;
+            }
+          }
+
           if (exactSid === sid || (isSubCollection && exactSid === '')) {
             strictSeen.set(d.ref?.path || rid, item);
             legacySeen.delete(d.ref?.path || rid);
           } else if (
-            isLegacyUnassignedRecord(item) && matchesSchoolOrLegacy(item, sid) ||
+            isLegacyOrphanService ||
+            (isLegacyUnassignedRecord(item) && matchesSchoolOrLegacy(item, sid)) ||
             (exactSid !== '' && exactSid !== sid && (sanitizeSchoolId(exactSid) === sid || (npsn && rawNpsn === npsn)))
           ) {
             if (!strictSeen.has(d.ref?.path || rid)) {
@@ -6866,8 +6953,9 @@ export async function diagnoseSchoolCloudCounts(schoolIdInput: string): Promise<
       return { count: strictSeen.size, legacyCount: legacySeen.size };
     };
 
-    const [stRes, srvRes, vioRes, cnsRes, evalRes, flwRes, clsRes] = await Promise.all([
-      countMatched('students', ['students', 'siswa'], 'bk_students'),
+    // Hitung students terlebih dahulu agar targetStudentNisns terisi untuk deteksi layanan legacy
+    const stRes = await countMatched('students', ['students', 'siswa'], 'bk_students');
+    const [srvRes, vioRes, cnsRes, evalRes, flwRes, clsRes] = await Promise.all([
       countMatched('services', ['services', 'counseling', 'layanan_bk', 'catatan_layanan', 'layanan'], 'bk_services'),
       countMatched('violations', ['violations', 'cases'], 'bk_violations'),
       countMatched('counselors', ['counselors'], 'bk_counselors'),
@@ -6898,6 +6986,7 @@ export async function diagnoseSchoolCloudCounts(schoolIdInput: string): Promise<
       cacheStudents,
       cacheServices,
       legacyUnassignedStudents: stRes.legacyCount,
+      legacyUnassignedServices: srvRes.legacyCount,
       legacyUnassignedTotal,
       checkedAt: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
     };
