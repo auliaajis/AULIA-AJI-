@@ -163,6 +163,23 @@ Harap berikan ringkasan harian yang santai, bernada humoris ringan, sangat ringk
     plugins,
     build: {
       outDir: isSingleFile ? 'dist-single' : 'dist',
+      reportCompressedSize: false,
+      chunkSizeWarningLimit: 2000,
+      rollupOptions: isSingleFile
+        ? undefined
+        : {
+            output: {
+              manualChunks(id) {
+                if (!id.includes('node_modules')) return;
+                if (id.includes('firebase')) return 'vendor-firebase';
+                if (id.includes('recharts') || id.includes('d3-')) return 'vendor-charts';
+                if (id.includes('xlsx')) return 'vendor-xlsx';
+                if (id.includes('jspdf') || id.includes('html2canvas') || id.includes('dompurify')) return 'vendor-pdf';
+                if (id.includes('lucide-react') || id.includes('motion') || id.includes('framer-motion')) return 'vendor-ui';
+                if (id.includes('react') || id.includes('scheduler')) return 'vendor-react';
+              },
+            },
+          },
     },
     resolve: {
       alias: {

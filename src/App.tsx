@@ -1631,10 +1631,14 @@ function AuthenticatedBkApp() {
       setCurrentView('arsip-pembinaan');
     } else if (tab === 'profil-siswa' || tab === 'profil' || tab === 'profile') {
       if (searchQueryOrClass) {
+        const qClean = searchQueryOrClass.trim();
+        const qLower = qClean.toLowerCase();
         const matched = students.find(
           (s) =>
-            s.id === searchQueryOrClass ||
-            (s.name && s.name.trim().toLowerCase() === searchQueryOrClass.trim().toLowerCase())
+            s.id === qClean ||
+            (s.nisn && s.nisn.trim() === qClean && qClean !== '-') ||
+            (s.nis && s.nis.trim() === qClean && qClean !== '-') ||
+            (s.name && s.name.trim().toLowerCase() === qLower)
         );
         if (matched) {
           setSelectedProfileStudentId(matched.id);
@@ -3588,6 +3592,7 @@ function AuthenticatedBkApp() {
         return (
           <RujukanPiketView
             violations={filteredViolations}
+            students={filteredStudents}
             activeSchoolId={activeCounselor?.schoolId}
             activeCounselor={activeCounselor}
             activeRole={effectiveActiveRole}

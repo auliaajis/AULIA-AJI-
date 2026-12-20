@@ -3,6 +3,7 @@ import { Student, ViolationRecord, Counselor, BKServiceType, BKComponentType, Re
 import { getAssignedRombelList, shouldFilterByAssignedClasses } from '../utils/accessControl';
 import RombelScopeToggle from './RombelScopeToggle';
 import {
+  ChevronLeft,
   ChevronRight,
   Gavel,
   Search,
@@ -19,7 +20,9 @@ import {
   HeartHandshake,
   Clock,
   CheckCircle2,
-  Check
+  Check,
+  Eye,
+  User
 } from 'lucide-react';
 import { downloadViolationPDF, generateAndUploadCasePdf } from '../utils/pdfGenerator';
 import { formatCardDateTime, formatCardDate } from '../utils/dateFormatter';
@@ -303,6 +306,9 @@ export default function CatatPelanggaranForm({
   const [timeFilter, setTimeFilter] = useState<ArchiveTimeFilterKey>('all');
   const [selectedStatusChips, setSelectedStatusChips] = useState<ArchiveStatusFilterKey[]>([]);
   const [selectedPelapor, setSelectedPelapor] = useState<string>('Semua');
+  const [archivePageNumber, setArchivePageNumber] = useState<number>(1);
+  const [archivePageSize, setArchivePageSize] = useState<25 | 50 | 100>(50);
+  const [selectedArchiveGroupKey, setSelectedArchiveGroupKey] = useState<string | null>(null);
   const [teachersList, setTeachersList] = useState<TeacherDirectoryEntry[]>([]);
   const [isPrivacyMode] = useState<boolean>(() => {
     try {
@@ -325,6 +331,10 @@ export default function CatatPelanggaranForm({
       setArchiveSearch(initialArchiveSearch);
     }
   }, [initialArchiveSearch]);
+
+  useEffect(() => {
+    setArchivePageNumber(1);
+  }, [archiveSearch, archiveOriginTab, selectedClasses, selectedCategoryChips, timeFilter, selectedStatusChips, selectedPelapor]);
 
   // Auto-select tab Rujukan vs Riwayat Lama when initial data loads and Rujukan is empty while Legacy has items (only once on initial mount)
   const hasAutoPickedOriginRef = useRef(false);
@@ -1267,251 +1277,494 @@ export default function CatatPelanggaranForm({
               )}
             </div>
 
-            {/* List Laporan (Urut Terbaru ke Terlama) */}
-            <div className="p-4 sm:p-6 space-y-3 bg-[#f8faf9]">
-              {filteredViolations.length > 0 ? (
-                filteredViolations.map((v, index) => {
-                  const curStatus = getViolationRestitutionStatus(v);
-                  const cfg = RESTITUTION_STATUS_CONFIG[curStatus];
-                  const origin = getViolationOriginDisplay(v);
-                  const resolvedNis =
-                    String((v as any).nisn || v.nis || '').trim() ||
-                    studentNisMap.get(String(v.studentId || '')) ||
-                    studentNisMap.get(String(v.studentName || '').trim().toLowerCase()) ||
-                    '';
+            {/* Tabel Laporan Kedisiplinan (1 baris = 1 siswa) */}
+            {(() => {
+              const formatShortDate = (dateStr?: string): string => {
+                const raw = String(dateStr || '').slice(0, 10);
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw || '-';
+                const d = new Date(`${raw}T00:00:00`);
+                if (Number.isNaN(d.getTime())) return raw;
+                const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+                return `${d.getDate()} ${months[d.getMonth()] || ''}`.trim();
+              };
 
-                  return (
-                    <div
-                      key={v.id}
-                      className="bg-white border border-[#bcc9c6]/40 hover:border-[#00685f]/40 rounded-2xl p-4 sm:p-5 shadow-2xs transition-all space-y-3"
-                    >
-                      <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
-                        {/* Kiri: Identitas Siswa, Asal Data & Kategori */}
-                        <div className="space-y-1.5 min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-[11px] font-bold text-gray-400">#{index + 1}</span>
-                            {v.ticketId && (
-                              <span className="text-[11px] font-extrabold text-[#ba1a1a] bg-red-50 border border-red-200 px-2 py-0.5 rounded-lg">
-                                {v.ticketId}
-                              </span>
-                            )}
-                            <span className="px-2 py-0.5 rounded-lg bg-[#00685f]/10 text-[#00685f] font-extrabold text-[11px]">
-                              Kelas {v.studentClass}
-                            </span>
-                            {!origin.isPiket ? (
-                              <span className="px-2 py-0.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-300 text-[10px] font-extrabold">
-                                Data Lama
-                              </span>
-                            ) : (
-                              <span className="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-300 text-[10px] font-extrabold">
-                                Link Catatan Kedisiplinan
-                              </span>
-                            )}
-                            <span className="px-2 py-0.5 rounded-lg bg-red-50 text-red-700 font-black text-[11px]">
-                              +{v.pointsAdded} Poin
-                            </span>
-                          </div>
+              const getCompactCat = (v: ViolationRecord): string => {
+                const hay = `${v.category || ''} ${v.notes || ''}`.toLowerCase();
+                if (/perundung|bully|bullying|ejek|intimid|olok|ancam|malak/.test(hay)) return 'Perundungan';
+                if (/fisik|kelahi|berkelahi|pukul|tampar|tendang|tawur|dorong|serang|senjata/.test(hay)) return 'Kekerasan Fisik';
+                if (/seksual|asusila|peleceh|cabu|mesum|pornografi/.test(hay)) return 'Kekerasan Seksual';
+                if (/diskrimin|sara|rasis|intoleran|kucil|beda-beda/.test(hay)) return 'Diskriminasi';
+                if (/akademik|contek|nyontek|mencontek|plagiat|ujian|ulangan|tugas|bohong|jujur|titip absen/.test(hay)) return 'Integritas Akademik';
+                return 'Kedisiplinan';
+              };
 
-                          <div className="flex flex-wrap items-baseline gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (onNavigateToProfile) {
-                                  onNavigateToProfile(v.studentId || v.studentName);
-                                } else {
-                                  const st = students.find(
-                                    (s) => s.id === v.studentId || s.name === v.studentName
-                                  );
-                                  if (st) {
-                                    setSelectedStudentForEdit(st);
-                                    setEditStudentName(st.name);
-                                    setEditStudentClass(st.class);
-                                    setEditStudentNis(st.nisn || st.nis || '');
-                                  }
-                                }
+              const getCompactProblem = (v: ViolationRecord): string => {
+                const raw = (v as any).specificBehaviors ?? (v as any).perilakuSpesifik ?? (v as any).behaviorChips;
+                if (Array.isArray(raw) && raw.length > 0) return String(raw[0] || '').trim() || v.category || '-';
+                const cat = String(v.category || '').trim();
+                const idx = cat.indexOf(':');
+                if (idx !== -1 && cat.slice(idx + 1).trim()) return cat.slice(idx + 1).trim();
+                return cat || 'Perlu Pembinaan';
+              };
+
+              const getBadgeLabel = (items: ViolationRecord[]): 'Baru' | 'Sudah Ditindaklanjuti' | 'Selesai' | 'Data Lama' => {
+                if (archiveOriginTab === 'lama') return 'Data Lama';
+                const hasBaru = items.some((it) => getViolationRestitutionStatus(it) === 'Baru Dicatat');
+                if (hasBaru) return 'Baru';
+                const hasProses = items.some((it) => {
+                  const st = getViolationRestitutionStatus(it);
+                  return st === 'Sudah Konseling' || st === 'Proses Restitusi';
+                });
+                if (hasProses) return 'Sudah Ditindaklanjuti';
+                return 'Selesai';
+              };
+
+              const badgeClasses: Record<string, string> = {
+                Baru: 'bg-rose-100 text-rose-800 border-rose-200',
+                'Sudah Ditindaklanjuti': 'bg-emerald-100 text-emerald-800 border-emerald-200',
+                Selesai: 'bg-slate-100 text-slate-700 border-slate-200',
+                'Data Lama': 'bg-amber-100 text-amber-900 border-amber-200',
+              };
+
+              const groupMap = new Map<string, ViolationRecord[]>();
+              filteredViolations.forEach((v) => {
+                const resolvedNisn =
+                  String((v as any).nisn || v.nis || '').trim() ||
+                  studentNisMap.get(String(v.studentId || '')) ||
+                  studentNisMap.get(String(v.studentName || '').trim().toLowerCase()) ||
+                  '';
+                const cleanNisn = resolvedNisn === '-' ? '' : resolvedNisn;
+                const sId = String(v.studentId || '').trim();
+                const key = cleanNisn
+                  ? `nisn:${cleanNisn}`
+                  : sId && sId !== 'manual'
+                  ? `id:${sId}`
+                  : `nc:${String(v.studentName || '').trim().toLowerCase()}__${String(v.studentClass || '').trim().toLowerCase()}`;
+                const arr = groupMap.get(key);
+                if (arr) arr.push(v);
+                else groupMap.set(key, [v]);
+              });
+
+              const groups = Array.from(groupMap.entries()).map(([key, items]) => {
+                const sorted = items.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+                const latest = sorted[0];
+                const resolvedNisn =
+                  String((latest as any).nisn || latest.nis || '').trim() ||
+                  studentNisMap.get(String(latest.studentId || '')) ||
+                  studentNisMap.get(String(latest.studentName || '').trim().toLowerCase()) ||
+                  '';
+                return {
+                  key,
+                  items: sorted,
+                  latest,
+                  nisn: resolvedNisn === '-' ? '' : resolvedNisn,
+                  studentName: latest.studentName || 'Siswa',
+                  studentClass: latest.studentClass || '-',
+                  categoryLabel: getCompactCat(latest),
+                  problemSummary: getCompactProblem(latest),
+                  count: sorted.length,
+                  latestDateText: formatShortDate(latest.date),
+                  statusLabel: getBadgeLabel(sorted),
+                };
+              });
+
+              const totalGroups = groups.length;
+              const totalPages = Math.max(1, Math.ceil(totalGroups / archivePageSize));
+              const safePage = Math.min(archivePageNumber, totalPages);
+              const startIdx = totalGroups === 0 ? 0 : (safePage - 1) * archivePageSize;
+              const endIdx = Math.min(startIdx + archivePageSize, totalGroups);
+              const pageGroups = groups.slice(startIdx, endIdx);
+              const activeDetailGroup = selectedArchiveGroupKey
+                ? groups.find((g) => g.key === selectedArchiveGroupKey) || null
+                : null;
+
+              const triggerTindakLanjuti = (v: ViolationRecord, resolvedNis: string) => {
+                if (onTindakLanjuti) {
+                  onTindakLanjuti(v);
+                  return;
+                }
+                if (onCreateFollowUpCounseling) {
+                  const st = students.find((s) => s.id === v.studentId || s.name === v.studentName);
+                  const studentObj: Student = st || {
+                    id: v.studentId,
+                    name: v.studentName,
+                    class: v.studentClass,
+                    nisn: resolvedNis || '-',
+                    nis: resolvedNis || '-',
+                    gender: 'L',
+                    violationPoints: v.pointsAdded,
+                    bkServicesCount: 0,
+                    initials: (v.studentName || 'S').slice(0, 2).toUpperCase(),
+                  };
+                  onCreateFollowUpCounseling({
+                    students: [studentObj],
+                    problem: `Tindak Lanjut Pembinaan Disiplin: ${v.category}`,
+                    description: `Sesi tindak lanjut layanan konseling dan restitusi disiplin positif atas rujukan "${v.category}" (${v.date}). Tiket: #${v.ticketId || v.id}. Catatan kejadian: ${v.notes || '-'}`,
+                    serviceType: 'Layanan Konseling Perorangan (Individual)',
+                    targetType: 'Individu',
+                    status: 'Terjadwal',
+                    violationContext: {
+                      category: v.category,
+                      pointsAdded: v.pointsAdded,
+                      date: v.date,
+                      notes: v.notes,
+                      ticketId: v.ticketId,
+                      violationId: v.id,
+                    },
+                  });
+                }
+              };
+
+              return (
+                <>
+                  {totalGroups > 0 ? (
+                    <div className="bg-white">
+                      <div className="overflow-x-auto max-h-[68vh] relative">
+                        <table className="w-full text-left border-collapse text-[13px]">
+                          <thead className="sticky top-0 z-10 bg-[#eef3f2] border-b border-[#bcc9c6]/60 text-[#0b1c30]">
+                            <tr>
+                              <th className="px-2.5 py-2 font-black text-[11px] uppercase tracking-wider whitespace-nowrap w-10 text-center">No</th>
+                              <th className="px-2.5 py-2 font-black text-[11px] uppercase tracking-wider whitespace-nowrap min-w-[165px]">Nama Siswa</th>
+                              <th className="px-2.5 py-2 font-black text-[11px] uppercase tracking-wider whitespace-nowrap w-16 text-center">Kelas</th>
+                              <th className="px-2.5 py-2 font-black text-[11px] uppercase tracking-wider whitespace-nowrap">Kategori</th>
+                              <th className="px-2.5 py-2 font-black text-[11px] uppercase tracking-wider whitespace-nowrap min-w-[180px] max-w-[260px]">Masalah / Pelanggaran</th>
+                              <th className="px-2.5 py-2 font-black text-[11px] uppercase tracking-wider whitespace-nowrap w-16 text-center">Jumlah</th>
+                              <th className="px-2.5 py-2 font-black text-[11px] uppercase tracking-wider whitespace-nowrap w-20">Terakhir</th>
+                              <th className="px-2.5 py-2 font-black text-[11px] uppercase tracking-wider whitespace-nowrap">Status</th>
+                              <th className="px-2.5 py-2 font-black text-[11px] uppercase tracking-wider whitespace-nowrap text-right">Aksi</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {pageGroups.map((group, idx) => (
+                              <tr
+                                key={group.key}
+                                onClick={() => setSelectedArchiveGroupKey(group.key)}
+                                className="odd:bg-white even:bg-[#f8faf9] hover:bg-[#e6f4f1]/60 transition-colors cursor-pointer"
+                              >
+                                <td className="px-2.5 py-1.5 text-center text-[#3d4947] font-semibold tabular-nums whitespace-nowrap">
+                                  {startIdx + idx + 1}
+                                </td>
+                                <td className="px-2.5 py-1.5 font-bold text-[#0b1c30] whitespace-nowrap">
+                                  {isPrivacyMode ? `Siswa ${startIdx + idx + 1}` : group.studentName}
+                                </td>
+                                <td className="px-2.5 py-1.5 text-center font-extrabold text-[#00685f] whitespace-nowrap">
+                                  {group.studentClass}
+                                </td>
+                                <td className="px-2.5 py-1.5 text-[#3d4947] font-semibold whitespace-nowrap">
+                                  {group.categoryLabel}
+                                </td>
+                                <td
+                                  className="px-2.5 py-1.5 text-[#0b1c30] max-w-[260px] truncate whitespace-nowrap"
+                                  title={group.problemSummary}
+                                >
+                                  {group.problemSummary}
+                                </td>
+                                <td className="px-2.5 py-1.5 text-center font-extrabold text-[#0b1c30] tabular-nums whitespace-nowrap">
+                                  {group.count}x
+                                </td>
+                                <td className="px-2.5 py-1.5 text-[#3d4947] font-medium tabular-nums whitespace-nowrap">
+                                  {group.latestDateText}
+                                </td>
+                                <td className="px-2.5 py-1.5 whitespace-nowrap">
+                                  <span
+                                    className={`inline-block px-2 py-0.5 rounded-full border text-[11px] font-extrabold leading-tight whitespace-nowrap ${
+                                      badgeClasses[group.statusLabel]
+                                    }`}
+                                  >
+                                    {group.statusLabel}
+                                  </span>
+                                </td>
+                                <td
+                                  className="px-2.5 py-1.5 text-right whitespace-nowrap"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <div className="inline-flex items-center justify-end gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => setSelectedArchiveGroupKey(group.key)}
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#f1f5f4] hover:bg-[#e6f4f1] text-[#00685f] border border-[#bcc9c6]/60 text-[11px] font-extrabold cursor-pointer transition-colors whitespace-nowrap"
+                                    >
+                                      <Eye className="w-3 h-3" />
+                                      <span>Lihat</span>
+                                    </button>
+                                    {(onTindakLanjuti || onCreateFollowUpCounseling) && (
+                                      <button
+                                        type="button"
+                                        onClick={() => triggerTindakLanjuti(group.latest, group.nisn)}
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#00685f] hover:bg-[#005049] text-white text-[11px] font-extrabold cursor-pointer transition-colors whitespace-nowrap"
+                                      >
+                                        <HeartHandshake className="w-3 h-3" />
+                                        <span>Tindak Lanjuti</span>
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      {/* Pagination Bar */}
+                      <div className="px-3.5 py-2.5 border-t border-[#bcc9c6]/45 bg-[#f8faf9] flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-3">
+                          <span className="font-bold text-[#3d4947] tabular-nums whitespace-nowrap">
+                            Menampilkan {startIdx + 1}-{endIdx} dari {totalGroups}
+                          </span>
+                          <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#3d4947] whitespace-nowrap">
+                            <span>Per halaman:</span>
+                            <select
+                              value={archivePageSize}
+                              onChange={(e) => {
+                                setArchivePageSize(Number(e.target.value) as 25 | 50 | 100);
+                                setArchivePageNumber(1);
                               }}
-                              className="text-base font-extrabold text-[#0b1c30] hover:text-[#00685f] hover:underline cursor-pointer text-left"
-                              title="Klik untuk membuka Profil Siswa (Riwayat Lengkap)"
+                              className="bg-white border border-[#bcc9c6]/70 rounded-lg px-2 py-1 text-xs font-extrabold text-[#0b1c30] focus:outline-none focus:border-[#00685f] cursor-pointer"
                             >
-                              {isPrivacyMode ? `Siswa ${index + 1} (${v.studentClass})` : v.studentName}
-                            </button>
-                            {resolvedNis && !isPrivacyMode && (
-                              <span className="text-xs font-mono text-gray-500">NISN: {resolvedNis}</span>
-                            )}
-                          </div>
-
-                          <p className="text-xs font-bold text-[#0b1c30]">
-                            Kategori: <span className="text-[#ba1a1a]">{v.category}</span>
-                          </p>
-
-                          {v.notes && (
-                            <p className="text-xs text-[#3d4947] bg-[#f8faf9] border border-gray-200/70 rounded-xl px-3 py-2 line-clamp-2">
-                              {v.notes}
-                            </p>
-                          )}
-
-                          {/* Asal Data Wajib Jelas */}
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-600 pt-1">
-                            <span className="flex items-center gap-1 font-semibold text-gray-700">
-                              <Clock className="w-3.5 h-3.5 text-[#00685f]" />
-                              {formatCardDateTime(v.date, v.time)}
-                            </span>
-                            <span className="text-gray-300">•</span>
-                            <span>
-                              Dilaporkan oleh: <strong className="text-[#0b1c30]">{origin.reporterLabel}</strong>
-                            </span>
-                            <span className="text-gray-300">•</span>
-                            <span className="font-mono text-[10px] px-2 py-0.5 rounded-lg bg-gray-100 text-gray-700 border border-gray-200">
-                              reportedVia: {origin.reportedViaLabel}
-                            </span>
-                          </div>
+                              <option value={25}>25</option>
+                              <option value={50}>50</option>
+                              <option value={100}>100</option>
+                            </select>
+                          </label>
                         </div>
-
-                        {/* Kanan: Status Restitusi & Tombol Aksi */}
-                        <div className="flex flex-col items-start lg:items-end justify-between gap-3 shrink-0">
+                        <div className="flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => handleOpenStatusModal(v)}
-                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black border shadow-2xs transition-all cursor-pointer active:scale-95 ${cfg.colorBadge}`}
-                            title="Klik untuk mengubah status penanganan & restitusi"
+                            disabled={safePage <= 1}
+                            onClick={() => setArchivePageNumber((p) => Math.max(1, p - 1))}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-[#e6f4f1] border border-[#bcc9c6]/70 text-[#0b1c30] font-extrabold text-xs disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
                           >
-                            <span className={`w-2 h-2 rounded-full ${cfg.colorDot}`} />
-                            <span>{curStatus}</span>
-                            <ChevronDown className="w-3.5 h-3.5 opacity-60" />
+                            <ChevronLeft className="w-3.5 h-3.5" />
+                            <span>Sebelumnya</span>
                           </button>
-
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {(onTindakLanjuti || onCreateFollowUpCounseling) && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (onTindakLanjuti) {
-                                    onTindakLanjuti(v);
-                                    return;
-                                  }
-                                  if (onCreateFollowUpCounseling) {
-                                    const st = students.find(
-                                      (s) => s.id === v.studentId || s.name === v.studentName
-                                    );
-                                    const studentObj: Student = st || {
-                                      id: v.studentId,
-                                      name: v.studentName,
-                                      class: v.studentClass,
-                                      nisn: resolvedNis || '-',
-                                      nis: resolvedNis || '-',
-                                      gender: 'L',
-                                      violationPoints: v.pointsAdded,
-                                      bkServicesCount: 0,
-                                      initials: (v.studentName || 'S').slice(0, 2).toUpperCase(),
-                                    };
-                                    onCreateFollowUpCounseling({
-                                      students: [studentObj],
-                                      problem: `Tindak Lanjut Pembinaan Disiplin: ${v.category}`,
-                                      description: `Sesi tindak lanjut layanan konseling dan restitusi disiplin positif atas rujukan "${v.category}" (${v.date}). Tiket: #${v.ticketId || v.id}. Catatan kejadian: ${v.notes || '-'}`,
-                                      serviceType: 'Layanan Konseling Perorangan (Individual)',
-                                      targetType: 'Individu',
-                                      status: 'Terjadwal',
-                                      violationContext: {
-                                        category: v.category,
-                                        pointsAdded: v.pointsAdded,
-                                        date: v.date,
-                                        notes: v.notes,
-                                        ticketId: v.ticketId,
-                                        violationId: v.id,
-                                      },
-                                    });
-                                  }
-                                }}
-                                className="px-2.5 py-1.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl font-bold text-[11px] transition-all cursor-pointer shadow-2xs flex items-center gap-1"
-                                title="Buka Form Pembinaan 3 Langkah untuk menindaklanjuti"
-                              >
-                                <HeartHandshake className="w-3.5 h-3.5" />
-                                <span>Tindak Lanjuti</span>
-                              </button>
-                            )}
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setDetailViolation(v);
-                                setCaseDriveFailed(false);
-                              }}
-                              className="px-2.5 py-1.5 bg-[#00685f]/10 text-[#00685f] hover:bg-[#00685f] hover:text-white rounded-xl font-bold text-[11px] transition-all cursor-pointer shadow-2xs border border-[#00685f]/30 flex items-center gap-1"
-                              title="Buka Detail Laporan"
-                            >
-                              <FileText className="w-3.5 h-3.5" />
-                              <span>Detail</span>
-                            </button>
-
-                            {v.pdfUrl && (
-                              <a
-                                href={v.pdfUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="p-1.5 bg-emerald-50 text-emerald-800 hover:bg-emerald-600 hover:text-white rounded-xl font-bold transition-all cursor-pointer shadow-2xs border border-emerald-300"
-                                title="Lihat PDF di Google Drive"
-                              >
-                                <ExternalLink className="w-3.5 h-3.5" />
-                              </a>
-                            )}
-
-                            <button
-                              type="button"
-                              onClick={() => downloadViolationPDF(v)}
-                              className="p-1.5 bg-[#ba1a1a]/10 text-[#ba1a1a] hover:bg-[#ba1a1a] hover:text-white rounded-xl font-bold transition-all cursor-pointer shadow-2xs"
-                              title={v.pdfUrl ? 'Download Ulang PDF' : 'Unduh Bukti Pelanggaran PDF'}
-                            >
-                              <Download className="w-3.5 h-3.5" />
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => setEditingViolation(v)}
-                              className="p-1.5 bg-blue-50 text-blue-700 hover:bg-blue-600 hover:text-white rounded-xl font-bold transition-all cursor-pointer shadow-2xs border border-blue-200"
-                              title="Edit Catatan Ini"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                            </button>
-
-                            {onDeleteViolation && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setConfirmDeleteTarget({
-                                    type: 'violation',
-                                    id: v.id,
-                                    title: `Hapus Laporan ${v.studentName}`,
-                                    message: `Hapus laporan "${v.category}" milik ${v.studentName} (${v.studentClass})?`,
-                                    step: 1,
-                                  })
-                                }
-                                className="p-1.5 bg-red-50 text-red-600 hover:bg-red-600 hover:text-white rounded-xl font-bold transition-all cursor-pointer shadow-2xs border border-red-200"
-                                title="Hapus 1 Laporan Ini (Pindah ke Sampah)"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
+                          <span className="px-2 font-extrabold text-[#00685f] tabular-nums whitespace-nowrap">
+                            {safePage} / {totalPages}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={safePage >= totalPages}
+                            onClick={() => setArchivePageNumber((p) => Math.min(totalPages, p + 1))}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-[#e6f4f1] border border-[#bcc9c6]/70 text-[#0b1c30] font-extrabold text-xs disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                          >
+                            <span>Berikutnya</span>
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       </div>
                     </div>
-                  );
-                })
-              ) : (
-                <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 p-10 text-center space-y-3">
-                  <p className="text-sm font-bold text-gray-600">
-                    Tidak ada laporan untuk pencarian ini.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={handleResetArchiveFilters}
-                    className="px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white text-xs font-extrabold rounded-xl transition-colors cursor-pointer"
-                  >
-                    Reset Filter
-                  </button>
-                </div>
-              )}
-            </div>
+                  ) : (
+                    <div className="bg-white p-10 text-center space-y-3">
+                      <p className="text-sm font-bold text-gray-600">
+                        Tidak ada laporan untuk pencarian ini.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleResetArchiveFilters}
+                        className="px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white text-xs font-extrabold rounded-xl transition-colors cursor-pointer"
+                      >
+                        Reset Filter
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Popup Detail Siswa (dibuka dari klik baris / Lihat) */}
+                  {activeDetailGroup && (
+                    <div
+                      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+                      onClick={() => setSelectedArchiveGroupKey(null)}
+                    >
+                      <div
+                        className="bg-[#f8faf9] rounded-2xl max-w-3xl w-full max-h-[88vh] flex flex-col overflow-hidden shadow-xl border border-[#bcc9c6]/60 animate-in fade-in zoom-in-95 duration-150"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="px-5 py-3.5 bg-white border-b border-[#bcc9c6]/45 flex items-center justify-between gap-3 shrink-0">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3 className="text-base font-black text-[#0b1c30] truncate">
+                                {activeDetailGroup.studentName}
+                              </h3>
+                              <span className="px-2 py-0.5 rounded-lg bg-[#e6f4f1] text-[#00685f] text-xs font-extrabold">
+                                Kelas {activeDetailGroup.studentClass}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-full border text-[11px] font-extrabold whitespace-nowrap ${
+                                  badgeClasses[activeDetailGroup.statusLabel]
+                                }`}
+                              >
+                                {activeDetailGroup.statusLabel}
+                              </span>
+                            </div>
+                            <p className="text-xs font-semibold text-[#3d4947] mt-0.5 font-mono">
+                              NISN: {activeDetailGroup.nisn || '-'} • {activeDetailGroup.count} catatan
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {onNavigateToProfile && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onNavigateToProfile(
+                                    activeDetailGroup.nisn ||
+                                      activeDetailGroup.latest.studentId ||
+                                      activeDetailGroup.studentName
+                                  );
+                                  setSelectedArchiveGroupKey(null);
+                                }}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#e6f4f1] hover:bg-[#00685f] text-[#00685f] hover:text-white border border-[#00685f]/25 text-xs font-extrabold cursor-pointer transition-colors"
+                              >
+                                <User className="w-3.5 h-3.5" />
+                                <span>Profil Siswa</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setSelectedArchiveGroupKey(null)}
+                              className="p-1.5 rounded-xl text-gray-500 hover:bg-gray-100 cursor-pointer"
+                            >
+                              <X className="w-5 h-5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="p-4 overflow-y-auto space-y-2.5 flex-1">
+                          {activeDetailGroup.items.map((v, i) => {
+                            const curStatus = getViolationRestitutionStatus(v);
+                            const cfg = RESTITUTION_STATUS_CONFIG[curStatus];
+                            const origin = getViolationOriginDisplay(v);
+                            return (
+                              <div
+                                key={v.id}
+                                className="bg-white border border-[#bcc9c6]/45 rounded-2xl p-4 space-y-2.5 shadow-2xs"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="text-[11px] font-bold text-gray-400">#{i + 1}</span>
+                                    {v.ticketId && (
+                                      <span className="text-[11px] font-extrabold text-[#ba1a1a] bg-red-50 border border-red-200 px-2 py-0.5 rounded-lg">
+                                        {v.ticketId}
+                                      </span>
+                                    )}
+                                    <span className="px-2 py-0.5 rounded-lg bg-red-50 text-red-700 font-black text-[11px]">
+                                      +{v.pointsAdded} Poin
+                                    </span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenStatusModal(v)}
+                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-black border cursor-pointer ${cfg.colorBadge}`}
+                                  >
+                                    <span className={`w-1.5 h-1.5 rounded-full ${cfg.colorDot}`} />
+                                    <span>{curStatus}</span>
+                                    <ChevronDown className="w-3 h-3 opacity-60" />
+                                  </button>
+                                </div>
+
+                                <p className="text-xs font-bold text-[#0b1c30]">
+                                  Kategori: <span className="text-[#ba1a1a]">{v.category}</span>
+                                </p>
+
+                                {v.notes && (
+                                  <p className="text-xs text-[#3d4947] bg-[#f8faf9] border border-gray-200/70 rounded-xl px-3 py-2">
+                                    {v.notes}
+                                  </p>
+                                )}
+
+                                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-gray-600">
+                                  <span className="flex items-center gap-1 font-semibold text-gray-700">
+                                    <Clock className="w-3.5 h-3.5 text-[#00685f]" />
+                                    {formatCardDateTime(v.date, v.time)}
+                                  </span>
+                                  <span>•</span>
+                                  <span>
+                                    Dilaporkan oleh: <strong className="text-[#0b1c30]">{origin.reporterLabel}</strong>
+                                  </span>
+                                  <span>•</span>
+                                  <span className="font-mono text-[10px] px-2 py-0.5 rounded-lg bg-gray-100 text-gray-700 border border-gray-200">
+                                    {origin.reportedViaLabel}
+                                  </span>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
+                                  {(onTindakLanjuti || onCreateFollowUpCounseling) && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedArchiveGroupKey(null);
+                                        triggerTindakLanjuti(v, activeDetailGroup.nisn);
+                                      }}
+                                      className="px-2.5 py-1.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl font-bold text-[11px] cursor-pointer flex items-center gap-1"
+                                    >
+                                      <HeartHandshake className="w-3.5 h-3.5" />
+                                      <span>Tindak Lanjuti</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setDetailViolation(v);
+                                      setCaseDriveFailed(false);
+                                    }}
+                                    className="px-2.5 py-1.5 bg-[#00685f]/10 text-[#00685f] hover:bg-[#00685f] hover:text-white rounded-xl font-bold text-[11px] cursor-pointer border border-[#00685f]/30 flex items-center gap-1"
+                                  >
+                                    <FileText className="w-3.5 h-3.5" />
+                                    <span>Detail</span>
+                                  </button>
+                                  {v.pdfUrl && (
+                                    <a
+                                      href={v.pdfUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="p-1.5 bg-emerald-50 text-emerald-800 hover:bg-emerald-600 hover:text-white rounded-xl border border-emerald-300"
+                                      title="Lihat PDF di Google Drive"
+                                    >
+                                      <ExternalLink className="w-3.5 h-3.5" />
+                                    </a>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => downloadViolationPDF(v)}
+                                    className="p-1.5 bg-[#ba1a1a]/10 text-[#ba1a1a] hover:bg-[#ba1a1a] hover:text-white rounded-xl cursor-pointer"
+                                    title="Unduh Bukti PDF"
+                                  >
+                                    <Download className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingViolation(v)}
+                                    className="p-1.5 bg-blue-50 text-blue-700 hover:bg-blue-600 hover:text-white rounded-xl border border-blue-200 cursor-pointer"
+                                    title="Edit Catatan Ini"
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5" />
+                                  </button>
+                                  {onDeleteViolation && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setConfirmDeleteTarget({
+                                          type: 'violation',
+                                          id: v.id,
+                                          title: `Hapus Laporan ${v.studentName}`,
+                                          message: `Hapus laporan "${v.category}" milik ${v.studentName} (${v.studentClass})?`,
+                                          step: 1,
+                                        })
+                                      }
+                                      className="p-1.5 bg-red-50 text-red-600 hover:bg-red-600 hover:text-white rounded-xl border border-red-200 cursor-pointer"
+                                      title="Hapus 1 Laporan Ini"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </div>
         </div>
 
