@@ -15,8 +15,6 @@ import {
   startAfter,
   updateDoc,
   serverTimestamp,
-  getDocsFromServer,
-  getDocFromServer,
   getDocFromCache,
   getCountFromServer,
   DocumentData,
@@ -525,7 +523,7 @@ let hasEnabledNetworkOnce = false;
 
 async function ensureFirestoreNetworkOnline(force = false): Promise<void> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-  if (!force && hasEnabledNetworkOnce) return;
+  if (!force) return;
   if (inFlightEnableNetwork) return inFlightEnableNetwork;
   inFlightEnableNetwork = enableNetwork(db)
     .then(() => {
@@ -839,7 +837,7 @@ export async function touchSchoolMeta(schoolIdInput?: string, updatedBy?: string
 export async function fetchSchoolMetaServer(schoolIdInput?: string): Promise<{ updatedAtMs: number; exists: boolean }> {
   const sid = sanitizeSchoolId(schoolIdInput || getActiveSchoolId());
   try {
-    const snap = await getDocFromServer(doc(db, 'meta', `school_${sid}`));
+    const snap = await getDoc(doc(db, 'meta', `school_${sid}`));
     if (!snap.exists()) return { updatedAtMs: 0, exists: false };
     const d = snap.data() as any;
     const serverTs = d?.lastUpdatedAt?.toMillis ? Number(d.lastUpdatedAt.toMillis()) : 0;
@@ -3456,24 +3454,29 @@ export async function fetchCollectionFallbackOnce(
         : getSchoolColRef(resolvedCol, currentSchoolId);
 
       const rootAliases = Array.from(new Set([resolvedCol, ...getReadRootCollections(colName)]));
-      const rootQueries = rootAliases.map((rc) =>
+      const primaryRootCol = rootAliases[0];
+      const buildRootQ = (rc: string) =>
         maxDocs
           ? query(collection(db, rc), where('schoolId', '==', currentSchoolId), limit(maxDocs))
-          : query(collection(db, rc), where('schoolId', '==', currentSchoolId))
-      );
+          : query(collection(db, rc), where('schoolId', '==', currentSchoolId));
 
-      const [subRes, ...rootResults] = await Promise.allSettled([
-        getDocsFromServer(subQ),
-        ...rootQueries.map((rq) => getDocsFromServer(rq)),
-      ]);
+      try {
+        const primarySnap = await getDocs(buildRootQ(primaryRootCol));
+        if (!primarySnap.empty) ingestSnap(primarySnap);
+      } catch {}
 
-      rootResults.forEach((res) => {
-        if (res.status === 'fulfilled' && !res.value.empty) {
-          ingestSnap(res.value);
+      try {
+        const subSnap = await getDocs(subQ);
+        if (!subSnap.empty) ingestSnap(subSnap);
+      } catch {}
+
+      if (docMap.size === 0 && rootAliases.length > 1) {
+        for (const aliasCol of rootAliases.slice(1)) {
+          try {
+            const aliasSnap = await getDocs(buildRootQ(aliasCol));
+            if (!aliasSnap.empty) ingestSnap(aliasSnap);
+          } catch {}
         }
-      });
-      if (subRes.status === 'fulfilled' && !subRes.value.empty) {
-        ingestSnap(subRes.value);
       }
 
       const rawDocs = Array.from(docMap.values());
@@ -3655,7 +3658,7 @@ export async function fetchStudentsPageFromServer(params: {
   try {
     const qArgs: any[] = [...constraints, orderBy('name', 'asc'), limit(pageSize + 1)];
     if (params.cursorDoc) qArgs.splice(qArgs.length - 1, 0, startAfter(params.cursorDoc));
-    const snap = await getDocsFromServer(query(collection(db, 'students'), ...qArgs));
+    const snap = await getDocs(query(collection(db, 'students'), ...qArgs));
     let slicedDocs = snap.docs.length > pageSize ? snap.docs.slice(0, pageSize) : snap.docs;
     let hasMore = snap.docs.length > pageSize;
 
@@ -3663,7 +3666,7 @@ export async function fetchStudentsPageFromServer(params: {
     if (slicedDocs.length === 0 && !params.cursorDoc && totalCount > 0) {
       try {
         const subQArgs: any[] = [limit(pageSize + 1)];
-        const subSnap = await getDocsFromServer(query(collection(db, 'schools', sid, 'students'), ...subQArgs));
+        const subSnap = await getDocs(query(collection(db, 'schools', sid, 'students'), ...subQArgs));
         if (!subSnap.empty) {
           hasMore = subSnap.docs.length > pageSize;
           slicedDocs = hasMore ? subSnap.docs.slice(0, pageSize) : subSnap.docs;
@@ -3682,7 +3685,7 @@ export async function fetchStudentsPageFromServer(params: {
     try {
       const qNoOrder: any[] = [...constraints, limit(pageSize + 1)];
       if (params.cursorDoc) qNoOrder.splice(qNoOrder.length - 1, 0, startAfter(params.cursorDoc));
-      const snap = await getDocsFromServer(query(collection(db, 'students'), ...qNoOrder));
+      const snap = await getDocs(query(collection(db, 'students'), ...qNoOrder));
       const hasMore = snap.docs.length > pageSize;
       const slicedDocs = hasMore ? snap.docs.slice(0, pageSize) : snap.docs;
       return {
@@ -3695,7 +3698,7 @@ export async function fetchStudentsPageFromServer(params: {
     } catch {
       const qBase: any[] = [where('schoolId', '==', sid), limit(pageSize + 1)];
       if (params.cursorDoc) qBase.splice(qBase.length - 1, 0, startAfter(params.cursorDoc));
-      const snap = await getDocsFromServer(query(collection(db, 'students'), ...qBase));
+      const snap = await getDocs(query(collection(db, 'students'), ...qBase));
       const hasMore = snap.docs.length > pageSize;
       const slicedDocs = hasMore ? snap.docs.slice(0, pageSize) : snap.docs;
       const normalizeClassCmp = (v: string) => String(v || '').replace(/^kelas\s+/i, '').trim().toLowerCase();
@@ -3758,41 +3761,41 @@ export async function fetchServicesByStudentNisnSequential(
     let matchedStage: 'nisn' | 'nis-fallback' | 'collection-fallback' | 'empty' = 'empty';
 
     if (targetNisn) {
-      // Langkah A (Utama): query where nisn == targetNisn dan schoolId == sid
-      const primaryQueries = [
-        ...serviceCollections.map((col) =>
-          getDocsFromServer(
+      // Langkah A (Utama): query where nisn == targetNisn dan schoolId == sid secara berurutan (hemat target stream)
+      for (const col of serviceCollections) {
+        try {
+          const snap = await getDocs(
             query(collection(db, col), where('schoolId', '==', sid), where('nisn', '==', targetNisn))
-          )
-        ),
-        getDocsFromServer(
+          );
+          collectFromSnap(snap);
+        } catch {}
+      }
+      try {
+        const subSnap = await getDocs(
           query(getSchoolColRef('services', sid), where('schoolId', '==', sid), where('nisn', '==', targetNisn))
-        ),
-      ];
-      const primaryResults = await Promise.allSettled(primaryQueries);
-      primaryResults.forEach((res) => {
-        if (res.status === 'fulfilled') collectFromSnap(res.value);
-      });
+        );
+        collectFromSnap(subSnap);
+      } catch {}
       if (docMap.size > 0) {
         matchedStage = 'nisn';
       }
 
       // Langkah B (Cadangan): hanya dijalankan jika Langkah A hasilnya 0 -> fallback where nis == targetNisn
       if (docMap.size === 0) {
-        const backupQueries = [
-          ...serviceCollections.map((col) =>
-            getDocsFromServer(
+        for (const col of serviceCollections) {
+          try {
+            const snap = await getDocs(
               query(collection(db, col), where('schoolId', '==', sid), where('nis', '==', targetNisn))
-            )
-          ),
-          getDocsFromServer(
+            );
+            collectFromSnap(snap);
+          } catch {}
+        }
+        try {
+          const subSnap = await getDocs(
             query(getSchoolColRef('services', sid), where('schoolId', '==', sid), where('nis', '==', targetNisn))
-          ),
-        ];
-        const backupResults = await Promise.allSettled(backupQueries);
-        backupResults.forEach((res) => {
-          if (res.status === 'fulfilled') collectFromSnap(res.value);
-        });
+          );
+          collectFromSnap(subSnap);
+        } catch {}
         if (docMap.size > 0) {
           matchedStage = 'nis-fallback';
         }
@@ -3847,7 +3850,7 @@ export async function fetchStudentRecordsFromServer(
 
 async function pullPengaturanFromServer(schoolId: string): Promise<void> {
   try {
-    const snap = await getDocFromServer(doc(db, 'pengaturan', schoolId));
+    const snap = await getDoc(doc(db, 'pengaturan', schoolId));
     if (!snap.exists()) return;
     const data = snap.data() as any;
     if (data?.schoolName) {
@@ -3878,7 +3881,7 @@ async function pullPengaturanFromServer(schoolId: string): Promise<void> {
 async function pullTeachersFromServer(schoolId?: string): Promise<TeacherDirectoryEntry[]> {
   try {
     const sid = sanitizeSchoolId(schoolId || getActiveSchoolId());
-    const snap = await getDocsFromServer(collection(db, 'teachers'));
+    const snap = await getDocs(collection(db, 'teachers'));
     const list: TeacherDirectoryEntry[] = [];
     snap.forEach((d) => {
       const data = d.data() as any;
@@ -4664,7 +4667,7 @@ export async function getUserDocFromFirestore(uid: string): Promise<UserAccountD
   const userRef = doc(db, 'users', uid);
   let docData: UserAccountDoc | null = null;
   try {
-    const snap = await getDocFromServer(userRef);
+    const snap = await getDoc(userRef);
     if (snap.exists()) {
       docData = { id: snap.id, uid: snap.id, ...snap.data() } as UserAccountDoc;
     }
@@ -4720,7 +4723,7 @@ export function listenToPendingUsersQuery(
 
   const fetchPending = async () => {
     try {
-      const snapshot = await getDocsFromServer(collection(db, 'users')).catch(() => getDocs(collection(db, 'users')));
+      const snapshot = await getDocs(collection(db, 'users'));
       if (isCancelled) return;
       const list: UserAccountDoc[] = [];
       snapshot.forEach((docSnap) => {
@@ -4782,7 +4785,7 @@ export function listenToSchoolUsers(
 
   const fetchSchoolUsers = async () => {
     try {
-      const snapshot = await getDocsFromServer(collection(db, 'users')).catch(() => getDocs(collection(db, 'users')));
+      const snapshot = await getDocs(collection(db, 'users'));
       if (isCancelled) return;
       const all: UserAccountDoc[] = [];
       const pending: UserAccountDoc[] = [];
@@ -5278,7 +5281,7 @@ export function listenToSchoolRequests(
 
   const fetchReqs = async () => {
     try {
-      const snapshot = await getDocsFromServer(collection(db, 'school_requests')).catch(() => getDocs(collection(db, 'school_requests')));
+      const snapshot = await getDocs(collection(db, 'school_requests'));
       if (cancelled) return;
       const list: SchoolRequestDoc[] = [];
       snapshot.forEach((docSnap) => {
@@ -5971,7 +5974,7 @@ export async function ensureUserDocSchoolFields(params: {
 
   if (uid && !currentDoc) {
     try {
-      const snap = await getDocFromServer(doc(db, 'users', uid)).catch(() => getDoc(doc(db, 'users', uid)));
+      const snap = await getDoc(doc(db, 'users', uid));
       if (snap.exists()) {
         currentDoc = { id: snap.id, uid: snap.id, ...(snap.data() as any) } as UserAccountDoc;
       }
@@ -6064,7 +6067,7 @@ export async function ensureUserDocSchoolFields(params: {
   if (auth.currentUser && !auth.currentUser.isAnonymous && auth.currentUser.uid !== uid) {
     try {
       const authUid = auth.currentUser.uid;
-      const authSnap = await getDocFromServer(doc(db, 'users', authUid)).catch(() => getDoc(doc(db, 'users', authUid)));
+      const authSnap = await getDoc(doc(db, 'users', authUid));
       const authData = authSnap.exists() ? (authSnap.data() as any) : null;
       if (!authData || !isValidSchoolId(authData.schoolId) || !String(authData.npsn || '').trim() || !String(authData.namaSekolah || '').trim()) {
         const authDisplayName = String(auth.currentUser.displayName || fallbackName).trim().slice(0, 160) || 'Guru BK';
@@ -6325,7 +6328,7 @@ export function listenToActiveSchoolsDetailed(callback: (schools: GlobalSchoolRe
 
   const fetchSchools = async () => {
     try {
-      const snapshot = await getDocsFromServer(collection(db, 'schools')).catch(() => getDocs(collection(db, 'schools')));
+      const snapshot = await getDocs(collection(db, 'schools'));
       if (cancelled) return;
       const map = new Map<string, GlobalSchoolRecord>();
       snapshot.forEach((d) => {
@@ -6383,7 +6386,7 @@ export function listenToAllUsersGlobal(callback: (users: UserAccountDoc[]) => vo
 
   const fetchUsers = async () => {
     try {
-      const snapshot = await getDocsFromServer(collection(db, 'users')).catch(() => getDocs(collection(db, 'users')));
+      const snapshot = await getDocs(collection(db, 'users'));
       if (cancelled) return;
       const list: UserAccountDoc[] = [];
       snapshot.forEach((docSnap) => {
@@ -6788,7 +6791,7 @@ export async function diagnoseAuthVsProfileSchoolId(
 
     for (const cUid of candidateUids) {
       if (authSchoolId) break;
-      const snap = await getDocFromServer(doc(db, 'users', cUid)).catch(() => getDoc(doc(db, 'users', cUid)).catch(() => null));
+      const snap = await getDoc(doc(db, 'users', cUid)).catch(() => null);
       if (snap?.exists()) {
         authSchoolId = extractFromUserData(snap.data());
       }
@@ -6821,7 +6824,7 @@ export async function diagnoseAuthVsProfileSchoolId(
 
     if (profileNpsn) {
       try {
-        const schoolByNpsnSnap = await getDocsFromServer(
+        const schoolByNpsnSnap = await getDocs(
           query(collection(db, 'schools'), where('npsn', '==', profileNpsn), limit(1))
         );
         if (!schoolByNpsnSnap.empty) {
@@ -6942,27 +6945,27 @@ export async function diagnoseSchoolCloudCounts(schoolIdInput: string): Promise<
         });
       };
 
-      const [subRes, ...rootRes] = await Promise.allSettled([
-        getDocsFromServer(getSchoolColRef(subCol, sid)),
-        ...rootCols.map((rc) => getDocsFromServer(collection(db, rc)))
-      ]);
-      rootRes.forEach((r) => {
-        if (r.status === 'fulfilled' && !r.value.empty) collect(r.value, false);
-      });
-      if (subRes.status === 'fulfilled' && !subRes.value.empty) collect(subRes.value, true);
+      try {
+        const subSnap = await getDocs(getSchoolColRef(subCol, sid));
+        if (!subSnap.empty) collect(subSnap, true);
+      } catch {}
+      for (const rc of rootCols) {
+        try {
+          const rootSnap = await getDocs(collection(db, rc));
+          if (!rootSnap.empty) collect(rootSnap, false);
+        } catch {}
+      }
       return { count: strictSeen.size, legacyCount: legacySeen.size };
     };
 
-    // Hitung students terlebih dahulu agar targetStudentNisns terisi untuk deteksi layanan legacy
+    // Hitung secara berurutan agar tidak membanjiri stream target Firestore
     const stRes = await countMatched('students', ['students', 'siswa'], 'bk_students');
-    const [srvRes, vioRes, cnsRes, evalRes, flwRes, clsRes] = await Promise.all([
-      countMatched('services', ['services', 'counseling', 'layanan_bk', 'catatan_layanan', 'layanan'], 'bk_services'),
-      countMatched('violations', ['violations', 'cases'], 'bk_violations'),
-      countMatched('counselors', ['counselors'], 'bk_counselors'),
-      countMatched('service_evaluations', ['service_evaluations', 'program_evaluations', 'evaluations', 'evaluasi_layanan'], 'bk_service_evaluations'),
-      countMatched('komitmen_rtl_list', ['komitmen_rtl_list', 'follow_ups', 'tindak_lanjut'], 'bk_komitmen_rtl_list'),
-      countMatched('walikelas_config', ['walikelas_config', 'classes', 'rombel'], 'bk_walikelas_config')
-    ]);
+    const srvRes = await countMatched('services', ['services', 'counseling', 'layanan_bk', 'catatan_layanan', 'layanan'], 'bk_services');
+    const vioRes = await countMatched('violations', ['violations', 'cases'], 'bk_violations');
+    const cnsRes = await countMatched('counselors', ['counselors'], 'bk_counselors');
+    const evalRes = await countMatched('service_evaluations', ['service_evaluations', 'program_evaluations', 'evaluations', 'evaluasi_layanan'], 'bk_service_evaluations');
+    const flwRes = await countMatched('komitmen_rtl_list', ['komitmen_rtl_list', 'follow_ups', 'tindak_lanjut'], 'bk_komitmen_rtl_list');
+    const clsRes = await countMatched('walikelas_config', ['walikelas_config', 'classes', 'rombel'], 'bk_walikelas_config');
 
     const legacyUnassignedTotal =
       stRes.legacyCount +

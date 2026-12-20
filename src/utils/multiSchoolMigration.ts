@@ -1,4 +1,4 @@
-import { doc, getDoc, setDoc, updateDoc, collection, getDocs, getDocsFromServer, writeBatch, query, where, deleteDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, collection, getDocs, writeBatch, query, where, deleteDoc } from 'firebase/firestore';
 import { db, auth, ensureFirebaseAuth } from './firestoreSync';
 import { 
   getActiveSchoolId, 
@@ -795,7 +795,7 @@ export async function fixMissingSchoolId(
       };
 
       try {
-        const rootSnap = await getDocsFromServer(collection(db, def.colName));
+        const rootSnap = await getDocs(collection(db, def.colName));
         collectPendingFromSnap(rootSnap, false);
       } catch (readErr: any) {
         totalReadErrors++;
@@ -806,7 +806,7 @@ export async function fixMissingSchoolId(
       }
 
       try {
-        const subSnap = await getDocsFromServer(collection(db, 'schools', targetSchoolId, def.colName));
+        const subSnap = await getDocs(collection(db, 'schools', targetSchoolId, def.colName));
         collectPendingFromSnap(subSnap, true);
       } catch (subErr: any) {
         totalReadErrors++;
@@ -875,7 +875,7 @@ export async function fixMissingSchoolId(
       if (shouldVerify) {
         try {
           const verifiedPaths = new Set<string>();
-          const rootVerifiedSnap = await getDocsFromServer(
+          const rootVerifiedSnap = await getDocs(
             query(collection(db, def.colName), where('schoolId', '==', targetSchoolId))
           );
           rootVerifiedSnap.forEach((docSnap) => {
@@ -885,7 +885,7 @@ export async function fixMissingSchoolId(
 
           if (hadSubDocs || verifiedPaths.size === 0) {
             try {
-              const subVerifiedSnap = await getDocsFromServer(
+              const subVerifiedSnap = await getDocs(
                 query(collection(db, 'schools', targetSchoolId, def.colName), where('schoolId', '==', targetSchoolId))
               );
               subVerifiedSnap.forEach((docSnap) => {
@@ -1109,10 +1109,14 @@ export async function autoMigrateLegacyServicesIfNeeded(
         });
       };
 
-      const [rootStuRes, subStuRes] = await Promise.allSettled([
-        getDocsFromServer(collection(db, 'students')),
-        getDocsFromServer(collection(db, 'schools', targetSchoolId, 'students')),
-      ]);
+      const rootStuRes = await getDocs(collection(db, 'students')).then(
+        (value) => ({ status: 'fulfilled' as const, value }),
+        (reason) => ({ status: 'rejected' as const, reason })
+      );
+      const subStuRes = await getDocs(collection(db, 'schools', targetSchoolId, 'students')).then(
+        (value) => ({ status: 'fulfilled' as const, value }),
+        (reason) => ({ status: 'rejected' as const, reason })
+      );
       if (rootStuRes.status === 'fulfilled') collectStudentsFromSnap(rootStuRes.value, false);
       if (subStuRes.status === 'fulfilled') collectStudentsFromSnap(subStuRes.value, true);
 
@@ -1233,13 +1237,16 @@ export async function autoMigrateLegacyServicesIfNeeded(
         }
       };
 
-      const snaps = await Promise.allSettled([
-        ...serviceCols.map((col) => getDocsFromServer(collection(db, col))),
-        getDocsFromServer(collection(db, 'schools', targetSchoolId, 'services')),
-      ]);
-      snaps.forEach((res) => {
-        if (res.status === 'fulfilled') inspectSnap(res.value);
-      });
+      for (const col of serviceCols) {
+        try {
+          const snap = await getDocs(collection(db, col));
+          inspectSnap(snap);
+        } catch {}
+      }
+      try {
+        const subSrvSnap = await getDocs(collection(db, 'schools', targetSchoolId, 'services'));
+        inspectSnap(subSrvSnap);
+      } catch {}
 
       if (pendingUpdates.length > 0) {
         const CHUNK_SIZE = 400;

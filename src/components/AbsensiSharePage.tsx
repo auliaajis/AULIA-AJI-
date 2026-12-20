@@ -3,7 +3,6 @@ import {
   collection,
   doc,
   getDocs,
-  getDocsFromServer,
   query,
   setDoc,
   where,
@@ -494,8 +493,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
 
     waitForAnonymousAuth(2000)
       .catch(() => null)
-      .then(() => getDocsFromServer(teachersCol))
-      .catch(() => getDocs(teachersCol))
+      .then(() => getDocs(teachersCol))
       .then((snap) => {
         if (!active) return;
         const list = parseTeachersSnapshot(snap);
@@ -509,7 +507,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
         if (!active || settled) return;
         settled = true;
         clearTimeout(timeoutId);
-        console.warn('[AbsensiSharePage] getDocsFromServer teachers error:', err?.message || err);
+        console.warn('[AbsensiSharePage] getDocs teachers error:', err?.message || err);
         setTeachersLoading(false);
         setTeachersError('Gagal memuat daftar guru. Cek koneksi / Firestore Rules.');
       });

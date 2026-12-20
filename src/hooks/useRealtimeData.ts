@@ -2,7 +2,6 @@ import { useState, useEffect, useCallback } from 'react';
 import { 
   collection, 
   getDocs,
-  getDocsFromServer,
   query, 
   orderBy,
   where
@@ -133,9 +132,9 @@ export function useRealtimeData<T = any>(
           }
         }
 
-        const snap = await getDocsFromServer(q).catch(async () => {
+        const snap = await getDocs(q).catch(async () => {
           const fallbackQ = query(colRef, where('schoolId', '==', schoolIdUser));
-          return getDocsFromServer(fallbackQ).catch(() => getDocs(fallbackQ));
+          return getDocs(fallbackQ);
         });
 
         processSnapshot(snap);

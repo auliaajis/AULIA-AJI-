@@ -14,19 +14,19 @@ import {
   saveToFirestore,
   fetchCloudAttendance,
   flushPendingCloudQueue,
-  getCloudCollectionData,
-  subscribeCloudCollection
+  getCloudCollectionData
 } from '../utils/firestoreSync';
 import {
   ATTENDANCE_ROLE_OPTIONS,
+  fetchAllStudentsForAttendance,
+  fetchAvailableClassesForAttendance,
   fetchSchoolAttendances,
   getAbsensiShareUrl,
   mergeAttendancesToClassRecords,
   saveClassAttendancesToCloud,
   softDeleteClassAttendancesInCloud,
-  subscribeSchoolAttendances,
 } from '../utils/attendanceSync';
-import { getSchoolConfig, getActiveSchoolId, getValidatedSchoolIdentity, buildSchoolStamp, sanitizeSchoolId } from '../utils/schoolConfig';
+import { getSchoolConfig, getActiveSchoolId, isValidSchoolId, buildSchoolStamp } from '../utils/schoolConfig';
 import { getDeletedIds, registerDeletedId } from '../utils/deletionTracker';
 import { showToast } from '../utils/toast';
 import { isValidDeleteId, safeFilterSingleDelete } from '../utils/safeDelete';
@@ -207,26 +207,38 @@ export default function AbsensiView({
   } | null>(null);
   const swipeTriggeredRef = useRef<boolean>(false);
 
-  // Available Classes from student database (sorted 7A..7H, 8A..8H, 9A..9H)
+  // Single source of truth: getActiveSchoolId() (sch_20320123)
+  const resolvedSchoolId = getActiveSchoolId();
+
+  // Daftar kelas server yang diambil langsung untuk sekolah aktif
+  const [serverClasses, setServerClasses] = useState<string[]>([]);
+  const [serverTotalStudents, setServerTotalStudents] = useState<number>(0);
+
+  // Available Classes: gabungan hasil server + prop students + opsi default 7A..9G (tidak pernah kurang!)
   const availableClasses = useMemo(() => {
     const isDisallowed = (c: string) => /^(10|11|12|X|XI|XII)/i.test(String(c).replace(/kelas\s*/i, '').trim());
-    const classesFromStudents = Array.from(new Set(students.map((s) => s.class)))
-      .filter((c) => Boolean(c) && !isDisallowed(c))
-      .sort(compareClassNames);
-    if (classesFromStudents.length > 0) return classesFromStudents;
+    const merged = new Set<string>();
+    serverClasses.forEach((c) => { if (c && !isDisallowed(c)) merged.add(c); });
+    students.forEach((s) => { if (s.class && !isDisallowed(s.class)) merged.add(s.class); });
+    const sorted = Array.from(merged).sort(compareClassNames);
+    if (sorted.length > 0) return sorted;
     const allowed = activeCounselor?.allowedClasses;
     if (Array.isArray(allowed) && allowed.length > 0) {
-      return allowed.map(c => c.startsWith('Kelas') ? c : `Kelas ${c}`).sort(compareClassNames);
+      return allowed.map((c) => (c.startsWith('Kelas') ? c : `Kelas ${c}`)).sort(compareClassNames);
     }
-    return ['Kelas 8A', 'Kelas 8B', 'Kelas 8C', 'Kelas 8D', 'Kelas 8E', 'Kelas 8F', 'Kelas 8G'];
-  }, [students, activeCounselor]);
+    return [
+      'Kelas 7A', 'Kelas 7B', 'Kelas 7C', 'Kelas 7D', 'Kelas 7E', 'Kelas 7F', 'Kelas 7G',
+      'Kelas 8A', 'Kelas 8B', 'Kelas 8C', 'Kelas 8D', 'Kelas 8E', 'Kelas 8F', 'Kelas 8G',
+      'Kelas 9A', 'Kelas 9B', 'Kelas 9C', 'Kelas 9D', 'Kelas 9E', 'Kelas 9F', 'Kelas 9G',
+    ];
+  }, [serverClasses, students, activeCounselor]);
+
+  const ALL_CLASSES_OPTION = 'Semua Kelas';
 
   // Selected State for Form Input
   const [selectedClass, setSelectedClass] = useState<string>(() => {
-    if (initialClass && (availableClasses.includes(initialClass) || availableClasses.length > 0)) {
-      return initialClass;
-    }
-    return availableClasses[0] || 'Kelas 8A';
+    if (initialClass) return initialClass;
+    return ALL_CLASSES_OPTION;
   });
 
   useEffect(() => {
@@ -240,15 +252,119 @@ export default function AbsensiView({
   const isAmpuFilterActive = shouldFilterByAssignedClasses(activeCounselor as any, activeRole, showAllSchoolStudents);
 
   useEffect(() => {
-    if (availableClasses.length > 0 && !availableClasses.includes(selectedClass)) {
+    if (
+      selectedClass !== ALL_CLASSES_OPTION &&
+      availableClasses.length > 0 &&
+      !availableClasses.includes(selectedClass)
+    ) {
       setSelectedClass(availableClasses[0]);
     }
   }, [availableClasses, selectedClass]);
+
   const [selectedDate, setSelectedDate] = useState<string>(() => {
     const today = new Date();
     const tzOffset = today.getTimezoneOffset() * 60000;
     return new Date(today.getTime() - tzOffset).toISOString().slice(0, 10);
   });
+
+  // State siswa hasil query langsung Firestore (getDocs, zero onSnapshot)
+  const [loadedStudents, setLoadedStudents] = useState<Student[]>([]);
+  const [loadedTotalCount, setLoadedTotalCount] = useState<number>(0);
+  const [hasMoreStudents, setHasMoreStudents] = useState<boolean>(false);
+  const [isLoadedAllStudents, setIsLoadedAllStudents] = useState<boolean>(false);
+  const [isLoadingStudents, setIsLoadingStudents] = useState<boolean>(true);
+  const [studentsError, setStudentsError] = useState<string | null>(null);
+  const [pageNumber, setPageNumber] = useState<number>(1);
+  const [pageCursors, setPageCursors] = useState<Record<number, any>>({});
+  const [studentsRefreshNonce, setStudentsRefreshNonce] = useState<number>(0);
+
+  // Matrix class students fetched directly from Firestore so counts match Daftar Siswa
+  const [matrixClassStudents, setMatrixClassStudents] = useState<Student[]>([]);
+
+  // Reset pagination when class changes
+  useEffect(() => {
+    setPageNumber(1);
+    setPageCursors({});
+    setIsLoadedAllStudents(false);
+  }, [selectedClass, resolvedSchoolId]);
+
+  // Muat daftar kelas unik & total siswa sekali dari Firestore
+  useEffect(() => {
+    if (!isValidSchoolId(resolvedSchoolId)) return;
+    let active = true;
+    fetchAvailableClassesForAttendance()
+      .then((res) => {
+        if (!active) return;
+        if (res.classes.length > 0) setServerClasses(res.classes);
+        if (res.totalStudents > 0) setServerTotalStudents(res.totalStudents);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [resolvedSchoolId, studentsRefreshNonce]);
+
+  // Muat daftar siswa untuk Absen (per kelas TANPA limit, atau Semua Kelas pagination 50/halaman)
+  useEffect(() => {
+    if (!isValidSchoolId(resolvedSchoolId)) {
+      setStudentsError('schoolId aktif belum valid. Muat ulang halaman atau periksa profil sekolah.');
+      setIsLoadingStudents(false);
+      return;
+    }
+    let active = true;
+    setIsLoadingStudents(true);
+    setStudentsError(null);
+
+    const isAll = selectedClass === ALL_CLASSES_OPTION;
+    const cursorDoc = isAll && !isLoadedAllStudents && pageNumber > 1 ? pageCursors[pageNumber - 1] || null : null;
+
+    fetchAllStudentsForAttendance({
+      classFilter: isAll ? 'ALL' : selectedClass,
+      pageSize: 50,
+      cursorDoc,
+      loadAll: isAll && isLoadedAllStudents,
+    })
+      .then((res) => {
+        if (!active) return;
+        setLoadedStudents(res.items);
+        setLoadedTotalCount(res.totalCount);
+        setHasMoreStudents(res.hasMore);
+        if (isAll && !isLoadedAllStudents && res.lastDoc) {
+          setPageCursors((prev) => ({ ...prev, [pageNumber]: res.lastDoc }));
+        }
+        setStudentsError(null);
+      })
+      .catch((err: any) => {
+        if (!active) return;
+        console.error('[AbsensiView] Gagal memuat siswa:', err);
+        setStudentsError(err?.message || 'Gagal memuat daftar siswa dari Firestore.');
+      })
+      .finally(() => {
+        if (active) setIsLoadingStudents(false);
+      });
+
+    return () => { active = false; };
+  }, [resolvedSchoolId, selectedClass, pageNumber, isLoadedAllStudents, studentsRefreshNonce]);
+
+  const handleLoadAllRemainingStudents = async () => {
+    if (isLoadingStudents) return;
+    setIsLoadingStudents(true);
+    setStudentsError(null);
+    try {
+      const isAll = selectedClass === ALL_CLASSES_OPTION;
+      const res = await fetchAllStudentsForAttendance({
+        classFilter: isAll ? 'ALL' : selectedClass,
+        loadAll: true,
+      });
+      setLoadedStudents(res.items);
+      setLoadedTotalCount(res.totalCount);
+      setHasMoreStudents(false);
+      setIsLoadedAllStudents(true);
+      showToast(`Berhasil memuat semua ${res.items.length} siswa.`, 'success');
+    } catch (err: any) {
+      setStudentsError(err?.message || 'Gagal memuat semua siswa dari Firestore.');
+    } finally {
+      setIsLoadingStudents(false);
+    }
+  };
 
   // Current records loaded or created for selected class/date
   const [attendanceRecords, setAttendanceRecords] = useState<Record<string, StudentAttendance>>({});
@@ -257,8 +373,6 @@ export default function AbsensiView({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | AttendanceStatusCode>('ALL');
 
-  // Penginput / Peran Penginput (bisa diisi Guru BK, Admin Sekolah, Wali Kelas, Guru Piket, Guru Mapel)
-  const resolvedSchoolId = sanitizeSchoolId(activeCounselor?.schoolId || getActiveSchoolId());
   const [inputByName, setInputByName] = useState<string>(activeCounselor?.name || 'Guru BK');
   const [inputByRole, setInputByRole] = useState<AttendanceInputRole>(() =>
     resolveDefaultInputRole(activeCounselor?.role, activeRole)
@@ -295,55 +409,63 @@ export default function AbsensiView({
     getCloudCollectionData<ClassAttendanceRecord>('bk_attendance_history', resolvedSchoolId)
   );
 
+  // Gabungan siswa unik untuk merge history & matrix
+  const mergedRosterStudents = useMemo(() => {
+    const map = new Map<string, Student>();
+    students.forEach((s) => { if (s?.id) map.set(s.id, s); });
+    loadedStudents.forEach((s) => { if (s?.id) map.set(s.id, s); });
+    matrixClassStudents.forEach((s) => { if (s?.id) map.set(s.id, s); });
+    return Array.from(map.values());
+  }, [students, loadedStudents, matrixClassStudents]);
+
   const history = useMemo(() => {
-    const merged = mergeAttendancesToClassRecords(cloudAttendances, legacyHistory, students);
+    const merged = mergeAttendancesToClassRecords(cloudAttendances, legacyHistory, mergedRosterStudents);
     return filterAttendanceHistory(merged, activeCounselor as any, activeRole, {
       showAllSchoolStudents,
     });
-  }, [cloudAttendances, legacyHistory, students, activeCounselor, activeRole, showAllSchoolStudents]);
+  }, [cloudAttendances, legacyHistory, mergedRosterStudents, activeCounselor, activeRole, showAllSchoolStudents]);
 
   const [isCloudSyncing, setIsCloudSyncing] = useState<boolean>(false);
 
-  // Realtime subscriber directly to shared `attendances` + legacy `bk_attendance_history`
+  // One-shot `getDocs` fetch for `attendances` + `bk_attendance_history` (tanpa double fetch & tanpa onSnapshot)
   useEffect(() => {
+    if (!isValidSchoolId(resolvedSchoolId)) return;
     let isMounted = true;
-    fetchSchoolAttendances(resolvedSchoolId)
-      .then((docs) => {
-        if (isMounted) setCloudAttendances(docs);
-      })
-      .catch(console.warn);
 
-    fetchCloudAttendance(resolvedSchoolId).then((cloudRecords) => {
-      const deletedSet = new Set(getDeletedIds());
-      if (isMounted && Array.isArray(cloudRecords)) {
-        const active = cloudRecords.filter((h) => h && h.isDeleted !== true && !deletedSet.has(String(h.id)));
-        setLegacyHistory(active);
-      }
-    }).catch(console.warn);
+    const loadAttendanceDocs = () => {
+      fetchSchoolAttendances(resolvedSchoolId)
+        .then((docs) => {
+          if (isMounted) setCloudAttendances(docs);
+        })
+        .catch(console.warn);
 
-    const unsubAttendances = subscribeSchoolAttendances(resolvedSchoolId, (docs) => {
-      if (isMounted) setCloudAttendances(docs);
-    });
+      fetchCloudAttendance(resolvedSchoolId)
+        .then((cloudRecords) => {
+          const deletedSet = new Set(getDeletedIds());
+          if (isMounted && Array.isArray(cloudRecords)) {
+            setLegacyHistory(cloudRecords.filter((h) => h && h.isDeleted !== true && !deletedSet.has(String(h.id))));
+          }
+        })
+        .catch(console.warn);
+    };
 
-    const unsubLegacy = subscribeCloudCollection<ClassAttendanceRecord>(
-      'bk_attendance_history',
-      (cloudList) => {
-        const deletedSet = new Set(getDeletedIds());
-        setLegacyHistory(cloudList.filter((h) => h && h.isDeleted !== true && !deletedSet.has(String(h.id))));
-      },
-      resolvedSchoolId
-    );
+    loadAttendanceDocs();
+
+    const onLocalAttendanceChange = () => {
+      if (isMounted) loadAttendanceDocs();
+    };
+    window.addEventListener('bk_attendance_history_changed', onLocalAttendanceChange);
 
     return () => {
       isMounted = false;
-      unsubAttendances();
-      unsubLegacy();
+      window.removeEventListener('bk_attendance_history_changed', onLocalAttendanceChange);
     };
   }, [resolvedSchoolId]);
 
   // Manual trigger to pull fresh Firestore data & flush offline writes
   const handleManualCloudRefresh = async () => {
     setIsCloudSyncing(true);
+    setStudentsRefreshNonce((n) => n + 1);
     try {
       await flushPendingCloudQueue();
       const [latestShared, latestLegacy] = await Promise.all([
@@ -357,8 +479,8 @@ export default function AbsensiView({
         const deletedSet = new Set(getDeletedIds());
         setLegacyHistory(latestLegacy.filter((h) => h && h.isDeleted !== true && !deletedSet.has(String(h.id))));
       }
-      showToast('Data absensi berhasil disinkronkan langsung dengan Cloud Firestore!', 'success');
-    } catch (e) {
+      showToast('Data absensi & daftar siswa berhasil disinkronkan dari Firestore!', 'success');
+    } catch {
       showToast('Gagal menyinkronkan data dengan cloud. Periksa koneksi internet.', 'error');
     } finally {
       setIsCloudSyncing(false);
@@ -408,7 +530,9 @@ export default function AbsensiView({
 
   // Keep recapClass in sync with selectedClass when selectedClass changes
   useEffect(() => {
-    setRecapClass(selectedClass);
+    if (selectedClass !== ALL_CLASSES_OPTION) {
+      setRecapClass(selectedClass);
+    }
   }, [selectedClass]);
 
   // Keep matrixClass inside availableClasses when filter changes
@@ -417,6 +541,18 @@ export default function AbsensiView({
       setMatrixClass(availableClasses[0]);
     }
   }, [availableClasses, matrixClass]);
+
+  // Muat seluruh siswa kelas Matrix langsung dari Firestore saat Tab Matriks dibuka
+  useEffect(() => {
+    if (activeTab !== 'matrix' || !matrixClass || !isValidSchoolId(resolvedSchoolId)) return;
+    let active = true;
+    fetchAllStudentsForAttendance({ classFilter: matrixClass })
+      .then((res) => {
+        if (active) setMatrixClassStudents(res.items);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [activeTab, matrixClass, resolvedSchoolId, studentsRefreshNonce]);
 
   // Save history directly to Firestore Realtime (optimistic React state + cloud write)
   const saveHistoryToStorage = async (updatedHistory: ClassAttendanceRecord[], singleRecord?: ClassAttendanceRecord) => {
@@ -449,64 +585,92 @@ export default function AbsensiView({
     return findMatchingRecord(selectedClass, selectedDate);
   }, [history, selectedClass, selectedDate]);
 
-  // Load attendance record when selected class or date changes
-  useEffect(() => {
-    const existingRecord = findMatchingRecord(selectedClass, selectedDate);
+  // Class students sorted strictly A-Z (langsung dari hasil query Firestore `loadedStudents`)
+  const classStudentsSorted = useMemo(() => {
+    return [...loadedStudents].sort(compareStudentNamesAZ);
+  }, [loadedStudents]);
 
-    const classStudents = students.filter(
-      (s) => normalizeClassStr(s.class) === normalizeClassStr(selectedClass)
-    );
+  // Load attendance record when selected class, date, or loadedStudents changes
+  useEffect(() => {
+    const isAll = selectedClass === ALL_CLASSES_OPTION;
+    const existingRecord = isAll ? undefined : findMatchingRecord(selectedClass, selectedDate);
+    const dateNorm = normalizeDateStr(selectedDate);
     const newRecords: Record<string, StudentAttendance> = {};
 
-    if (existingRecord) {
+    if (isAll) {
+      // Ambil status eksisting tiap siswa dari seluruh record tanggal terpilih
+      const byStudentOnDate = new Map<string, StudentAttendance>();
+      history
+        .filter((h: any) => normalizeDateStr(h.date) === dateNorm)
+        .forEach((h) => {
+          h.records.forEach((rec) => {
+            if (rec?.studentId) byStudentOnDate.set(rec.studentId, rec);
+          });
+        });
+
+      classStudentsSorted.forEach((student) => {
+        const existing = byStudentOnDate.get(student.id);
+        newRecords[student.id] = existing
+          ? {
+              ...existing,
+              nisn: existing.nisn || student.nisn || student.nis || '',
+              nis: existing.nis || student.nisn || student.nis || '',
+              class: student.class,
+            } as StudentAttendance
+          : ({
+              studentId: student.id,
+              studentName: student.name,
+              nisn: student.nisn || student.nis || '',
+              nis: student.nisn || student.nis || '',
+              class: student.class,
+              status: 'H',
+              notes: '',
+            } as StudentAttendance);
+      });
+    } else if (existingRecord) {
       existingRecord.records.forEach((rec) => {
         newRecords[rec.studentId] = rec;
       });
-      classStudents.forEach((student) => {
+      classStudentsSorted.forEach((student) => {
         if (!newRecords[student.id]) {
           newRecords[student.id] = {
             studentId: student.id,
             studentName: student.name,
             nisn: student.nisn || student.nis || '',
             nis: student.nisn || student.nis || '',
+            class: student.class,
             status: 'H',
             notes: '',
-          };
+          } as StudentAttendance;
         }
       });
     } else {
-      classStudents.forEach((student) => {
+      classStudentsSorted.forEach((student) => {
         newRecords[student.id] = {
           studentId: student.id,
           studentName: student.name,
           nisn: student.nisn || student.nis || '',
           nis: student.nisn || student.nis || '',
+          class: student.class,
           status: 'H',
           notes: '',
-        };
+        } as StudentAttendance;
       });
     }
 
     setAttendanceRecords(newRecords);
     setUndoStack([]);
     setOpenDropdownStudentId(null);
-  }, [selectedClass, selectedDate, history, students]);
-
-  // Class students sorted strictly A-Z (1..N attendance order matching Menu Siswa)
-  const classStudentsSorted = useMemo(() => {
-    const targetNorm = normalizeClassStr(selectedClass);
-    return students
-      .filter((s) => normalizeClassStr(s.class) === targetNorm)
-      .sort(compareStudentNamesAZ);
-  }, [students, selectedClass]);
+  }, [selectedClass, selectedDate, history, classStudentsSorted]);
 
   const absenNumberMap = useMemo(() => {
     const map = new Map<string, number>();
+    const offset = selectedClass === ALL_CLASSES_OPTION && !isLoadedAllStudents ? (pageNumber - 1) * 50 : 0;
     classStudentsSorted.forEach((st, idx) => {
-      map.set(st.id, idx + 1);
+      map.set(st.id, offset + idx + 1);
     });
     return map;
-  }, [classStudentsSorted]);
+  }, [classStudentsSorted, selectedClass, isLoadedAllStudents, pageNumber]);
 
   // Filter students matching the selected class + search query + status filter (preserving A-Z attendance order)
   const filteredStudents = useMemo(() => {
@@ -674,13 +838,27 @@ export default function AbsensiView({
 
   // Confirmed Save/Submit attendance record -> write directly to canonical `attendances` + mirror
   const handleConfirmSaveAttendance = async () => {
-    const schoolValidation = getValidatedSchoolIdentity(activeCounselor as any);
-    if (!schoolValidation.ok) {
-      showToast('Gagal: Sekolah belum diatur', 'error');
+    const activeSid = getActiveSchoolId();
+    if (!isValidSchoolId(activeSid)) {
+      showToast('Gagal: schoolId aktif belum valid', 'error');
       return;
     }
-    const recordsArray = Object.values(attendanceRecords) as StudentAttendance[];
-    if (recordsArray.length === 0) return;
+    const rawRecordsArray = Object.values(attendanceRecords) as StudentAttendance[];
+    if (rawRecordsArray.length === 0) return;
+
+    const studentById = new Map(classStudentsSorted.map((st) => [st.id, st]));
+    const recordsArray = rawRecordsArray.map((rec) => {
+      const st = studentById.get(rec.studentId);
+      const cleanNisn = String(rec.nisn || st?.nisn || rec.nis || st?.nis || '').trim();
+      const recClass = String((rec as any).class || st?.class || (selectedClass === ALL_CLASSES_OPTION ? '' : selectedClass)).trim();
+      return {
+        ...rec,
+        nisn: cleanNisn,
+        nis: cleanNisn,
+        class: recClass,
+        schoolId: activeSid,
+      };
+    });
 
     setIsSaving(true);
     try {
@@ -691,13 +869,13 @@ export default function AbsensiView({
       const timeStr = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} WIB`;
       const timestampLabel = `${formatIndonesianDate(d.toISOString().split('T')[0])}, ${timeStr}`;
       const cleanInputBy = inputByName.trim() || activeCounselor?.name || 'Guru BK';
-      const stamp = buildSchoolStamp(schoolValidation, cleanInputBy);
+      const stamp = buildSchoolStamp({ ok: true, schoolId: activeSid, npsn: getSchoolConfig(activeSid).npsn || '20320123', schoolName: getSchoolConfig(activeSid).schoolName || 'SMP N 2 Susukan' } as any, cleanInputBy);
 
-      // 1. Write all student docs to single shared Firestore collection `attendances`
+      // 1. Write all student docs to single shared Firestore collection `attendances` (selalu pakai schoolId aktif + nisn + tanggal + kelas + status)
       const savedDocs = await saveClassAttendancesToCloud({
-        schoolId: schoolValidation.schoolId,
+        schoolId: activeSid,
         date: selectedDate,
-        classId: selectedClass,
+        classId: selectedClass === ALL_CLASSES_OPTION ? '' : selectedClass,
         records: recordsArray,
         inputBy: cleanInputBy,
         inputByRole,
@@ -883,10 +1061,12 @@ export default function AbsensiView({
     // Get sorted unique dates in this month
     const datesRecorded = Array.from(new Set(monthRecords.map((h) => h.date))).sort();
 
-    // Map by studentId -> date -> StudentAttendance
-    const studentClassList = students
-      .filter((s) => normalizeClassStr(s.class) === normalizeClassStr(matrixClass))
-      .sort(compareStudentNamesAZ);
+    // Map by studentId -> date -> StudentAttendance (gunakan hasil query Firestore kelas matriks jika tersedia)
+    const studentClassList = matrixClassStudents.length > 0
+      ? [...matrixClassStudents].sort(compareStudentNamesAZ)
+      : students
+          .filter((s) => normalizeClassStr(s.class) === normalizeClassStr(matrixClass))
+          .sort(compareStudentNamesAZ);
 
     const studentMap: Record<string, {
       student: Student;
@@ -948,7 +1128,7 @@ export default function AbsensiView({
       totalDaysCount,
       alertStudents,
     };
-  }, [history, matrixClass, matrixMonth, students]);
+  }, [history, matrixClass, matrixMonth, students, matrixClassStudents]);
 
   return (
     <div className="space-y-4 pb-[110px]">
@@ -1060,6 +1240,9 @@ export default function AbsensiView({
                 onChange={(e) => setSelectedClass(e.target.value)}
                 className="w-full text-xs bg-[#f8faf9] border border-[#bcc9c6]/50 rounded-xl py-2.5 px-3 font-extrabold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40 cursor-pointer"
               >
+                <option value={ALL_CLASSES_OPTION}>
+                  Semua Kelas{serverTotalStudents > 0 ? ` (${serverTotalStudents} Siswa)` : ''}
+                </option>
                 {availableClasses.map((cls) => (
                   <option key={cls} value={cls}>
                     {cls}
@@ -1259,20 +1442,73 @@ export default function AbsensiView({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-[#3d4947] px-0.5">
-              <span>Tap langsung Sakit / Izin / Alpa / Hadir / Telat di samping nama &bull; Geser kanan = Hadir, Geser kiri = Alpa</span>
-              <span>{filteredStudents.length} dari {stats.total} siswa</span>
+              <span className="font-extrabold text-[#0b1c30]">
+                {isLoadingStudents
+                  ? 'Memuat siswa...'
+                  : `Menampilkan ${filteredStudents.length} dari ${Math.max(loadedTotalCount, loadedStudents.length)} siswa - ${selectedClass}`}
+              </span>
+              <div className="flex items-center gap-2">
+                {!isLoadingStudents && !studentsError && loadedStudents.length < loadedTotalCount && (
+                  <button
+                    type="button"
+                    onClick={handleLoadAllRemainingStudents}
+                    className="px-3 py-1 bg-[#00685f] hover:bg-[#005049] text-white rounded-lg text-[11px] font-extrabold cursor-pointer transition-all"
+                  >
+                    Muat Semua ({loadedTotalCount})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setStudentsRefreshNonce((n) => n + 1)}
+                  disabled={isLoadingStudents}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#f8faf9] hover:bg-gray-100 border border-[#bcc9c6]/60 rounded-lg text-[11px] font-bold text-[#00685f] cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3 h-3 ${isLoadingStudents ? 'animate-spin' : ''}`} />
+                  <span>Refresh</span>
+                </button>
+              </div>
             </div>
           </div>
 
           {/* Daftar Siswa Absensi: Tiap nama langsung punya tombol Hadir / Sakit / Izin / Alpa / Telat di sampingnya */}
           <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-2xs overflow-hidden">
-            {filteredStudents.length === 0 ? (
-              <div className="p-12 text-center text-[#3d4947]">
-                <Users className="w-10 h-10 mx-auto text-[#bcc9c6] mb-2" />
+            {isLoadingStudents ? (
+              <div className="p-12 text-center text-[#3d4947] space-y-2">
+                <RefreshCw className="w-7 h-7 mx-auto text-[#00685f] animate-spin" />
+                <p className="text-sm font-extrabold text-[#0b1c30]">Memuat siswa...</p>
+                <p className="text-xs text-[#3d4947]">
+                  Mengambil data {selectedClass} langsung dari Firestore ({resolvedSchoolId}).
+                </p>
+              </div>
+            ) : studentsError ? (
+              <div className="p-10 text-center space-y-3 bg-rose-50/60">
+                <AlertTriangle className="w-9 h-9 mx-auto text-rose-600" />
+                <p className="text-sm font-extrabold text-rose-900">Gagal memuat daftar siswa</p>
+                <p className="text-xs text-rose-800 max-w-md mx-auto">{studentsError}</p>
+                <button
+                  type="button"
+                  onClick={() => setStudentsRefreshNonce((n) => n + 1)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-extrabold cursor-pointer transition-all"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Coba Lagi</span>
+                </button>
+              </div>
+            ) : filteredStudents.length === 0 ? (
+              <div className="p-12 text-center text-[#3d4947] space-y-2">
+                <Users className="w-10 h-10 mx-auto text-[#bcc9c6] mb-1" />
                 <p className="text-sm font-bold text-[#0b1c30]">Tidak ada siswa ditemukan</p>
                 <p className="text-xs mt-1">
-                  Ubah kata kunci pencarian atau pilih kelas lain di atas.
+                  Ubah kata kunci pencarian, klik Refresh, atau pilih kelas lain di atas.
                 </p>
+                <button
+                  type="button"
+                  onClick={() => setStudentsRefreshNonce((n) => n + 1)}
+                  className="mt-2 inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-bold cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Coba Lagi</span>
+                </button>
               </div>
             ) : (
               <div className="divide-y divide-gray-100">
@@ -1432,6 +1668,40 @@ export default function AbsensiView({
                     </div>
                   );
                 })}
+              </div>
+            )}
+
+            {/* Pagination 50 siswa per halaman untuk mode "Semua Kelas" */}
+            {!isLoadingStudents && !studentsError && selectedClass === ALL_CLASSES_OPTION && !isLoadedAllStudents && loadedTotalCount > 50 && (
+              <div className="px-4 py-3 border-t border-[#bcc9c6]/30 bg-[#f8faf9] flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#3d4947]">
+                  Halaman {pageNumber} dari {Math.max(1, Math.ceil(loadedTotalCount / 50))} &bull; Total {loadedTotalCount} siswa
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={pageNumber <= 1}
+                    onClick={() => setPageNumber((p) => Math.max(1, p - 1))}
+                    className="px-3 py-1.5 rounded-xl border border-[#bcc9c6]/60 bg-white text-xs font-bold text-[#0b1c30] disabled:opacity-40 cursor-pointer"
+                  >
+                    Sebelumnya
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLoadAllRemainingStudents}
+                    className="px-3 py-1.5 rounded-xl bg-[#00685f]/10 hover:bg-[#00685f]/20 text-[#00685f] text-xs font-extrabold cursor-pointer"
+                  >
+                    Muat Semua
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!hasMoreStudents}
+                    onClick={() => setPageNumber((p) => p + 1)}
+                    className="px-3 py-1.5 rounded-xl border border-[#bcc9c6]/60 bg-white text-xs font-bold text-[#0b1c30] disabled:opacity-40 cursor-pointer"
+                  >
+                    Berikutnya
+                  </button>
+                </div>
               </div>
             )}
           </div>

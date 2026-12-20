@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { doc, getDoc, getDocFromServer } from 'firebase/firestore';
+import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { fetchServicesByStudentNisnSequential, fetchStudentRecordsFromServer } from '../utils/firestoreSync';
 import { getActiveSchoolId, isValidSchoolId } from '../utils/schoolConfig';
@@ -149,8 +149,7 @@ export default function ProfilSiswaView({
     setIsLoadingServices(true);
 
     const studentDocRef = doc(db, 'students', student.id);
-    getDocFromServer(studentDocRef)
-      .catch(() => getDoc(studentDocRef))
+    getDoc(studentDocRef)
       .then((docSnap) => {
         if (!active || !docSnap?.exists()) return;
         setLiveStudent({

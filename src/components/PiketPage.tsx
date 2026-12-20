@@ -3,7 +3,6 @@ import {
   collection,
   doc,
   getDocs,
-  getDocsFromServer,
   setDoc,
 } from 'firebase/firestore';
 import { auth, db, waitForAnonymousAuth } from '../firebase';
@@ -399,8 +398,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
 
     waitForAnonymousAuth(2000)
       .catch(() => null)
-      .then(() => getDocsFromServer(teachersCol))
-      .catch(() => getDocs(teachersCol))
+      .then(() => getDocs(teachersCol))
       .then((snap) => {
         if (!active) return;
         const list = parseTeachersSnapshot(snap);
@@ -414,7 +412,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
         if (!active || settled) return;
         settled = true;
         clearTimeout(timeoutId);
-        console.warn('[PiketPage] getDocsFromServer teachers error:', err?.message || err);
+        console.warn('[PiketPage] getDocs teachers error:', err?.message || err);
         setTeachersLoading(false);
         setTeachersError('Gagal memuat daftar guru. Cek koneksi / Firestore Rules.');
       });

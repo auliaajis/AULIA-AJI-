@@ -2,7 +2,8 @@ import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
 import {
   getFirestore,
   initializeFirestore,
-  getDocsFromServer,
+  memoryLocalCache,
+  getDocs,
   collection,
   query,
   limit,
@@ -44,8 +45,8 @@ export const app: FirebaseApp = getApps().length > 0 ? getApp() : initializeApp(
 let firestoreDb: Firestore;
 try {
   firestoreDb = env.VITE_FIREBASE_DATABASE_ID
-    ? initializeFirestore(app, { experimentalAutoDetectLongPolling: true }, env.VITE_FIREBASE_DATABASE_ID)
-    : initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
+    ? initializeFirestore(app, { localCache: memoryLocalCache() }, env.VITE_FIREBASE_DATABASE_ID)
+    : initializeFirestore(app, { localCache: memoryLocalCache() });
 } catch {
   firestoreDb = env.VITE_FIREBASE_DATABASE_ID
     ? getFirestore(app, env.VITE_FIREBASE_DATABASE_ID)
@@ -139,7 +140,7 @@ try {
 export async function testConnection(): Promise<{ ok: boolean; error?: string }> {
   try {
     await waitForAnonymousAuth(2000);
-    await getDocsFromServer(query(collection(db, 'students'), limit(1)));
+    await getDocs(query(collection(db, 'students'), limit(1)));
     return { ok: true };
   } catch (error: any) {
     const code = error?.code ? String(error.code) : '';

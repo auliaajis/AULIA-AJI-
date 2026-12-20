@@ -3,7 +3,6 @@ import {
   collection,
   doc,
   getDocs,
-  getDocsFromServer,
   setDoc,
 } from 'firebase/firestore';
 import { auth, db, waitForAnonymousAuth } from '../firebase';
@@ -538,8 +537,7 @@ export default function JurnalWizardModal({
       return list;
     };
 
-    getDocsFromServer(teachersCol)
-      .catch(() => getDocs(teachersCol))
+    getDocs(teachersCol)
       .then((snap) => {
         if (!active) return;
         const list = parseTeachersSnapshot(snap);
@@ -553,7 +551,7 @@ export default function JurnalWizardModal({
         if (!active || settled) return;
         settled = true;
         clearTimeout(timeoutId);
-        console.warn('[JurnalWizardModal] getDocsFromServer teachers error:', err?.message || err);
+        console.warn('[JurnalWizardModal] getDocs teachers error:', err?.message || err);
         setTeachersLoading(false);
         setTeachersError('Gagal memuat daftar guru. Cek koneksi / Firestore Rules.');
       });

@@ -4,7 +4,6 @@ import {
   deleteDoc,
   doc,
   getDocs,
-  getDocsFromServer,
   query,
   setDoc,
   where,
@@ -158,9 +157,9 @@ export default function KelolaGuruPiketView({
       try {
         const teachersCol = collection(db, 'teachers');
         const q = query(teachersCol, where('schoolId', '==', schoolId));
-        let snapshot = await getDocsFromServer(q).catch(() => getDocs(q));
+        let snapshot = await getDocs(q);
         if (snapshot.empty) {
-          snapshot = await getDocsFromServer(teachersCol).catch(() => getDocs(teachersCol));
+          snapshot = await getDocs(teachersCol);
         }
         if (!active) return;
 

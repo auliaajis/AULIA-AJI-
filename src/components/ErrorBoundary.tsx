@@ -91,6 +91,7 @@ export default class ErrorBoundary extends Component<Props, State> {
       const { moduleName, onHideModule } = this.props;
       const errMsg = typeof this.state.error?.message === 'string' ? this.state.error.message : '';
       const isQuotaError = errMsg.toLowerCase().includes('quota') || errMsg.includes('setItem');
+      const isFirestoreAssertionError = errMsg.includes('INTERNAL ASSERTION FAILED') || errMsg.includes('Unexpected state');
 
       if (moduleName) {
         return (
@@ -100,14 +101,28 @@ export default class ErrorBoundary extends Component<Props, State> {
             </div>
             <div className="space-y-1.5">
               <h3 className="text-base font-extrabold text-[#0b1c30]">
-                Modul {moduleName} gagal dimuat
+                {isFirestoreAssertionError ? 'Koneksi Firestore Perlu Dimuat Ulang' : `Modul ${moduleName} gagal dimuat`}
               </h3>
               <p className="text-xs text-[#3d4947] leading-relaxed">
-                Modul {moduleName} gagal dimuat, klik <strong>[Sembunyikan Modul Ini]</strong> untuk buka Menu Siswa atau kembali ke Beranda. Data Anda di Firestore tetap aman.
+                {isFirestoreAssertionError ? (
+                  <>Terjadi gangguan sementara pada koneksi database Firestore di tab ini. Silakan klik <strong>Muat Ulang</strong>. Seluruh data di Cloud tetap aman.</>
+                ) : (
+                  <>Modul {moduleName} gagal dimuat, klik <strong>[Sembunyikan Modul Ini]</strong> untuk buka Menu Siswa atau kembali ke Beranda. Data Anda di Firestore tetap aman.</>
+                )}
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-              {onHideModule && (
+              {isFirestoreAssertionError && (
+                <button
+                  type="button"
+                  onClick={this.handleReload}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-extrabold cursor-pointer shadow-2xs"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                  <span>Muat Ulang Halaman</span>
+                </button>
+              )}
+              {onHideModule && !isFirestoreAssertionError && (
                 <button
                   type="button"
                   onClick={this.handleHideModule}
@@ -138,12 +153,18 @@ export default class ErrorBoundary extends Component<Props, State> {
             </div>
             <div>
               <h2 className="text-lg font-bold text-[#0b1c30]">
-                {isQuotaError ? 'Kapasitas Memori Peramban Penuh' : 'Tampilan Memerlukan Penyesuaian'}
+                {isQuotaError
+                  ? 'Kapasitas Memori Peramban Penuh'
+                  : isFirestoreAssertionError
+                    ? 'Koneksi Database Perlu Dimuat Ulang'
+                    : 'Tampilan Memerlukan Penyesuaian'}
               </h2>
               <p className="text-xs text-[#3d4947] mt-1 leading-relaxed">
                 {isQuotaError
                   ? 'Kapasitas penyimpanan lokal peramban (LocalStorage) mencapai batas maksimum akibat penumpukan riwayat aktivitas log. Klik tombol perbaikan di bawah untuk merapikan memori secara aman tanpa menghapus data siswa atau konseling.'
-                  : 'Terjadi ketidaksesuaian sementara saat merender tampilan. Seluruh data siswa, layanan, dan kasus di Firestore tetap aman.'}
+                  : isFirestoreAssertionError
+                    ? 'Terjadi gangguan sinkronisasi sementara di sesi tab ini. Klik tombol Muat Ulang untuk memulihkan koneksi Firestore. Seluruh data di Cloud tetap aman.'
+                    : 'Terjadi ketidaksesuaian sementara saat merender tampilan. Seluruh data siswa, layanan, dan kasus di Firestore tetap aman.'}
               </p>
               {errMsg && (
                 <details className="mt-3 text-left">

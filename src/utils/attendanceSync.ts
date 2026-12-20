@@ -1,12 +1,17 @@
 import {
   collection,
   doc,
+  getCountFromServer,
   getDocs,
-  getDocsFromServer,
+  limit,
+  orderBy,
   query,
   setDoc,
+  startAfter,
   where,
   writeBatch,
+  QueryDocumentSnapshot,
+  DocumentData,
 } from 'firebase/firestore';
 import { db, waitForAnonymousAuth } from '../firebase';
 import {
@@ -18,10 +23,13 @@ import {
   Student,
   StudentAttendance,
 } from '../types';
-import { getActiveSchoolId, sanitizeSchoolId, matchesSchoolOrLegacy } from './schoolConfig';
+import { getActiveSchoolId, isValidSchoolId, sanitizeSchoolId, matchesSchoolOrLegacy } from './schoolConfig';
 import { getSchoolSlugForCatatan } from './rujukanHelper';
 import { formatIndonesianDate } from './pdfGenerator';
 import { touchSchoolMeta } from './firestoreSync';
+import { getDeletedIds } from './deletionTracker';
+import { compareClassNames, compareStudentNamesAZ } from './classNormalizer';
+import { isDummyRecord } from './purgeDummyData';
 
 export const ATTENDANCE_ROLE_OPTIONS: AttendanceInputRole[] = [
   'Wali Kelas',
@@ -131,8 +139,326 @@ function mapSnapshotDoc(id: string, data: Record<string, any>): AttendanceDoc {
 }
 
 /**
- * Fetch once from server (`getDocsFromServer`) & subscribe to local refresh events
- * (Zero Firestore onSnapshot listener — hemat reads).
+ * Bangun variasi penamaan kelas untuk query Firestore `in` (mis. "8A", "Kelas 8A", "8a", "kelas 8a")
+ */
+function buildClassQueryVariants(rawClass: string): string[] {
+  const clean = String(rawClass || '').trim();
+  const base = clean.replace(/^kelas\s+/i, '').replace(/^kls\s+/i, '').trim();
+  if (!base) return [];
+  const upper = base.toUpperCase();
+  const lower = base.toLowerCase();
+  const noSpaceUpper = upper.replace(/\s+/g, '');
+  const noSpaceLower = lower.replace(/\s+/g, '');
+  return Array.from(
+    new Set([
+      clean,
+      base,
+      upper,
+      lower,
+      noSpaceUpper,
+      noSpaceLower,
+      `Kelas ${upper}`,
+      `Kelas ${base}`,
+      `kelas ${lower}`,
+      `Kelas ${noSpaceUpper}`,
+    ].filter(Boolean))
+  ).slice(0, 10);
+}
+
+function getStudentInitials(name: string): string {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'S';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] || ''}${parts[parts.length - 1][0] || ''}`.toUpperCase();
+}
+
+function normalizeStudentDocForAttendance(id: string, raw: Record<string, any>, schoolId: string): Student {
+  const rawName = String(raw.name || raw.nama || raw.fullName || raw.namaLengkap || '').trim();
+  const rawClass = String(raw.class || raw.kelas || raw.className || raw.rombel || '').trim();
+  const formattedClass = rawClass
+    ? /^kelas\s+/i.test(rawClass)
+      ? rawClass.replace(/^kelas\s+/i, 'Kelas ')
+      : `Kelas ${rawClass.toUpperCase()}`
+    : 'Kelas -';
+  const rawNisn = String(raw.nisn ?? '').trim();
+  const rawNis = String(raw.nis ?? raw.studentNis ?? '').trim();
+  const cleanNisn = rawNisn && rawNisn !== '-' ? rawNisn : (rawNis && rawNis !== '-' ? rawNis : '');
+
+  return {
+    ...(raw as any),
+    id,
+    schoolId: sanitizeSchoolId(raw.schoolId || schoolId),
+    name: rawName || 'Tanpa Nama',
+    class: formattedClass,
+    nisn: cleanNisn,
+    nis: rawNis && rawNis !== '-' ? rawNis : cleanNisn,
+    initials: raw.initials || getStudentInitials(rawName),
+    gender: raw.gender === 'P' || String(raw.jenisKelamin || '').toUpperCase().startsWith('P') ? 'P' : 'L',
+  } as Student;
+}
+
+export interface FetchAttendanceStudentsResult {
+  items: Student[];
+  totalCount: number;
+  hasMore: boolean;
+  lastDoc: QueryDocumentSnapshot<DocumentData> | null;
+  schoolId: string;
+}
+
+/**
+ * Ambil daftar siswa untuk halaman Absen secara akurat dari Firestore (`getDocs`, zero `onSnapshot`):
+ * - Selalu memakai `getActiveSchoolId()` (tidak pernah query tanpa schoolId).
+ * - Jika kelas dipilih (bukan `'ALL'` / `'Semua Kelas'`): ambil SEMUA siswa di kelas itu TANPA limit.
+ * - Jika `'ALL'` / `'Semua Kelas'`: pagination 50 siswa per halaman, atau semua jika `loadAll: true`.
+ * - Diurutkan nama ASC (`compareStudentNamesAZ`).
+ */
+export async function fetchAllStudentsForAttendance(params: {
+  classFilter?: string;
+  pageSize?: number;
+  cursorDoc?: QueryDocumentSnapshot<DocumentData> | null;
+  loadAll?: boolean;
+}): Promise<FetchAttendanceStudentsResult> {
+  const sid = getActiveSchoolId();
+  if (!isValidSchoolId(sid)) {
+    throw new Error('schoolId aktif belum valid. Muat ulang aplikasi atau periksa profil sekolah.');
+  }
+
+  await waitForAnonymousAuth(2500).catch(() => null);
+
+  const pageSize = params.pageSize && params.pageSize > 0 ? params.pageSize : 50;
+  const rawClass = String(params.classFilter || '').trim();
+  const isAllClasses = !rawClass || rawClass.toUpperCase() === 'ALL' || rawClass.toLowerCase() === 'semua kelas';
+  const deletedSet = new Set(getDeletedIds());
+
+  const parseDocsToMap = (docs: Array<{ id: string; data: () => Record<string, any> }>, map: Map<string, Student>) => {
+    docs.forEach((d) => {
+      const data = d.data() || {};
+      if (!d.id || data.isDeleted === true || deletedSet.has(String(d.id))) return;
+      if (isDummyRecord({ id: d.id, ...data }, 'bk_students')) return;
+      const docSid = data.schoolId ? sanitizeSchoolId(String(data.schoolId)) : '';
+      if (docSid && docSid !== sid) return;
+      map.set(d.id, normalizeStudentDocForAttendance(d.id, data, sid));
+    });
+  };
+
+  // Mode 1: Kelas spesifik dipilih -> AMBIL SEMUA siswa di kelas itu (TANPA limit!)
+  if (!isAllClasses) {
+    const targetNorm = normalizeAttendanceClassKey(rawClass);
+    const variants = buildClassQueryVariants(rawClass);
+    const byId = new Map<string, Student>();
+
+    // Query utama: where schoolId == sid AND class in variants (tanpa limit)
+    if (variants.length > 0) {
+      try {
+        const qClass = query(
+          collection(db, 'students'),
+          where('schoolId', '==', sid),
+          where('class', 'in', variants)
+        );
+        const snap = await getDocs(qClass);
+        parseDocsToMap(snap.docs, byId);
+      } catch {
+        // Fallback jika index atau format field berbeda
+      }
+      // Cek juga jika ada dokumen impor lama yang memakai field `kelas`
+      try {
+        const qKelas = query(
+          collection(db, 'students'),
+          where('schoolId', '==', sid),
+          where('kelas', 'in', variants)
+        );
+        const snapKelas = await getDocs(qKelas);
+        parseDocsToMap(snapKelas.docs, byId);
+      } catch {}
+    }
+
+    // Jika hasil kosong atau kemungkinan sebagian memakai field `kelas`, ambil semua siswa sekolah dan filter normalisasi kelas
+    if (byId.size === 0) {
+      const qAll = query(collection(db, 'students'), where('schoolId', '==', sid));
+      const snapAll = await getDocs(qAll);
+      const tempMap = new Map<string, Student>();
+      parseDocsToMap(snapAll.docs, tempMap);
+      tempMap.forEach((st, id) => {
+        if (normalizeAttendanceClassKey(st.class) === targetNorm) {
+          byId.set(id, st);
+        }
+      });
+
+      // Fallback subcollection jika root kosong
+      if (byId.size === 0 && snapAll.empty) {
+        try {
+          const subSnap = await getDocs(collection(db, 'schools', sid, 'students'));
+          const subTemp = new Map<string, Student>();
+          parseDocsToMap(subSnap.docs, subTemp);
+          subTemp.forEach((st, id) => {
+            if (normalizeAttendanceClassKey(st.class) === targetNorm) {
+              byId.set(id, st);
+            }
+          });
+        } catch {}
+      }
+    }
+
+    const sorted = Array.from(byId.values()).sort(compareStudentNamesAZ);
+    return {
+      items: sorted,
+      totalCount: sorted.length,
+      hasMore: false,
+      lastDoc: null,
+      schoolId: sid,
+    };
+  }
+
+  // Mode 2: "Semua Kelas" -> hitung total server (mis. 595), pagination 50 per halaman, atau loadAll
+  let totalCount = 0;
+  try {
+    const cntSnap = await getCountFromServer(query(collection(db, 'students'), where('schoolId', '==', sid)));
+    totalCount = cntSnap.data().count;
+  } catch {
+    totalCount = 0;
+  }
+
+  const byId = new Map<string, Student>();
+
+  if (params.loadAll) {
+    const qAll = query(collection(db, 'students'), where('schoolId', '==', sid));
+    const snap = await getDocs(qAll);
+    parseDocsToMap(snap.docs, byId);
+
+    if (byId.size === 0) {
+      try {
+        const subSnap = await getDocs(collection(db, 'schools', sid, 'students'));
+        parseDocsToMap(subSnap.docs, byId);
+      } catch {}
+    }
+
+    const sorted = Array.from(byId.values()).sort(compareStudentNamesAZ);
+    return {
+      items: sorted,
+      totalCount: Math.max(totalCount, sorted.length),
+      hasMore: false,
+      lastDoc: null,
+      schoolId: sid,
+    };
+  }
+
+  // Paginated 50 per halaman
+  try {
+    const qArgs: any[] = [where('schoolId', '==', sid), orderBy('name', 'asc')];
+    if (params.cursorDoc) qArgs.push(startAfter(params.cursorDoc));
+    qArgs.push(limit(pageSize + 1));
+    const snap = await getDocs(query(collection(db, 'students'), ...qArgs));
+    const hasMore = snap.docs.length > pageSize;
+    const sliced = hasMore ? snap.docs.slice(0, pageSize) : snap.docs;
+    parseDocsToMap(sliced, byId);
+
+    if (byId.size === 0 && !params.cursorDoc) {
+      try {
+        const subSnap = await getDocs(query(collection(db, 'schools', sid, 'students'), limit(pageSize + 1)));
+        const subHasMore = subSnap.docs.length > pageSize;
+        const subSliced = subHasMore ? subSnap.docs.slice(0, pageSize) : subSnap.docs;
+        parseDocsToMap(subSliced, byId);
+        const sortedSub = Array.from(byId.values()).sort(compareStudentNamesAZ);
+        return {
+          items: sortedSub,
+          totalCount: Math.max(totalCount, sortedSub.length),
+          hasMore: subHasMore,
+          lastDoc: subSliced.length > 0 ? subSliced[subSliced.length - 1] : null,
+          schoolId: sid,
+        };
+      } catch {}
+    }
+
+    const sorted = Array.from(byId.values()).sort(compareStudentNamesAZ);
+    return {
+      items: sorted,
+      totalCount: Math.max(totalCount, sorted.length),
+      hasMore,
+      lastDoc: sliced.length > 0 ? sliced[sliced.length - 1] : null,
+      schoolId: sid,
+    };
+  } catch {
+    // Fallback tanpa orderBy('name') jika composite index belum tersedia
+    const qAll = query(collection(db, 'students'), where('schoolId', '==', sid));
+    const snap = await getDocs(qAll);
+    parseDocsToMap(snap.docs, byId);
+    const sorted = Array.from(byId.values()).sort(compareStudentNamesAZ);
+    const startIdx = params.cursorDoc
+      ? sorted.findIndex((s) => s.id === params.cursorDoc?.id) + 1
+      : 0;
+    const pageSlice = sorted.slice(Math.max(0, startIdx), Math.max(0, startIdx) + pageSize);
+    return {
+      items: pageSlice,
+      totalCount: sorted.length,
+      hasMore: Math.max(0, startIdx) + pageSlice.length < sorted.length,
+      lastDoc: null,
+      schoolId: sid,
+    };
+  }
+}
+
+/**
+ * Hitung jumlah siswa di kelas tertentu dari server (untuk mendeteksi jika X < Y).
+ */
+export async function fetchClassStudentCount(classFilter?: string): Promise<number> {
+  const sid = getActiveSchoolId();
+  if (!isValidSchoolId(sid)) return 0;
+  const rawClass = String(classFilter || '').trim();
+  const isAllClasses = !rawClass || rawClass.toUpperCase() === 'ALL' || rawClass.toLowerCase() === 'semua kelas';
+  try {
+    if (isAllClasses) {
+      const cnt = await getCountFromServer(query(collection(db, 'students'), where('schoolId', '==', sid)));
+      return cnt.data().count;
+    }
+    const variants = buildClassQueryVariants(rawClass);
+    if (variants.length === 0) return 0;
+    const cnt = await getCountFromServer(
+      query(collection(db, 'students'), where('schoolId', '==', sid), where('class', 'in', variants))
+    );
+    return cnt.data().count;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Ambil daftar kelas unik yang tersedia di sekolah aktif (`getActiveSchoolId()`).
+ */
+export async function fetchAvailableClassesForAttendance(): Promise<{ classes: string[]; totalStudents: number }> {
+  const sid = getActiveSchoolId();
+  if (!isValidSchoolId(sid)) return { classes: [], totalStudents: 0 };
+  await waitForAnonymousAuth(2000).catch(() => null);
+  const deletedSet = new Set(getDeletedIds());
+  const classSet = new Set<string>();
+  let total = 0;
+
+  try {
+    const snap = await getDocs(query(collection(db, 'students'), where('schoolId', '==', sid)));
+    snap.docs.forEach((d) => {
+      const data = d.data() || {};
+      if (data.isDeleted === true || deletedSet.has(String(d.id))) return;
+      if (isDummyRecord({ id: d.id, ...data }, 'bk_students')) return;
+      total += 1;
+      const rawClass = String(data.class || data.kelas || data.className || data.rombel || '').trim();
+      if (!rawClass) return;
+      const formatted = /^kelas\s+/i.test(rawClass)
+        ? rawClass.replace(/^kelas\s+/i, 'Kelas ')
+        : `Kelas ${rawClass.toUpperCase()}`;
+      if (!/^(10|11|12|X|XI|XII)/i.test(formatted.replace(/^kelas\s*/i, '').trim())) {
+        classSet.add(formatted);
+      }
+    });
+  } catch {}
+
+  return {
+    classes: Array.from(classSet).sort(compareClassNames),
+    totalStudents: total,
+  };
+}
+
+/**
+ * Fetch once (`getDocs`) & subscribe to local refresh events
+ * (Zero Firestore onSnapshot listener — hemat reads & bebas internal assertion error).
  */
 export function subscribeSchoolAttendances(
   schoolId: string | undefined,
@@ -178,21 +504,17 @@ export function subscribeSchoolAttendances(
 }
 
 export async function fetchSchoolAttendances(schoolId?: string): Promise<AttendanceDoc[]> {
-  if (schoolId !== undefined && !String(schoolId || '').trim()) return [];
   const resolvedSchoolId = sanitizeSchoolId(schoolId || getActiveSchoolId());
-  if (!resolvedSchoolId) return [];
+  if (!isValidSchoolId(resolvedSchoolId)) return [];
   await waitForAnonymousAuth(2000).catch(() => null);
   try {
     const q = query(collection(db, 'attendances'), where('schoolId', '==', resolvedSchoolId));
-    const snap = await getDocsFromServer(q).catch(() => getDocs(q));
+    const snap = await getDocs(q);
     return snap.docs
       .map((d) => mapSnapshotDoc(d.id, d.data() || {}))
       .filter((d) => !d.isDeleted && d.date && d.studentId);
-  } catch (err) {
-    // Fallback query scan filtered client-side in case index/legacy schoolId differs
-    const snap = await getDocsFromServer(collection(db, 'attendances')).catch(() =>
-      getDocs(collection(db, 'attendances'))
-    );
+  } catch {
+    const snap = await getDocs(collection(db, 'attendances'));
     return snap.docs
       .map((d) => mapSnapshotDoc(d.id, d.data() || {}))
       .filter((d) => !d.isDeleted && d.date && d.studentId && matchesSchoolOrLegacy(d, resolvedSchoolId));
@@ -205,6 +527,7 @@ export interface SaveSingleAttendanceInput {
   classId: string;
   studentId: string;
   studentName: string;
+  nisn?: string;
   nis?: string;
   status: AttendanceStatusCode | AttendanceStatusLabel;
   note?: string;
@@ -218,23 +541,28 @@ export interface SaveSingleAttendanceInput {
 export async function saveSingleAttendanceToCloud(input: SaveSingleAttendanceInput): Promise<AttendanceDoc> {
   await waitForAnonymousAuth(2000).catch(() => null);
 
-  const sId = sanitizeSchoolId(input.schoolId || getActiveSchoolId());
+  const sId = getActiveSchoolId();
+  if (!isValidSchoolId(sId)) {
+    throw new Error('schoolId aktif belum valid.');
+  }
   const dateStr = normalizeAttendanceDateStr(input.date);
   const classIdClean = String(input.classId || '').trim();
   const docId = buildAttendanceDocId(sId, dateStr, classIdClean, input.studentId);
   const nowIso = new Date().toISOString();
   const cleanInputBy = String(input.inputByName || input.inputBy || 'Guru').trim();
+  const cleanNisn = String(input.nisn || input.nis || '').trim();
 
-  const docPayload: AttendanceDoc = {
+  const docPayload: AttendanceDoc & { nisn: string; kelas: string } = {
     id: docId,
     schoolId: sId,
     date: dateStr,
     classId: classIdClean,
     className: classIdClean,
+    kelas: classIdClean,
     studentId: String(input.studentId).trim(),
     studentName: String(input.studentName).trim(),
-    nis: String((input as any).nisn || input.nis || '').trim(),
-    ...(input.nis || (input as any).nisn ? { nisn: String((input as any).nisn || input.nis || '').trim() } : {}),
+    nisn: cleanNisn,
+    nis: cleanNisn,
     status: toAttendanceLabel(input.status),
     note: String(input.note || '').trim(),
     inputBy: cleanInputBy,
@@ -268,27 +596,33 @@ export async function saveClassAttendancesToCloud(params: {
 }): Promise<AttendanceDoc[]> {
   await waitForAnonymousAuth(2000).catch(() => null);
 
-  const sId = sanitizeSchoolId(params.schoolId || getActiveSchoolId());
+  const sId = getActiveSchoolId();
+  if (!isValidSchoolId(sId)) {
+    throw new Error('schoolId aktif belum valid.');
+  }
   const dateStr = normalizeAttendanceDateStr(params.date);
-  const classIdClean = String(params.classId || '').trim();
+  const defaultClassClean = String(params.classId || '').trim();
   const nowIso = new Date().toISOString();
   const inputByClean = String(params.inputByName || params.inputBy || 'Guru BK').trim();
   const inputByRoleClean = String(params.inputByRole || 'Guru BK').trim();
   const inputByEmailClean = params.inputByEmail ? String(params.inputByEmail).trim() : '';
   const inputByTeacherIdClean = params.inputByTeacherId ? String(params.inputByTeacherId).trim() : '';
 
-  const docs: AttendanceDoc[] = params.records.map((rec) => {
-    const docId = buildAttendanceDocId(sId, dateStr, classIdClean, rec.studentId);
+  const docs: Array<AttendanceDoc & { nisn: string; kelas: string }> = params.records.map((rec) => {
+    const recClassClean = String((rec as any).class || (rec as any).kelas || (rec as any).className || defaultClassClean).trim();
+    const docId = buildAttendanceDocId(sId, dateStr, recClassClean, rec.studentId);
+    const cleanNisn = String((rec as any).nisn || rec.nis || '').trim();
     return {
       id: docId,
       schoolId: sId,
       date: dateStr,
-      classId: classIdClean,
-      className: classIdClean,
+      classId: recClassClean,
+      className: recClassClean,
+      kelas: recClassClean,
       studentId: String(rec.studentId).trim(),
       studentName: String(rec.studentName).trim(),
-      nis: String((rec as any).nisn || rec.nis || '').trim(),
-      ...((rec as any).nisn || rec.nis ? { nisn: String((rec as any).nisn || rec.nis || '').trim() } : {}),
+      nisn: cleanNisn,
+      nis: cleanNisn,
       status: toAttendanceLabel(rec.status),
       note: String(rec.notes || '').trim(),
       inputBy: inputByClean,
