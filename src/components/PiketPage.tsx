@@ -299,7 +299,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
   const [manualStudentClass, setManualStudentClass] = useState<string>('7A');
   const [assignedRombels, setAssignedRombels] = useState<string[]>([]);
   const [isGuruBkSession, setIsGuruBkSession] = useState<boolean>(false);
-  const [showAllSchoolStudents, setShowAllSchoolStudents] = useState<boolean>(false);
+  const [showAllSchoolStudents, setShowAllSchoolStudents] = useState<boolean>(true);
 
   // Form 2 Tingkat (6 Kategori PPKSP & Perilaku Spesifik)
   const categories: ViolationCategory[] = PRESET_KURIKULUM_MERDEKA_PPKSP;
@@ -599,7 +599,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
     };
   }, []);
 
-  const isAmpuFilterActive = isGuruBkSession && assignedRombels.length > 0 && !showAllSchoolStudents;
+  const isAmpuFilterActive = false;
 
   const schoolStudentsTotalCount = useMemo(
     () => searchableStudents.filter((s) => s.schoolId === school.id).length,

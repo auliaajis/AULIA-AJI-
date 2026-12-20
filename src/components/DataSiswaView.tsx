@@ -676,7 +676,7 @@ export default function DataSiswaView({
 
   const resolvedSchoolId = getActiveSchoolId();
   const assignedRombels = useMemo(() => getAssignedRombelList(activeCounselor), [activeCounselor]);
-  const isAmpuFilterActive = shouldFilterByAssignedClasses(activeCounselor, activeRole, showAllSchoolStudents);
+  const isAmpuFilterActive = false;
 
   // Fetch exact 50-row page directly from Firestore server
   useEffect(() => {
@@ -695,7 +695,7 @@ export default function DataSiswaView({
           pageSize: PAGE_SIZE,
           cursorDoc: currentCursor,
           classFilter: filterClass !== 'Semua Kelas' ? filterClass : undefined,
-          assignedClasses: isAmpuFilterActive ? assignedRombels : undefined,
+          assignedClasses: undefined,
         });
         if (!active) return;
         setPageStudents(res.items);

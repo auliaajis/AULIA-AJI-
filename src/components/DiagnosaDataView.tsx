@@ -35,8 +35,11 @@ import {
 import {
   fixMissingSchoolId,
   autoMigrateLegacyServicesIfNeeded,
+  forceMigrateAllDataTo20320123,
   type FixMissingSchoolIdResult,
   type MigrationProgressInfo,
+  type ForceMigrationProgress,
+  type ForceMigrationResult,
 } from '../utils/multiSchoolMigration';
 import { getAssignedRombelList } from '../utils/accessControl';
 import { showToast } from '../utils/toast';
@@ -104,6 +107,9 @@ export default function DiagnosaDataView({
   const [isFixingImport, setIsFixingImport] = useState(false);
   const [fixProgress, setFixProgress] = useState<MigrationProgressInfo | null>(null);
   const [fixImportResult, setFixImportResult] = useState<FixMissingSchoolIdResult | null>(null);
+  const [isForcingAll, setIsForcingAll] = useState(false);
+  const [forceProgress, setForceProgress] = useState<ForceMigrationProgress | null>(null);
+  const [forceResult, setForceResult] = useState<ForceMigrationResult | null>(null);
   const [isSwitchingAccount, setIsSwitchingAccount] = useState(false);
   const [lastRestoreReport, setLastRestoreReport] = useState<string | null>(null);
   const [lastRestoreSuccess, setLastRestoreSuccess] = useState<boolean>(true);
@@ -152,30 +158,26 @@ export default function DiagnosaDataView({
     void runCloudDiagnostic();
   }, [accountSchoolId, hasValidSchool, refreshHistory, runCloudDiagnostic]);
 
-  const isAmpuFiltered = activeRole === 'guru_bk' && assignedRombel.length > 0 && !showAllSchoolStudents;
+  const isAmpuFiltered = false;
   const totalSchoolStudentDisplay = Math.max(
     cloudDiag?.cloudStudents ?? 0,
     totalSchoolStudentsCount ?? 0,
     students.length
   );
-  const dashboardStudentDisplay = isAmpuFiltered
-    ? Math.max(filteredStudents.length, assignedOnlyStudentsCount ?? 0)
-    : Math.max(filteredStudents.length, totalSchoolStudentDisplay);
+  const dashboardStudentDisplay = Math.max(filteredStudents.length, totalSchoolStudentDisplay);
   const totalSchoolServiceDisplay = Math.max(
     cloudDiag?.cloudServices ?? 0,
     totalServicesCount ?? 0,
     services.length
   );
-  const dashboardServiceDisplay = isAmpuFiltered
-    ? filteredServices.length
-    : Math.max(filteredServices.length, totalSchoolServiceDisplay);
+  const dashboardServiceDisplay = Math.max(filteredServices.length, totalSchoolServiceDisplay);
 
   const hasSchoolMismatch = false;
   const hasAuthProfileMismatch = Boolean(
     authDiag?.hasMismatch && authDiag.authSchoolId && authDiag.authSchoolId !== accountSchoolId
   );
-  const hasEmptyRombelWarning = !isCheckingCloud && Boolean(cloudDiag) && assignedRombel.length > 0 && totalSchoolStudentDisplay === 0 && (cloudDiag?.cloudStudents ?? 0) === 0;
-  const hasFilterMismatchWarning = !isCheckingCloud && totalSchoolStudentDisplay > 0 && dashboardStudentDisplay === 0 && isAmpuFiltered;
+  const hasEmptyRombelWarning = false;
+  const hasFilterMismatchWarning = false;
 
   const handleRestoreSchool = async (targetInput: string) => {
     const cleanTarget = String(targetInput || '').trim();
@@ -264,6 +266,48 @@ export default function DiagnosaDataView({
     } finally {
       setIsFixingImport(false);
       setFixProgress(null);
+    }
+  };
+
+  const handleForceMigrateAll = async () => {
+    setIsForcingAll(true);
+    setForceResult(null);
+    setForceProgress({ processed: 0, total: 0, collection: 'students', phase: 'scan' });
+    try {
+      const res = await forceMigrateAllDataTo20320123(activeCounselor, (progress) => {
+        setForceProgress(progress);
+      });
+      setForceResult(res);
+      setLastRestoreSuccess(res.success);
+      setLastRestoreReport(res.message);
+      showToast(res.message, res.success ? 'success' : 'error');
+      onWorkspaceUpdated({
+        schoolId: 'sch_20320123',
+        npsn: '20320123',
+        schoolName: 'SMP N 2 Susukan',
+      });
+      await runCloudDiagnostic();
+    } catch (err: any) {
+      const msg = `Migrasi Gagal - Permission Denied / Write Gagal (${err?.code || 'unknown'}): ${err?.message || String(err)}`;
+      setLastRestoreSuccess(false);
+      setLastRestoreReport(msg);
+      setForceResult({
+        success: false,
+        totalScanned: 0,
+        totalUpdated: 0,
+        totalNisnCopied: 0,
+        totalWriteErrors: 1,
+        verifiedStudents: 0,
+        verifiedServices: 0,
+        collectionStats: [],
+        errorCode: err?.code,
+        errorMessage: err?.message || String(err),
+        message: msg,
+      });
+      showToast(msg, 'error');
+    } finally {
+      setIsForcingAll(false);
+      setForceProgress(null);
     }
   };
 
@@ -412,6 +456,123 @@ export default function DiagnosaDataView({
               <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
             )}
             <span>{lastRestoreReport}</span>
+          </div>
+        )}
+      </div>
+
+      {/* PAKSA SEMUA DATA KE 20320123 */}
+      <div className="liquid-glass-strong p-5 sm:p-6 rounded-3xl border-2 border-[#00685f] ring-2 ring-[#00685f]/15 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h2 className="text-base sm:text-lg font-black text-[#0b1c30]">
+              Migrasi Paksa 1 NPSN Tetap: 20320123
+            </h2>
+            <p className="text-xs text-[#3d4947]">
+              Memindai <strong>SEMUA koleksi</strong> tanpa filter &amp; tanpa limit, lalu memindahkan semua dokumen ke{' '}
+              <code className="font-mono font-bold text-[#00685f]">npsn = 20320123</code>,{' '}
+              <code className="font-mono font-bold text-[#00685f]">schoolId = sch_20320123</code>, dan{' '}
+              <code className="font-mono font-bold text-[#00685f]">SMP N 2 Susukan</code>. Menyalin{' '}
+              <code className="font-mono font-bold">nis &rarr; nisn</code> tanpa menghapus field lama atau mengubah nilai NISN.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={isForcingAll || isFixingImport}
+            onClick={() => { void handleForceMigrateAll(); }}
+            className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#00685f] hover:bg-[#005049] disabled:opacity-50 text-white text-xs sm:text-sm font-black shadow-sm cursor-pointer shrink-0 tracking-wide"
+          >
+            <Database className={`w-4 h-4 ${isForcingAll ? 'animate-spin' : ''}`} />
+            <span>{isForcingAll ? 'Memproses...' : 'PAKSA SEMUA DATA KE 20320123'}</span>
+          </button>
+        </div>
+
+        {isForcingAll && forceProgress && (
+          <div className="p-4 rounded-2xl bg-[#e6f4f1] border border-[#00685f]/30 space-y-2">
+            <div className="flex items-center justify-between gap-3 text-xs sm:text-sm font-black text-[#005049]">
+              <span className="flex items-center gap-2">
+                <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
+                {forceProgress.phase === 'scan'
+                  ? `Memindai koleksi ${forceProgress.collection} (${forceProgress.processed} / ${forceProgress.total})`
+                  : forceProgress.phase === 'verify'
+                  ? 'Memverifikasi hasil tulis dari server Firestore...'
+                  : `Memindahkan ${forceProgress.processed} / ${forceProgress.total}`}
+              </span>
+              <span className="font-mono text-[11px] font-bold text-[#00685f]">
+                {forceProgress.phase === 'write' ? forceProgress.collection : forceProgress.phase.toUpperCase()}
+              </span>
+            </div>
+            <div className="w-full h-2.5 bg-white rounded-full overflow-hidden border border-[#bcc9c6]/50">
+              <div
+                className="h-full bg-[#00685f] transition-all duration-200"
+                style={{
+                  width: `${forceProgress.total > 0 ? Math.min(100, Math.round((forceProgress.processed / forceProgress.total) * 100)) : 8}%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        {forceResult && (
+          <div
+            className={`p-4 rounded-2xl space-y-3 ${
+              forceResult.success
+                ? 'bg-emerald-50/90 border border-emerald-200 text-[#0b1c30]'
+                : 'bg-rose-50 border-2 border-rose-500 text-rose-950'
+            }`}
+          >
+            <div className="flex items-start gap-2.5">
+              {forceResult.success ? (
+                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+              ) : (
+                <ShieldAlert className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+              )}
+              <div className="space-y-1 flex-1">
+                <p className="text-xs sm:text-sm font-black">{forceResult.message}</p>
+                <div className="flex flex-wrap gap-2 pt-1 text-[11px] font-extrabold tabular-nums">
+                  <span className="px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-[#00685f]">
+                    Siswa terverifikasi: {forceResult.verifiedStudents}
+                  </span>
+                  <span className="px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-[#00685f]">
+                    Layanan terverifikasi: {forceResult.verifiedServices}
+                  </span>
+                  <span className="px-2.5 py-1 rounded-lg bg-white border border-[#bcc9c6]/60 text-[#0b1c30]">
+                    Total dipindai: {forceResult.totalScanned}
+                  </span>
+                  <span className="px-2.5 py-1 rounded-lg bg-white border border-[#bcc9c6]/60 text-[#0b1c30]">
+                    Diperbarui: {forceResult.totalUpdated}
+                  </span>
+                  {forceResult.totalNisnCopied > 0 && (
+                    <span className="px-2.5 py-1 rounded-lg bg-white border border-teal-200 text-teal-800">
+                      Salin nis &rarr; nisn: {forceResult.totalNisnCopied}
+                    </span>
+                  )}
+                  {forceResult.totalWriteErrors > 0 && (
+                    <span className="px-2.5 py-1 rounded-lg bg-rose-100 border border-rose-300 text-rose-900">
+                      Gagal write: {forceResult.totalWriteErrors}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {forceResult.collectionStats.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {forceResult.collectionStats.map((st) => (
+                  <span
+                    key={st.collection}
+                    className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold tabular-nums ${
+                      st.writeErrors > 0
+                        ? 'bg-rose-100 border-rose-300 text-rose-900'
+                        : 'bg-white/90 border-[#bcc9c6]/50 text-[#3d4947]'
+                    }`}
+                  >
+                    {st.collection}: {st.scanned} scan
+                    {st.updated > 0 ? ` • +${st.updated} pindah` : ''}
+                    {st.writeErrors > 0 ? ` • ${st.writeErrors} gagal` : ''}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>

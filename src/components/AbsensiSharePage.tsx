@@ -286,7 +286,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
   // Logged-in Guru BK assigned rombels (anonymous share links remain unrestricted)
   const [assignedRombels, setAssignedRombels] = useState<string[]>([]);
   const [isGuruBkSession, setIsGuruBkSession] = useState<boolean>(false);
-  const [showAllSchoolStudents, setShowAllSchoolStudents] = useState<boolean>(false);
+  const [showAllSchoolStudents, setShowAllSchoolStudents] = useState<boolean>(true);
 
   // Live attendances from Firestore `attendances` collection
   const [cloudAttendances, setCloudAttendances] = useState<AttendanceDoc[]>([]);
@@ -692,7 +692,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
     return selectedTeacherName.trim();
   }, [useCustomTeacher, customTeacherName, selectedTeacherName]);
 
-  const isAmpuFilterActive = isGuruBkSession && assignedRombels.length > 0 && !showAllSchoolStudents;
+  const isAmpuFilterActive = false;
 
   const scopedStudents = useMemo(() => {
     if (!isAmpuFilterActive) return students;

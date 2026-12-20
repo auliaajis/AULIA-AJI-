@@ -1,5 +1,5 @@
 import { doc, getDoc, setDoc, updateDoc, collection, getDocs, writeBatch, query, where, deleteDoc } from 'firebase/firestore';
-import { db, auth, ensureFirebaseAuth } from './firestoreSync';
+import { db, auth, ensureFirebaseAuth, setCachedServerSchoolCounts, touchSchoolMeta } from './firestoreSync';
 import { 
   getActiveSchoolId, 
   getSchoolConfig, 
@@ -1852,4 +1852,411 @@ export async function restoreOriginalUserData(
     message
   };
 }
+
+export interface ForceMigrationProgress {
+  processed: number;
+  total: number;
+  collection: string;
+  phase: 'scan' | 'write' | 'verify';
+}
+
+export interface ForceMigrationCollectionStat {
+  collection: string;
+  scanned: number;
+  updated: number;
+  writeErrors: number;
+  verifiedCount?: number;
+}
+
+export interface ForceMigrationResult {
+  success: boolean;
+  totalScanned: number;
+  totalUpdated: number;
+  totalNisnCopied: number;
+  totalWriteErrors: number;
+  verifiedStudents: number;
+  verifiedServices: number;
+  collectionStats: ForceMigrationCollectionStat[];
+  errorCode?: string;
+  errorMessage?: string;
+  message: string;
+}
+
+export const FORCE_MIGRATION_COLLECTIONS: string[] = [
+  'students',
+  'siswa',
+  'services',
+  'counseling',
+  'layanan_bk',
+  'catatan_layanan',
+  'layanan',
+  'evaluations',
+  'service_evaluations',
+  'program_evaluations',
+  'evaluasi_layanan',
+  'follow_ups',
+  'tindak_lanjut',
+  'komitmen_rtl_list',
+  'surat_perjanjian_list',
+  'kontrak_perilaku_list',
+  'jurnal_pembinaan_disiplin_list',
+  'classes',
+  'rombel',
+  'walikelas_config',
+  'journals',
+  'daily_journals',
+  'jurnal_kegiatan',
+  'attendances',
+  'attendance_history',
+  'violations',
+  'cases',
+  'home_visits',
+  'parent_summons',
+  'achievements',
+  'student_achievements',
+  'users',
+  'counselors',
+  'teachers',
+  'activity_logs',
+  'logs',
+  'teaching_schedule',
+  'class_teaching_progress',
+  'sticky_notes',
+  'parent_summon_templates',
+  'violation_rules',
+  'akpd_class_sessions',
+];
+
+const FORCE_CANONICAL_NPSN = '20320123';
+const FORCE_CANONICAL_SCHOOL_ID = 'sch_20320123';
+const FORCE_CANONICAL_SCHOOL_NAME = 'SMP N 2 Susukan';
+
+function cleanNisCandidate(val: unknown): string {
+  const s = String(val ?? '').trim();
+  return s === '-' || s.toLowerCase() === 'null' || s.toLowerCase() === 'undefined' ? '' : s;
+}
+
+/**
+ * Forced migration across ALL collections:
+ * 1. Scans EVERY document with NO schoolId filter, NO rombel filter, NO limit.
+ * 2. Forces npsn="20320123", schoolNpsn="20320123", schoolId="sch_20320123",
+ *    namaSekolah="SMP N 2 Susukan", schoolName="SMP N 2 Susukan" whenever missing or different.
+ * 3. Copies nis -> nisn (top-level & inside data.students[]) without altering digits or deleting fields.
+ * 4. Commits via writeBatch in chunks of 500 with live progress ("Memindahkan X / Y").
+ * 5. Verifies directly from Firestore with getDocs after commit.
+ */
+export async function forceMigrateAllDataTo20320123(
+  activeCounselor?: Counselor,
+  onProgress?: (progress: ForceMigrationProgress) => void
+): Promise<ForceMigrationResult> {
+  const nowIso = new Date().toISOString();
+  const collectionStatsMap = new Map<string, ForceMigrationCollectionStat>();
+  const pendingUpdates: Array<{
+    ref: any;
+    patch: Record<string, any>;
+    col: string;
+    nisnCopied: boolean;
+  }> = [];
+  const seenPaths = new Set<string>();
+
+  let totalScanned = 0;
+  let totalNisnCopied = 0;
+  let firstErrorCode: string | undefined;
+  let firstErrorMessage: string | undefined;
+
+  const ensureStat = (col: string): ForceMigrationCollectionStat => {
+    let st = collectionStatsMap.get(col);
+    if (!st) {
+      st = { collection: col, scanned: 0, updated: 0, writeErrors: 0 };
+      collectionStatsMap.set(col, st);
+    }
+    return st;
+  };
+
+  try {
+    await ensureFirebaseAuth();
+    // Ensure canonical school doc exists (skipping schools/schools_registry in generic patch loop)
+    await ensureSchoolDocumentExists(FORCE_CANONICAL_SCHOOL_ID, activeCounselor, {
+      schoolId: FORCE_CANONICAL_SCHOOL_ID,
+      npsn: FORCE_CANONICAL_NPSN,
+      schoolName: FORCE_CANONICAL_SCHOOL_NAME,
+    });
+  } catch (authErr: any) {
+    console.warn('[ForceMigrate] Auth/school doc init warning:', authErr);
+  }
+
+  const collectDocIfNeeded = (d: any, colName: string) => {
+    const docPath = d.ref?.path;
+    if (!docPath || seenPaths.has(docPath)) return;
+    seenPaths.add(docPath);
+
+    const st = ensureStat(colName);
+    st.scanned += 1;
+    totalScanned += 1;
+
+    const data = d.data() || {};
+    const curNpsn = String(data.npsn ?? '').trim();
+    const curSchoolNpsn = String(data.schoolNpsn ?? '').trim();
+    const curSchoolId = String(data.schoolId ?? '').trim();
+    const curNamaSekolah = String(data.namaSekolah ?? '').trim();
+    const curSchoolName = String(data.schoolName ?? '').trim();
+
+    const needsSchoolPatch =
+      curNpsn !== FORCE_CANONICAL_NPSN ||
+      curSchoolNpsn !== FORCE_CANONICAL_NPSN ||
+      curSchoolId !== FORCE_CANONICAL_SCHOOL_ID ||
+      curNamaSekolah !== FORCE_CANONICAL_SCHOOL_NAME ||
+      curSchoolName !== FORCE_CANONICAL_SCHOOL_NAME;
+
+    let nisnCopied = false;
+    const patch: Record<string, any> = {};
+
+    // Top-level nis -> nisn backfill (keep nis untouched, never change digits)
+    const existingTopNisn = cleanNisCandidate(data.nisn);
+    const existingTopNis = cleanNisCandidate(data.nis ?? data.studentNis);
+    if (!existingTopNisn && existingTopNis) {
+      patch.nisn = existingTopNis;
+      nisnCopied = true;
+    }
+
+    // Backfill inside data.students[] array if present
+    if (Array.isArray(data.students) && data.students.length > 0) {
+      let arrayChanged = false;
+      const updatedStudentsArr = data.students.map((item: any) => {
+        if (!item || typeof item !== 'object') return item;
+        const itemNisn = cleanNisCandidate(item.nisn);
+        const itemNis = cleanNisCandidate(item.nis ?? item.studentNis);
+        if (!itemNisn && itemNis) {
+          arrayChanged = true;
+          return { ...item, nisn: itemNis };
+        }
+        return item;
+      });
+      if (arrayChanged) {
+        patch.students = updatedStudentsArr;
+        nisnCopied = true;
+      }
+    }
+
+    if (!needsSchoolPatch && !nisnCopied) return;
+
+    patch.npsn = FORCE_CANONICAL_NPSN;
+    patch.schoolNpsn = FORCE_CANONICAL_NPSN;
+    patch.schoolId = FORCE_CANONICAL_SCHOOL_ID;
+    patch.namaSekolah = FORCE_CANONICAL_SCHOOL_NAME;
+    patch.schoolName = FORCE_CANONICAL_SCHOOL_NAME;
+    patch.updatedAt = nowIso;
+    if (colName !== 'users') {
+      patch.migratedAt = nowIso;
+    } else {
+      // Never write password field on users collection (forbidden by Firestore rules)
+      delete patch.password;
+    }
+
+    if (nisnCopied) totalNisnCopied += 1;
+
+    pendingUpdates.push({
+      ref: d.ref,
+      patch,
+      col: colName,
+      nisnCopied,
+    });
+  };
+
+  // PASS 1: Scan EVERY collection without filter or limit
+  for (let i = 0; i < FORCE_MIGRATION_COLLECTIONS.length; i++) {
+    const colName = FORCE_MIGRATION_COLLECTIONS[i];
+    onProgress?.({
+      processed: i,
+      total: FORCE_MIGRATION_COLLECTIONS.length,
+      collection: colName,
+      phase: 'scan',
+    });
+
+    try {
+      const rootSnap = await getDocs(collection(db, colName));
+      if (!rootSnap.empty) {
+        rootSnap.docs.forEach((d) => collectDocIfNeeded(d, colName));
+      }
+    } catch (scanErr: any) {
+      if (!firstErrorCode && scanErr?.code) firstErrorCode = scanErr.code;
+      if (!firstErrorMessage && scanErr?.message) firstErrorMessage = scanErr.message;
+      console.warn(`[ForceMigrate] Scan root "${colName}" skipped/error:`, scanErr?.code || scanErr?.message);
+    }
+
+    if (colName !== 'users') {
+      try {
+        const subSnap = await getDocs(collection(db, 'schools', FORCE_CANONICAL_SCHOOL_ID, colName));
+        if (!subSnap.empty) {
+          subSnap.docs.forEach((d) => collectDocIfNeeded(d, colName));
+        }
+      } catch (subErr: any) {
+        // Subcollection may not exist or may not have rules for every alias; ignore silently if permission-denied on empty optional subcol
+        console.warn(`[ForceMigrate] Scan sub "${colName}" info:`, subErr?.code || subErr?.message);
+      }
+    }
+  }
+
+  // PASS 2: Commit ALL pending updates with writeBatch (500 per batch)
+  const CHUNK_SIZE = 500;
+  const totalToUpdate = pendingUpdates.length;
+  let processedWrites = 0;
+  let totalUpdated = 0;
+  let totalWriteErrors = 0;
+
+  onProgress?.({
+    processed: 0,
+    total: totalToUpdate,
+    collection: pendingUpdates[0]?.col || 'students',
+    phase: 'write',
+  });
+
+  for (let start = 0; start < totalToUpdate; start += CHUNK_SIZE) {
+    const chunk = pendingUpdates.slice(start, start + CHUNK_SIZE);
+    const activeCol = chunk[0]?.col || 'students';
+    try {
+      const batch = writeBatch(db);
+      for (const item of chunk) {
+        batch.update(item.ref, item.patch);
+      }
+      await batch.commit();
+      for (const item of chunk) {
+        ensureStat(item.col).updated += 1;
+        totalUpdated += 1;
+      }
+    } catch (batchErr: any) {
+      console.warn(`[ForceMigrate] Batch commit failed at offset ${start}, falling back to updateDoc:`, batchErr?.code || batchErr?.message);
+      if (!firstErrorCode && batchErr?.code) firstErrorCode = batchErr.code;
+      if (!firstErrorMessage && batchErr?.message) firstErrorMessage = batchErr.message;
+
+      // Fallback doc-by-doc so valid docs still succeed and exact error is captured
+      let abortAuthDenied = false;
+      for (const item of chunk) {
+        if (abortAuthDenied) {
+          ensureStat(item.col).writeErrors += 1;
+          totalWriteErrors += 1;
+          continue;
+        }
+        try {
+          await updateDoc(item.ref, item.patch);
+          ensureStat(item.col).updated += 1;
+          totalUpdated += 1;
+        } catch (docErr: any) {
+          const code = docErr?.code || '';
+          if (!firstErrorCode && code) firstErrorCode = code;
+          if (!firstErrorMessage && docErr?.message) firstErrorMessage = docErr.message;
+          ensureStat(item.col).writeErrors += 1;
+          totalWriteErrors += 1;
+          if (code === 'permission-denied' || code === 'unauthenticated') {
+            abortAuthDenied = true;
+          }
+        }
+      }
+    }
+
+    processedWrites += chunk.length;
+    onProgress?.({
+      processed: processedWrites,
+      total: totalToUpdate,
+      collection: activeCol,
+      phase: 'write',
+    });
+  }
+
+  // PASS 3: Verify directly from Firestore using real getDocs (no limit)
+  onProgress?.({
+    processed: totalToUpdate,
+    total: totalToUpdate,
+    collection: 'verifikasi',
+    phase: 'verify',
+  });
+
+  let verifiedStudents = 0;
+  let verifiedServices = 0;
+
+  try {
+    const stuSnap = await getDocs(
+      query(collection(db, 'students'), where('schoolId', '==', FORCE_CANONICAL_SCHOOL_ID))
+    );
+    const activeStuIds = new Set<string>();
+    stuSnap.docs.forEach((d) => {
+      if (d.data()?.isDeleted !== true) activeStuIds.add(d.id);
+    });
+    if (activeStuIds.size === 0) {
+      const subStuSnap = await getDocs(collection(db, 'schools', FORCE_CANONICAL_SCHOOL_ID, 'students'));
+      subStuSnap.docs.forEach((d) => {
+        if (d.data()?.isDeleted !== true) activeStuIds.add(d.id);
+      });
+    }
+    verifiedStudents = activeStuIds.size;
+    ensureStat('students').verifiedCount = verifiedStudents;
+  } catch (verErr: any) {
+    if (!firstErrorCode && verErr?.code) firstErrorCode = verErr.code;
+    if (!firstErrorMessage && verErr?.message) firstErrorMessage = verErr.message;
+    console.warn('[ForceMigrate] Verify students failed:', verErr);
+  }
+
+  try {
+    const svcSnap = await getDocs(
+      query(collection(db, 'services'), where('schoolId', '==', FORCE_CANONICAL_SCHOOL_ID))
+    );
+    const activeSvcIds = new Set<string>();
+    svcSnap.docs.forEach((d) => {
+      if (d.data()?.isDeleted !== true) activeSvcIds.add(d.id);
+    });
+    if (activeSvcIds.size === 0) {
+      const subSvcSnap = await getDocs(collection(db, 'schools', FORCE_CANONICAL_SCHOOL_ID, 'services'));
+      subSvcSnap.docs.forEach((d) => {
+        if (d.data()?.isDeleted !== true) activeSvcIds.add(d.id);
+      });
+    }
+    verifiedServices = activeSvcIds.size;
+    ensureStat('services').verifiedCount = verifiedServices;
+  } catch (verErr: any) {
+    if (!firstErrorCode && verErr?.code) firstErrorCode = verErr.code;
+    if (!firstErrorMessage && verErr?.message) firstErrorMessage = verErr.message;
+    console.warn('[ForceMigrate] Verify services failed:', verErr);
+  }
+
+  // Update cached server counts & notify all views to reload
+  setCachedServerSchoolCounts(FORCE_CANONICAL_SCHOOL_ID, {
+    students: verifiedStudents,
+    services: verifiedServices,
+  });
+
+  if (totalUpdated > 0) {
+    await touchSchoolMeta(FORCE_CANONICAL_SCHOOL_ID, activeCounselor?.name || 'Migrasi Paksa 20320123');
+  }
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('bk_realtime_sync', { detail: { key: 'bk_force_full_sync', schoolId: FORCE_CANONICAL_SCHOOL_ID } }));
+    window.dispatchEvent(new CustomEvent('bk_school_config_updated', { detail: { schoolId: FORCE_CANONICAL_SCHOOL_ID, npsn: FORCE_CANONICAL_NPSN, schoolName: FORCE_CANONICAL_SCHOOL_NAME } }));
+  }
+
+  const collectionStats = Array.from(collectionStatsMap.values()).filter(
+    (s) => s.scanned > 0 || s.updated > 0 || s.writeErrors > 0 || (s.verifiedCount ?? 0) > 0
+  );
+
+  const success = totalWriteErrors === 0 && (verifiedStudents > 0 || (totalToUpdate === 0 && totalScanned === 0));
+  const message = success
+    ? totalUpdated > 0
+      ? `Migrasi Paksa Berhasil! ${totalUpdated} dokumen dipindahkan ke ${FORCE_CANONICAL_SCHOOL_ID} (${FORCE_CANONICAL_NPSN}). Terverifikasi di server: ${verifiedStudents} siswa & ${verifiedServices} layanan${totalNisnCopied > 0 ? ` (${totalNisnCopied} salin nis -> nisn)` : ''}.`
+      : `Semua data sudah bersih di ${FORCE_CANONICAL_SCHOOL_ID} (${FORCE_CANONICAL_NPSN}). Terverifikasi di server: ${verifiedStudents} siswa & ${verifiedServices} layanan.`
+    : `Migrasi Gagal - Permission Denied / Write Gagal${firstErrorCode ? ` (${firstErrorCode})` : ''}. Berhasil ditulis: ${totalUpdated}, gagal: ${totalWriteErrors}, siswa terverifikasi: ${verifiedStudents}.${firstErrorMessage ? ` Detail: ${firstErrorMessage}` : ''}`;
+
+  return {
+    success,
+    totalScanned,
+    totalUpdated,
+    totalNisnCopied,
+    totalWriteErrors,
+    verifiedStudents,
+    verifiedServices,
+    collectionStats,
+    errorCode: firstErrorCode,
+    errorMessage: firstErrorMessage,
+    message,
+  };
+}
+
 

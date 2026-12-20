@@ -5981,35 +5981,17 @@ export async function ensureUserDocSchoolFields(params: {
     } catch {}
   }
 
-  const rawExistingSid = String(currentDoc?.schoolId || '').trim();
-  const rawExistingNpsn = String((currentDoc as any)?.npsn || currentDoc?.schoolNpsn || '').replace(/[^0-9a-zA-Z]/g, '').trim();
-  const rawExistingName = String((currentDoc as any)?.namaSekolah || currentDoc?.schoolName || '').trim();
-
-  const resolvedSchoolId =
-    isValidSchoolId(rawExistingSid) || rawExistingNpsn.length >= 4 || rawExistingName
-      ? resolveImmutableSchoolId({
-          schoolId: rawExistingSid,
-          npsn: rawExistingNpsn,
-          schoolName: rawExistingName,
-        })
-      : CANONICAL_SCHOOL_ID;
-
-  const cfg = getSchoolConfig(resolvedSchoolId);
-  const resolvedNpsn =
-    rawExistingNpsn ||
-    (resolvedSchoolId === CANONICAL_SCHOOL_ID ? CANONICAL_NPSN : String(cfg.npsn || resolvedSchoolId.replace(/^sch_/, '')).trim());
-  const resolvedSchoolName =
-    rawExistingName ||
-    (resolvedSchoolId === CANONICAL_SCHOOL_ID ? CANONICAL_SCHOOL_NAME : String(cfg.schoolName || cfg.namaSekolah || resolvedSchoolId).trim());
+  const resolvedSchoolId = CANONICAL_SCHOOL_ID;
+  const resolvedNpsn = CANONICAL_NPSN;
+  const resolvedSchoolName = CANONICAL_SCHOOL_NAME;
 
   const needsRepair =
     !currentDoc ||
-    !isValidSchoolId((currentDoc as any).schoolId) ||
-    sanitizeSchoolId(String((currentDoc as any).schoolId)) !== resolvedSchoolId ||
-    !String((currentDoc as any).npsn || '').trim() ||
-    !String((currentDoc as any).schoolNpsn || '').trim() ||
-    !String((currentDoc as any).namaSekolah || '').trim() ||
-    !String((currentDoc as any).schoolName || '').trim();
+    String((currentDoc as any).schoolId || '').trim() !== CANONICAL_SCHOOL_ID ||
+    String((currentDoc as any).npsn || '').trim() !== CANONICAL_NPSN ||
+    String((currentDoc as any).schoolNpsn || '').trim() !== CANONICAL_NPSN ||
+    String((currentDoc as any).namaSekolah || '').trim() !== CANONICAL_SCHOOL_NAME ||
+    String((currentDoc as any).schoolName || '').trim() !== CANONICAL_SCHOOL_NAME;
 
   const fallbackName = String(
     currentDoc?.name ||
@@ -6069,7 +6051,14 @@ export async function ensureUserDocSchoolFields(params: {
       const authUid = auth.currentUser.uid;
       const authSnap = await getDoc(doc(db, 'users', authUid));
       const authData = authSnap.exists() ? (authSnap.data() as any) : null;
-      if (!authData || !isValidSchoolId(authData.schoolId) || !String(authData.npsn || '').trim() || !String(authData.namaSekolah || '').trim()) {
+      if (
+        !authData ||
+        String(authData.schoolId || '').trim() !== CANONICAL_SCHOOL_ID ||
+        String(authData.npsn || '').trim() !== CANONICAL_NPSN ||
+        String(authData.schoolNpsn || '').trim() !== CANONICAL_NPSN ||
+        String(authData.namaSekolah || '').trim() !== CANONICAL_SCHOOL_NAME ||
+        String(authData.schoolName || '').trim() !== CANONICAL_SCHOOL_NAME
+      ) {
         const authDisplayName = String(auth.currentUser.displayName || fallbackName).trim().slice(0, 160) || 'Guru BK';
         const authUsername = normalizeUsername(
           authData?.username ||

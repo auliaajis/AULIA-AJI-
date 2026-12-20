@@ -272,7 +272,7 @@ function AuthenticatedBkApp() {
     } catch {}
     return 'admin_sekolah';
   });
-  const [showAllSchoolStudents, setShowAllSchoolStudents] = useState<boolean>(false);
+  const [showAllSchoolStudents, setShowAllSchoolStudents] = useState<boolean>(true);
 
   // Authentication states: Strictly Firebase Auth + Firestore users/{uid} approval (no localStorage sessions)
   const [authChecked, setAuthChecked] = useState<boolean>(false);
@@ -3289,9 +3289,9 @@ function AuthenticatedBkApp() {
     : (isAdministrator(activeCounselor) ? 'admin_sekolah' : 'guru_bk');
   const isSuperAdminViewActive = isUserSuperAdmin && effectiveActiveRole === 'super_admin';
 
-  // Reset temporary "Semua Siswa Sekolah" toggle whenever user leaves page or changes role
+  // Selalu tampilkan seluruh siswa sekolah sch_20320123 tanpa terpotong filter Rombel Ampu
   useEffect(() => {
-    setShowAllSchoolStudents(false);
+    setShowAllSchoolStudents(true);
   }, [currentView, effectiveActiveRole]);
 
   useEffect(() => {

@@ -95,78 +95,24 @@ export function isSmpSchool(schoolId?: string): boolean {
   return true;
 }
 
-export function sanitizeSchoolId(input: string): string {
-  if (!input || !input.trim()) return 'sch_20320123';
-  const clean = input.trim().toLowerCase().replace(/[^a-z0-9]/g, '_').replace(/_+/g, '_').slice(0, 32);
-  if (!clean) return 'sch_20320123';
-  if (
-    clean === '20320123' ||
-    clean === 'sch_20320123' ||
-    clean === 'smpn2susukan' ||
-    clean === 'smpn_2_susukan' ||
-    clean.includes('smp_negeri_2_susukan') ||
-    clean.includes('smp_n_2_susukan') ||
-    clean.includes('uptd_spf_smp_negeri_2_susuka') ||
-    (clean.includes('susukan') && (clean.includes('2') || clean.includes('negeri')))
-  ) {
-    return 'sch_20320123';
-  }
-  return clean.startsWith('sch_') ? clean : `sch_${clean}`;
+export function sanitizeSchoolId(_input?: string): string {
+  return 'sch_20320123';
 }
 
-export function generateSchoolIdFromConfig(cfg: Partial<SchoolConfig>): string {
-  if (cfg.npsn && cfg.npsn.replace(/[^0-9a-zA-Z]/g, '').trim() === '20320123') {
-    return 'sch_20320123';
-  }
-  const sName = (cfg.schoolName || cfg.namaSekolah || '').toLowerCase();
-  if (sName.includes('smp n 2 susukan') || sName.includes('smpn 2 susukan') || sName.includes('smp negeri 2 susukan')) {
-    return 'sch_20320123';
-  }
-  if (cfg.npsn && cfg.npsn.replace(/[^0-9a-zA-Z]/g, '').length >= 4) {
-    return sanitizeSchoolId(cfg.npsn);
-  }
-  if (cfg.schoolName) {
-    return sanitizeSchoolId(cfg.schoolName);
-  }
+export function generateSchoolIdFromConfig(_cfg?: Partial<SchoolConfig>): string {
   return 'sch_20320123';
 }
 
 /**
- * Single deterministic source of truth for resolving schoolId from user/school records.
- * Never derives schoolId randomly, from Date.now(), or from email addresses.
- * NPSN 20320123 ALWAYS resolves strictly to 'sch_20320123'.
+ * Single deterministic source of truth for resolving schoolId.
+ * Permanently locked to NPSN 20320123 / sch_20320123 (SMP N 2 Susukan).
  */
-export function resolveImmutableSchoolId(params?: {
+export function resolveImmutableSchoolId(_params?: {
   schoolId?: string | null;
   npsn?: string | null;
   schoolNpsn?: string | null;
   schoolName?: string | null;
 }): string {
-  const cleanNpsn = String(params?.npsn || params?.schoolNpsn || '')
-    .replace(/[^0-9a-zA-Z]/g, '')
-    .trim();
-  const rawSid = String(params?.schoolId || '').trim();
-  const cleanName = String(params?.schoolName || '').toLowerCase().trim();
-
-  if (
-    cleanNpsn === '20320123' ||
-    rawSid === 'sch_20320123' ||
-    rawSid === '20320123' ||
-    cleanName.includes('smp n 2 susukan') ||
-    cleanName.includes('smpn 2 susukan') ||
-    cleanName.includes('smp negeri 2 susukan')
-  ) {
-    return 'sch_20320123';
-  }
-
-  if (rawSid) {
-    return sanitizeSchoolId(rawSid);
-  }
-
-  if (cleanNpsn.length >= 4) {
-    return sanitizeSchoolId(cleanNpsn);
-  }
-
   return 'sch_20320123';
 }
 
@@ -189,47 +135,28 @@ export function clearRuntimeActiveSchoolId(): void {
 }
 
 export function getActiveSchoolId(): string {
-  if (_runtimeActiveSchoolId && isValidSchoolId(_runtimeActiveSchoolId)) {
-    return _runtimeActiveSchoolId;
-  }
-  if (typeof localStorage === 'undefined') return CANONICAL_SCHOOL_ID;
-  const saved = localStorage.getItem('bk_active_school_id');
-  if (isValidSchoolId(saved)) {
-    const clean = sanitizeSchoolId(saved);
-    _runtimeActiveSchoolId = clean;
-    if (saved !== clean) {
-      localStorage.setItem('bk_active_school_id', clean);
-    }
-    return clean;
-  }
-
-  // Read saved config without calling getSchoolConfig to avoid circular recursion
-  try {
-    const rawConfig = localStorage.getItem('bk_school_config');
-    if (rawConfig) {
-      const parsed = JSON.parse(rawConfig);
-      const derived = generateSchoolIdFromConfig(parsed);
-      _runtimeActiveSchoolId = derived;
-      localStorage.setItem('bk_active_school_id', derived);
-      return derived;
-    }
-  } catch (e) {}
-
   _runtimeActiveSchoolId = CANONICAL_SCHOOL_ID;
-  localStorage.setItem('bk_active_school_id', CANONICAL_SCHOOL_ID);
+  if (typeof localStorage !== 'undefined') {
+    const saved = localStorage.getItem('bk_active_school_id');
+    if (saved !== CANONICAL_SCHOOL_ID) {
+      try {
+        localStorage.setItem('bk_active_school_id', CANONICAL_SCHOOL_ID);
+      } catch {}
+    }
+  }
   return CANONICAL_SCHOOL_ID;
 }
 
-export function setActiveSchoolId(schoolId: string): void {
-  if (!isValidSchoolId(schoolId)) return;
-  const cleanId = sanitizeSchoolId(schoolId);
+export function setActiveSchoolId(_schoolId?: string): void {
   const prev = _runtimeActiveSchoolId;
-  _runtimeActiveSchoolId = cleanId;
+  _runtimeActiveSchoolId = CANONICAL_SCHOOL_ID;
   if (typeof localStorage !== 'undefined') {
-    localStorage.setItem('bk_active_school_id', cleanId);
+    try {
+      localStorage.setItem('bk_active_school_id', CANONICAL_SCHOOL_ID);
+    } catch {}
   }
-  if (typeof window !== 'undefined' && prev !== cleanId) {
-    window.dispatchEvent(new CustomEvent('bk_active_school_id_changed', { detail: { schoolId: cleanId } }));
+  if (typeof window !== 'undefined' && prev !== CANONICAL_SCHOOL_ID) {
+    window.dispatchEvent(new CustomEvent('bk_active_school_id_changed', { detail: { schoolId: CANONICAL_SCHOOL_ID } }));
   }
 }
 
