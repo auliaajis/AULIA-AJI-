@@ -28,7 +28,12 @@ import { getSchoolSlugForCatatan } from './rujukanHelper';
 import { formatIndonesianDate } from './pdfGenerator';
 import { touchSchoolMeta } from './firestoreSync';
 import { getDeletedIds } from './deletionTracker';
-import { compareClassNames, compareStudentNamesAZ } from './classNormalizer';
+import {
+  compareClassNames,
+  compareStudentNamesAZ,
+  getNormalizedClassKey,
+  normalizeCanonicalClassName,
+} from './classNormalizer';
 import { isDummyRecord } from './purgeDummyData';
 
 export const ATTENDANCE_ROLE_OPTIONS: AttendanceInputRole[] = [
@@ -69,20 +74,13 @@ export function toAttendanceCode(raw?: string | null): AttendanceStatusCode {
 }
 
 export function normalizeAttendanceClassKey(raw?: string | null): string {
-  return String(raw || '')
-    .toLowerCase()
-    .replace(/^kelas\s+/i, '')
-    .replace(/^kls\s+/i, '')
-    .replace(/^siswa\s+/i, '')
-    .replace(/[^a-z0-9]/g, '')
-    .trim();
+  return getNormalizedClassKey(String(raw || ''));
 }
 
 export function formatClassLabelDisplay(raw?: string | null): string {
-  const clean = String(raw || '').trim();
-  if (!clean) return 'Kelas -';
-  if (/^kelas\s+/i.test(clean)) return clean.replace(/^kelas\s+/i, 'Kelas ');
-  return `Kelas ${clean.toUpperCase()}`;
+  const canonical = normalizeCanonicalClassName(raw);
+  if (!canonical) return 'Kelas -';
+  return `Kelas ${canonical}`;
 }
 
 export function normalizeAttendanceDateStr(raw?: string | null): string {
@@ -422,38 +420,76 @@ export async function fetchClassStudentCount(classFilter?: string): Promise<numb
 }
 
 /**
- * Ambil daftar kelas unik yang tersedia di sekolah aktif (`getActiveSchoolId()`).
+ * Ambil SEMUA siswa sekolah aktif (`getActiveSchoolId()`) sekali via `getDocs` (tanpa limit, tanpa onSnapshot, tanpa filter Rombel Ampu).
+ * Dipakai untuk menghitung jumlah siswa per kotak kelas (7A -> 9G) + L/P secara akurat dan pencarian global instan.
+ */
+export async function fetchAllSchoolStudentsSnapshot(): Promise<{
+  students: Student[];
+  totalStudents: number;
+  schoolId: string;
+}> {
+  const sid = getActiveSchoolId();
+  if (!isValidSchoolId(sid)) {
+    throw new Error('schoolId aktif belum valid. Muat ulang aplikasi atau periksa profil sekolah.');
+  }
+  await waitForAnonymousAuth(2500).catch(() => null);
+  const deletedSet = new Set(getDeletedIds());
+  const byId = new Map<string, Student>();
+
+  const parseSnap = (docs: Array<{ id: string; data: () => Record<string, any> }>) => {
+    docs.forEach((d) => {
+      const data = d.data() || {};
+      if (!d.id || data.isDeleted === true || deletedSet.has(String(d.id))) return;
+      if (isDummyRecord({ id: d.id, ...data }, 'bk_students')) return;
+      const docSid = data.schoolId ? sanitizeSchoolId(String(data.schoolId)) : '';
+      if (docSid && docSid !== sid) return;
+      const st = normalizeStudentDocForAttendance(d.id, data, sid);
+      const canonicalCls = normalizeCanonicalClassName(st.class);
+      if (canonicalCls) st.class = canonicalCls;
+      byId.set(d.id, st);
+    });
+  };
+
+  const snap = await getDocs(query(collection(db, 'students'), where('schoolId', '==', sid)));
+  parseSnap(snap.docs);
+
+  if (byId.size === 0) {
+    try {
+      const subSnap = await getDocs(collection(db, 'schools', sid, 'students'));
+      parseSnap(subSnap.docs);
+    } catch {}
+  }
+
+  const list = Array.from(byId.values()).sort(compareStudentNamesAZ);
+  return {
+    students: list,
+    totalStudents: list.length,
+    schoolId: sid,
+  };
+}
+
+/**
+ * Ambil daftar kelas unik yang tersedia di sekolah aktif (`getActiveSchoolId()`),
+ * ternormalisasi ke format pendek tanpa duplikat (`7A`, `7B`, ..., `9G`).
  */
 export async function fetchAvailableClassesForAttendance(): Promise<{ classes: string[]; totalStudents: number }> {
-  const sid = getActiveSchoolId();
-  if (!isValidSchoolId(sid)) return { classes: [], totalStudents: 0 };
-  await waitForAnonymousAuth(2000).catch(() => null);
-  const deletedSet = new Set(getDeletedIds());
-  const classSet = new Set<string>();
-  let total = 0;
-
   try {
-    const snap = await getDocs(query(collection(db, 'students'), where('schoolId', '==', sid)));
-    snap.docs.forEach((d) => {
-      const data = d.data() || {};
-      if (data.isDeleted === true || deletedSet.has(String(d.id))) return;
-      if (isDummyRecord({ id: d.id, ...data }, 'bk_students')) return;
-      total += 1;
-      const rawClass = String(data.class || data.kelas || data.className || data.rombel || '').trim();
-      if (!rawClass) return;
-      const formatted = /^kelas\s+/i.test(rawClass)
-        ? rawClass.replace(/^kelas\s+/i, 'Kelas ')
-        : `Kelas ${rawClass.toUpperCase()}`;
-      if (!/^(10|11|12|X|XI|XII)/i.test(formatted.replace(/^kelas\s*/i, '').trim())) {
-        classSet.add(formatted);
+    const res = await fetchAllSchoolStudentsSnapshot();
+    const classSet = new Set<string>();
+    res.students.forEach((st) => {
+      const label = normalizeCanonicalClassName(st.class);
+      if (!label) return;
+      if (!/^(10|11|12|X|XI|XII)/i.test(label)) {
+        classSet.add(label);
       }
     });
-  } catch {}
-
-  return {
-    classes: Array.from(classSet).sort(compareClassNames),
-    totalStudents: total,
-  };
+    return {
+      classes: Array.from(classSet).sort(compareClassNames),
+      totalStudents: res.totalStudents,
+    };
+  } catch {
+    return { classes: [], totalStudents: 0 };
+  }
 }
 
 /**

@@ -18,8 +18,8 @@ import {
 } from '../utils/firestoreSync';
 import {
   ATTENDANCE_ROLE_OPTIONS,
+  fetchAllSchoolStudentsSnapshot,
   fetchAllStudentsForAttendance,
-  fetchAvailableClassesForAttendance,
   fetchSchoolAttendances,
   getAbsensiShareUrl,
   mergeAttendancesToClassRecords,
@@ -31,6 +31,7 @@ import { getDeletedIds, registerDeletedId } from '../utils/deletionTracker';
 import { showToast } from '../utils/toast';
 import { isValidDeleteId, safeFilterSingleDelete } from '../utils/safeDelete';
 import { 
+  ArrowLeft,
   Calendar, 
   UserCheck, 
   Trash2, 
@@ -51,15 +52,17 @@ import {
   Copy,
   Check,
   ExternalLink,
-  MessageCircle
+  MessageCircle,
+  Wrench
 } from 'lucide-react';
-import { compareClassNames, compareStudentNamesAZ } from '../utils/classNormalizer';
 import {
-  filterAttendanceHistory,
-  getAssignedRombelList,
-  shouldFilterByAssignedClasses,
-} from '../utils/accessControl';
-import RombelScopeToggle from './RombelScopeToggle';
+  CANONICAL_CLASS_LABELS,
+  buildClassGridSummaries,
+  compareClassNames,
+  compareStudentNamesAZ,
+  normalizeCanonicalClassName,
+} from '../utils/classNormalizer';
+import { filterAttendanceHistory } from '../utils/accessControl';
 
 interface AbsensiViewProps {
   students: Student[];
@@ -155,10 +158,6 @@ export default function AbsensiView({
   students,
   activeCounselor,
   activeRole,
-  showAllSchoolStudents = false,
-  onToggleShowAllSchoolStudents,
-  totalSchoolStudentsCount,
-  assignedOnlyStudentsCount,
   initialClass,
   onAddActivityLog,
   onAttendanceChanged,
@@ -210,54 +209,51 @@ export default function AbsensiView({
   // Single source of truth: getActiveSchoolId() (sch_20320262)
   const resolvedSchoolId = getActiveSchoolId();
 
-  // Daftar kelas server yang diambil langsung untuk sekolah aktif
-  const [serverClasses, setServerClasses] = useState<string[]>([]);
+  // Roster penuh sekolah dari satu kali getDocs (tanpa limit, tanpa onSnapshot, tanpa filter Rombel Ampu)
+  const [rosterStudents, setRosterStudents] = useState<Student[]>([]);
+  const [isLoadingRoster, setIsLoadingRoster] = useState<boolean>(true);
+  const [rosterError, setRosterError] = useState<string | null>(null);
   const [serverTotalStudents, setServerTotalStudents] = useState<number>(0);
+  const [isFixingClass, setIsFixingClass] = useState<string | null>(null);
+  const [studentsRefreshNonce, setStudentsRefreshNonce] = useState<number>(0);
 
-  // Available Classes: gabungan hasil server + prop students + opsi default 7A..9G (tidak pernah kurang!)
+  // Ringkasan Grid Kelas (7A..9G + jumlah siswa asli & L/P, sama persis dengan Daftar Siswa)
+  const classGridSummaries = useMemo(() => {
+    return buildClassGridSummaries(rosterStudents);
+  }, [rosterStudents]);
+
+  // Available Classes: label pendek terstandarisasi 7A..9G tanpa duplikat
   const availableClasses = useMemo(() => {
-    const isDisallowed = (c: string) => /^(10|11|12|X|XI|XII)/i.test(String(c).replace(/kelas\s*/i, '').trim());
-    const merged = new Set<string>();
-    serverClasses.forEach((c) => { if (c && !isDisallowed(c)) merged.add(c); });
-    students.forEach((s) => { if (s.class && !isDisallowed(s.class)) merged.add(s.class); });
-    const sorted = Array.from(merged).sort(compareClassNames);
-    if (sorted.length > 0) return sorted;
-    const allowed = activeCounselor?.allowedClasses;
-    if (Array.isArray(allowed) && allowed.length > 0) {
-      return allowed.map((c) => (c.startsWith('Kelas') ? c : `Kelas ${c}`)).sort(compareClassNames);
-    }
-    return [
-      'Kelas 7A', 'Kelas 7B', 'Kelas 7C', 'Kelas 7D', 'Kelas 7E', 'Kelas 7F', 'Kelas 7G',
-      'Kelas 8A', 'Kelas 8B', 'Kelas 8C', 'Kelas 8D', 'Kelas 8E', 'Kelas 8F', 'Kelas 8G',
-      'Kelas 9A', 'Kelas 9B', 'Kelas 9C', 'Kelas 9D', 'Kelas 9E', 'Kelas 9F', 'Kelas 9G',
-    ];
-  }, [serverClasses, students, activeCounselor]);
+    const labels = classGridSummaries.map((c) => c.label);
+    return labels.length > 0 ? labels : [...CANONICAL_CLASS_LABELS];
+  }, [classGridSummaries]);
 
   const ALL_CLASSES_OPTION = 'Semua Kelas';
 
-  // Selected State for Form Input
+  // Selected State for Form Input: '' = Tahap 1 (Grid Pilih Kelas), '7A'..'9G' = Tahap 2 (Absen Kelas)
   const [selectedClass, setSelectedClass] = useState<string>(() => {
-    if (initialClass) return initialClass;
-    return ALL_CLASSES_OPTION;
+    return initialClass ? normalizeCanonicalClassName(initialClass) : '';
   });
 
   useEffect(() => {
     if (initialClass) {
-      setSelectedClass(initialClass);
+      setSelectedClass(normalizeCanonicalClassName(initialClass));
       setActiveTab('input');
     }
   }, [initialClass]);
 
-  const assignedRombels = useMemo(() => getAssignedRombelList(activeCounselor as any), [activeCounselor]);
-  const isAmpuFilterActive = shouldFilterByAssignedClasses(activeCounselor as any, activeRole, showAllSchoolStudents);
-
   useEffect(() => {
     if (
-      selectedClass !== ALL_CLASSES_OPTION &&
+      selectedClass &&
       availableClasses.length > 0 &&
       !availableClasses.includes(selectedClass)
     ) {
-      setSelectedClass(availableClasses[0]);
+      const normalized = normalizeCanonicalClassName(selectedClass);
+      if (availableClasses.includes(normalized)) {
+        setSelectedClass(normalized);
+      } else {
+        setSelectedClass('');
+      }
     }
   }, [availableClasses, selectedClass]);
 
@@ -267,16 +263,15 @@ export default function AbsensiView({
     return new Date(today.getTime() - tzOffset).toISOString().slice(0, 10);
   });
 
-  // State siswa hasil query langsung Firestore (getDocs, zero onSnapshot)
+  // State siswa kelas terpilih hasil query langsung Firestore (getDocs, zero onSnapshot, zero limit)
   const [loadedStudents, setLoadedStudents] = useState<Student[]>([]);
   const [loadedTotalCount, setLoadedTotalCount] = useState<number>(0);
   const [hasMoreStudents, setHasMoreStudents] = useState<boolean>(false);
-  const [isLoadedAllStudents, setIsLoadedAllStudents] = useState<boolean>(false);
-  const [isLoadingStudents, setIsLoadingStudents] = useState<boolean>(true);
+  const [isLoadedAllStudents, setIsLoadedAllStudents] = useState<boolean>(true);
+  const [isLoadingStudents, setIsLoadingStudents] = useState<boolean>(false);
   const [studentsError, setStudentsError] = useState<string | null>(null);
   const [pageNumber, setPageNumber] = useState<number>(1);
-  const [pageCursors, setPageCursors] = useState<Record<number, any>>({});
-  const [studentsRefreshNonce, setStudentsRefreshNonce] = useState<number>(0);
+  const [, setPageCursors] = useState<Record<number, any>>({});
 
   // Matrix class students fetched directly from Firestore so counts match Daftar Siswa
   const [matrixClassStudents, setMatrixClassStudents] = useState<Student[]>([]);
@@ -285,25 +280,69 @@ export default function AbsensiView({
   useEffect(() => {
     setPageNumber(1);
     setPageCursors({});
-    setIsLoadedAllStudents(false);
+    setIsLoadedAllStudents(true);
   }, [selectedClass, resolvedSchoolId]);
 
-  // Muat daftar kelas unik & total siswa sekali dari Firestore
+  // Muat seluruh roster sekolah sekali dari Firestore untuk Grid Daftar Kelas (count asli, tanpa limit)
   useEffect(() => {
-    if (!isValidSchoolId(resolvedSchoolId)) return;
+    if (!isValidSchoolId(resolvedSchoolId)) {
+      setRosterError('schoolId aktif belum valid. Muat ulang halaman atau periksa profil sekolah.');
+      setIsLoadingRoster(false);
+      return;
+    }
     let active = true;
-    fetchAvailableClassesForAttendance()
+    setIsLoadingRoster(true);
+    setRosterError(null);
+    fetchAllSchoolStudentsSnapshot()
       .then((res) => {
         if (!active) return;
-        if (res.classes.length > 0) setServerClasses(res.classes);
-        if (res.totalStudents > 0) setServerTotalStudents(res.totalStudents);
+        setRosterStudents(res.students);
+        setServerTotalStudents(res.totalStudents);
+        setRosterError(null);
       })
-      .catch(() => {});
+      .catch((err: any) => {
+        if (!active) return;
+        console.error('[AbsensiView] Gagal memuat ringkasan kelas:', err);
+        setRosterError(err?.message || 'Gagal memuat daftar kelas dari Firestore.');
+      })
+      .finally(() => {
+        if (active) setIsLoadingRoster(false);
+      });
     return () => { active = false; };
   }, [resolvedSchoolId, studentsRefreshNonce]);
 
-  // Muat daftar siswa untuk Absen (per kelas TANPA limit, atau Semua Kelas pagination 50/halaman)
+  const handleFixEmptyClass = async (clsLabel: string) => {
+    setIsFixingClass(clsLabel);
+    try {
+      const res = await fetchAllSchoolStudentsSnapshot();
+      setRosterStudents(res.students);
+      setServerTotalStudents(res.totalStudents);
+      const summary = buildClassGridSummaries(res.students).find((c) => c.label === clsLabel);
+      if (summary && summary.total > 0) {
+        showToast(`Kelas ${clsLabel} berhasil diperbarui: ${summary.total} siswa ditemukan.`, 'success');
+      } else {
+        showToast(
+          `Kelas ${clsLabel} masih 0 siswa di ${resolvedSchoolId}. Pastikan data kelas siswa sudah dinormalisasi di Diagnosa.`,
+          'info'
+        );
+      }
+    } catch (err: any) {
+      showToast(err?.message || `Gagal memeriksa data Kelas ${clsLabel}.`, 'error');
+    } finally {
+      setIsFixingClass(null);
+    }
+  };
+
+  // Muat seluruh siswa untuk kelas terpilih (Tahap 2) — TANPA limit & TIDAK query sebelum kelas dipilih
   useEffect(() => {
+    if (!selectedClass) {
+      setLoadedStudents([]);
+      setLoadedTotalCount(0);
+      setHasMoreStudents(false);
+      setIsLoadingStudents(false);
+      setStudentsError(null);
+      return;
+    }
     if (!isValidSchoolId(resolvedSchoolId)) {
       setStudentsError('schoolId aktif belum valid. Muat ulang halaman atau periksa profil sekolah.');
       setIsLoadingStudents(false);
@@ -313,23 +352,15 @@ export default function AbsensiView({
     setIsLoadingStudents(true);
     setStudentsError(null);
 
-    const isAll = selectedClass === ALL_CLASSES_OPTION;
-    const cursorDoc = isAll && !isLoadedAllStudents && pageNumber > 1 ? pageCursors[pageNumber - 1] || null : null;
-
     fetchAllStudentsForAttendance({
-      classFilter: isAll ? 'ALL' : selectedClass,
-      pageSize: 50,
-      cursorDoc,
-      loadAll: isAll && isLoadedAllStudents,
+      classFilter: selectedClass,
+      loadAll: true,
     })
       .then((res) => {
         if (!active) return;
         setLoadedStudents(res.items);
         setLoadedTotalCount(res.totalCount);
         setHasMoreStudents(res.hasMore);
-        if (isAll && !isLoadedAllStudents && res.lastDoc) {
-          setPageCursors((prev) => ({ ...prev, [pageNumber]: res.lastDoc }));
-        }
         setStudentsError(null);
       })
       .catch((err: any) => {
@@ -342,16 +373,15 @@ export default function AbsensiView({
       });
 
     return () => { active = false; };
-  }, [resolvedSchoolId, selectedClass, pageNumber, isLoadedAllStudents, studentsRefreshNonce]);
+  }, [resolvedSchoolId, selectedClass, studentsRefreshNonce]);
 
   const handleLoadAllRemainingStudents = async () => {
-    if (isLoadingStudents) return;
+    if (isLoadingStudents || !selectedClass) return;
     setIsLoadingStudents(true);
     setStudentsError(null);
     try {
-      const isAll = selectedClass === ALL_CLASSES_OPTION;
       const res = await fetchAllStudentsForAttendance({
-        classFilter: isAll ? 'ALL' : selectedClass,
+        classFilter: selectedClass,
         loadAll: true,
       });
       setLoadedStudents(res.items);
@@ -421,9 +451,9 @@ export default function AbsensiView({
   const history = useMemo(() => {
     const merged = mergeAttendancesToClassRecords(cloudAttendances, legacyHistory, mergedRosterStudents);
     return filterAttendanceHistory(merged, activeCounselor as any, activeRole, {
-      showAllSchoolStudents,
+      showAllSchoolStudents: true,
     });
-  }, [cloudAttendances, legacyHistory, mergedRosterStudents, activeCounselor, activeRole, showAllSchoolStudents]);
+  }, [cloudAttendances, legacyHistory, mergedRosterStudents, activeCounselor, activeRole]);
 
   const [isCloudSyncing, setIsCloudSyncing] = useState<boolean>(false);
 
@@ -501,7 +531,7 @@ export default function AbsensiView({
   const [detailModalRecord, setDetailModalRecord] = useState<ClassAttendanceRecord | null>(null);
 
   // Month & Year state for Matrix View
-  const [matrixClass, setMatrixClass] = useState<string>(availableClasses[0] || 'Kelas 7A');
+  const [matrixClass, setMatrixClass] = useState<string>(availableClasses[0] || '7A');
   const [matrixMonth, setMatrixMonth] = useState<string>(() => {
     const today = new Date();
     const m = String(today.getMonth() + 1).padStart(2, '0');
@@ -526,11 +556,11 @@ export default function AbsensiView({
 
   const [recapStartDate, setRecapStartDate] = useState<string>(getFirstDayOfMonth);
   const [recapEndDate, setRecapEndDate] = useState<string>(getTodayDateString);
-  const [recapClass, setRecapClass] = useState<string>(selectedClass);
+  const [recapClass, setRecapClass] = useState<string>(() => selectedClass || availableClasses[0] || '7A');
 
   // Keep recapClass in sync with selectedClass when selectedClass changes
   useEffect(() => {
-    if (selectedClass !== ALL_CLASSES_OPTION) {
+    if (selectedClass && selectedClass !== ALL_CLASSES_OPTION) {
       setRecapClass(selectedClass);
     }
   }, [selectedClass]);
@@ -1138,7 +1168,9 @@ export default function AbsensiView({
           <div>
             <h1 className="text-xl font-black text-[#0b1c30] tracking-tight">Absensi Siswa Harian</h1>
             <p className="text-xs font-semibold text-[#3d4947] mt-0.5">
-              {getSchoolConfig(resolvedSchoolId).schoolName} &bull; {selectedClass} &bull; {formatIndonesianDate(selectedDate)}
+              {getSchoolConfig(resolvedSchoolId).schoolName} &bull;{' '}
+              {selectedClass ? `Kelas ${selectedClass}` : 'Pilih Kelas'} &bull;{' '}
+              {formatIndonesianDate(selectedDate)}
             </p>
           </div>
 
@@ -1214,38 +1246,175 @@ export default function AbsensiView({
           </div>
         </div>
 
-        {activeRole === 'guru_bk' && assignedRombels.length > 0 && onToggleShowAllSchoolStudents && (
-          <RombelScopeToggle
-            showAllSchoolStudents={Boolean(showAllSchoolStudents)}
-            onToggle={onToggleShowAllSchoolStudents}
-            assignedRombels={assignedRombels}
-            assignedCount={assignedOnlyStudentsCount ?? students.length}
-            totalSchoolCount={totalSchoolStudentsCount ?? students.length}
-            compact
-          />
-        )}
       </div>
 
-      {/* TAB 1: INPUT ABSENSI HARIAN */}
-      {activeTab === 'input' && (
+      {/* TAB 1: INPUT ABSENSI HARIAN (2 TAHAP: GRID PILIH KELAS -> ABSENSI KELAS) */}
+      {activeTab === 'input' && !selectedClass && (
         <div className="space-y-4">
+          <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#bcc9c6]/40 shadow-2xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-extrabold text-[#0b1c30]">Pilih Kelas untuk Absensi</h2>
+                <p className="text-xs text-[#3d4947] font-medium mt-0.5">
+                  Klik salah satu kelas untuk mulai mengisi absensi tanggal {formatIndonesianDate(selectedDate)}
+                  {serverTotalStudents > 0 ? ` • Total ${serverTotalStudents} Siswa` : ''}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="date"
+                  value={selectedDate}
+                  onChange={(e) => setSelectedDate(e.target.value)}
+                  className="text-xs bg-[#f8faf9] border border-[#bcc9c6]/50 rounded-xl py-2 px-3 font-extrabold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40 cursor-pointer"
+                />
+                <button
+                  type="button"
+                  onClick={() => setStudentsRefreshNonce((n) => n + 1)}
+                  disabled={isLoadingRoster}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#f8faf9] hover:bg-gray-100 border border-[#bcc9c6]/60 rounded-xl text-xs font-bold text-[#00685f] cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isLoadingRoster ? 'animate-spin' : ''}`} />
+                  <span>Refresh</span>
+                </button>
+              </div>
+            </div>
+
+            {isLoadingRoster ? (
+              <div className="py-12 text-center text-[#3d4947] space-y-2">
+                <RefreshCw className="w-7 h-7 mx-auto text-[#00685f] animate-spin" />
+                <p className="text-sm font-extrabold text-[#0b1c30]">Memuat daftar kelas...</p>
+                <p className="text-xs">Menghitung jumlah siswa asli per kelas dari {resolvedSchoolId}.</p>
+              </div>
+            ) : rosterError ? (
+              <div className="p-8 text-center space-y-3 bg-rose-50/60 rounded-2xl border border-rose-200/70">
+                <AlertTriangle className="w-8 h-8 mx-auto text-rose-600" />
+                <p className="text-sm font-extrabold text-rose-900">Gagal memuat daftar kelas</p>
+                <p className="text-xs text-rose-800 max-w-md mx-auto">{rosterError}</p>
+                <button
+                  type="button"
+                  onClick={() => setStudentsRefreshNonce((n) => n + 1)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-extrabold cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Coba Lagi</span>
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-3">
+                {classGridSummaries.map((cls) => {
+                  const isEmpty = cls.total === 0;
+                  const savedRec = findMatchingRecord(cls.label, selectedDate);
+                  return (
+                    <div
+                      key={cls.key}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setSelectedClass(cls.label)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedClass(cls.label);
+                        }
+                      }}
+                      className={`group rounded-2xl border p-4 text-left transition-all cursor-pointer flex flex-col justify-between min-h-[124px] ${
+                        isEmpty
+                          ? 'bg-amber-50/40 border-amber-200 hover:border-amber-400'
+                          : savedRec
+                            ? 'bg-[#e6f4f1]/60 border-[#00685f]/40 hover:border-[#00685f] hover:shadow-sm'
+                            : 'bg-[#f8faf9] border-[#bcc9c6]/50 hover:border-[#00685f] hover:bg-[#e6f4f1]/40 hover:shadow-sm'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-1">
+                        <span className="text-2xl font-black text-[#0b1c30] tracking-tight group-hover:text-[#00685f] transition-colors">
+                          {cls.label}
+                        </span>
+                        {savedRec && !isEmpty ? (
+                          <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 shrink-0">
+                            Terisi
+                          </span>
+                        ) : (
+                          <ChevronRight className="w-4 h-4 text-[#bcc9c6] group-hover:text-[#00685f] shrink-0 mt-1" />
+                        )}
+                      </div>
+
+                      <div className="space-y-1.5 mt-3">
+                        <p className={`text-sm font-extrabold tabular-nums ${isEmpty ? 'text-amber-700' : 'text-[#00685f]'}`}>
+                          {cls.total} Siswa
+                        </p>
+                        <p className="text-[11px] font-semibold text-[#3d4947] tabular-nums">
+                          L: {cls.male} | P: {cls.female}
+                        </p>
+
+                        {isEmpty && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleFixEmptyClass(cls.label);
+                            }}
+                            disabled={isFixingClass === cls.label}
+                            className="mt-1.5 w-full inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-60 transition-colors"
+                          >
+                            {isFixingClass === cls.label ? (
+                              <RefreshCw className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Wrench className="w-3 h-3" />
+                            )}
+                            <span>Perbaiki</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'input' && Boolean(selectedClass) && (
+        <div className="space-y-4">
+          {/* Bar Kembali ke Daftar Kelas + Judul Kelas */}
+          <div className="bg-white rounded-2xl p-4 border border-[#bcc9c6]/40 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedClass('');
+                  setSearchQuery('');
+                  setStatusFilter('ALL');
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#f8faf9] hover:bg-[#e6f4f1] border border-[#bcc9c6]/60 text-xs font-extrabold text-[#00685f] cursor-pointer transition-colors"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Kembali ke Daftar Kelas</span>
+              </button>
+              <div>
+                <h2 className="text-base sm:text-lg font-black text-[#0b1c30] tracking-tight">
+                  Kelas {selectedClass} - {Math.max(loadedTotalCount, loadedStudents.length)} Siswa
+                </h2>
+                <p className="text-[11px] font-semibold text-[#3d4947]">
+                  Tanggal {formatIndonesianDate(selectedDate)} &bull; Urutan A-Z &bull; Kunci NISN
+                </p>
+              </div>
+            </div>
+          </div>
+
           {/* Panel Pilih Kelas Target, Tanggal, Petugas & Peran */}
           <div className="bg-white rounded-2xl p-4 border border-[#bcc9c6]/40 shadow-2xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
             <div className="space-y-1">
               <label className="text-[11px] font-extrabold text-[#3d4947] uppercase tracking-wider block">
-                Kelas / Rombel
+                Ganti Kelas
               </label>
               <select
                 value={selectedClass}
                 onChange={(e) => setSelectedClass(e.target.value)}
                 className="w-full text-xs bg-[#f8faf9] border border-[#bcc9c6]/50 rounded-xl py-2.5 px-3 font-extrabold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40 cursor-pointer"
               >
-                <option value={ALL_CLASSES_OPTION}>
-                  Semua Kelas{serverTotalStudents > 0 ? ` (${serverTotalStudents} Siswa)` : ''}
-                </option>
-                {availableClasses.map((cls) => (
-                  <option key={cls} value={cls}>
-                    {cls}
+                {classGridSummaries.map((cls) => (
+                  <option key={cls.key} value={cls.label}>
+                    Kelas {cls.label} ({cls.total} Siswa)
                   </option>
                 ))}
               </select>

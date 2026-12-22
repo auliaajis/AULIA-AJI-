@@ -117,3 +117,74 @@ export function compareStudentsByClassAndName(
   return compareStudentNamesAZ(a, b);
 }
 
+/**
+ * Daftar kelas kanonik SMP N 2 Susukan (urut 7A -> 9G).
+ */
+export const CANONICAL_CLASS_LABELS: string[] = [
+  '7A', '7B', '7C', '7D', '7E', '7F', '7G',
+  '8A', '8B', '8C', '8D', '8E', '8F', '8G',
+  '9A', '9B', '9C', '9D', '9E', '9F', '9G',
+];
+
+/**
+ * Normalisasi nama kelas agar konsisten tanpa duplikat:
+ * "7 A" / "Kelas 7A" / "VII-A" / "vii a" -> "7A"
+ */
+export function normalizeCanonicalClassName(raw?: string | null): string {
+  const label = parseClassRank(String(raw || '')).label;
+  return label === '-' ? '' : label;
+}
+
+export function getStudentGenderCode(student: any): 'L' | 'P' | '' {
+  const raw = String(
+    student?.gender ?? student?.jenis_kelamin ?? student?.jenisKelamin ?? student?.jk ?? ''
+  )
+    .trim()
+    .toUpperCase();
+  if (raw === 'P' || raw.startsWith('PEREMPUAN') || raw === 'W' || raw === 'WANITA' || raw === 'F') return 'P';
+  if (raw === 'L' || raw.startsWith('LAKI') || raw === 'PRIA' || raw === 'M') return 'L';
+  return '';
+}
+
+export interface ClassGridSummary {
+  key: string;
+  label: string;
+  total: number;
+  male: number;
+  female: number;
+  unknownGender: number;
+}
+
+/**
+ * Bangun ringkasan grid kelas (7A -> 9G + kelas ekstra jika ada di data).
+ * Semua kelas 7A..9G selalu muncul walaupun jumlah siswanya 0.
+ */
+export function buildClassGridSummaries(studentsList: any[]): ClassGridSummary[] {
+  const map = new Map<string, ClassGridSummary>();
+
+  for (const label of CANONICAL_CLASS_LABELS) {
+    const key = getNormalizedClassKey(label);
+    map.set(key, { key, label, total: 0, male: 0, female: 0, unknownGender: 0 });
+  }
+
+  for (const st of studentsList || []) {
+    if (!st || st.isDeleted === true) continue;
+    const rawClass = String(st.class || st.kelas || st.className || st.rombel || '').trim();
+    const label = normalizeCanonicalClassName(rawClass);
+    const key = getNormalizedClassKey(label);
+    if (!key || !label) continue;
+    if (/^(10|11|12|X|XI|XII)/i.test(label)) continue;
+
+    if (!map.has(key)) {
+      map.set(key, { key, label, total: 0, male: 0, female: 0, unknownGender: 0 });
+    }
+    const entry = map.get(key)!;
+    entry.total += 1;
+    const g = getStudentGenderCode(st);
+    if (g === 'L') entry.male += 1;
+    else if (g === 'P') entry.female += 1;
+    else entry.unknownGender += 1;
+  }
+
+  return Array.from(map.values()).sort((a, b) => compareClassNames(a.label, b.label));
+}

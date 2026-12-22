@@ -2,8 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { jsPDF } from 'jspdf';
 import { Student, ViolationRecord, CounselingService, Counselor, StudentAchievement, ActiveRoleMode } from '../types';
 import { addToGoogleCalendar } from '../utils/calendarSync';
-import { getAssignedRombelList, shouldFilterByAssignedClasses, doesServiceMatchStudent, doesStudentMatchRecord } from '../utils/accessControl';
-import RombelScopeToggle from './RombelScopeToggle';
+import { getAssignedRombelList, doesServiceMatchStudent, doesStudentMatchRecord } from '../utils/accessControl';
 import {
   UserPlus,
   Search,
@@ -32,7 +31,10 @@ import {
   SlidersHorizontal,
   History,
   Upload,
-  FileSpreadsheet
+  FileSpreadsheet,
+  ArrowLeft,
+  RefreshCw,
+  Wrench
 } from 'lucide-react';
 import { downloadViolationPDF, downloadServicePDF, downloadStudentRecapPDF, getSchoolConfig, finalizeAndSavePdf } from '../utils/pdfGenerator';
 import { APPRECIATION_TEMPLATES, AppreciationCategory, AppreciationOption } from '../data/appreciationTemplates';
@@ -43,6 +45,9 @@ import {
   compareStudentNamesAZ,
   compareStudentsByClassAndName,
   formatShortClassLabel,
+  normalizeCanonicalClassName,
+  getStudentGenderCode,
+  buildClassGridSummaries,
 } from '../utils/classNormalizer';
 import BehavioralDiagnosisModal from './BehavioralDiagnosisModal';
 import EmailNotificationModal from './EmailNotificationModal';
@@ -52,10 +57,9 @@ import { formatCardDateTime, formatCardDate, formatCardTime } from '../utils/dat
 import {
   getCloudCollectionData,
   subscribeCloudCollection,
-  fetchStudentsPageFromServer,
-  fetchServerStudentCountForSchool,
   getCachedServerSchoolCounts,
 } from '../utils/firestoreSync';
+import { fetchAllSchoolStudentsSnapshot } from '../utils/attendanceSync';
 import { getActiveSchoolId, isValidSchoolId } from '../utils/schoolConfig';
 import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import {
@@ -129,11 +133,13 @@ export default function DataSiswaView({
   assignedOnlyStudentsCount,
   isLoadingCounts = false,
 }: DataSiswaViewProps) {
-  // Filters & Sorting state
+  // 2-Stage state: null = Stage 1 (Grid Daftar Kelas), '7a' = Stage 2 (Tabel Siswa Kelas 7A)
+  const [selectedClassKey, setSelectedClassKey] = useState<string | null>(null);
+  const [classSearchQuery, setClassSearchQuery] = useState<string>('');
   const [filterClass, setFilterClass] = useState('Semua Kelas');
   const [filterGender, setFilterGender] = useState<'Semua' | 'L' | 'P'>('Semua');
   const [filterDisciplineStatus, setFilterDisciplineStatus] = useState<'semua' | 'prima' | 'pendampingan' | 'kritis' | 'apresiasi'>('semua');
-  const [sortBy, setSortBy] = useState<'class-name-asc' | 'name-asc' | 'points-desc'>('class-name-asc');
+  const [sortBy, setSortBy] = useState<'class-name-asc' | 'name-asc' | 'points-desc'>('name-asc');
   const [isFilterOpen, setIsFilterOpen] = useState(false);
 
   // Modals state
@@ -149,14 +155,13 @@ export default function DataSiswaView({
   const [selectedDetailStudent, setSelectedDetailStudent] = useState<Student | null>(null);
   const [confirmDeleteStudentId, setConfirmDeleteStudentId] = useState<string | null>(null);
 
-  // Server-side pagination state (STRICTLY 50 siswa/halaman — hemat reads)
+  // Full school roster from single getDocs (zero limit, zero onSnapshot, zero Rombel Ampu filter)
   const PAGE_SIZE = 50;
   const [pageNumber, setPageNumber] = useState<number>(1);
-  const [cursorStack, setCursorStack] = useState<Array<QueryDocumentSnapshot<DocumentData> | null>>([null]);
-  const [nextCursorDoc, setNextCursorDoc] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
-  const [hasNextPage, setHasNextPage] = useState<boolean>(false);
-  const [pageStudents, setPageStudents] = useState<Student[]>([]);
-  const [isLoadingPage, setIsLoadingPage] = useState<boolean>(false);
+  const [allRosterStudents, setAllRosterStudents] = useState<Student[]>([]);
+  const [isLoadingPage, setIsLoadingPage] = useState<boolean>(true);
+  const [rosterError, setRosterError] = useState<string | null>(null);
+  const [isFixingClass, setIsFixingClass] = useState<string | null>(null);
   const [serverTotalStudents, setServerTotalStudents] = useState<number>(
     () => totalSchoolStudentsCount ?? getCachedServerSchoolCounts(activeCounselor?.schoolId)?.students ?? 0
   );
@@ -675,38 +680,29 @@ export default function DataSiswaView({
   }, [initialAddClass]);
 
   const resolvedSchoolId = getActiveSchoolId();
-  const assignedRombels = useMemo(() => getAssignedRombelList(activeCounselor), [activeCounselor]);
-  const isAmpuFilterActive = false;
 
-  // Fetch exact 50-row page directly from Firestore server
+  // Fetch ALL school students once via getDocs (no limit, no onSnapshot, no Rombel Ampu filter)
   useEffect(() => {
     if (!isValidSchoolId(resolvedSchoolId)) {
-      setIsLoadingPage(true);
+      setIsLoadingPage(false);
+      setRosterError('schoolId aktif tidak valid.');
       return;
     }
     let active = true;
-    const currentCursor = cursorStack[pageNumber - 1] ?? null;
     setIsLoadingPage(true);
+    setRosterError(null);
 
     const runFetch = async () => {
       try {
-        const res = await fetchStudentsPageFromServer({
-          schoolId: resolvedSchoolId,
-          pageSize: PAGE_SIZE,
-          cursorDoc: currentCursor,
-          classFilter: filterClass !== 'Semua Kelas' ? filterClass : undefined,
-          assignedClasses: undefined,
-        });
+        const res = await fetchAllSchoolStudentsSnapshot();
         if (!active) return;
-        setPageStudents(res.items);
-        setNextCursorDoc(res.lastDoc);
-        setHasNextPage(res.hasMore);
-        if (typeof res.totalCount === 'number' && res.totalCount >= 0) {
-          setServerTotalStudents(res.totalCount);
-        }
-      } catch (err) {
+        setAllRosterStudents(res.students);
+        setServerTotalStudents(res.totalStudents);
+        setRosterError(null);
+      } catch (err: any) {
         if (!active) return;
-        console.warn('[DataSiswaView] Gagal memuat halaman siswa dari server:', err);
+        console.warn('[DataSiswaView] Gagal memuat roster siswa via getDocs:', err);
+        setRosterError(err?.message || 'Gagal memuat daftar siswa dari Firestore.');
       } finally {
         if (active) setIsLoadingPage(false);
       }
@@ -725,142 +721,67 @@ export default function DataSiswaView({
       active = false;
       window.removeEventListener('bk_realtime_sync', onSyncEvent);
     };
-  }, [
-    resolvedSchoolId,
-    pageNumber,
-    filterClass,
-    isAmpuFilterActive,
-    assignedRombels,
-    pageRefreshNonce,
-  ]);
+  }, [resolvedSchoolId, pageRefreshNonce]);
 
-  // Reset to page 1 when class filter or school scope changes
+  // Gabungkan roster getDocs dengan prop students (agar update poin/pelanggaran/tambah siswa langsung tercermin)
+  const visibleStudentsSource = useMemo(() => {
+    const byId = new Map<string, Student>();
+    const byNisn = new Map<string, Student>();
+    (students || []).forEach((s) => {
+      if (!s || !s.id) return;
+      const canonical = normalizeCanonicalClassName(s.class);
+      const item = canonical ? { ...s, class: canonical } : s;
+      byId.set(item.id, item);
+      const nisn = String(item.nisn || item.nis || '').trim();
+      if (nisn) byNisn.set(nisn, item);
+    });
+
+    if (allRosterStudents.length > 0) {
+      return allRosterStudents.map((st) => {
+        const liveById = byId.get(st.id);
+        const nisn = String(st.nisn || st.nis || '').trim();
+        const live = liveById || (nisn ? byNisn.get(nisn) : undefined);
+        const canonical = normalizeCanonicalClassName(st.class);
+        if (live) {
+          return {
+            ...st,
+            violationPoints: live.violationPoints ?? st.violationPoints,
+            achievementPoints: live.achievementPoints ?? st.achievementPoints,
+            avatarUrl: live.avatarUrl || st.avatarUrl,
+            class: canonical || st.class,
+          };
+        }
+        return canonical ? { ...st, class: canonical } : st;
+      });
+    }
+
+    return Array.from(byId.values());
+  }, [allRosterStudents, students]);
+
+  // Grid Kelas (7A -> 9G, selalu lengkap walau 0 siswa, tanpa duplikat)
+  const classGridSummaries = useMemo(() => {
+    return buildClassGridSummaries(visibleStudentsSource);
+  }, [visibleStudentsSource]);
+
+  const activeClassSummary = useMemo(() => {
+    if (!selectedClassKey) return null;
+    return classGridSummaries.find((c) => c.key === selectedClassKey) || null;
+  }, [classGridSummaries, selectedClassKey]);
+
+  const isGlobalSearchActive = !selectedClassKey && searchQuery.trim().length > 0;
+  const isStage2 = Boolean(selectedClassKey) || isGlobalSearchActive;
+
+  // Dynamic list of unique normalized classes sorted 7A..9G
+  const classesList = useMemo(() => {
+    return ['Semua Kelas', ...classGridSummaries.map((c) => c.label)];
+  }, [classGridSummaries]);
+
+  // Reset pagination when class, search, or JK filter changes
   useEffect(() => {
     setPageNumber(1);
-    setCursorStack([null]);
-  }, [filterClass, resolvedSchoolId, isAmpuFilterActive]);
+  }, [selectedClassKey, classSearchQuery, searchQuery, filterGender, filterDisciplineStatus, sortBy]);
 
-  // Keep server student count synced (without reading all docs)
-  useEffect(() => {
-    if (!isValidSchoolId(resolvedSchoolId)) return;
-    if (isAmpuFilterActive && typeof assignedOnlyStudentsCount === 'number' && assignedOnlyStudentsCount > 0) {
-      setServerTotalStudents(assignedOnlyStudentsCount);
-      return;
-    }
-    if (!isAmpuFilterActive && typeof totalSchoolStudentsCount === 'number' && totalSchoolStudentsCount > 0) {
-      setServerTotalStudents(totalSchoolStudentsCount);
-      return;
-    }
-    let active = true;
-    const cached = getCachedServerSchoolCounts(resolvedSchoolId);
-    if (cached) {
-      const cachedVal =
-        isAmpuFilterActive && typeof cached.assignedStudents === 'number'
-          ? cached.assignedStudents
-          : cached.students;
-      if (cachedVal > 0) setServerTotalStudents(cachedVal);
-    }
-    fetchServerStudentCountForSchool(
-      resolvedSchoolId,
-      isAmpuFilterActive ? assignedRombels : undefined
-    ).then((res) => {
-      if (!active) return;
-      const resolvedCount =
-        isAmpuFilterActive && typeof res.assignedStudents === 'number'
-          ? res.assignedStudents
-          : res.totalStudents;
-      if (resolvedCount > 0) {
-        setServerTotalStudents(resolvedCount);
-      }
-    }).catch(() => {});
-
-    const onCountsUpdated = (e: any) => {
-      const nextCount = isAmpuFilterActive
-        ? e?.detail?.counts?.assignedStudents
-        : e?.detail?.counts?.students;
-      if (active && typeof nextCount === 'number') {
-        setServerTotalStudents(nextCount);
-      }
-    };
-    window.addEventListener('bk_student_counts_updated', onCountsUpdated);
-    return () => {
-      active = false;
-      window.removeEventListener('bk_student_counts_updated', onCountsUpdated);
-    };
-  }, [resolvedSchoolId, totalSchoolStudentsCount, assignedOnlyStudentsCount, isAmpuFilterActive, assignedRombels]);
-
-  // Active list on screen: strictly <= 50 rows per page from server (falls back to parent slice if offline/empty)
-  const visibleStudentsSource = useMemo(() => {
-    if (pageStudents.length > 0) return pageStudents;
-    if (Array.isArray(students) && students.length > 0) {
-      const startIdx = (pageNumber - 1) * PAGE_SIZE;
-      return students.slice(startIdx, startIdx + PAGE_SIZE);
-    }
-    return [];
-  }, [pageStudents, students, pageNumber]);
-
-  // Dynamic lists of unique normalized classes sorted 7A..7H, 8A..8H, 9A..9H
-  const classesList = useMemo(() => {
-    const normalizedMap = new Map<string, string>();
-    const defaultClasses = [
-      '7A', '7B', '7C', '7D', '7E', '7F', '7G', '7H',
-      '8A', '8B', '8C', '8D', '8E', '8F', '8G', '8H',
-      '9A', '9B', '9C', '9D', '9E', '9F', '9G', '9H',
-    ];
-    defaultClasses.forEach((cls) => {
-      const k = getNormalizedClassKey(cls);
-      normalizedMap.set(k, `Kelas ${cls}`);
-    });
-    visibleStudentsSource.forEach((s) => {
-      const key = getNormalizedClassKey(s.class);
-      if (!key) return;
-      const cleanLabel = formatShortClassLabel(s.class) || key.toUpperCase();
-      if (!normalizedMap.has(key)) {
-        normalizedMap.set(key, cleanLabel);
-      }
-    });
-    const sortedRombels = Array.from(normalizedMap.values()).sort(compareClassNames);
-    return [
-      'Semua Kelas',
-      'Tingkat 7 (7A - 7H)',
-      'Tingkat 8 (8A - 8H)',
-      'Tingkat 9 (9A - 9H)',
-      ...sortedRombels
-    ];
-  }, [visibleStudentsSource]);
-
-  useEffect(() => {
-    if (filterClass !== 'Semua Kelas' && !classesList.includes(filterClass)) {
-      setFilterClass('Semua Kelas');
-    }
-  }, [classesList, filterClass]);
-
-  // Nomor urut absensi (1, 2, 3...) dihitung per kelas berdasarkan abjad A-Z
-  const absenNumberMap = useMemo(() => {
-    const byClass = new Map<string, Student[]>();
-    visibleStudentsSource.forEach((s) => {
-      const key = getNormalizedClassKey(s.class) || 'LAINNYA';
-      if (!byClass.has(key)) byClass.set(key, []);
-      byClass.get(key)!.push(s);
-    });
-    const map = new Map<string, number>();
-    byClass.forEach((list) => {
-      const sorted = [...list].sort(compareStudentNamesAZ);
-      sorted.forEach((st, idx) => {
-        map.set(st.id, idx + 1);
-      });
-    });
-    return map;
-  }, [visibleStudentsSource]);
-
-  const getStudentGenderCode = (s: Student): 'L' | 'P' | '' => {
-    const raw = String((s as any)?.gender || (s as any)?.jenis_kelamin || '').trim().toUpperCase();
-    if (raw === 'P' || raw.startsWith('PEREMPUAN')) return 'P';
-    if (raw === 'L' || raw.startsWith('LAKI')) return 'L';
-    return '';
-  };
-
-  // Top Summary Statistics (page stats + server total)
+  // Top Summary Statistics (from real getDocs count, NEVER limited or Rombel Ampu)
   const studentStats = useMemo(() => {
     let totalL = 0;
     let totalP = 0;
@@ -874,23 +795,15 @@ export default function DataSiswaView({
       if (g === 'P') totalP++;
 
       const rewardPoints = s.achievementPoints || 0;
-      const netPoints = Math.max(0, s.violationPoints - rewardPoints);
-
-      if (netPoints >= 50) {
-        kritisCount++;
-      } else if (netPoints > 0) {
-        pendampinganCount++;
-      } else {
-        primaCount++;
-      }
+      const netPoints = Math.max(0, (s.violationPoints || 0) - rewardPoints);
+      if (netPoints >= 50) kritisCount++;
+      else if (netPoints > 0) pendampinganCount++;
+      else primaCount++;
     });
 
-    const totalAll = Math.max(
-      visibleStudentsSource.length,
-      isAmpuFilterActive
-        ? (assignedOnlyStudentsCount ?? serverTotalStudents)
-        : (totalSchoolStudentsCount ?? serverTotalStudents)
-    );
+    const totalAll = allRosterStudents.length > 0
+      ? allRosterStudents.length
+      : Math.max(visibleStudentsSource.length, serverTotalStudents);
 
     return {
       total: totalAll,
@@ -901,95 +814,135 @@ export default function DataSiswaView({
       pendampinganCount,
       kritisCount,
     };
-  }, [visibleStudentsSource, isAmpuFilterActive, assignedOnlyStudentsCount, totalSchoolStudentsCount, serverTotalStudents]);
+  }, [visibleStudentsSource, allRosterStudents.length, serverTotalStudents]);
 
-  // Filter & Search Logic (on current 50-row page)
+  // Filter & Search Logic (Stage 2: kelas terpilih + search kelas, ATAU Global Search lintas kelas)
   const filteredStudents = useMemo(() => {
-    const q = (searchQuery || '').toLowerCase().trim();
+    const q = (selectedClassKey ? classSearchQuery : searchQuery || '').toLowerCase().trim();
 
     return visibleStudentsSource
       .filter((student) => {
         if (!student) return false;
+        const sClassKey = getNormalizedClassKey(student.class);
+
+        if (selectedClassKey && sClassKey !== selectedClassKey) {
+          return false;
+        }
 
         const sName = String(student.name || '').toLowerCase();
         const sNis = String(student.nisn || student.nis || '').toLowerCase();
-        const sClass = String(student.class || '').toLowerCase();
-        const sClassKey = getNormalizedClassKey(student.class);
-
+        const sClass = String(formatShortClassLabel(student.class) || student.class || '').toLowerCase();
         const matchSearch = !q || sName.includes(q) || sNis.includes(q) || sClass.includes(q);
-
-        // Class Selection Filter Check
-        let matchClass = true;
-        if (filterClass !== 'Semua Kelas') {
-          if (filterClass.startsWith('Tingkat 7')) {
-            matchClass = sClassKey.startsWith('7');
-          } else if (filterClass.startsWith('Tingkat 8')) {
-            matchClass = sClassKey.startsWith('8');
-          } else if (filterClass.startsWith('Tingkat 9')) {
-            matchClass = sClassKey.startsWith('9');
-          } else {
-            matchClass = sClassKey === getNormalizedClassKey(filterClass);
-          }
-        }
+        if (!matchSearch) return false;
 
         const matchGender = filterGender === 'Semua' || getStudentGenderCode(student) === filterGender;
+        if (!matchGender) return false;
 
         const rewardPoints = student.achievementPoints || 0;
-        const netPoints = Math.max(0, student.violationPoints - rewardPoints);
-
-        let matchDiscipline = true;
-        if (filterDisciplineStatus === 'prima') {
-          matchDiscipline = netPoints === 0;
-        } else if (filterDisciplineStatus === 'pendampingan') {
-          matchDiscipline = netPoints >= 1 && netPoints < 50;
-        } else if (filterDisciplineStatus === 'kritis') {
-          matchDiscipline = netPoints >= 50;
-        } else if (filterDisciplineStatus === 'apresiasi') {
-          matchDiscipline = rewardPoints > 0;
-        }
-
-        return matchSearch && matchClass && matchGender && matchDiscipline;
+        const netPoints = Math.max(0, (student.violationPoints || 0) - rewardPoints);
+        if (filterDisciplineStatus === 'prima') return netPoints === 0;
+        if (filterDisciplineStatus === 'pendampingan') return netPoints >= 1 && netPoints < 50;
+        if (filterDisciplineStatus === 'kritis') return netPoints >= 50;
+        if (filterDisciplineStatus === 'apresiasi') return rewardPoints > 0;
+        return true;
       })
       .sort((a, b) => {
-        if (sortBy === 'class-name-asc') {
-          return compareStudentsByClassAndName(a, b);
-        }
-        if (sortBy === 'name-asc') {
-          const nameCmp = compareStudentNamesAZ(a, b);
-          if (nameCmp !== 0) return nameCmp;
-          return compareClassNames(a.class, b.class);
-        }
         if (sortBy === 'points-desc') {
-          const aNet = Math.max(0, a.violationPoints - (a.achievementPoints || 0));
-          const bNet = Math.max(0, b.violationPoints - (b.achievementPoints || 0));
+          const aNet = Math.max(0, (a.violationPoints || 0) - (a.achievementPoints || 0));
+          const bNet = Math.max(0, (b.violationPoints || 0) - (b.achievementPoints || 0));
           if (bNet !== aNet) return bNet - aNet;
+          return compareStudentNamesAZ(a, b);
+        }
+        if (sortBy === 'class-name-asc' && !selectedClassKey) {
           return compareStudentsByClassAndName(a, b);
         }
-        return compareStudentsByClassAndName(a, b);
+        const nameCmp = compareStudentNamesAZ(a, b);
+        if (nameCmp !== 0) return nameCmp;
+        return compareClassNames(a.class, b.class);
       });
-  }, [visibleStudentsSource, searchQuery, filterClass, filterGender, filterDisciplineStatus, sortBy]);
+  }, [visibleStudentsSource, selectedClassKey, classSearchQuery, searchQuery, filterGender, filterDisciplineStatus, sortBy]);
 
-  // Grouping per kelas ketika urutan default (Per Kelas lalu Nama A-Z) aktif
-  const groupedStudentSections = useMemo(() => {
-    if (sortBy !== 'class-name-asc') return [];
-    const groups = new Map<string, { classKey: string; label: string; students: Student[] }>();
-    filteredStudents.forEach((st) => {
-      const key = getNormalizedClassKey(st.class) || 'LAINNYA';
-      const label = formatShortClassLabel(st.class) || key.toUpperCase();
-      if (!groups.has(key)) {
-        groups.set(key, { classKey: key, label, students: [] });
-      }
-      groups.get(key)!.students.push(st);
+  // Pagination strictly 50 per halaman
+  const totalPages = Math.max(1, Math.ceil(filteredStudents.length / PAGE_SIZE));
+  const safePageNumber = Math.min(pageNumber, totalPages);
+  const paginatedStudents = useMemo(() => {
+    const startIdx = (safePageNumber - 1) * PAGE_SIZE;
+    return filteredStudents.slice(startIdx, startIdx + PAGE_SIZE);
+  }, [filteredStudents, safePageNumber]);
+
+  const pageStartDisplay = filteredStudents.length === 0 ? 0 : (safePageNumber - 1) * PAGE_SIZE + 1;
+  const pageEndDisplay = Math.min(filteredStudents.length, safePageNumber * PAGE_SIZE);
+
+  // Peta nomor absen per siswa berdasarkan urutan alfabet A-Z di kelasnya
+  const absenNumberMap = useMemo(() => {
+    const map = new Map<string, number>();
+    const byClass = new Map<string, Student[]>();
+    visibleStudentsSource.forEach((st) => {
+      if (!st?.id) return;
+      const key = getNormalizedClassKey(st.class);
+      if (!byClass.has(key)) byClass.set(key, []);
+      byClass.get(key)!.push(st);
     });
-    return Array.from(groups.values()).sort((a, b) => compareClassNames(a.label, b.label));
-  }, [filteredStudents, sortBy]);
+    byClass.forEach((list) => {
+      list.sort(compareStudentNamesAZ);
+      list.forEach((st, idx) => {
+        map.set(st.id, idx + 1);
+      });
+    });
+    return map;
+  }, [visibleStudentsSource]);
+
+  // Grouping helper kept empty so no stacked class headers ever render
+  const groupedStudentSections: Array<{ classKey: string; label: string; students: Student[] }> = [];
+
+  const handleOpenClass = (clsKey: string, clsLabel: string) => {
+    setSelectedClassKey(clsKey);
+    setFilterClass(clsLabel);
+    setClassSearchQuery('');
+    setFilterGender('Semua');
+    setFilterDisciplineStatus('semua');
+    setPageNumber(1);
+  };
+
+  const handleBackToClassGrid = () => {
+    setSelectedClassKey(null);
+    setFilterClass('Semua Kelas');
+    setClassSearchQuery('');
+    setSearchQuery('');
+    setFilterGender('Semua');
+    setFilterDisciplineStatus('semua');
+    setPageNumber(1);
+  };
+
+  const handleFixEmptyClass = async (clsLabel: string) => {
+    setIsFixingClass(clsLabel);
+    try {
+      const res = await fetchAllSchoolStudentsSnapshot();
+      setAllRosterStudents(res.students);
+      setServerTotalStudents(res.totalStudents);
+      const summary = buildClassGridSummaries(res.students).find((c) => c.label === clsLabel);
+      if (summary && summary.total > 0) {
+        showToast(`Kelas ${clsLabel} berhasil diperbarui: ${summary.total} siswa ditemukan.`, 'success');
+      } else {
+        showToast(
+          `Kelas ${clsLabel} masih 0 siswa di ${resolvedSchoolId}. Pastikan field kelas/schoolId sudah dinormalisasi di Diagnosa Data.`,
+          'info'
+        );
+        if (onNavigateToTab) {
+          onNavigateToTab('diagnosa-data');
+        }
+      }
+    } catch (err: any) {
+      showToast(err?.message || `Gagal memeriksa data Kelas ${clsLabel}.`, 'error');
+    } finally {
+      setIsFixingClass(null);
+    }
+  };
 
   const hasActiveFilter = Boolean(
-    filterClass !== 'Semua Kelas' ||
-      filterGender !== 'Semua' ||
+    filterGender !== 'Semua' ||
       filterDisciplineStatus !== 'semua' ||
-      searchQuery.trim() !== '' ||
-      sortBy !== 'class-name-asc'
+      (selectedClassKey ? classSearchQuery.trim() !== '' : searchQuery.trim() !== '')
   );
 
   const filterSummaryText = useMemo(() => {
@@ -2360,40 +2313,32 @@ export default function DataSiswaView({
         );
       })()}
 
-      {activeRole === 'guru_bk' && assignedRombels.length > 0 && onToggleShowAllSchoolStudents && (
-        <RombelScopeToggle
-          showAllSchoolStudents={Boolean(showAllSchoolStudents)}
-          onToggle={onToggleShowAllSchoolStudents}
-          assignedRombels={assignedRombels}
-          assignedCount={assignedOnlyStudentsCount ?? students.length}
-          totalSchoolCount={totalSchoolStudentsCount ?? students.length}
-        />
-      )}
-
-      {/* Header Ringkas Menu Siswa (Hanya 3 tombol aman + 1 baris statistik) */}
+      {/* Header Ringkas Menu Siswa */}
       <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-2xs p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-black text-[#0b1c30] tracking-tight">Data Siswa</h1>
           <p className="text-xs font-semibold text-[#3d4947] mt-0.5">
-            {(isLoadingPage || isLoadingCounts) && studentStats.total === 0
-              ? 'Memuat data siswa dari Cloud...'
-              : `${studentStats.total} Siswa`} &bull; L:{studentStats.totalL} / P:{studentStats.totalP} &bull; Kritis:{' '}
-            <span className={studentStats.kritisCount > 0 ? 'text-rose-600 font-extrabold' : 'text-[#1A5C4A] font-bold'}>
-              {studentStats.kritisCount}
-            </span>
-            {isAmpuFilterActive && typeof totalSchoolStudentsCount === 'number' && totalSchoolStudentsCount > studentStats.total && (
-              <span className="text-[#00685f] font-bold">
-                {' '}&bull; dari total {totalSchoolStudentsCount} siswa sekolah ({assignedRombels.length} rombel ampu)
-              </span>
-            )}
+            {isLoadingPage && studentStats.total === 0
+              ? 'Memuat jumlah siswa dari Firestore...'
+              : `${studentStats.total} Siswa`} &bull; L: {studentStats.totalL} | P: {studentStats.totalP} &bull; {classGridSummaries.filter((c) => c.total > 0).length} dari {classGridSummaries.length} Kelas Terisi
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={() => setPageRefreshNonce((n) => n + 1)}
+            disabled={isLoadingPage}
+            className="flex items-center gap-1.5 px-3 py-2 border border-[#bcc9c6]/60 bg-[#f8faf9] hover:bg-gray-100 text-[#00685f] rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
+            title="Muat ulang jumlah siswa terbaru dari Firestore"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoadingPage ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setShowAddModal(true)}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-[#1A5C4A] hover:bg-[#144739] text-white rounded-xl text-xs font-extrabold transition-all shadow-2xs cursor-pointer"
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-extrabold transition-all shadow-2xs cursor-pointer"
           >
             <UserPlus className="w-3.5 h-3.5" />
             <span>Tambah Siswa</span>
@@ -2404,161 +2349,176 @@ export default function DataSiswaView({
               resetCsvImportState();
               setShowImportCsvModal(true);
             }}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-extrabold transition-all shadow-2xs cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-2 border border-[#00685f]/30 bg-[#e6f4f1] hover:bg-[#00685f] text-[#00685f] hover:text-white rounded-xl text-xs font-bold transition-all cursor-pointer"
             title="Import banyak siswa sekaligus dari file CSV"
           >
             <Upload className="w-3.5 h-3.5" />
             <span>Import CSV</span>
           </button>
-          {onNavigateToTab && (
-            <button
-              type="button"
-              onClick={() => onNavigateToTab('kelola-guru-piket')}
-              className="flex items-center gap-1.5 px-3 py-2 border border-[#00685f]/30 bg-[#e6f4f1] hover:bg-[#00685f] text-[#00685f] hover:text-white rounded-xl text-xs font-extrabold transition-all cursor-pointer"
-            >
-              <Users className="w-3.5 h-3.5" />
-              <span>Kelola Guru Pencatat</span>
-            </button>
+          {isStage2 && (
+            <>
+              <button
+                type="button"
+                onClick={handlePrintClassRecap}
+                className="flex items-center gap-1.5 px-3 py-2 border border-[#bcc9c6]/60 bg-white hover:bg-gray-50 text-[#0b1c30] rounded-xl text-xs font-bold transition-all cursor-pointer"
+                title="Cetak rekapitulasi siswa kelas ini ke PDF"
+              >
+                <Printer className="w-3.5 h-3.5 text-[#00685f]" />
+                <span>PDF</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadCSV}
+                className="flex items-center gap-1.5 px-3 py-2 border border-[#bcc9c6]/60 bg-white hover:bg-gray-50 text-[#0b1c30] rounded-xl text-xs font-bold transition-all cursor-pointer"
+                title="Unduh data siswa kelas ini ke CSV"
+              >
+                <Download className="w-3.5 h-3.5 text-[#00685f]" />
+                <span>CSV</span>
+              </button>
+            </>
           )}
-          <button
-            type="button"
-            onClick={handlePrintClassRecap}
-            className="flex items-center gap-1.5 px-3 py-2 border border-[#bcc9c6]/60 bg-white hover:bg-gray-50 text-[#0b1c30] rounded-xl text-xs font-bold transition-all cursor-pointer"
-            title="Cetak rekapitulasi data disiplin seluruh siswa terfilter ke PDF"
-          >
-            <Printer className="w-3.5 h-3.5 text-[#1A5C4A]" />
-            <span>Cetak Rekap (PDF)</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleDownloadCSV}
-            className="flex items-center gap-1.5 px-3 py-2 border border-[#bcc9c6]/60 bg-white hover:bg-gray-50 text-[#0b1c30] rounded-xl text-xs font-bold transition-all cursor-pointer"
-            title="Unduh data siswa terfilter ke CSV"
-          >
-            <Download className="w-3.5 h-3.5 text-[#1A5C4A]" />
-            <span>Unduh CSV</span>
-          </button>
         </div>
       </div>
 
-      {/* Collapsible Filter Bar (Sticky) */}
-      <div className="sticky top-0 z-20 bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-xs p-3 space-y-2.5">
-        {/* Baris 1: Search + Tombol Filter */}
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1 min-w-0">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-            <input
-              type="text"
-              placeholder="Cari nama atau NISN..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-8 py-2 bg-[#f8faf9] border border-[#bcc9c6]/50 rounded-xl text-xs font-semibold text-[#0b1c30] focus:outline-none focus:ring-1 focus:ring-[#1A5C4A] placeholder:text-gray-400"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs font-bold cursor-pointer"
-                aria-label="Hapus pencarian"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setIsFilterOpen((prev) => !prev)}
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold border transition-all cursor-pointer shrink-0 ${
-              isFilterOpen || hasActiveFilter
-                ? 'bg-[#D6EFE9] text-[#1A5C4A] border-[#1A5C4A]/30'
-                : 'bg-[#f8faf9] text-[#0b1c30] border-[#bcc9c6]/50 hover:bg-gray-100'
-            }`}
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>Filter</span>
-            {isFilterOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-          </button>
-        </div>
-
-        {/* Baris Filter Cepat Jenis Kelamin [Semua] [L] [P] + Ringkasan */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 text-[11px] font-semibold text-[#3d4947]">
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-extrabold text-[#3d4947] uppercase tracking-wider">
-              JK:
-            </span>
-            <div className="inline-flex bg-[#f8faf9] border border-[#bcc9c6]/50 rounded-xl p-0.5">
-              {(['Semua', 'L', 'P'] as const).map((g) => (
+      {/* TAHAP 1: GRID DAFTAR KELAS SAJA (JANGAN TAMPILKAN NAMA SISWA SEBELUM PILIH KELAS) */}
+      {!isStage2 && (
+        <div className="space-y-4">
+          {/* Search Global (Nama / NISN) + Tombol Tambah Siswa */}
+          <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-xs p-3 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+            <div className="relative flex-1 min-w-0">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#00685f]" />
+              <input
+                type="text"
+                placeholder="Cari nama atau NISN siswa (pencarian global semua kelas)..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full pl-10 pr-8 py-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl text-xs font-semibold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/25 focus:border-[#00685f] placeholder:text-gray-400"
+              />
+              {searchQuery && (
                 <button
-                  key={g}
                   type="button"
-                  onClick={() => setFilterGender(g)}
-                  className={`px-2.5 py-1 text-[11px] font-bold rounded-lg transition-all cursor-pointer ${
-                    filterGender === g
-                      ? 'bg-[#00685f] text-white shadow-2xs'
-                      : 'text-[#3d4947] hover:text-[#00685f]'
-                  }`}
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"
+                  aria-label="Hapus pencarian"
                 >
-                  {g}
+                  <X className="w-3.5 h-3.5" />
                 </button>
-              ))}
+              )}
             </div>
-            <span className="hidden sm:inline truncate text-[#3d4947]/80">{filterSummaryText}</span>
-          </div>
-          {hasActiveFilter && (
             <button
               type="button"
-              onClick={() => {
-                setFilterClass('Semua Kelas');
-                setFilterGender('Semua');
-                setFilterDisciplineStatus('semua');
-                setSortBy('class-name-asc');
-                setSearchQuery('');
-              }}
-              className="text-rose-600 hover:underline font-bold shrink-0 cursor-pointer"
+              onClick={() => setShowAddModal(true)}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-extrabold transition-colors cursor-pointer shrink-0"
             >
-              Reset
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>Tambah Siswa</span>
             </button>
+          </div>
+
+          {rosterError && (
+            <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl flex flex-wrap items-center justify-between gap-2 text-xs text-rose-900">
+              <span className="font-bold">{rosterError}</span>
+              <button
+                type="button"
+                onClick={() => setPageRefreshNonce((n) => n + 1)}
+                className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-bold cursor-pointer"
+              >
+                Coba Lagi
+              </button>
+            </div>
+          )}
+
+          {isLoadingPage && visibleStudentsSource.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 p-12 text-center space-y-2">
+              <div className="w-8 h-8 rounded-full border-4 border-[#00685f]/20 border-t-[#00685f] animate-spin mx-auto" />
+              <p className="text-xs font-bold text-[#3d4947]">Memuat daftar kelas &amp; jumlah siswa dari Firestore...</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-7 gap-3">
+              {classGridSummaries.map((cls) => {
+                const isEmpty = cls.total === 0;
+                return (
+                  <div
+                    key={cls.key}
+                    className={`rounded-2xl border p-4 transition-all flex flex-col justify-between gap-3 ${
+                      isEmpty
+                        ? 'bg-[#f8faf9] border-dashed border-[#bcc9c6]'
+                        : 'bg-white border-[#bcc9c6]/60 hover:border-[#00685f] hover:shadow-sm'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleOpenClass(cls.key, cls.label)}
+                      className="text-left w-full cursor-pointer group"
+                    >
+                      <div className="flex items-start justify-between gap-1">
+                        <span className={`text-2xl font-black tracking-tight leading-none ${isEmpty ? 'text-gray-400' : 'text-[#0b1c30] group-hover:text-[#00685f]'}`}>
+                          {cls.label}
+                        </span>
+                        <ChevronRight className={`w-4 h-4 mt-0.5 transition-transform group-hover:translate-x-0.5 ${isEmpty ? 'text-gray-300' : 'text-[#00685f]'}`} />
+                      </div>
+                      <p className={`text-xs font-extrabold mt-2.5 ${isEmpty ? 'text-amber-700' : 'text-[#00685f]'}`}>
+                        {cls.total} Siswa
+                      </p>
+                      <p className="text-[11px] font-semibold text-[#3d4947] mt-1 tabular-nums">
+                        L: {cls.male} | P: {cls.female}
+                      </p>
+                    </button>
+
+                    {isEmpty && (
+                      <button
+                        type="button"
+                        onClick={() => handleFixEmptyClass(cls.label)}
+                        disabled={isFixingClass === cls.label}
+                        className="w-full inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-800 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-60"
+                      >
+                        <Wrench className="w-3 h-3" />
+                        <span>{isFixingClass === cls.label ? 'Memeriksa...' : 'Perbaiki'}</span>
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           )}
         </div>
+      )}
 
-        {/* Baris 2: Panel Filter Lanjutan (Dilipat by default) */}
-        {isFilterOpen && (
-          <div className="pt-2.5 border-t border-gray-100 space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              {/* KELAS */}
-              <div className="space-y-1">
-                <label className="text-[10px] font-extrabold text-[#3d4947] uppercase tracking-wider block">
-                  Kelas
-                </label>
-                <select
-                  value={filterClass}
-                  onChange={(e) => setFilterClass(e.target.value)}
-                  className="w-full bg-[#f8faf9] border border-[#bcc9c6]/50 rounded-xl text-xs font-semibold py-2 px-3 text-[#0b1c30] cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#1A5C4A]"
+      {/* TAHAP 2: TABEL SISWA KELAS TERPILIH ATAU HASIL PENCARIAN GLOBAL */}
+      {isStage2 && (
+        <div className="space-y-3">
+          {/* Bar Atas Tabel: Kembali + Judul + Search Khusus Kelas + Filter JK */}
+          <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-xs p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleBackToClassGrid}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#bcc9c6]/70 bg-[#f8faf9] hover:bg-[#e6f4f1] hover:border-[#00685f]/40 text-[#0b1c30] text-xs font-extrabold transition-colors cursor-pointer"
                 >
-                  {classesList.map((cls) => (
-                    <option key={cls} value={cls}>
-                      {cls}
-                    </option>
-                  ))}
-                </select>
+                  <ArrowLeft className="w-3.5 h-3.5 text-[#00685f]" />
+                  <span>&lt; Kembali ke Daftar Kelas</span>
+                </button>
+                <h2 className="text-base sm:text-lg font-black text-[#0b1c30] tracking-tight">
+                  {selectedClassKey
+                    ? `Kelas ${activeClassSummary?.label || filterClass} - ${filteredStudents.length} Siswa`
+                    : `Hasil Pencarian - ${filteredStudents.length} Siswa`}
+                </h2>
               </div>
 
-              {/* GENDER */}
-              <div className="space-y-1">
-                <label className="text-[10px] font-extrabold text-[#3d4947] uppercase tracking-wider block">
-                  Gender
-                </label>
-                <div className="flex bg-[#f8faf9] border border-[#bcc9c6]/50 rounded-xl p-0.5">
+              {/* Filter JK Semua / L / P */}
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-extrabold text-[#3d4947] uppercase tracking-wider">JK:</span>
+                <div className="inline-flex bg-gray-100 p-1 rounded-xl">
                   {(['Semua', 'L', 'P'] as const).map((g) => (
                     <button
                       key={g}
                       type="button"
                       onClick={() => setFilterGender(g)}
-                      className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+                      className={`px-3 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer ${
                         filterGender === g
-                          ? 'bg-[#1A5C4A] text-white shadow-2xs'
-                          : 'text-[#3d4947] hover:text-[#1A5C4A]'
+                          ? 'bg-[#00685f] text-white shadow-2xs'
+                          : 'text-[#3d4947] hover:text-[#0b1c30]'
                       }`}
                     >
                       {g}
@@ -2566,410 +2526,199 @@ export default function DataSiswaView({
                   ))}
                 </div>
               </div>
+            </div>
 
-              {/* URUTKAN (Tepat 3 pilihan sesuai spesifikasi) */}
-              <div className="space-y-1">
-                <label className="text-[10px] font-extrabold text-[#3d4947] uppercase tracking-wider block">
-                  Urutkan
-                </label>
-                <select
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as 'class-name-asc' | 'name-asc' | 'points-desc')}
-                  className="w-full bg-[#f8faf9] border border-[#bcc9c6]/50 rounded-xl text-xs font-semibold py-2 px-3 text-[#0b1c30] cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#1A5C4A]"
-                >
-                  <option value="class-name-asc">Per Kelas lalu Nama A-Z</option>
-                  <option value="name-asc">Nama A-Z (Semua Kelas Campur)</option>
-                  <option value="points-desc">Poin Tertinggi / Poin Terendah</option>
-                </select>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative flex-1 min-w-[200px]">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                <input
+                  type="text"
+                  placeholder={
+                    selectedClassKey
+                      ? `Cari nama atau NISN di Kelas ${activeClassSummary?.label || filterClass}...`
+                      : 'Cari nama atau NISN siswa (semua kelas)...'
+                  }
+                  value={selectedClassKey ? classSearchQuery : searchQuery}
+                  onChange={(e) => {
+                    if (selectedClassKey) setClassSearchQuery(e.target.value);
+                    else setSearchQuery(e.target.value);
+                  }}
+                  className="w-full pl-10 pr-8 py-2 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl text-xs font-semibold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/25 focus:border-[#00685f] placeholder:text-gray-400"
+                />
+                {(selectedClassKey ? classSearchQuery : searchQuery) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (selectedClassKey) setClassSearchQuery('');
+                      else setSearchQuery('');
+                    }}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"
+                    aria-label="Hapus pencarian"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
-            </div>
 
-            {/* STATUS DISIPLIN */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[10px] font-extrabold text-[#3d4947] uppercase tracking-wider mr-1">
-                Status Disiplin:
-              </span>
-              {[
-                { id: 'semua', label: 'Semua' },
-                { id: 'prima', label: 'Prima (0)' },
-                { id: 'pendampingan', label: 'Pendampingan (1-49)' },
-                { id: 'kritis', label: 'Kritis (≥50)' },
-                { id: 'apresiasi', label: 'Berprestasi' },
-              ].map((chip) => (
+              {hasActiveFilter && (
                 <button
-                  key={chip.id}
                   type="button"
-                  onClick={() => setFilterDisciplineStatus(chip.id as any)}
-                  className={`px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                    filterDisciplineStatus === chip.id
-                      ? 'bg-[#1A5C4A] text-white shadow-2xs'
-                      : 'bg-[#f8faf9] text-[#3d4947] border border-[#bcc9c6]/40 hover:border-[#1A5C4A]/40'
-                  }`}
+                  onClick={() => {
+                    if (selectedClassKey) setClassSearchQuery('');
+                    else setSearchQuery('');
+                    setFilterGender('Semua');
+                    setFilterDisciplineStatus('semua');
+                  }}
+                  className="px-3 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-xl cursor-pointer border border-rose-200/70"
                 >
-                  {chip.label}
+                  Reset
                 </button>
-              ))}
+              )}
             </div>
           </div>
-        )}
-      </div>
 
-      {/* Daftar Siswa Ringkas (Paginasi 50 siswa/halaman agar hemat reads Firebase) */}
-      <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-2xs overflow-hidden">
-        {/* Pagination Info Header */}
-        <div className="px-4 py-2.5 bg-[#f8faf9] border-b border-[#bcc9c6]/30 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-2 font-bold text-[#3d4947]">
-            <span>
-              Halaman <strong className="text-[#00685f]">{pageNumber}</strong> &bull; Menampilkan{' '}
-              <strong className="text-[#0b1c30]">{filteredStudents.length}</strong> siswa (maks. 50/halaman)
-              {studentStats.total > 0 ? ` dari ${studentStats.total} total siswa` : ''}
-            </span>
-            {isLoadingPage && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#00685f]">
-                <span className="w-2.5 h-2.5 rounded-full border-2 border-[#00685f] border-t-transparent animate-spin" />
-                Memuat...
-              </span>
-            )}
-          </div>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={pageNumber <= 1 || isLoadingPage}
-              onClick={() => setPageNumber((p) => Math.max(1, p - 1))}
-              className="px-3 py-1.5 rounded-xl border border-[#bcc9c6]/60 bg-white hover:bg-gray-50 disabled:opacity-40 text-xs font-extrabold text-[#0b1c30] cursor-pointer disabled:cursor-not-allowed"
-            >
-              &larr; Sebelumnya
-            </button>
-            <button
-              type="button"
-              disabled={!hasNextPage || !nextCursorDoc || isLoadingPage}
-              onClick={() => {
-                if (!nextCursorDoc) return;
-                setCursorStack((prev) => {
-                  const next = [...prev];
-                  next[pageNumber] = nextCursorDoc;
-                  return next;
-                });
-                setPageNumber((p) => p + 1);
-              }}
-              className="px-3 py-1.5 rounded-xl bg-[#00685f] hover:bg-[#005049] disabled:opacity-40 text-white text-xs font-extrabold cursor-pointer disabled:cursor-not-allowed"
-            >
-              Berikutnya &rarr;
-            </button>
-          </div>
-        </div>
+          {/* Tabel Siswa Rapi: No | NISN | Nama Siswa | Kelas | JK | Poin | Aksi [Lihat] */}
+          <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-2xs overflow-hidden">
+            {isLoadingPage && paginatedStudents.length === 0 ? (
+              <div className="px-6 py-14 text-center space-y-2.5">
+                <div className="w-8 h-8 rounded-full border-4 border-[#00685f]/20 border-t-[#00685f] animate-spin mx-auto" />
+                <p className="text-xs font-bold text-[#3d4947]">Memuat data siswa dari Firestore...</p>
+              </div>
+            ) : filteredStudents.length === 0 ? (
+              <div className="px-6 py-14 text-center space-y-2.5">
+                <div className="w-11 h-11 rounded-full bg-gray-100 text-gray-400 flex items-center justify-center mx-auto">
+                  <Search className="w-5 h-5" />
+                </div>
+                <h4 className="font-extrabold text-[#0b1c30] text-sm">Tidak ada data siswa ditemukan</h4>
+                <p className="text-xs text-[#3d4947] max-w-xs mx-auto">
+                  {selectedClassKey && (activeClassSummary?.total ?? 0) === 0
+                    ? `Belum ada siswa tercatat di Kelas ${activeClassSummary?.label || filterClass}.`
+                    : 'Ubah kata kunci pencarian atau filter JK untuk menampilkan siswa.'}
+                </p>
+                {selectedClassKey && (activeClassSummary?.total ?? 0) === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handleFixEmptyClass(activeClassSummary?.label || filterClass)}
+                    className="mt-1 inline-flex items-center gap-1.5 px-4 py-2 bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-800 rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    <Wrench className="w-3.5 h-3.5" />
+                    <span>Perbaiki</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="overflow-x-auto max-h-[calc(100vh-290px)]">
+                <table className="w-full min-w-[680px] border-collapse text-[13px]">
+                  <thead className="sticky top-0 z-10 bg-[#f3f6f5] border-b border-[#bcc9c6]/60">
+                    <tr className="text-left text-[11px] font-extrabold uppercase tracking-wider text-[#3d4947]">
+                      <th className="py-2.5 px-3 w-12 text-center">No</th>
+                      <th className="py-2.5 px-3 w-32">NISN</th>
+                      <th className="py-2.5 px-3">Nama Siswa</th>
+                      <th className="py-2.5 px-3 w-20 text-center">Kelas</th>
+                      <th className="py-2.5 px-3 w-16 text-center">JK</th>
+                      <th className="py-2.5 px-3 w-24 text-right">Poin</th>
+                      <th className="py-2.5 px-3 w-24 text-center">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {paginatedStudents.map((student, idx) => {
+                      const rowNo = (safePageNumber - 1) * PAGE_SIZE + idx + 1;
+                      const netPoints = Math.max(0, (student.violationPoints || 0) - (student.achievementPoints || 0));
+                      const nisnDisplay = String(student.nisn || student.nis || '').trim() || '-';
+                      const classDisplay = formatShortClassLabel(student.class) || student.class || '-';
+                      const genderCode = getStudentGenderCode(student);
+                      const genderClass =
+                        genderCode === 'L'
+                          ? 'bg-sky-50 text-sky-700 border-sky-200'
+                          : genderCode === 'P'
+                            ? 'bg-pink-50 text-pink-700 border-pink-200'
+                            : 'bg-gray-50 text-gray-500 border-gray-200';
+                      const pointClass =
+                        netPoints >= 50
+                          ? 'bg-rose-50 text-rose-700 border-rose-200'
+                          : netPoints > 0
+                            ? 'bg-amber-50 text-amber-800 border-amber-200'
+                            : 'bg-emerald-50 text-emerald-700 border-emerald-200';
 
-        {isLoadingPage && filteredStudents.length === 0 ? (
-          <div className="px-6 py-14 text-center space-y-2.5">
-            <div className="w-8 h-8 rounded-full border-4 border-[#00685f]/20 border-t-[#00685f] animate-spin mx-auto" />
-            <p className="text-xs font-bold text-[#3d4947]">Mengambil 50 siswa halaman {pageNumber} dari server...</p>
-          </div>
-        ) : filteredStudents.length === 0 ? (
-          <div className="px-6 py-14 text-center space-y-2.5">
-            <div className="w-11 h-11 rounded-full bg-gray-100 text-gray-400 flex items-center justify-center mx-auto">
-              <Search className="w-5 h-5" />
-            </div>
-            <h4 className="font-extrabold text-[#0b1c30] text-sm">Tidak ada data siswa ditemukan</h4>
-            <p className="text-xs text-[#3d4947] max-w-xs mx-auto">
-              Ubah kata kunci pencarian atau reset filter untuk melihat daftar siswa.
-            </p>
-            {hasActiveFilter && (
-              <button
-                type="button"
-                onClick={() => {
-                  setFilterClass('Semua Kelas');
-                  setFilterGender('Semua');
-                  setFilterDisciplineStatus('semua');
-                  setSortBy('class-name-asc');
-                  setSearchQuery('');
-                }}
-                className="mt-1 px-4 py-2 bg-[#1A5C4A] text-white rounded-xl text-xs font-bold cursor-pointer"
-              >
-                Reset Filter
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="max-h-[calc(100vh-250px)] min-h-[420px] overflow-y-auto divide-y divide-gray-100">
-            {/* Header Kolom Tabel Siswa: NISN - Nama - Kelas - Jenis Kelamin */}
-            <div className="hidden sm:grid sm:grid-cols-[44px_120px_minmax(0,1.6fr)_84px_64px_96px_20px] items-center gap-2 px-4 py-2 bg-[#f8faf9] border-b border-gray-200 text-[10px] font-extrabold uppercase tracking-wider text-[#3d4947]">
-              <span className="text-center">No</span>
-              <span>NISN</span>
-              <span>Nama Siswa</span>
-              <span>Kelas</span>
-              <span className="text-center">JK</span>
-              <span className="text-right">Poin</span>
-              <span />
-            </div>
-            {sortBy === 'class-name-asc'
-              ? groupedStudentSections.map((section) => (
-                  <div key={section.classKey}>
-                    {/* Sticky Header Kelas */}
-                    <div className="sticky top-0 z-10 bg-slate-100/95 backdrop-blur-xs border-y border-slate-200 px-4 py-2 flex items-center justify-between">
-                      <span className="text-xs font-extrabold tracking-wide text-[#0b1c30]">
-                        KELAS {section.label} - {section.students.length} Siswa
-                      </span>
-                    </div>
-
-                    <div className="divide-y divide-gray-100">
-                      {section.students.map((student) => {
-                        const netPoints = Math.max(0, student.violationPoints - (student.achievementPoints || 0));
-                        const absenNo = absenNumberMap.get(student.id) || '-';
-                        const nisnDisplay = String(student.nisn || student.nis || '').trim() || '-';
-                        const classDisplay = formatShortClassLabel(student.class) || student.class || '-';
-                        const genderCode = getStudentGenderCode(student);
-                        const genderBadgeClass =
-                          genderCode === 'L'
-                            ? 'bg-sky-50 text-sky-700 border-sky-200'
-                            : genderCode === 'P'
-                              ? 'bg-pink-50 text-pink-700 border-pink-200'
-                              : 'bg-gray-50 text-gray-500 border-gray-200';
-                        const badgeClass =
-                          netPoints >= 50
-                            ? 'bg-rose-50 text-rose-700 border-rose-200'
-                            : netPoints > 0
-                              ? 'bg-amber-50 text-amber-800 border-amber-200'
-                              : 'bg-emerald-50 text-emerald-700 border-emerald-200';
-
-                        return (
-                          <button
-                            key={student.id}
-                            type="button"
-                            onClick={() => setSelectedDetailStudent(student)}
-                            className="w-full min-h-[64px] px-3.5 sm:px-4 py-2.5 flex sm:grid sm:grid-cols-[44px_120px_minmax(0,1.6fr)_84px_64px_96px_20px] items-center justify-between gap-2 sm:gap-2 bg-white hover:bg-[#f8faf9] transition-colors text-left cursor-pointer"
-                          >
-                            {/* Mobile layout */}
-                            <div className="flex sm:hidden items-center gap-3 min-w-0 flex-1">
-                              <span className="w-6 text-center text-xs font-extrabold text-[#3d4947] shrink-0">
-                                {absenNo}
-                              </span>
-                              <div className="w-9 h-9 rounded-full bg-[#D6EFE9] text-[#1A5C4A] flex items-center justify-center font-extrabold text-xs shrink-0 overflow-hidden">
-                                {student.avatarUrl ? (
-                                  <img
-                                    src={student.avatarUrl}
-                                    alt={student.name}
-                                    className="w-full h-full object-cover"
-                                    referrerPolicy="no-referrer"
-                                  />
-                                ) : (
-                                  <span>{student.initials}</span>
-                                )}
-                              </div>
-                              <div className="min-w-0 flex-1">
-                                <p className="text-sm font-extrabold text-[#0b1c30] truncate leading-snug">
-                                  {student.name}
-                                </p>
-                                <p className="text-[11px] text-[#3d4947] font-semibold truncate mt-0.5 font-mono">
-                                  {nisnDisplay} &bull; {classDisplay} &bull; JK: {genderCode || '-'}
-                                </p>
-                              </div>
-                            </div>
-
-                            {/* Desktop/Tablet 4-column layout: NISN - Nama - Kelas - Jenis Kelamin */}
-                            <span className="hidden sm:inline text-center text-xs font-extrabold text-[#3d4947]">
-                              {absenNo}
-                            </span>
-                            <span className="hidden sm:inline text-xs font-mono font-bold text-[#3d4947] truncate">
-                              {nisnDisplay}
-                            </span>
-                            <div className="hidden sm:flex items-center gap-2.5 min-w-0">
-                              <div className="w-8 h-8 rounded-full bg-[#D6EFE9] text-[#1A5C4A] flex items-center justify-center font-extrabold text-[11px] shrink-0 overflow-hidden">
-                                {student.avatarUrl ? (
-                                  <img
-                                    src={student.avatarUrl}
-                                    alt={student.name}
-                                    className="w-full h-full object-cover"
-                                    referrerPolicy="no-referrer"
-                                  />
-                                ) : (
-                                  <span>{student.initials}</span>
-                                )}
-                              </div>
-                              <span className="text-sm font-extrabold text-[#0b1c30] truncate">
-                                {student.name}
-                              </span>
-                            </div>
-                            <span className="hidden sm:inline text-xs font-extrabold text-[#0b1c30] truncate">
-                              {classDisplay}
-                            </span>
-
-                            <div className="hidden sm:flex justify-center">
-                              <span
-                                className={`w-7 h-7 inline-flex items-center justify-center rounded-lg text-[11px] font-extrabold border ${genderBadgeClass}`}
-                                title={genderCode === 'L' ? 'Laki-laki' : genderCode === 'P' ? 'Perempuan' : 'Belum diisi'}
-                              >
-                                {genderCode || '-'}
-                              </span>
-                            </div>
-                            <div className="hidden sm:flex justify-end">
-                              <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${badgeClass}`}>
-                                {netPoints} Poin
-                              </span>
-                            </div>
-                            <ChevronRight className="hidden sm:block w-4 h-4 text-gray-400 justify-self-end" />
-
-                            {/* Mobile right badges */}
-                            <div className="flex sm:hidden items-center gap-1.5 shrink-0">
-                              <span
-                                className={`w-7 h-7 inline-flex items-center justify-center rounded-lg text-[11px] font-extrabold border ${genderBadgeClass}`}
-                                title={genderCode === 'L' ? 'Laki-laki' : genderCode === 'P' ? 'Perempuan' : 'Belum diisi'}
-                              >
-                                {genderCode || '-'}
-                              </span>
-                              <span className={`px-2 py-1 rounded-full text-[11px] font-bold border ${badgeClass}`}>
-                                {netPoints} Poin
-                              </span>
-                              <ChevronRight className="w-4 h-4 text-gray-400" />
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))
-              : filteredStudents.map((student, index) => {
-                  const netPoints = Math.max(0, student.violationPoints - (student.achievementPoints || 0));
-                  const nisnDisplay = String(student.nisn || student.nis || '').trim() || '-';
-                  const classDisplay = formatShortClassLabel(student.class) || student.class || '-';
-                  const genderCode = getStudentGenderCode(student);
-                  const genderBadgeClass =
-                    genderCode === 'L'
-                      ? 'bg-sky-50 text-sky-700 border-sky-200'
-                      : genderCode === 'P'
-                        ? 'bg-pink-50 text-pink-700 border-pink-200'
-                        : 'bg-gray-50 text-gray-500 border-gray-200';
-                  const badgeClass =
-                    netPoints >= 50
-                      ? 'bg-rose-50 text-rose-700 border-rose-200'
-                      : netPoints > 0
-                        ? 'bg-amber-50 text-amber-800 border-amber-200'
-                        : 'bg-emerald-50 text-emerald-700 border-emerald-200';
-
-                  return (
-                    <button
-                      key={student.id}
-                      type="button"
-                      onClick={() => setSelectedDetailStudent(student)}
-                      className="w-full min-h-[64px] px-3.5 sm:px-4 py-2.5 flex sm:grid sm:grid-cols-[44px_120px_minmax(0,1.6fr)_84px_64px_96px_20px] items-center justify-between gap-2 sm:gap-2 bg-white hover:bg-[#f8faf9] transition-colors text-left cursor-pointer"
-                    >
-                      <div className="flex sm:hidden items-center gap-3 min-w-0 flex-1">
-                        <span className="w-6 text-center text-xs font-extrabold text-[#3d4947] shrink-0">
-                          {index + 1}
-                        </span>
-                        <div className="w-9 h-9 rounded-full bg-[#D6EFE9] text-[#1A5C4A] flex items-center justify-center font-extrabold text-xs shrink-0 overflow-hidden">
-                          {student.avatarUrl ? (
-                            <img
-                              src={student.avatarUrl}
-                              alt={student.name}
-                              className="w-full h-full object-cover"
-                              referrerPolicy="no-referrer"
-                            />
-                          ) : (
-                            <span>{student.initials}</span>
-                          )}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-extrabold text-[#0b1c30] truncate leading-snug">
+                      return (
+                        <tr
+                          key={student.id}
+                          onClick={() => setSelectedDetailStudent(student)}
+                          className={`border-b border-[#bcc9c6]/25 cursor-pointer transition-colors hover:bg-[#e6f4f1]/50 ${
+                            idx % 2 === 1 ? 'bg-[#f8faf9]' : 'bg-white'
+                          }`}
+                        >
+                          <td className="py-2 px-3 text-center font-bold text-[#3d4947] tabular-nums">
+                            {rowNo}
+                          </td>
+                          <td className="py-2 px-3 font-mono font-semibold text-[#3d4947] whitespace-nowrap">
+                            {nisnDisplay}
+                          </td>
+                          <td className="py-2 px-3 font-bold text-[#0b1c30] whitespace-nowrap">
                             {student.name}
-                          </p>
-                          <p className="text-[11px] text-[#3d4947] font-semibold truncate mt-0.5 font-mono">
-                            {nisnDisplay} &bull; {classDisplay} &bull; JK: {genderCode || '-'}
-                          </p>
-                        </div>
-                      </div>
+                          </td>
+                          <td className="py-2 px-3 text-center font-extrabold text-[#0b1c30] whitespace-nowrap">
+                            {classDisplay}
+                          </td>
+                          <td className="py-2 px-3 text-center">
+                            <span className={`inline-flex items-center justify-center w-6 h-6 rounded-md text-[11px] font-extrabold border ${genderClass}`}>
+                              {genderCode || '-'}
+                            </span>
+                          </td>
+                          <td className="py-2 px-3 text-right whitespace-nowrap">
+                            <span className={`inline-flex px-2 py-0.5 rounded-md text-[11px] font-bold border tabular-nums ${pointClass}`}>
+                              {netPoints}
+                            </span>
+                          </td>
+                          <td className="py-2 px-3 text-center whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedDetailStudent(student)}
+                              className="px-2.5 py-1 rounded-lg bg-[#e6f4f1] hover:bg-[#00685f] text-[#00685f] hover:text-white text-xs font-bold transition-colors cursor-pointer"
+                            >
+                              Lihat
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
 
-                      <span className="hidden sm:inline text-center text-xs font-extrabold text-[#3d4947]">
-                        {index + 1}
-                      </span>
-                      <span className="hidden sm:inline text-xs font-mono font-bold text-[#3d4947] truncate">
-                        {nisnDisplay}
-                      </span>
-                      <div className="hidden sm:flex items-center gap-2.5 min-w-0">
-                        <div className="w-8 h-8 rounded-full bg-[#D6EFE9] text-[#1A5C4A] flex items-center justify-center font-extrabold text-[11px] shrink-0 overflow-hidden">
-                          {student.avatarUrl ? (
-                            <img
-                              src={student.avatarUrl}
-                              alt={student.name}
-                              className="w-full h-full object-cover"
-                              referrerPolicy="no-referrer"
-                            />
-                          ) : (
-                            <span>{student.initials}</span>
-                          )}
-                        </div>
-                        <span className="text-sm font-extrabold text-[#0b1c30] truncate">
-                          {student.name}
-                        </span>
-                      </div>
-                      <span className="hidden sm:inline text-xs font-extrabold text-[#0b1c30] truncate">
-                        {classDisplay}
-                      </span>
-
-                      <div className="hidden sm:flex justify-center">
-                        <span
-                          className={`w-7 h-7 inline-flex items-center justify-center rounded-lg text-[11px] font-extrabold border ${genderBadgeClass}`}
-                          title={genderCode === 'L' ? 'Laki-laki' : genderCode === 'P' ? 'Perempuan' : 'Belum diisi'}
-                        >
-                          {genderCode || '-'}
-                        </span>
-                      </div>
-                      <div className="hidden sm:flex justify-end">
-                        <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${badgeClass}`}>
-                          {netPoints} Poin
-                        </span>
-                      </div>
-                      <ChevronRight className="hidden sm:block w-4 h-4 text-gray-400 justify-self-end" />
-
-                      <div className="flex sm:hidden items-center gap-1.5 shrink-0">
-                        <span
-                          className={`w-7 h-7 inline-flex items-center justify-center rounded-lg text-[11px] font-extrabold border ${genderBadgeClass}`}
-                          title={genderCode === 'L' ? 'Laki-laki' : genderCode === 'P' ? 'Perempuan' : 'Belum diisi'}
-                        >
-                          {genderCode || '-'}
-                        </span>
-                        <span className={`px-2 py-1 rounded-full text-[11px] font-bold border ${badgeClass}`}>
-                          {netPoints} Poin
-                        </span>
-                        <ChevronRight className="w-4 h-4 text-gray-400" />
-                      </div>
-                    </button>
-                  );
-                })}
-          </div>
-        )}
-        {/* Footer Pagination Controls */}
-        <div className="px-4 py-3 bg-[#f8faf9] border-t border-[#bcc9c6]/30 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="font-semibold text-[#3d4947]">
-            Halaman {pageNumber} &bull; {filteredStudents.length} siswa ditampilkan
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={pageNumber <= 1 || isLoadingPage}
-              onClick={() => setPageNumber((p) => Math.max(1, p - 1))}
-              className="px-3.5 py-1.5 rounded-xl border border-[#bcc9c6]/60 bg-white hover:bg-gray-50 disabled:opacity-40 text-xs font-extrabold text-[#0b1c30] cursor-pointer disabled:cursor-not-allowed"
-            >
-              &larr; Sebelumnya
-            </button>
-            <button
-              type="button"
-              disabled={!hasNextPage || !nextCursorDoc || isLoadingPage}
-              onClick={() => {
-                if (!nextCursorDoc) return;
-                setCursorStack((prev) => {
-                  const next = [...prev];
-                  next[pageNumber] = nextCursorDoc;
-                  return next;
-                });
-                setPageNumber((p) => p + 1);
-              }}
-              className="px-3.5 py-1.5 rounded-xl bg-[#00685f] hover:bg-[#005049] disabled:opacity-40 text-white text-xs font-extrabold cursor-pointer disabled:cursor-not-allowed"
-            >
-              Berikutnya &rarr;
-            </button>
+            {/* Footer Pagination: 50 per halaman */}
+            <div className="px-4 py-3 bg-[#f8faf9] border-t border-[#bcc9c6]/30 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-[#3d4947]">
+                Menampilkan {filteredStudents.length === 0 ? '0' : `${pageStartDisplay}-${pageEndDisplay}`} dari {filteredStudents.length}
+              </span>
+              {totalPages > 1 && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={safePageNumber <= 1}
+                    onClick={() => setPageNumber((p) => Math.max(1, p - 1))}
+                    className="px-3.5 py-1.5 rounded-xl border border-[#bcc9c6]/60 bg-white hover:bg-gray-50 disabled:opacity-40 text-xs font-extrabold text-[#0b1c30] cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    &larr; Sebelumnya
+                  </button>
+                  <span className="font-bold text-[#3d4947] tabular-nums">
+                    {safePageNumber} / {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safePageNumber >= totalPages}
+                    onClick={() => setPageNumber((p) => Math.min(totalPages, p + 1))}
+                    className="px-3.5 py-1.5 rounded-xl bg-[#00685f] hover:bg-[#005049] disabled:opacity-40 text-white text-xs font-extrabold cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    Berikutnya &rarr;
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* MODAL EDIT PROFIL SISWA */}
       {editingStudent && (

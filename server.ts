@@ -3696,6 +3696,25 @@ app.post('/api/drive/generate-layanan-pdf', async (req, res) => {
   }
 });
 
+// 11. Endpoint: Download compiled single-file HTML if available
+app.get('/api/get-compiled-html', (_req, res) => {
+  try {
+    const candidates = [
+      path.resolve(process.cwd(), 'dist/single.html'),
+      path.resolve(process.cwd(), 'dist-single/index.html'),
+    ];
+    const filePath = candidates.find((p) => fs.existsSync(p));
+    if (filePath) {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="Index.html"');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      return res.sendFile(filePath);
+    }
+    return res.status(404).type('text/plain').send('File single-file html not found. Please build the project first.');
+  } catch (err: any) {
+    return res.status(500).type('text/plain').send('Error serving compiled HTML: ' + (err?.message || err));
+  }
+});
 
 // Start Express + Vite Middleware setup
 async function startServer() {
