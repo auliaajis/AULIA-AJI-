@@ -33,7 +33,7 @@ export function verifyAndEnforceAccountPrivacy(schoolId?: string, counselorId?: 
   }
 
   const schoolCfg = getSchoolConfig();
-  const isSmpSchool = currentSchoolId === 'sch_20320123' ||
+  const isSmpSchool = currentSchoolId === 'sch_20320262' ||
     (schoolCfg.schoolName || '').toLowerCase().includes('smp') ||
     (schoolCfg.schoolName || '').toLowerCase().includes('mts') ||
     ((schoolCfg as any).jenjangPendidikan || '').toLowerCase() === 'smp';
@@ -72,7 +72,7 @@ export function verifyAndEnforceAccountPrivacy(schoolId?: string, counselorId?: 
       }
 
       // In non-demo school partitions, reject demo mock items or items without verified schoolId
-      if (currentSchoolId !== 'sch_20320123') {
+      if (currentSchoolId !== 'sch_20320262') {
         if (isDummyRecord(v, 'bk_violations') || ['v1', 'v2', 'v3'].includes(String(v.id)) || ['PLG-2023-089', 'PLG-2023-090', 'PLG-2023-087'].includes(String(v.ticketId))) {
           purgedForeignViolations++;
           modified = true;
@@ -123,7 +123,7 @@ export function verifyAndEnforceAccountPrivacy(schoolId?: string, counselorId?: 
       }
 
       // Demo student in non-demo school partition detected
-      if (currentSchoolId !== 'sch_20320123' && isDummyRecord(s, 'bk_students')) {
+      if (currentSchoolId !== 'sch_20320262' && isDummyRecord(s, 'bk_students')) {
         purgedForeignStudents++;
         modified = true;
         return false;
@@ -152,7 +152,7 @@ export function verifyAndEnforceAccountPrivacy(schoolId?: string, counselorId?: 
 
     if (modified || cleanStudents.length !== currentStudents.length) {
       const isCleared = typeof localStorage !== 'undefined' && localStorage.getItem(`bk_cleared_${currentSchoolId}`) === 'true';
-      if (cleanStudents.length === 0 && currentSchoolId === 'sch_20320123' && !isCleared) {
+      if (cleanStudents.length === 0 && currentSchoolId === 'sch_20320262' && !isCleared) {
         saveSchoolData('bk_students', initialStudents, currentSchoolId);
         details.push(`Auto-restored 194 canonical students for ${currentSchoolId}.`);
       } else {
@@ -160,12 +160,12 @@ export function verifyAndEnforceAccountPrivacy(schoolId?: string, counselorId?: 
         details.push(`Sanitized students: purged ${purgedForeignStudents} foreign/dummy records in ${currentSchoolId}.`);
       }
     }
-  } else if (currentSchoolId === 'sch_20320123') {
-    const isCleared = typeof localStorage !== 'undefined' && localStorage.getItem('bk_cleared_sch_20320123') === 'true';
-    const isBooted = typeof localStorage !== 'undefined' && localStorage.getItem('bk_booted_sch_20320123') === 'true';
+  } else if (currentSchoolId === 'sch_20320262') {
+    const isCleared = typeof localStorage !== 'undefined' && localStorage.getItem('bk_cleared_sch_20320262') === 'true';
+    const isBooted = typeof localStorage !== 'undefined' && localStorage.getItem('bk_booted_sch_20320262') === 'true';
     if (!isCleared && !isBooted) {
-      localStorage.setItem('bk_booted_sch_20320123', 'true');
-      saveSchoolData('bk_students', initialStudents, 'sch_20320123');
+      localStorage.setItem('bk_booted_sch_20320262', 'true');
+      saveSchoolData('bk_students', initialStudents, 'sch_20320262');
       details.push('Seeded initial students for SMP N 2 Susukan.');
     }
   }

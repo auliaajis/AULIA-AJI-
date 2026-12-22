@@ -318,7 +318,7 @@ function AuthenticatedBkApp() {
           schoolNpsn: cleanNpsn,
           schoolName: counselor.schoolName
         })
-      : (isSuper ? 'sch_20320123' : getActiveSchoolId());
+      : (isSuper ? 'sch_20320262' : getActiveSchoolId());
 
     const isSwitchingSession = Boolean((prevUid && prevUid !== uid) || (prevSchoolId && prevSchoolId !== finalSchoolId));
 
@@ -338,7 +338,7 @@ function AuthenticatedBkApp() {
       ) || {
         schoolId: finalSchoolId,
         schoolName: counselor.schoolName || getSchoolConfig(finalSchoolId).schoolName || 'Sekolah Terdaftar',
-        npsn: cleanNpsn || counselor.schoolNpsn || (finalSchoolId === 'sch_20320123' ? '20320123' : ''),
+        npsn: cleanNpsn || counselor.schoolNpsn || (finalSchoolId === 'sch_20320262' ? '20320262' : ''),
         schoolAddress: 'Alamat Sekolah',
         principalName: 'Kepala Sekolah',
         principalNip: '-',
@@ -467,7 +467,7 @@ function AuthenticatedBkApp() {
       await reconnectRealtimeFirestoreSync(200, assignedForReconnect);
       await flushPendingCloudQueue();
 
-      if (finalSchoolId === 'sch_20320123') {
+      if (finalSchoolId === 'sch_20320262') {
         const latestCounts = getCachedServerSchoolCounts(finalSchoolId);
         const currentSrvCount = Math.max(latestCounts?.services ?? 0, cachedServices.length);
         if (currentSrvCount <= 5) {
@@ -507,7 +507,7 @@ function AuthenticatedBkApp() {
 
     if (isSuper) {
       const uid = cleanRaw.uid || cleanRaw.id;
-      const preservedSchoolId = cleanRaw.schoolId ?? activeCounselor?.schoolId ?? 'sch_20320123';
+      const preservedSchoolId = cleanRaw.schoolId ?? activeCounselor?.schoolId ?? 'sch_20320262';
       const resolvedCid = cleanRaw.counselorId || activeCounselor?.counselorId || 'c1';
       const updatedSuper: Counselor = {
         ...cleanRaw,
@@ -518,7 +518,7 @@ function AuthenticatedBkApp() {
         role: cleanRaw.role || activeCounselor?.role || 'Koordinator BK & Administrator Sekolah',
         jabatan: cleanRaw.jabatan || activeCounselor?.jabatan || 'Koordinator BK & Administrator Sekolah',
         schoolId: preservedSchoolId,
-        schoolNpsn: cleanRaw.schoolNpsn ?? activeCounselor?.schoolNpsn ?? '20320123',
+        schoolNpsn: cleanRaw.schoolNpsn ?? activeCounselor?.schoolNpsn ?? '20320262',
         schoolName: cleanRaw.schoolName ?? activeCounselor?.schoolName ?? 'SMP N 2 Susukan',
         allowedClasses: resolvedAssigned,
         assignedClassIds: resolvedAssigned,
@@ -1045,7 +1045,7 @@ function AuthenticatedBkApp() {
             approvalStatus: 'approved',
             isBlocked: false,
             schoolId: resolvedSchoolId,
-            schoolNpsn: cleanNpsn || getSchoolConfig(resolvedSchoolId).npsn || '20320123',
+            schoolNpsn: cleanNpsn || getSchoolConfig(resolvedSchoolId).npsn || '20320262',
             schoolName: userDoc?.schoolName || repairedSuper.namaSekolah || getSchoolConfig(resolvedSchoolId).schoolName || 'SMP N 2 Susukan'
           });
           return true;
@@ -1206,7 +1206,7 @@ function AuthenticatedBkApp() {
             approvalStatus: 'approved',
             isBlocked: false,
             schoolId: resolvedSchoolId,
-            schoolNpsn: cleanNpsn || getSchoolConfig(resolvedSchoolId).npsn || '20320123',
+            schoolNpsn: cleanNpsn || getSchoolConfig(resolvedSchoolId).npsn || '20320262',
             schoolName: userDoc?.schoolName || repairedSuper.namaSekolah || getSchoolConfig(resolvedSchoolId).schoolName || 'SMP N 2 Susukan'
           });
           return;
@@ -1421,7 +1421,7 @@ function AuthenticatedBkApp() {
           const reqSchoolId = req.schoolId ? sanitizeSchoolId(req.schoolId) : '';
           const reqNpsn = (req as any).schoolNpsn ? sanitizeSchoolId((req as any).schoolNpsn) : '';
           if (reqSchoolId === curSchoolId || reqNpsn === curSchoolId) return true;
-          if (!reqSchoolId && !reqNpsn && curSchoolId === 'sch_20320123') return true;
+          if (!reqSchoolId && !reqNpsn && curSchoolId === 'sch_20320262') return true;
           return false;
         });
 
@@ -2846,7 +2846,7 @@ function AuthenticatedBkApp() {
     const resolvedNpsn = String(
       updated.npsn ||
       oldService.npsn ||
-      (currentSchoolId === 'sch_20320123' ? '20320123' : currentSchoolId.replace(/^sch_/, ''))
+      (currentSchoolId === 'sch_20320262' ? '20320262' : currentSchoolId.replace(/^sch_/, ''))
     ).trim();
     const ensuredUpdated: CounselingService = {
       ...updated,
@@ -3195,7 +3195,7 @@ function AuthenticatedBkApp() {
     const importNpsn = String(
       activeCounselor?.schoolNpsn ||
       importSchoolCfg?.npsn ||
-      (importSchoolId === 'sch_20320123' ? '20320123' : importSchoolId.replace(/^sch_/, ''))
+      (importSchoolId === 'sch_20320262' ? '20320262' : importSchoolId.replace(/^sch_/, ''))
     ).trim();
     const importSchoolName = String(
       activeCounselor?.schoolName || importSchoolCfg?.schoolName || 'Sekolah'
@@ -3293,7 +3293,7 @@ function AuthenticatedBkApp() {
     : (isAdministrator(activeCounselor) ? 'admin_sekolah' : 'guru_bk');
   const isSuperAdminViewActive = isUserSuperAdmin && effectiveActiveRole === 'super_admin';
 
-  // Selalu tampilkan seluruh siswa sekolah sch_20320123 tanpa terpotong filter Rombel Ampu
+  // Selalu tampilkan seluruh siswa sekolah sch_20320262 tanpa terpotong filter Rombel Ampu
   useEffect(() => {
     setShowAllSchoolStudents(true);
   }, [currentView, effectiveActiveRole]);

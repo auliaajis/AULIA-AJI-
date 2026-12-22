@@ -214,7 +214,7 @@ export function shouldFilterByAssignedClasses(
   _activeRole?: ActiveRoleMode,
   _showAllOverride?: boolean
 ): boolean {
-  // Filter Rombel Ampu dinonaktifkan agar seluruh siswa sch_20320123 selalu tampil tanpa jadi 0
+  // Filter Rombel Ampu dinonaktifkan agar seluruh siswa sch_20320262 selalu tampil tanpa jadi 0
   return false;
 }
 
@@ -370,13 +370,13 @@ export function canAccessLayananBK(
   if (activeRole === 'guru_bk' || activeRole === 'admin_sekolah') return true;
   const roleLower = String(counselor.role || '').toLowerCase();
   if (roleLower.includes('bk')) return true;
-  if (counselor.schoolId && sanitizeSchoolId(counselor.schoolId) === 'sch_20320123') return true;
+  if (counselor.schoolId && sanitizeSchoolId(counselor.schoolId) === 'sch_20320262') return true;
   if (isSuperAdmin(counselor) && counselor.schoolId) return true;
   return Boolean(counselor.schoolId);
 }
 
 export function resolveImmutableCounselorSchoolId(_counselor?: Partial<Counselor> | null): string {
-  return 'sch_20320123';
+  return 'sch_20320262';
 }
 
 /**

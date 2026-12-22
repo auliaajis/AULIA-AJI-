@@ -48,7 +48,7 @@ export async function saveSiBecikFabSettings(
   const updatedAt = saveLocalSiBecikFabEnabled(enabled);
 
   try {
-    const cleanSchool = sanitizeSchoolId(schoolId || getActiveSchoolId() || 'sch_20320123');
+    const cleanSchool = sanitizeSchoolId(schoolId || getActiveSchoolId() || 'sch_20320262');
     const cleanCounselor = String(counselorId || 'default').replace(/[^a-zA-Z0-9_-]/g, '_') || 'default';
     const docKey = `${cleanSchool}_${cleanCounselor}`;
 
@@ -90,7 +90,7 @@ export async function loadSiBecikFabSettingsFromFirestore(
   schoolId?: string
 ): Promise<boolean | null> {
   try {
-    const cleanSchool = sanitizeSchoolId(schoolId || getActiveSchoolId() || 'sch_20320123');
+    const cleanSchool = sanitizeSchoolId(schoolId || getActiveSchoolId() || 'sch_20320262');
     const cleanCounselor = String(counselorId || 'default').replace(/[^a-zA-Z0-9_-]/g, '_') || 'default';
     const docKey = `${cleanSchool}_${cleanCounselor}`;
 

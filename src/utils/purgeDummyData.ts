@@ -206,8 +206,8 @@ export interface DeduplicationSummary {
  * menghapus data dummy yang bukan siswa resmi, dan memastikan profil Koordinator BK mengampu Kelas 8 (8A-8G).
  */
 export async function deduplicateAndPurgeAllData(targetSchoolId?: string): Promise<DeduplicationSummary> {
-  const schoolId = sanitizeSchoolId(targetSchoolId || getActiveSchoolId() || 'sch_20320123');
-  const isCanonical = schoolId === 'sch_20320123';
+  const schoolId = sanitizeSchoolId(targetSchoolId || getActiveSchoolId() || 'sch_20320262');
+  const isCanonical = schoolId === 'sch_20320262';
 
   let purgedDummies = 0;
   let deduplicatedStudents = 0;

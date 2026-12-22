@@ -355,7 +355,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
       if (!cleanRaw) {
         if (active) {
           setSchoolInfo({
-            schoolId: 'sch_20320123',
+            schoolId: 'sch_20320262',
             schoolCode: 'SMPN2SUSUKAN',
             schoolName: 'SMP N 2 Susukan',
           });
@@ -661,7 +661,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
     const guestUses = readGuestTeacherUses();
     Object.entries(guestUses).forEach(([rawKey, entry]) => {
       if (!entry || entry.count < 3 || !entry.name) return;
-      const entrySchool = entry.schoolId || 'sch_20320123';
+      const entrySchool = entry.schoolId || 'sch_20320262';
       if (entrySchool !== schoolInfo.schoolId) return;
       const nameKey = entry.name.trim().toLowerCase();
       if (!seen.has(nameKey)) {

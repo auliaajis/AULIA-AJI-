@@ -1155,7 +1155,7 @@ export async function restoreBackupData(
   const npsn = String(
     activeCounselor?.schoolNpsn ||
     schoolConfig.npsn ||
-    (schoolId === 'sch_20320123' ? '20320123' : schoolId.replace(/^sch_/, ''))
+    (schoolId === 'sch_20320262' ? '20320262' : schoolId.replace(/^sch_/, ''))
   ).trim();
   const c = payload.collections;
 
@@ -1589,7 +1589,7 @@ export async function syncAllLocalDataToFirestore(
     const syncNpsn = String(
       activeCounselor?.schoolNpsn ||
       s.schoolConfig?.npsn ||
-      (schoolId === 'sch_20320123' ? '20320123' : schoolId.replace(/^sch_/, ''))
+      (schoolId === 'sch_20320262' ? '20320262' : schoolId.replace(/^sch_/, ''))
     ).trim();
 
     // Update pure in-memory cloud cache to stay consistent during upload
@@ -1827,7 +1827,7 @@ export async function migrateLegacyLocalDataToFirestore(
         const migNpsn = String(
           activeCounselor?.schoolNpsn ||
           schoolConfig.npsn ||
-          (schoolId === 'sch_20320123' ? '20320123' : schoolId.replace(/^sch_/, ''))
+          (schoolId === 'sch_20320262' ? '20320262' : schoolId.replace(/^sch_/, ''))
         ).trim();
         existingIds.add(docId);
         const payload = {

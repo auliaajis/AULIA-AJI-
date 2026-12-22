@@ -501,7 +501,7 @@ export async function importParsedStudentRowsToFirestore(params: {
   const activeNpsn = String(
     params.activeCounselor?.schoolNpsn ||
       getSchoolConfig(activeSchoolId).npsn ||
-      (activeSchoolId === 'sch_20320123' ? '20320123' : activeSchoolId.replace(/^sch_/, ''))
+      (activeSchoolId === 'sch_20320262' ? '20320262' : activeSchoolId.replace(/^sch_/, ''))
   ).trim();
   const importedByUid = String(
     auth.currentUser?.uid ||

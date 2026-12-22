@@ -604,7 +604,7 @@ export default function TambahLayananForm({
 
   // Counselor resolution from activeCounselor prop, Firebase Auth user, or school config
   const activeCounselorInfo = useMemo(() => {
-    const resolvedSchoolId = activeCounselor?.schoolId || getActiveSchoolId() || 'sch_20320123';
+    const resolvedSchoolId = activeCounselor?.schoolId || getActiveSchoolId() || 'sch_20320262';
     if (activeCounselor) {
       return {
         id: getEffectiveCounselorId(activeCounselor),
@@ -1609,7 +1609,7 @@ export default function TambahLayananForm({
 
     const primaryNisn = String(selectedStudents[0]?.nisn || selectedStudents[0]?.nis || '').trim();
     const cleanPrimaryNisn = primaryNisn === '-' ? '' : primaryNisn;
-    const activeNpsn = String((activeCounselorInfo as any)?.schoolNpsn || (activeCounselorInfo.schoolId === 'sch_20320123' ? '20320123' : '') || '').trim();
+    const activeNpsn = String((activeCounselorInfo as any)?.schoolNpsn || (activeCounselorInfo.schoolId === 'sch_20320262' ? '20320262' : '') || '').trim();
 
     return {
       id: `srv-${Date.now()}-${Math.floor(Math.random() * 100000)}`,
@@ -1721,7 +1721,7 @@ export default function TambahLayananForm({
 
     const primaryNisn = String(selectedStudents[0]?.nisn || selectedStudents[0]?.nis || '').trim();
     const cleanPrimaryNisn = primaryNisn === '-' ? '' : primaryNisn;
-    const activeNpsn = String((activeCounselorInfo as any)?.schoolNpsn || (activeCounselorInfo.schoolId === 'sch_20320123' ? '20320123' : '') || '').trim();
+    const activeNpsn = String((activeCounselorInfo as any)?.schoolNpsn || (activeCounselorInfo.schoolId === 'sch_20320262' ? '20320262' : '') || '').trim();
 
     return {
       id: `srv-${Date.now()}-${Math.floor(Math.random() * 100000)}`,
@@ -1806,7 +1806,7 @@ export default function TambahLayananForm({
     };
     const stNisn = String((st as any).nisn || st.nis || '').trim();
     const cleanStNisn = stNisn === '-' ? '' : stNisn;
-    const activeNpsn = String((activeCounselorInfo as any)?.schoolNpsn || (activeCounselorInfo.schoolId === 'sch_20320123' ? '20320123' : '') || '').trim();
+    const activeNpsn = String((activeCounselorInfo as any)?.schoolNpsn || (activeCounselorInfo.schoolId === 'sch_20320262' ? '20320262' : '') || '').trim();
     const effectivePerson = homeVisitYangDitemui === 'Lainnya' && homeVisitYangDitemuiLainnya.trim()
       ? homeVisitYangDitemuiLainnya.trim()
       : homeVisitYangDitemui;
@@ -1951,7 +1951,7 @@ export default function TambahLayananForm({
 
     const primaryNisn = String(selectedStudents[0]?.nisn || selectedStudents[0]?.nis || '').trim();
     const cleanPrimaryNisn = primaryNisn === '-' ? '' : primaryNisn;
-    const activeNpsn = String((activeCounselorInfo as any)?.schoolNpsn || (activeCounselorInfo.schoolId === 'sch_20320123' ? '20320123' : '') || '').trim();
+    const activeNpsn = String((activeCounselorInfo as any)?.schoolNpsn || (activeCounselorInfo.schoolId === 'sch_20320262' ? '20320262' : '') || '').trim();
 
     return {
       id: `srv-${Date.now()}-${Math.floor(Math.random() * 100000)}`,
@@ -2024,7 +2024,7 @@ export default function TambahLayananForm({
 
     const primaryNisn = String(selectedStudents[0]?.nisn || selectedStudents[0]?.nis || '').trim();
     const cleanPrimaryNisn = primaryNisn === '-' ? '' : primaryNisn;
-    const activeNpsn = String((activeCounselorInfo as any)?.schoolNpsn || (activeCounselorInfo.schoolId === 'sch_20320123' ? '20320123' : '') || '').trim();
+    const activeNpsn = String((activeCounselorInfo as any)?.schoolNpsn || (activeCounselorInfo.schoolId === 'sch_20320262' ? '20320262' : '') || '').trim();
 
     return {
       id: `srv-${Date.now()}-${Math.floor(Math.random() * 100000)}`,
@@ -2099,7 +2099,7 @@ export default function TambahLayananForm({
 
     const primaryNisn = String(selectedStudents[0]?.nisn || selectedStudents[0]?.nis || '').trim();
     const cleanPrimaryNisn = primaryNisn === '-' ? '' : primaryNisn;
-    const activeNpsn = String((activeCounselorInfo as any)?.schoolNpsn || (activeCounselorInfo.schoolId === 'sch_20320123' ? '20320123' : '') || '').trim();
+    const activeNpsn = String((activeCounselorInfo as any)?.schoolNpsn || (activeCounselorInfo.schoolId === 'sch_20320262' ? '20320262' : '') || '').trim();
 
     return {
       id: `srv-${Date.now()}-${Math.floor(Math.random() * 100000)}`,
@@ -2315,7 +2315,7 @@ export default function TambahLayananForm({
 
     const primaryNisn = String(selectedStudents[0]?.nisn || selectedStudents[0]?.nis || '').trim();
     const cleanPrimaryNisn = primaryNisn === '-' ? '' : primaryNisn;
-    const activeNpsn = String((activeCounselorInfo as any)?.schoolNpsn || (activeCounselorInfo.schoolId === 'sch_20320123' ? '20320123' : '') || '').trim();
+    const activeNpsn = String((activeCounselorInfo as any)?.schoolNpsn || (activeCounselorInfo.schoolId === 'sch_20320262' ? '20320262' : '') || '').trim();
 
     const newServicePayload: Omit<CounselingService, 'id'> = {
       serviceType: selectedService.type,

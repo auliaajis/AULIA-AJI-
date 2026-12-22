@@ -669,7 +669,7 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
                 </thead>
                 <tbody className="divide-y divide-gray-100 text-xs">
                   {filteredUnifiedSchools.map((row) => {
-                    const isPrimarySchool = row.schoolId === 'sch_20320123';
+                    const isPrimarySchool = row.schoolId === 'sch_20320262';
                     const isBusy = busyId === row.schoolId || (row.requestDoc && busyId === row.requestDoc.id);
                     return (
                       <tr key={row.rowKey} className="hover:bg-[#f8faf9]/80 transition-colors">
@@ -881,7 +881,7 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
                 const group = usersBySchool[sid] || { admins: [], teachers: [], all: [] };
                 const activeAdmins = group.admins;
                 const teachers = group.teachers;
-                const isPrimaryOwnerSchool = sid === 'sch_20320123';
+                const isPrimaryOwnerSchool = sid === 'sch_20320262';
 
                 return (
                   <div

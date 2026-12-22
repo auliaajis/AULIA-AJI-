@@ -74,7 +74,7 @@ export function generateStudentProfilePdf({
   doc.setTextColor(grayColor[0], grayColor[1], grayColor[2]);
   doc.text(school.schoolAddress || 'Kecamatan Susukan, Kabupaten Semarang, Jawa Tengah', 105, currentY, { align: 'center' });
   currentY += 4;
-  doc.text(`NPSN: ${school.npsn || '20320123'} • Pos-el: info@smpn2susukan.sch.id`, 105, currentY, { align: 'center' });
+  doc.text(`NPSN: ${school.npsn || '20320262'} • Pos-el: info@smpn2susukan.sch.id`, 105, currentY, { align: 'center' });
   currentY += 4;
 
   // Double horizontal rule

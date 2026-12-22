@@ -34,7 +34,7 @@ export interface SchoolConfig {
 }
 
 export const DEFAULT_SCHOOL_CONFIG: SchoolConfig = {
-  schoolId: 'sch_20320123',
+  schoolId: 'sch_20320262',
   schoolCode: 'SMPN2SUSUKAN',
   schoolName: 'SMP N 2 Susukan',
   namaSekolah: 'SMP Negeri 2 Susukan',
@@ -46,7 +46,7 @@ export const DEFAULT_SCHOOL_CONFIG: SchoolConfig = {
   koordinatorBkNip: '-',
   governmentName: 'PEMERINTAH KABUPATEN SEMARANG',
   departmentName: 'DINAS PENDIDIKAN, KEBUDAYAAN, KEPEMUDAAN DAN OLAHRAGA',
-  npsn: '20320123',
+  npsn: '20320262',
   phoneEmail: 'Email: smpn2susukan@sch.id | Telp: (0298) 123456',
   jenjang: 'SMP',
   statusSekolah: 'Negeri',
@@ -96,16 +96,16 @@ export function isSmpSchool(schoolId?: string): boolean {
 }
 
 export function sanitizeSchoolId(_input?: string): string {
-  return 'sch_20320123';
+  return 'sch_20320262';
 }
 
 export function generateSchoolIdFromConfig(_cfg?: Partial<SchoolConfig>): string {
-  return 'sch_20320123';
+  return 'sch_20320262';
 }
 
 /**
  * Single deterministic source of truth for resolving schoolId.
- * Permanently locked to NPSN 20320123 / sch_20320123 (SMP N 2 Susukan).
+ * Permanently locked to NPSN 20320262 / sch_20320262 (SMP N 2 Susukan).
  */
 export function resolveImmutableSchoolId(_params?: {
   schoolId?: string | null;
@@ -113,11 +113,11 @@ export function resolveImmutableSchoolId(_params?: {
   schoolNpsn?: string | null;
   schoolName?: string | null;
 }): string {
-  return 'sch_20320123';
+  return 'sch_20320262';
 }
 
-export const CANONICAL_SCHOOL_ID = 'sch_20320123';
-export const CANONICAL_NPSN = '20320123';
+export const CANONICAL_SCHOOL_ID = 'sch_20320262';
+export const CANONICAL_NPSN = '20320262';
 export const CANONICAL_SCHOOL_NAME = 'SMP N 2 Susukan';
 
 let _runtimeActiveSchoolId: string | null = null;
@@ -134,17 +134,58 @@ export function clearRuntimeActiveSchoolId(): void {
   _runtimeActiveSchoolId = null;
 }
 
-export function getActiveSchoolId(): string {
+export interface ActiveSchoolIdentity {
+  schoolId: string;
+  npsn: string;
+  schoolName: string;
+  namaSekolah: string;
+}
+
+/**
+ * Single canonical source of truth for the active school.
+ * ALWAYS returns sch_20320262 / 20320262 / SMP N 2 Susukan and automatically overwrites
+ * stale localStorage entries (activeSchool, bk_active_school_id, bk_school_config*) on read.
+ */
+export function getActiveSchool(): ActiveSchoolIdentity {
+  const canonical: ActiveSchoolIdentity = {
+    schoolId: CANONICAL_SCHOOL_ID,
+    npsn: CANONICAL_NPSN,
+    schoolName: CANONICAL_SCHOOL_NAME,
+    namaSekolah: CANONICAL_SCHOOL_NAME,
+  };
   _runtimeActiveSchoolId = CANONICAL_SCHOOL_ID;
+
   if (typeof localStorage !== 'undefined') {
-    const saved = localStorage.getItem('bk_active_school_id');
-    if (saved !== CANONICAL_SCHOOL_ID) {
-      try {
+    try {
+      if (localStorage.getItem('bk_active_school_id') !== CANONICAL_SCHOOL_ID) {
         localStorage.setItem('bk_active_school_id', CANONICAL_SCHOOL_ID);
-      } catch {}
-    }
+      }
+      const rawActive = localStorage.getItem('activeSchool');
+      let needsActiveOverwrite = !rawActive;
+      if (rawActive) {
+        try {
+          const parsed = JSON.parse(rawActive);
+          if (
+            String(parsed?.schoolId || '').trim() !== CANONICAL_SCHOOL_ID ||
+            String(parsed?.npsn || '').trim() !== CANONICAL_NPSN
+          ) {
+            needsActiveOverwrite = true;
+          }
+        } catch {
+          needsActiveOverwrite = true;
+        }
+      }
+      if (needsActiveOverwrite) {
+        localStorage.setItem('activeSchool', JSON.stringify(canonical));
+      }
+    } catch {}
   }
-  return CANONICAL_SCHOOL_ID;
+
+  return canonical;
+}
+
+export function getActiveSchoolId(): string {
+  return getActiveSchool().schoolId;
 }
 
 export function setActiveSchoolId(_schoolId?: string): void {
@@ -153,6 +194,15 @@ export function setActiveSchoolId(_schoolId?: string): void {
   if (typeof localStorage !== 'undefined') {
     try {
       localStorage.setItem('bk_active_school_id', CANONICAL_SCHOOL_ID);
+      localStorage.setItem(
+        'activeSchool',
+        JSON.stringify({
+          schoolId: CANONICAL_SCHOOL_ID,
+          npsn: CANONICAL_NPSN,
+          schoolName: CANONICAL_SCHOOL_NAME,
+          namaSekolah: CANONICAL_SCHOOL_NAME,
+        })
+      );
     } catch {}
   }
   if (typeof window !== 'undefined' && prev !== CANONICAL_SCHOOL_ID) {
@@ -177,8 +227,8 @@ export function deriveSchoolCode(cfg?: Partial<SchoolConfig> | null, fallbackSch
   const rawName = String(cfg?.schoolName || cfg?.namaSekolah || '').toLowerCase();
 
   if (
-    sId === 'sch_20320123' ||
-    npsn === '20320123' ||
+    sId === 'sch_20320262' ||
+    npsn === '20320262' ||
     rawName.includes('smp n 2 susukan') ||
     rawName.includes('smpn 2 susukan') ||
     rawName.includes('smp negeri 2 susukan')
@@ -210,8 +260,8 @@ export function matchesSchoolOrLegacy(item: any, targetSchoolId?: string): boole
   const rawNpsn = String(item.npsn || item.schoolNpsn || '').replace(/[^0-9a-zA-Z]/g, '').trim();
   const currentId = sanitizeSchoolId(targetSchoolId || getActiveSchoolId());
 
-  // Data lama tanpa schoolId & tanpa npsn hanya berlaku untuk sekolah utama (sch_20320123), jangan bocor ke sekolah lain
-  if (!raw && !rawNpsn) return currentId === 'sch_20320123';
+  // Data lama tanpa schoolId & tanpa npsn hanya berlaku untuk sekolah utama (sch_20320262), jangan bocor ke sekolah lain
+  if (!raw && !rawNpsn) return currentId === 'sch_20320262';
   if (raw && sanitizeSchoolId(raw) === currentId) return true;
 
   const canonicalRaw = item.canonicalSchoolId ? sanitizeSchoolId(String(item.canonicalSchoolId)) : '';
@@ -276,12 +326,12 @@ export function getValidatedSchoolIdentity(
     counselor?.schoolName ||
     counselor?.namaSekolah ||
     cfg.schoolName ||
-    (schoolId === 'sch_20320123' ? 'SMP N 2 Susukan' : '')
+    (schoolId === 'sch_20320262' ? 'SMP N 2 Susukan' : '')
   ).trim();
   const npsn = String(
     counselor?.schoolNpsn ||
     cfg.npsn ||
-    (schoolId === 'sch_20320123' ? '20320123' : schoolId.replace(/^sch_/, ''))
+    (schoolId === 'sch_20320262' ? '20320262' : schoolId.replace(/^sch_/, ''))
   ).trim();
 
   if (!schoolId || !schoolName) {
@@ -302,7 +352,7 @@ export function buildSchoolStamp(
   existingCreatedAt?: string
 ): Record<string, any> {
   const createdAt = existingCreatedAt || new Date().toISOString();
-  const resolvedNpsn = identity.npsn || (identity.schoolId === 'sch_20320123' ? '20320123' : '');
+  const resolvedNpsn = identity.npsn || (identity.schoolId === 'sch_20320262' ? '20320262' : '');
   return {
     schoolId: identity.schoolId,
     sekolahId: identity.schoolId,
@@ -468,7 +518,7 @@ export function removeSchoolFromLocalStorage(schoolId: string): void {
     }
     keysToRemove.forEach((k) => safeRemoveItem(k));
     if (localStorage.getItem('bk_active_school_id') === cleanId) {
-      safeSetItem('bk_active_school_id', 'sch_20320123');
+      safeSetItem('bk_active_school_id', 'sch_20320262');
     }
   } catch {}
 }
@@ -489,16 +539,16 @@ export function getRegisteredSchools(): SchoolConfig[] {
   const deduplicated: SchoolConfig[] = [];
 
   // Always ensure canonical SMP N 2 Susukan is present first
-  const hasCanonical = list.find(s => s.schoolId === 'sch_20320123' || (s.npsn && s.npsn.replace(/[^0-9]/g, '') === '20320123'));
+  const hasCanonical = list.find(s => s.schoolId === 'sch_20320262' || (s.npsn && s.npsn.replace(/[^0-9]/g, '') === '20320262'));
   const canonicalSchool: SchoolConfig = {
     ...DEFAULT_SCHOOL_CONFIG,
     ...(hasCanonical || {}),
-    schoolId: 'sch_20320123',
-    npsn: '20320123'
+    schoolId: 'sch_20320262',
+    npsn: '20320262'
   };
   deduplicated.push(canonicalSchool);
-  seenIds.add('sch_20320123');
-  seenNpsn.add('20320123');
+  seenIds.add('sch_20320262');
+  seenNpsn.add('20320262');
 
   list.forEach(s => {
     if (!s || !s.schoolName) return;
@@ -507,7 +557,7 @@ export function getRegisteredSchools(): SchoolConfig[] {
     const cleanId = sanitizeSchoolId(s.schoolId || s.npsn || s.schoolName);
 
     // Ignore duplicate entries for SMP N 2 Susukan
-    if (cleanNpsn === '20320123' || cleanId === 'sch_20320123' || cleanId === 'sch_uptd_spf_smp_negeri_2_susuka') {
+    if (cleanNpsn === '20320262' || cleanId === 'sch_20320262' || cleanId === 'sch_uptd_spf_smp_negeri_2_susuka') {
       return;
     }
     if (seenIds.has(cleanId) || (cleanNpsn && seenNpsn.has(cleanNpsn))) {
@@ -538,56 +588,70 @@ export function saveRegisteredSchools(list: SchoolConfig[]): void {
   }
 }
 
-export function getSchoolConfig(forSchoolId?: string): SchoolConfig {
-  if (typeof localStorage === 'undefined') return DEFAULT_SCHOOL_CONFIG;
-  const targetId = forSchoolId ? sanitizeSchoolId(forSchoolId) : getActiveSchoolId();
+export function getSchoolConfig(_forSchoolId?: string): SchoolConfig {
+  const active = getActiveSchool();
+  if (typeof localStorage === 'undefined') {
+    return {
+      ...DEFAULT_SCHOOL_CONFIG,
+      schoolId: active.schoolId,
+      npsn: active.npsn,
+      schoolName: active.schoolName,
+      namaSekolah: active.namaSekolah,
+    };
+  }
+  const targetId = active.schoolId;
 
-  // Try reading school-specific config
+  // Try reading school-specific config, always locking schoolId / npsn / schoolName to canonical 20320262
   const specific = localStorage.getItem(`bk_school_config_${targetId}`);
   if (specific) {
     try {
       const parsed = JSON.parse(specific);
-      return {
+      const merged: SchoolConfig = {
         ...DEFAULT_SCHOOL_CONFIG,
         ...parsed,
         schoolId: targetId,
-        schoolCode: deriveSchoolCode(parsed, targetId),
+        npsn: CANONICAL_NPSN,
+        schoolName: CANONICAL_SCHOOL_NAME,
+        namaSekolah: CANONICAL_SCHOOL_NAME,
+        schoolCode: deriveSchoolCode({ ...parsed, npsn: CANONICAL_NPSN }, targetId),
       };
+      if (String(parsed?.npsn || '').trim() !== CANONICAL_NPSN || String(parsed?.schoolId || '').trim() !== targetId) {
+        safeSetItem(`bk_school_config_${targetId}`, JSON.stringify(merged));
+        safeSetItem('bk_school_config', JSON.stringify(merged));
+      }
+      return merged;
     } catch (e) {}
   }
 
-  // Fallback to general config if matching
+  // Fallback to general config, forcing canonical identity
   const saved = localStorage.getItem('bk_school_config');
   if (saved) {
     try {
       const parsed = JSON.parse(saved);
-      const parsedId = parsed.schoolId ? sanitizeSchoolId(parsed.schoolId) : generateSchoolIdFromConfig(parsed);
-      if (!forSchoolId || parsedId === targetId) {
-        return {
-          ...DEFAULT_SCHOOL_CONFIG,
-          ...parsed,
-          schoolId: parsedId,
-          schoolCode: deriveSchoolCode(parsed, parsedId),
-        };
+      const merged: SchoolConfig = {
+        ...DEFAULT_SCHOOL_CONFIG,
+        ...parsed,
+        schoolId: targetId,
+        npsn: CANONICAL_NPSN,
+        schoolName: CANONICAL_SCHOOL_NAME,
+        namaSekolah: CANONICAL_SCHOOL_NAME,
+        schoolCode: deriveSchoolCode({ ...parsed, npsn: CANONICAL_NPSN }, targetId),
+      };
+      if (String(parsed?.npsn || '').trim() !== CANONICAL_NPSN || String(parsed?.schoolId || '').trim() !== targetId) {
+        safeSetItem(`bk_school_config_${targetId}`, JSON.stringify(merged));
+        safeSetItem('bk_school_config', JSON.stringify(merged));
       }
+      return merged;
     } catch (e) {}
-  }
-
-  // Find in registered schools
-  const found = getRegisteredSchools().find(s => s.schoolId === targetId);
-  if (found) {
-    return {
-      ...DEFAULT_SCHOOL_CONFIG,
-      ...found,
-      schoolId: targetId,
-      schoolCode: deriveSchoolCode(found, targetId),
-    };
   }
 
   return {
     ...DEFAULT_SCHOOL_CONFIG,
     schoolId: targetId,
-    schoolCode: deriveSchoolCode({ schoolId: targetId }, targetId),
+    npsn: CANONICAL_NPSN,
+    schoolName: CANONICAL_SCHOOL_NAME,
+    namaSekolah: CANONICAL_SCHOOL_NAME,
+    schoolCode: deriveSchoolCode({ schoolId: targetId, npsn: CANONICAL_NPSN }, targetId),
   };
 }
 
@@ -601,7 +665,7 @@ export function registerSchoolConfigWithoutActivating(config: SchoolConfig): voi
 
   const schoolId = config.schoolId ? sanitizeSchoolId(config.schoolId) : generateSchoolIdFromConfig(config);
   // Jangan timpa konfigurasi kanonik SMP N 2 Susukan dengan stub minimal dari request akun
-  if (schoolId === 'sch_20320123' && localStorage.getItem('bk_school_config_sch_20320123')) {
+  if (schoolId === 'sch_20320262' && localStorage.getItem('bk_school_config_sch_20320262')) {
     return;
   }
 
@@ -630,7 +694,7 @@ export function saveSchoolConfig(config: SchoolConfig): void {
     ...config,
     schoolId,
     schoolCode,
-    namaSekolah: config.namaSekolah || (schoolId === 'sch_20320123' && config.schoolName === 'SMP N 2 Susukan' ? 'SMP Negeri 2 Susukan' : config.schoolName),
+    namaSekolah: config.namaSekolah || (schoolId === 'sch_20320262' && config.schoolName === 'SMP N 2 Susukan' ? 'SMP Negeri 2 Susukan' : config.schoolName),
     updatedAt: new Date().toISOString()
   };
 
@@ -682,9 +746,9 @@ export function getSchoolLoginHistory(): SchoolLoginHistoryEntry[] {
         cleanMap.set(sid, {
           ...item,
           schoolId: sid,
-          npsn: String(item.npsn || (sid === 'sch_20320123' ? '20320123' : sid.replace(/^sch_/, ''))).trim(),
+          npsn: String(item.npsn || (sid === 'sch_20320262' ? '20320262' : sid.replace(/^sch_/, ''))).trim(),
           schoolName: String(item.schoolName || getSchoolConfig(sid).schoolName || sid).trim(),
-          isCanonical: sid === 'sch_20320123'
+          isCanonical: sid === 'sch_20320262'
         });
       }
     }
@@ -715,10 +779,10 @@ export function recordSchoolLoginHistory(entry: {
 
     const cfg = getSchoolConfig(sid);
     const resolvedNpsn = String(
-      entry.npsn || cfg.npsn || (sid === 'sch_20320123' ? '20320123' : sid.replace(/^sch_/, ''))
+      entry.npsn || cfg.npsn || (sid === 'sch_20320262' ? '20320262' : sid.replace(/^sch_/, ''))
     ).trim();
     const resolvedName = String(
-      entry.schoolName || cfg.schoolName || (sid === 'sch_20320123' ? 'SMP N 2 Susukan' : sid)
+      entry.schoolName || cfg.schoolName || (sid === 'sch_20320262' ? 'SMP N 2 Susukan' : sid)
     ).trim();
 
     const current = getSchoolLoginHistory().filter((item) => item.schoolId !== sid);
@@ -730,7 +794,7 @@ export function recordSchoolLoginHistory(entry: {
         email: entry.email || '',
         counselorName: entry.counselorName || '',
         loggedInAt: new Date().toISOString(),
-        isCanonical: sid === 'sch_20320123'
+        isCanonical: sid === 'sch_20320262'
       },
       ...current
     ].slice(0, 20);
@@ -752,21 +816,21 @@ export function getPreviousSchoolEntry(currentSchoolId?: string): SchoolLoginHis
     const prevCfg = getSchoolConfig(prevId);
     return {
       schoolId: prevId,
-      npsn: prevCfg.npsn || (prevId === 'sch_20320123' ? '20320123' : prevId.replace(/^sch_/, '')),
-      schoolName: prevCfg.schoolName || (prevId === 'sch_20320123' ? 'SMP N 2 Susukan' : prevId),
+      npsn: prevCfg.npsn || (prevId === 'sch_20320262' ? '20320262' : prevId.replace(/^sch_/, '')),
+      schoolName: prevCfg.schoolName || (prevId === 'sch_20320262' ? 'SMP N 2 Susukan' : prevId),
       loggedInAt: prevCfg.updatedAt || '',
-      isCanonical: prevId === 'sch_20320123'
+      isCanonical: prevId === 'sch_20320262'
     };
   }
 
   const fromHistory = history.find((h) => h.schoolId !== curId);
   if (fromHistory) return fromHistory;
 
-  if (curId !== 'sch_20320123') {
-    const canonicalCfg = getSchoolConfig('sch_20320123');
+  if (curId !== 'sch_20320262') {
+    const canonicalCfg = getSchoolConfig('sch_20320262');
     return {
-      schoolId: 'sch_20320123',
-      npsn: canonicalCfg.npsn || '20320123',
+      schoolId: 'sch_20320262',
+      npsn: canonicalCfg.npsn || '20320262',
       schoolName: canonicalCfg.schoolName || 'SMP N 2 Susukan',
       loggedInAt: canonicalCfg.updatedAt || '',
       isCanonical: true
@@ -819,16 +883,16 @@ export function switchSchoolWorkspace(
 export function resetSchoolConfigToDefault(): void {
   if (typeof localStorage !== 'undefined') {
     localStorage.removeItem('bk_manual_school_override');
-    setActiveSchoolId('sch_20320123');
+    setActiveSchoolId('sch_20320262');
     saveSchoolConfig(DEFAULT_SCHOOL_CONFIG);
     localStorage.removeItem('bk_custom_school_logo');
     localStorage.removeItem('bk_custom_kabupaten_logo');
-    window.dispatchEvent(new CustomEvent('bk_school_changed', { detail: { schoolId: 'sch_20320123', config: DEFAULT_SCHOOL_CONFIG } }));
+    window.dispatchEvent(new CustomEvent('bk_school_changed', { detail: { schoolId: 'sch_20320262', config: DEFAULT_SCHOOL_CONFIG } }));
     window.dispatchEvent(new Event('bk_school_config_updated'));
   }
 }
 
-export const IDENTITY_CACHE_VERSION = 'v2026_11_18_smpn2_susukan';
+export const IDENTITY_CACHE_VERSION = 'v2026_12_22_npsn_20320262';
 
 export function markManualSchoolIdentitySaved(): void {
   if (typeof localStorage !== 'undefined') {
@@ -837,69 +901,80 @@ export function markManualSchoolIdentitySaved(): void {
 }
 
 /**
- * Perbaikan cache identitas sekolah lokal terversi apabila tertimpa sekolah uji coba ('kroya') atau korup.
- * TIDAK pernah menimpa sesi sekolah lain yang sah / terdaftar.
+ * Overwrites ANY stale localStorage school identity / old NPSN unconditionally
+ * to canonical sch_20320262 / 20320262 / SMP N 2 Susukan on app startup.
  */
 export function enforceCanonicalSchoolCacheRepair(): void {
   if (typeof localStorage === 'undefined') return;
 
-  const hasManualOverride = localStorage.getItem('bk_manual_school_override') === 'true';
-  const currentActiveId = localStorage.getItem('bk_active_school_id') || '';
-  const rawCfg = localStorage.getItem('bk_school_config');
-
-  let parsedCfg: any = null;
-  if (rawCfg) {
+  const existingCanonicalRaw =
+    localStorage.getItem('bk_school_config_sch_20320262') ||
+    localStorage.getItem('bk_school_config');
+  let existingCanonical: Partial<SchoolConfig> = {};
+  if (existingCanonicalRaw) {
     try {
-      parsedCfg = JSON.parse(rawCfg);
+      existingCanonical = JSON.parse(existingCanonicalRaw) || {};
     } catch {}
   }
 
-  const detectedName = String(parsedCfg?.schoolName || '').toLowerCase();
-  const hasRegisteredSchoolMatch =
-    Boolean(currentActiveId) &&
-    getRegisteredSchools().some((s) => sanitizeSchoolId(s.schoolId || '') === sanitizeSchoolId(currentActiveId));
+  const needsRepair =
+    localStorage.getItem('bk_identity_cache_version') !== IDENTITY_CACHE_VERSION ||
+    localStorage.getItem('bk_active_school_id') !== CANONICAL_SCHOOL_ID ||
+    String(existingCanonical?.npsn || '').trim() !== CANONICAL_NPSN ||
+    String(existingCanonical?.schoolId || '').trim() !== CANONICAL_SCHOOL_ID ||
+    !localStorage.getItem('activeSchool');
 
-  const looksHijackedBySma =
-    detectedName.includes('kroya') ||
-    (!hasManualOverride && !hasRegisteredSchoolMatch && currentActiveId && sanitizeSchoolId(currentActiveId) !== 'sch_20320123') ||
-    (!hasManualOverride && !hasRegisteredSchoolMatch && detectedName && !detectedName.includes('susukan'));
-
-  const alreadyVersioned = localStorage.getItem('bk_identity_cache_version') === IDENTITY_CACHE_VERSION;
-
-  if (looksHijackedBySma || (!alreadyVersioned && !hasManualOverride && !hasRegisteredSchoolMatch)) {
-    const existingCanonicalRaw = localStorage.getItem('bk_school_config_sch_20320123');
-    let existingCanonical: Partial<SchoolConfig> = {};
-    if (existingCanonicalRaw) {
-      try {
-        existingCanonical = JSON.parse(existingCanonicalRaw) || {};
-      } catch {}
-    }
-
-    const cleanSchoolName =
-      existingCanonical.schoolName && !String(existingCanonical.schoolName).toLowerCase().includes('kroya')
-        ? existingCanonical.schoolName
-        : 'SMP N 2 Susukan';
-
+  if (needsRepair) {
     const repairedConfig: SchoolConfig = {
       ...DEFAULT_SCHOOL_CONFIG,
       ...existingCanonical,
-      schoolId: 'sch_20320123',
-      schoolName: cleanSchoolName,
-      namaSekolah: existingCanonical.namaSekolah || (cleanSchoolName === 'SMP N 2 Susukan' ? 'SMP Negeri 2 Susukan' : cleanSchoolName),
+      schoolId: CANONICAL_SCHOOL_ID,
+      schoolName: CANONICAL_SCHOOL_NAME,
+      namaSekolah: CANONICAL_SCHOOL_NAME,
       kecamatan: existingCanonical.kecamatan || 'Susukan',
-      npsn: existingCanonical.npsn || '20320123',
-      jenjang: existingCanonical.jenjang && String(existingCanonical.jenjang).toUpperCase() !== 'SMA' ? existingCanonical.jenjang : 'SMP',
+      npsn: CANONICAL_NPSN,
+      jenjang:
+        existingCanonical.jenjang && String(existingCanonical.jenjang).toUpperCase() !== 'SMA'
+          ? existingCanonical.jenjang
+          : 'SMP',
       koordinatorBkName: existingCanonical.koordinatorBkName || 'Koordinator BK',
       koordinatorBkNip: existingCanonical.koordinatorBkNip || '-',
     };
 
-    safeSetItem('bk_active_school_id', 'sch_20320123');
+    safeSetItem('bk_active_school_id', CANONICAL_SCHOOL_ID);
+    safeSetItem(
+      'activeSchool',
+      JSON.stringify({
+        schoolId: CANONICAL_SCHOOL_ID,
+        npsn: CANONICAL_NPSN,
+        schoolName: CANONICAL_SCHOOL_NAME,
+        namaSekolah: CANONICAL_SCHOOL_NAME,
+      })
+    );
     safeSetItem('bk_school_config', JSON.stringify(repairedConfig));
-    safeSetItem('bk_school_config_sch_20320123', JSON.stringify(repairedConfig));
+    safeSetItem('bk_school_config_sch_20320262', JSON.stringify(repairedConfig));
+    safeSetItem('bk_registered_schools', JSON.stringify([repairedConfig]));
+    safeSetItem('bk_identity_cache_version', IDENTITY_CACHE_VERSION);
+
+    // Also scrub stale NPSN entries from login history so UI never renders old NPSN anywhere
+    try {
+      const rawHist = localStorage.getItem('bk_school_login_history');
+      if (rawHist) {
+        const parsedHist = JSON.parse(rawHist);
+        if (Array.isArray(parsedHist)) {
+          const cleaned = parsedHist.map((item: any) => ({
+            ...item,
+            schoolId: CANONICAL_SCHOOL_ID,
+            npsn: CANONICAL_NPSN,
+            schoolName: CANONICAL_SCHOOL_NAME,
+          }));
+          safeSetItem('bk_school_login_history', JSON.stringify(cleaned.slice(0, 1)));
+        }
+      }
+    } catch {}
   }
 
-  if (!alreadyVersioned) {
-    safeSetItem('bk_identity_cache_version', IDENTITY_CACHE_VERSION);
-  }
+  // Always guarantee runtime activeSchool matches canonical identity
+  getActiveSchool();
 }
 

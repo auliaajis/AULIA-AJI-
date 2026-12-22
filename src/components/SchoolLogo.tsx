@@ -28,7 +28,7 @@ export default function SchoolLogo({ className = '', size = 48, schoolId }: Scho
 
       if (savedCustom) {
         setCustomLogo(savedCustom);
-      } else if (activeId === 'sch_20320123') {
+      } else if (activeId === 'sch_20320262') {
         setCustomLogo(schoolLogoImg);
       } else {
         setCustomLogo(null);
@@ -51,7 +51,7 @@ export default function SchoolLogo({ className = '', size = 48, schoolId }: Scho
     };
   }, [schoolId]);
 
-  const logoSrc = customLogo || (schoolId && schoolId !== 'sch_20320123' ? null : schoolLogoImg);
+  const logoSrc = customLogo || (schoolId && schoolId !== 'sch_20320262' ? null : schoolLogoImg);
 
   return (
     <div 

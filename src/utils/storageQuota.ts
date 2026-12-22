@@ -150,9 +150,9 @@ export function pruneStorageQuota(aggressive = false): void {
 
     const activeSchoolId = (() => {
       try {
-        return localStorage.getItem('bk_active_school_id') || 'sch_20320123';
+        return localStorage.getItem('bk_active_school_id') || 'sch_20320262';
       } catch {
-        return 'sch_20320123';
+        return 'sch_20320262';
       }
     })();
 

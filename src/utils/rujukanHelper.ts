@@ -212,7 +212,7 @@ export function sortRujukanList(list: ViolationRecord[]): ViolationRecord[] {
 export function getSchoolSlugForCatatan(schoolId?: string): string {
   const resolvedId = sanitizeSchoolId(schoolId || getActiveSchoolId());
   if (resolvedId === 'sch_20320124') return 'smpn-1-susukan';
-  if (resolvedId === 'sch_20320123') return 'smpn-2-susukan';
+  if (resolvedId === 'sch_20320262') return 'smpn-2-susukan';
 
   const cfg = getSchoolConfig(resolvedId);
   const nameLower = String(cfg?.schoolName || cfg?.namaSekolah || '').toLowerCase();

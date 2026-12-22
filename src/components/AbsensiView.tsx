@@ -207,7 +207,7 @@ export default function AbsensiView({
   } | null>(null);
   const swipeTriggeredRef = useRef<boolean>(false);
 
-  // Single source of truth: getActiveSchoolId() (sch_20320123)
+  // Single source of truth: getActiveSchoolId() (sch_20320262)
   const resolvedSchoolId = getActiveSchoolId();
 
   // Daftar kelas server yang diambil langsung untuk sekolah aktif
@@ -869,7 +869,7 @@ export default function AbsensiView({
       const timeStr = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} WIB`;
       const timestampLabel = `${formatIndonesianDate(d.toISOString().split('T')[0])}, ${timeStr}`;
       const cleanInputBy = inputByName.trim() || activeCounselor?.name || 'Guru BK';
-      const stamp = buildSchoolStamp({ ok: true, schoolId: activeSid, npsn: getSchoolConfig(activeSid).npsn || '20320123', schoolName: getSchoolConfig(activeSid).schoolName || 'SMP N 2 Susukan' } as any, cleanInputBy);
+      const stamp = buildSchoolStamp({ ok: true, schoolId: activeSid, npsn: getSchoolConfig(activeSid).npsn || '20320262', schoolName: getSchoolConfig(activeSid).schoolName || 'SMP N 2 Susukan' } as any, cleanInputBy);
 
       // 1. Write all student docs to single shared Firestore collection `attendances` (selalu pakai schoolId aktif + nisn + tanggal + kelas + status)
       const savedDocs = await saveClassAttendancesToCloud({

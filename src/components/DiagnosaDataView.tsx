@@ -35,7 +35,7 @@ import {
 import {
   fixMissingSchoolId,
   autoMigrateLegacyServicesIfNeeded,
-  forceMigrateAllDataTo20320123,
+  forceMigrateAllDataTo20320262,
   type FixMissingSchoolIdResult,
   type MigrationProgressInfo,
   type ForceMigrationProgress,
@@ -82,7 +82,7 @@ export default function DiagnosaDataView({
   const activeNpsn = String(
     activeCounselor.schoolNpsn ||
       schoolCfg.npsn ||
-      (accountSchoolId === 'sch_20320123' ? '20320123' : accountSchoolId.replace(/^sch_/, ''))
+      (accountSchoolId === 'sch_20320262' ? '20320262' : accountSchoolId.replace(/^sch_/, ''))
   ).trim();
   const activeSchoolName = activeCounselor.schoolName || schoolCfg.schoolName || 'Sekolah Aktif';
   const assignedRombel = getAssignedRombelList(activeCounselor);
@@ -100,7 +100,7 @@ export default function DiagnosaDataView({
     const prev = hasValidSchool ? getPreviousSchoolEntry(accountSchoolId) : null;
     if (prev?.npsn) return prev.npsn;
     if (prev?.schoolId) return prev.schoolId;
-    return '20320123';
+    return '20320262';
   });
   const [manualRestoreNpsn, setManualRestoreNpsn] = useState('');
   const [isRestoring, setIsRestoring] = useState(false);
@@ -131,7 +131,7 @@ export default function DiagnosaDataView({
         diagnoseAuthVsProfileSchoolId(activeCounselor),
       ]);
       if (
-        accountSchoolId === 'sch_20320123' &&
+        accountSchoolId === 'sch_20320262' &&
         ((cloudRes.legacyUnassignedServices ?? 0) > 0 || cloudRes.cloudServices <= 1)
       ) {
         const autoRes = await autoMigrateLegacyServicesIfNeeded(activeCounselor);
@@ -274,7 +274,7 @@ export default function DiagnosaDataView({
     setForceResult(null);
     setForceProgress({ processed: 0, total: 0, collection: 'students', phase: 'scan' });
     try {
-      const res = await forceMigrateAllDataTo20320123(activeCounselor, (progress) => {
+      const res = await forceMigrateAllDataTo20320262(activeCounselor, (progress) => {
         setForceProgress(progress);
       });
       setForceResult(res);
@@ -282,8 +282,8 @@ export default function DiagnosaDataView({
       setLastRestoreReport(res.message);
       showToast(res.message, res.success ? 'success' : 'error');
       onWorkspaceUpdated({
-        schoolId: 'sch_20320123',
-        npsn: '20320123',
+        schoolId: 'sch_20320262',
+        npsn: '20320262',
         schoolName: 'SMP N 2 Susukan',
       });
       await runCloudDiagnostic();
@@ -295,6 +295,7 @@ export default function DiagnosaDataView({
         success: false,
         totalScanned: 0,
         totalUpdated: 0,
+        totalAlreadyCorrect: 0,
         totalNisnCopied: 0,
         totalWriteErrors: 1,
         verifiedStudents: 0,
@@ -319,15 +320,15 @@ export default function DiagnosaDataView({
       if (!sid) return;
       map.set(sid, {
         schoolId: sid,
-        npsn: h.npsn || (sid === 'sch_20320123' ? '20320123' : sid.replace(/^sch_/, '')),
+        npsn: h.npsn || (sid === 'sch_20320262' ? '20320262' : sid.replace(/^sch_/, '')),
         schoolName: h.schoolName || sid,
         loggedInAt: h.loggedInAt,
       });
     });
-    if (!map.has('sch_20320123')) {
-      map.set('sch_20320123', {
-        schoolId: 'sch_20320123',
-        npsn: '20320123',
+    if (!map.has('sch_20320262')) {
+      map.set('sch_20320262', {
+        schoolId: 'sch_20320262',
+        npsn: '20320262',
         schoolName: 'SMP N 2 Susukan',
       });
     }
@@ -460,17 +461,17 @@ export default function DiagnosaDataView({
         )}
       </div>
 
-      {/* PAKSA SEMUA DATA KE 20320123 */}
+      {/* PAKSA SEMUA DATA KE 20320262 */}
       <div className="liquid-glass-strong p-5 sm:p-6 rounded-3xl border-2 border-[#00685f] ring-2 ring-[#00685f]/15 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <h2 className="text-base sm:text-lg font-black text-[#0b1c30]">
-              Migrasi Paksa 1 NPSN Tetap: 20320123
+              Migrasi Paksa 1 NPSN Tetap: 20320262
             </h2>
             <p className="text-xs text-[#3d4947]">
               Memindai <strong>SEMUA koleksi</strong> tanpa filter &amp; tanpa limit, lalu memindahkan semua dokumen ke{' '}
-              <code className="font-mono font-bold text-[#00685f]">npsn = 20320123</code>,{' '}
-              <code className="font-mono font-bold text-[#00685f]">schoolId = sch_20320123</code>, dan{' '}
+              <code className="font-mono font-bold text-[#00685f]">npsn = 20320262</code>,{' '}
+              <code className="font-mono font-bold text-[#00685f]">schoolId = sch_20320262</code>, dan{' '}
               <code className="font-mono font-bold text-[#00685f]">SMP N 2 Susukan</code>. Menyalin{' '}
               <code className="font-mono font-bold">nis &rarr; nisn</code> tanpa menghapus field lama atau mengubah nilai NISN.
             </p>
@@ -482,7 +483,7 @@ export default function DiagnosaDataView({
             className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#00685f] hover:bg-[#005049] disabled:opacity-50 text-white text-xs sm:text-sm font-black shadow-sm cursor-pointer shrink-0 tracking-wide"
           >
             <Database className={`w-4 h-4 ${isForcingAll ? 'animate-spin' : ''}`} />
-            <span>{isForcingAll ? 'Memproses...' : 'PAKSA SEMUA DATA KE 20320123'}</span>
+            <span>{isForcingAll ? 'Memproses...' : 'PINDAH SEMUA DATA KE 20320262'}</span>
           </button>
         </div>
 
@@ -530,6 +531,12 @@ export default function DiagnosaDataView({
                 <p className="text-xs sm:text-sm font-black">{forceResult.message}</p>
                 <div className="flex flex-wrap gap-2 pt-1 text-[11px] font-extrabold tabular-nums">
                   <span className="px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-[#00685f]">
+                    Dipindah: {forceResult.totalUpdated}
+                  </span>
+                  <span className="px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-[#00685f]">
+                    Sudah benar: {forceResult.totalAlreadyCorrect}
+                  </span>
+                  <span className="px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-[#00685f]">
                     Siswa terverifikasi: {forceResult.verifiedStudents}
                   </span>
                   <span className="px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-[#00685f]">
@@ -537,9 +544,6 @@ export default function DiagnosaDataView({
                   </span>
                   <span className="px-2.5 py-1 rounded-lg bg-white border border-[#bcc9c6]/60 text-[#0b1c30]">
                     Total dipindai: {forceResult.totalScanned}
-                  </span>
-                  <span className="px-2.5 py-1 rounded-lg bg-white border border-[#bcc9c6]/60 text-[#0b1c30]">
-                    Diperbarui: {forceResult.totalUpdated}
                   </span>
                   {forceResult.totalNisnCopied > 0 && (
                     <span className="px-2.5 py-1 rounded-lg bg-white border border-teal-200 text-teal-800">
@@ -568,6 +572,7 @@ export default function DiagnosaDataView({
                   >
                     {st.collection}: {st.scanned} scan
                     {st.updated > 0 ? ` • +${st.updated} pindah` : ''}
+                    {st.alreadyCorrect > 0 ? ` • ${st.alreadyCorrect} benar` : ''}
                     {st.writeErrors > 0 ? ` • ${st.writeErrors} gagal` : ''}
                   </span>
                 ))}
@@ -714,7 +719,7 @@ export default function DiagnosaDataView({
 
       {/* Perbaiki Data Import Lama - Migrasi schoolId */}
       <div className={`liquid-glass-strong p-5 sm:p-6 rounded-3xl space-y-3 ${
-        accountSchoolId === 'sch_20320123'
+        accountSchoolId === 'sch_20320262'
           ? 'border-2 border-[#00685f]/50 ring-2 ring-[#00685f]/15'
           : 'border border-[#00685f]/25'
       }`}>
@@ -878,7 +883,7 @@ export default function DiagnosaDataView({
             type="text"
             value={manualRestoreNpsn}
             onChange={(e) => setManualRestoreNpsn(e.target.value)}
-            placeholder="Atau ketik NPSN sekolah lama secara manual (contoh: 20320123)"
+            placeholder="Atau ketik NPSN sekolah lama secara manual (contoh: 20320262)"
             className="flex-1 px-4 py-2.5 bg-white/85 border border-gray-300 rounded-xl text-xs font-mono font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
           />
           <button

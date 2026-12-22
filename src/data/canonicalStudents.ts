@@ -15,7 +15,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "AF",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s2",
@@ -26,7 +26,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "AP",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s3",
@@ -37,7 +37,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "BP",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s4",
@@ -48,7 +48,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "AL",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s5",
@@ -59,7 +59,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "DW",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s6",
@@ -70,7 +70,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "AN",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s7",
@@ -81,7 +81,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "DS",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s8",
@@ -92,7 +92,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "AZ",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s9",
@@ -103,7 +103,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "ES",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s10",
@@ -114,7 +114,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "AR",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s11",
@@ -125,7 +125,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "FN",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s12",
@@ -136,7 +136,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "AP",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s13",
@@ -147,7 +147,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "GP",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s14",
@@ -158,7 +158,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "AA",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s15",
@@ -169,7 +169,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "GR",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s16",
@@ -180,7 +180,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "AC",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s17",
@@ -191,7 +191,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "HU",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s18",
@@ -202,7 +202,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "AO",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s19",
@@ -213,7 +213,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "HW",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s20",
@@ -224,7 +224,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "AW",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s21",
@@ -235,7 +235,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "IK",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s22",
@@ -246,7 +246,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "AK",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s23",
@@ -257,7 +257,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "IH",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s24",
@@ -268,7 +268,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "CD",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s25",
@@ -279,7 +279,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "IS",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s26",
@@ -290,7 +290,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "CH",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s27",
@@ -301,7 +301,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "JS",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s28",
@@ -312,7 +312,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "DP",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s29",
@@ -323,7 +323,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "LH",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s30",
@@ -334,7 +334,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "DS",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s31",
@@ -345,7 +345,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "MK",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s32",
@@ -356,7 +356,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "DK",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s33",
@@ -367,7 +367,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "MR",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s34",
@@ -378,7 +378,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "DL",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s35",
@@ -389,7 +389,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "NP",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s36",
@@ -400,7 +400,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "DW",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s37",
@@ -411,7 +411,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "PS",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s38",
@@ -422,7 +422,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "DP",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s39",
@@ -433,7 +433,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "RP",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s40",
@@ -444,7 +444,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "DR",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s41",
@@ -455,7 +455,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "RH",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s42",
@@ -466,7 +466,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "EM",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s43",
@@ -477,7 +477,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "RF",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s44",
@@ -488,7 +488,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "EW",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s45",
@@ -499,7 +499,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "RA",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s46",
@@ -510,7 +510,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "FZ",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s47",
@@ -521,7 +521,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "RP",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s48",
@@ -532,7 +532,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "F",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s49",
@@ -543,7 +543,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "RS",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s50",
@@ -554,7 +554,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "FP",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s51",
@@ -565,7 +565,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "SDC",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s52",
@@ -576,7 +576,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "FH",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s53",
@@ -587,7 +587,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "TH",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s54",
@@ -598,7 +598,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "FN",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s55",
@@ -609,7 +609,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "TP",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s56",
@@ -620,7 +620,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "GG",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s57",
@@ -631,7 +631,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "TW",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s58",
@@ -642,7 +642,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "HP",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s59",
@@ -653,7 +653,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "WW",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s60",
@@ -664,7 +664,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "IP",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s61",
@@ -675,7 +675,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "WH",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s62",
@@ -686,7 +686,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "IP",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s63",
@@ -697,7 +697,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "WW",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s64",
@@ -708,7 +708,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "KS",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s65",
@@ -719,7 +719,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "YP",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s66",
@@ -730,7 +730,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "KN",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s67",
@@ -741,7 +741,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "YD",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s68",
@@ -752,7 +752,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "KF",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s69",
@@ -763,7 +763,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "ZE",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s70",
@@ -774,7 +774,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "LS",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s71",
@@ -785,7 +785,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "AN",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s72",
@@ -796,7 +796,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "LR",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s73",
@@ -807,7 +807,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "AK",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s74",
@@ -818,7 +818,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "MS",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s75",
@@ -829,7 +829,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "AS",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s76",
@@ -840,7 +840,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "MU",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s77",
@@ -851,7 +851,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "AM",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s78",
@@ -862,7 +862,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "MS",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s79",
@@ -873,7 +873,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "BA",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s80",
@@ -884,7 +884,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "NS",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s81",
@@ -895,7 +895,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "BS",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s82",
@@ -906,7 +906,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "NV",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s83",
@@ -917,7 +917,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "CU",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s84",
@@ -928,7 +928,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "NA",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s85",
@@ -939,7 +939,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "DI",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s86",
@@ -950,7 +950,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "NS",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s87",
@@ -961,7 +961,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "DA",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s88",
@@ -972,7 +972,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "NA",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s89",
@@ -983,7 +983,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "DK",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s90",
@@ -994,7 +994,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "NH",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s91",
@@ -1005,7 +1005,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "FA",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s92",
@@ -1016,7 +1016,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "PA",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s93",
@@ -1027,7 +1027,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "GW",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s94",
@@ -1038,7 +1038,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "R",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s95",
@@ -1049,7 +1049,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "IM",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s96",
@@ -1060,7 +1060,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "RS",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s97",
@@ -1071,7 +1071,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "NP",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s98",
@@ -1082,7 +1082,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "RN",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s99",
@@ -1093,7 +1093,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "SS",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s100",
@@ -1104,7 +1104,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "RA",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s101",
@@ -1115,7 +1115,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "AM",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s102",
@@ -1126,7 +1126,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "SI",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s103",
@@ -1137,7 +1137,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "AW",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s104",
@@ -1148,7 +1148,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "SD",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s105",
@@ -1159,7 +1159,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "BR",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s106",
@@ -1170,7 +1170,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "SN",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s107",
@@ -1181,7 +1181,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "CW",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s108",
@@ -1192,7 +1192,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "SA",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s109",
@@ -1203,7 +1203,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "DA",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s110",
@@ -1214,7 +1214,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "TK",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s111",
@@ -1225,7 +1225,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "DP",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s112",
@@ -1236,7 +1236,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "TA",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s113",
@@ -1247,7 +1247,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "F",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s114",
@@ -1258,7 +1258,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "TU",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s115",
@@ -1269,7 +1269,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "GR",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s116",
@@ -1280,7 +1280,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "W",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s117",
@@ -1291,7 +1291,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "HS",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s118",
@@ -1302,7 +1302,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "WG",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s119",
@@ -1313,7 +1313,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "IN",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s120",
@@ -1324,7 +1324,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "YR",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s121",
@@ -1335,7 +1335,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "KK",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s122",
@@ -1346,7 +1346,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "AZ",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s123",
@@ -1357,7 +1357,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "LH",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s124",
@@ -1368,7 +1368,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "BS",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s125",
@@ -1379,7 +1379,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "MP",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s126",
@@ -1390,7 +1390,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "CP",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s127",
@@ -1401,7 +1401,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "NF",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s128",
@@ -1412,7 +1412,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "DM",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s129",
@@ -1423,7 +1423,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "OS",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s130",
@@ -1434,7 +1434,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "EN",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s131",
@@ -1445,7 +1445,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "PW",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s132",
@@ -1456,7 +1456,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "FN",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s133",
@@ -1467,7 +1467,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "RA",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s134",
@@ -1478,7 +1478,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "GA",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s135",
@@ -1489,7 +1489,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "SD",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s136",
@@ -1500,7 +1500,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "HP",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s137",
@@ -1511,7 +1511,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "TS",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s138",
@@ -1522,7 +1522,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "ID",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s139",
@@ -1533,7 +1533,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "ZA",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s140",
@@ -1544,7 +1544,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "JB",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s141",
@@ -1555,7 +1555,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "AB",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s142",
@@ -1566,7 +1566,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "KA",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s143",
@@ -1577,7 +1577,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "B",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s144",
@@ -1588,7 +1588,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "LM",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s145",
@@ -1599,7 +1599,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "CB",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s146",
@@ -1610,7 +1610,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "ME",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s147",
@@ -1621,7 +1621,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "DD",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s148",
@@ -1632,7 +1632,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "NP",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s149",
@@ -1643,7 +1643,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "EP",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s150",
@@ -1654,7 +1654,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "OZ",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s151",
@@ -1665,7 +1665,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "FR",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s152",
@@ -1676,7 +1676,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "PL",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s153",
@@ -1687,7 +1687,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "GB",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s154",
@@ -1698,7 +1698,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "QS",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s155",
@@ -1709,7 +1709,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "HA",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s156",
@@ -1720,7 +1720,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "RA",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s157",
@@ -1731,7 +1731,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "IM",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s158",
@@ -1742,7 +1742,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "SM",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s159",
@@ -1753,7 +1753,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "JF",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s160",
@@ -1764,7 +1764,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "TK",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s161",
@@ -1775,7 +1775,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "KS",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s162",
@@ -1786,7 +1786,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "US",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s163",
@@ -1797,7 +1797,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "LP",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s164",
@@ -1808,7 +1808,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "VP",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s165",
@@ -1819,7 +1819,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "MM",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s166",
@@ -1830,7 +1830,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "WS",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s167",
@@ -1841,7 +1841,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "NB",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s168",
@@ -1852,7 +1852,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "OP",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s169",
@@ -1863,7 +1863,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "YK",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s170",
@@ -1874,7 +1874,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "PS",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s171",
@@ -1885,7 +1885,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "ZG",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s172",
@@ -1896,7 +1896,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "QA",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s173",
@@ -1907,7 +1907,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "AP",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s174",
@@ -1918,7 +1918,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "RK",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s175",
@@ -1929,7 +1929,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "BC",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s176",
@@ -1940,7 +1940,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "SP",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s177",
@@ -1951,7 +1951,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "CM",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s178",
@@ -1962,7 +1962,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "TN",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s179",
@@ -1973,7 +1973,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "DH",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s180",
@@ -1984,7 +1984,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "UA",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s181",
@@ -1995,7 +1995,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "ES",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s182",
@@ -2006,7 +2006,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "VF",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s183",
@@ -2017,7 +2017,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "FR",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s184",
@@ -2028,7 +2028,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "WN",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s185",
@@ -2039,7 +2039,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "GS",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s186",
@@ -2050,7 +2050,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "XP",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s187",
@@ -2061,7 +2061,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "H",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s188",
@@ -2072,7 +2072,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "YR",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s189",
@@ -2083,7 +2083,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "IB",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s190",
@@ -2094,7 +2094,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "ZM",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s191",
@@ -2105,7 +2105,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "JM",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s192",
@@ -2116,7 +2116,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "AM",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s193",
@@ -2127,7 +2127,7 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "KK",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   },
   {
     "id": "s194",
@@ -2138,6 +2138,6 @@ export const CANONICAL_AULIA_STUDENTS: Student[] = [
     "violationPoints": 0,
     "bkServicesCount": 0,
     "initials": "B",
-    "schoolId": "sch_20320123"
+    "schoolId": "sch_20320262"
   }
 ];

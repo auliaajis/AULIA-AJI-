@@ -25,7 +25,7 @@ import { counselors as initialCounselors } from '../data/mockData';
 import { deduplicateAndPurgeAllData, isDummyStudent } from './purgeDummyData';
 import { registerDeletedId, getDeletedIds } from './deletionTracker';
 
-export const CANONICAL_SCHOOL_ID = 'sch_20320123';
+export const CANONICAL_SCHOOL_ID = 'sch_20320262';
 export const CANONICAL_SCHOOL_NAME = 'SMP N 2 Susukan';
 
 /**
@@ -53,7 +53,7 @@ export async function ensureSchoolDocumentExists(
     schoolId,
     schoolName,
     schoolAddress: config.schoolAddress || DEFAULT_SCHOOL_CONFIG.schoolAddress,
-    npsn: config.npsn || (isCanonical ? '20320123' : counselor?.schoolNpsn || ''),
+    npsn: config.npsn || (isCanonical ? '20320262' : counselor?.schoolNpsn || ''),
     principalName: config.principalName || DEFAULT_SCHOOL_CONFIG.principalName,
     principalNip: config.principalNip || DEFAULT_SCHOOL_CONFIG.principalNip,
     koordinatorBkName: counselor?.name || config.koordinatorBkName || DEFAULT_SCHOOL_CONFIG.koordinatorBkName,
@@ -246,14 +246,14 @@ export async function runMultiSchoolMigrationOnce(
         ...c,
         schoolId: targetSchoolId,
         schoolName: targetSchoolName,
-        schoolNpsn: '20320123'
+        schoolNpsn: '20320262'
       }));
       counselorsToMigrate.forEach(c => {
         counselorMap.set(c.id, {
           ...c,
           schoolId: targetSchoolId,
           schoolName: targetSchoolName,
-          schoolNpsn: '20320123'
+          schoolNpsn: '20320262'
         });
       });
       counselorsToMigrate = Array.from(counselorMap.values());
@@ -342,7 +342,7 @@ export async function runMultiSchoolMigrationOnce(
             ...c,
             schoolId: targetSchoolId,
             schoolName: targetSchoolName,
-            schoolNpsn: '20320123'
+            schoolNpsn: '20320262'
           };
           // Save to schools/{targetSchoolId}/counselors/{c.id}
           await setDoc(doc(db, 'schools', targetSchoolId, 'counselors', c.id), cPayload, { merge: true });
@@ -499,7 +499,7 @@ export async function fixMissingSchoolId(
   const targetNpsn = String(
     adminCounselor?.schoolNpsn ||
     cfg.npsn ||
-    (targetSchoolId === CANONICAL_SCHOOL_ID ? '20320123' : targetSchoolId.replace(/^sch_/, ''))
+    (targetSchoolId === CANONICAL_SCHOOL_ID ? '20320262' : targetSchoolId.replace(/^sch_/, ''))
   ).trim();
 
   if (!targetSchoolId) {
@@ -735,7 +735,7 @@ export async function fixMissingSchoolId(
             continue;
           }
 
-          // Cek apakah dokumen memang belum punya schoolId (null/""/missing), ATAU salah format (mis. "20320123" tanpa "sch_") untuk sekolah ini
+          // Cek apakah dokumen memang belum punya schoolId (null/""/missing), ATAU salah format (mis. "20320262" tanpa "sch_") untuk sekolah ini
           const isUnassigned = exactSchoolId === '';
           const isSameSchoolAlias =
             exactSchoolId !== '' &&
@@ -1055,7 +1055,7 @@ const inFlightAutoServiceMigrations = new Map<string, Promise<{ ran: boolean; ve
 /**
  * Migrasi otomatis ringan khusus koleksi layanan (`services`, `counseling`, `layanan_bk`, `catatan_layanan`, `layanan`)
  * saat jumlah layanan terdeteksi masih <= 5 untuk sekolah kanonik, agar layanan lama yang salah/kosong `schoolId`
- * langsung terikat ke `sch_20320123`, menyalin `nis -> nisn` (tanpa menghapus `nis` lama / mengubah digit NISN),
+ * langsung terikat ke `sch_20320262`, menyalin `nis -> nisn` (tanpa menghapus `nis` lama / mengubah digit NISN),
  * lalu diverifikasi ulang dari server via `getDocsFromServer`.
  */
 export async function autoMigrateLegacyServicesIfNeeded(
@@ -1063,7 +1063,7 @@ export async function autoMigrateLegacyServicesIfNeeded(
   options?: { force?: boolean }
 ): Promise<{ ran: boolean; verifiedCount: number; migratedCount: number; error?: string }> {
   const targetSchoolId = CANONICAL_SCHOOL_ID;
-  const targetNpsn = '20320123';
+  const targetNpsn = '20320262';
   const targetSchoolName = CANONICAL_SCHOOL_NAME;
 
   if (!options?.force && autoServiceMigrationAttempted.has(targetSchoolId)) {
@@ -1728,7 +1728,7 @@ export async function restoreOriginalUserData(
         ...c,
         schoolId: targetSchoolId,
         schoolName: targetSchoolName,
-        schoolNpsn: '20320123',
+        schoolNpsn: '20320262',
         role: isAulia ? 'Koordinator BK & Guru Pembimbing Kelas 8' : c.role,
         allowedClasses: isAulia ? ['8A', '8B', '8C', '8D', '8E', '8F', '8G'] : (c.allowedClasses || [])
       });
@@ -1743,7 +1743,7 @@ export async function restoreOriginalUserData(
       ...c,
       schoolId: targetSchoolId,
       schoolName: targetSchoolName,
-      schoolNpsn: isCanonical ? '20320123' : (c.schoolNpsn || ''),
+      schoolNpsn: isCanonical ? '20320262' : (c.schoolNpsn || ''),
       role: isAulia ? 'Koordinator BK & Guru Pembimbing Kelas 8' : (c.role || (base as any).role),
       allowedClasses: isAulia ? ['8A', '8B', '8C', '8D', '8E', '8F', '8G'] : (c.allowedClasses || (base as any).allowedClasses || [])
     });
@@ -1864,6 +1864,7 @@ export interface ForceMigrationCollectionStat {
   collection: string;
   scanned: number;
   updated: number;
+  alreadyCorrect: number;
   writeErrors: number;
   verifiedCount?: number;
 }
@@ -1872,6 +1873,7 @@ export interface ForceMigrationResult {
   success: boolean;
   totalScanned: number;
   totalUpdated: number;
+  totalAlreadyCorrect: number;
   totalNisnCopied: number;
   totalWriteErrors: number;
   verifiedStudents: number;
@@ -1927,8 +1929,8 @@ export const FORCE_MIGRATION_COLLECTIONS: string[] = [
   'akpd_class_sessions',
 ];
 
-const FORCE_CANONICAL_NPSN = '20320123';
-const FORCE_CANONICAL_SCHOOL_ID = 'sch_20320123';
+const FORCE_CANONICAL_NPSN = '20320262';
+const FORCE_CANONICAL_SCHOOL_ID = 'sch_20320262';
 const FORCE_CANONICAL_SCHOOL_NAME = 'SMP N 2 Susukan';
 
 function cleanNisCandidate(val: unknown): string {
@@ -1938,14 +1940,16 @@ function cleanNisCandidate(val: unknown): string {
 
 /**
  * Forced migration across ALL collections:
- * 1. Scans EVERY document with NO schoolId filter, NO rombel filter, NO limit.
- * 2. Forces npsn="20320123", schoolNpsn="20320123", schoolId="sch_20320123",
- *    namaSekolah="SMP N 2 Susukan", schoolName="SMP N 2 Susukan" whenever missing or different.
- * 3. Copies nis -> nisn (top-level & inside data.students[]) without altering digits or deleting fields.
- * 4. Commits via writeBatch in chunks of 500 with live progress ("Memindahkan X / Y").
- * 5. Verifies directly from Firestore with getDocs after commit.
+ * 1. Scans EVERY document with NO schoolId filter, NO rombel filter, NO limit
+ *    (plus dynamically discovered schools/{id}/{col} subcollections).
+ * 2. If npsn / schoolNpsn / schoolId / namaSekolah / schoolName is empty, null, missing,
+ *    or differs from 20320262 / sch_20320262 / SMP N 2 Susukan, updates in-place.
+ * 3. If doc already uses sch_20320262 / 20320262 and needs no nis->nisn copy, skips it (counts as alreadyCorrect).
+ * 4. Copies nis -> nisn (top-level & inside data.students[]) without altering digits or deleting fields.
+ * 5. Commits via writeBatch in chunks of 500 with live progress ("Memindahkan X / Y").
+ * 6. Verifies directly from Firestore with getDocs after commit.
  */
-export async function forceMigrateAllDataTo20320123(
+export async function forceMigrateAllDataTo20320262(
   activeCounselor?: Counselor,
   onProgress?: (progress: ForceMigrationProgress) => void
 ): Promise<ForceMigrationResult> {
@@ -1960,6 +1964,7 @@ export async function forceMigrateAllDataTo20320123(
   const seenPaths = new Set<string>();
 
   let totalScanned = 0;
+  let totalAlreadyCorrect = 0;
   let totalNisnCopied = 0;
   let firstErrorCode: string | undefined;
   let firstErrorMessage: string | undefined;
@@ -1967,7 +1972,7 @@ export async function forceMigrateAllDataTo20320123(
   const ensureStat = (col: string): ForceMigrationCollectionStat => {
     let st = collectionStatsMap.get(col);
     if (!st) {
-      st = { collection: col, scanned: 0, updated: 0, writeErrors: 0 };
+      st = { collection: col, scanned: 0, updated: 0, alreadyCorrect: 0, writeErrors: 0 };
       collectionStatsMap.set(col, st);
     }
     return st;
@@ -1983,6 +1988,18 @@ export async function forceMigrateAllDataTo20320123(
     });
   } catch (authErr: any) {
     console.warn('[ForceMigrate] Auth/school doc init warning:', authErr);
+  }
+
+  // Dynamically discover all existing school doc IDs (including any legacy schoolId) without hardcoding old NPSN
+  const schoolIdsToScan = new Set<string>([FORCE_CANONICAL_SCHOOL_ID]);
+  try {
+    const schoolsSnap = await getDocs(collection(db, 'schools'));
+    schoolsSnap.docs.forEach((d) => {
+      const id = String(d.id || '').trim();
+      if (id) schoolIdsToScan.add(id);
+    });
+  } catch (err: any) {
+    console.warn('[ForceMigrate] Discovery of schools collection info:', err?.code || err?.message);
   }
 
   const collectDocIfNeeded = (d: any, colName: string) => {
@@ -2038,7 +2055,11 @@ export async function forceMigrateAllDataTo20320123(
       }
     }
 
-    if (!needsSchoolPatch && !nisnCopied) return;
+    if (!needsSchoolPatch && !nisnCopied) {
+      st.alreadyCorrect += 1;
+      totalAlreadyCorrect += 1;
+      return;
+    }
 
     patch.npsn = FORCE_CANONICAL_NPSN;
     patch.schoolNpsn = FORCE_CANONICAL_NPSN;
@@ -2064,6 +2085,7 @@ export async function forceMigrateAllDataTo20320123(
   };
 
   // PASS 1: Scan EVERY collection without filter or limit
+  const discoveredSchoolIds = Array.from(schoolIdsToScan);
   for (let i = 0; i < FORCE_MIGRATION_COLLECTIONS.length; i++) {
     const colName = FORCE_MIGRATION_COLLECTIONS[i];
     onProgress?.({
@@ -2085,14 +2107,15 @@ export async function forceMigrateAllDataTo20320123(
     }
 
     if (colName !== 'users') {
-      try {
-        const subSnap = await getDocs(collection(db, 'schools', FORCE_CANONICAL_SCHOOL_ID, colName));
-        if (!subSnap.empty) {
-          subSnap.docs.forEach((d) => collectDocIfNeeded(d, colName));
+      for (const sid of discoveredSchoolIds) {
+        try {
+          const subSnap = await getDocs(collection(db, 'schools', sid, colName));
+          if (!subSnap.empty) {
+            subSnap.docs.forEach((d) => collectDocIfNeeded(d, colName));
+          }
+        } catch (subErr: any) {
+          console.warn(`[ForceMigrate] Scan sub "${sid}/${colName}" info:`, subErr?.code || subErr?.message);
         }
-      } catch (subErr: any) {
-        // Subcollection may not exist or may not have rules for every alias; ignore silently if permission-denied on empty optional subcol
-        console.warn(`[ForceMigrate] Scan sub "${colName}" info:`, subErr?.code || subErr?.message);
       }
     }
   }
@@ -2129,7 +2152,6 @@ export async function forceMigrateAllDataTo20320123(
       if (!firstErrorCode && batchErr?.code) firstErrorCode = batchErr.code;
       if (!firstErrorMessage && batchErr?.message) firstErrorMessage = batchErr.message;
 
-      // Fallback doc-by-doc so valid docs still succeed and exact error is captured
       let abortAuthDenied = false;
       for (const item of chunk) {
         if (abortAuthDenied) {
@@ -2225,7 +2247,7 @@ export async function forceMigrateAllDataTo20320123(
   });
 
   if (totalUpdated > 0) {
-    await touchSchoolMeta(FORCE_CANONICAL_SCHOOL_ID, activeCounselor?.name || 'Migrasi Paksa 20320123');
+    await touchSchoolMeta(FORCE_CANONICAL_SCHOOL_ID, activeCounselor?.name || 'Migrasi Paksa 20320262');
   }
 
   if (typeof window !== 'undefined') {
@@ -2234,20 +2256,19 @@ export async function forceMigrateAllDataTo20320123(
   }
 
   const collectionStats = Array.from(collectionStatsMap.values()).filter(
-    (s) => s.scanned > 0 || s.updated > 0 || s.writeErrors > 0 || (s.verifiedCount ?? 0) > 0
+    (s) => s.scanned > 0 || s.updated > 0 || s.alreadyCorrect > 0 || s.writeErrors > 0 || (s.verifiedCount ?? 0) > 0
   );
 
-  const success = totalWriteErrors === 0 && (verifiedStudents > 0 || (totalToUpdate === 0 && totalScanned === 0));
+  const success = totalWriteErrors === 0 && (verifiedStudents > 0 || totalScanned === 0);
   const message = success
-    ? totalUpdated > 0
-      ? `Migrasi Paksa Berhasil! ${totalUpdated} dokumen dipindahkan ke ${FORCE_CANONICAL_SCHOOL_ID} (${FORCE_CANONICAL_NPSN}). Terverifikasi di server: ${verifiedStudents} siswa & ${verifiedServices} layanan${totalNisnCopied > 0 ? ` (${totalNisnCopied} salin nis -> nisn)` : ''}.`
-      : `Semua data sudah bersih di ${FORCE_CANONICAL_SCHOOL_ID} (${FORCE_CANONICAL_NPSN}). Terverifikasi di server: ${verifiedStudents} siswa & ${verifiedServices} layanan.`
-    : `Migrasi Gagal - Permission Denied / Write Gagal${firstErrorCode ? ` (${firstErrorCode})` : ''}. Berhasil ditulis: ${totalUpdated}, gagal: ${totalWriteErrors}, siswa terverifikasi: ${verifiedStudents}.${firstErrorMessage ? ` Detail: ${firstErrorMessage}` : ''}`;
+    ? `Sukses: ${totalUpdated} dipindah, ${totalAlreadyCorrect} sudah benar. Terverifikasi di server: ${verifiedStudents} siswa & ${verifiedServices} layanan${totalNisnCopied > 0 ? ` (${totalNisnCopied} salin nis -> nisn)` : ''}.`
+    : `Migrasi Gagal - Permission Denied / Write Gagal${firstErrorCode ? ` (${firstErrorCode})` : ''}. Dipindah: ${totalUpdated}, sudah benar: ${totalAlreadyCorrect}, gagal: ${totalWriteErrors}, siswa terverifikasi: ${verifiedStudents}.${firstErrorMessage ? ` Detail: ${firstErrorMessage}` : ''}`;
 
   return {
     success,
     totalScanned,
     totalUpdated,
+    totalAlreadyCorrect,
     totalNisnCopied,
     totalWriteErrors,
     verifiedStudents,

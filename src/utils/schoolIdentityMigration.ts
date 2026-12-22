@@ -519,7 +519,7 @@ export async function migrateLegacyUnassignedData(
   }
 
   const { schoolId: targetSchoolId, schoolName: targetSchoolName, npsn } = schoolIdentity;
-  const resolvedNpsn = String(npsn || (targetSchoolId === 'sch_20320123' ? '20320123' : targetSchoolId.replace(/^sch_/, ''))).trim();
+  const resolvedNpsn = String(npsn || (targetSchoolId === 'sch_20320262' ? '20320262' : targetSchoolId.replace(/^sch_/, ''))).trim();
   const todayISO = new Date().toISOString().slice(0, 10);
   const migratedAtLabel = formatIndonesianDate(todayISO);
   const onlySet = Array.isArray(onlyIds) && onlyIds.length > 0 ? new Set(onlyIds.map(String)) : null;

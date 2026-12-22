@@ -67,7 +67,7 @@ service cloud.firestore {
         isCallerSuperAdmin()
         || (
           exists(/databases/$(database)/documents/users/$(request.auth.uid))
-          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.schoolId == 'sch_20320123'
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.schoolId == 'sch_20320262'
         )
       );
     }
@@ -78,10 +78,10 @@ service cloud.firestore {
         || !('schoolId' in existing())
         || existing().schoolId == null
         || existing().schoolId == ''
-        || existing().schoolId == '20320123'
+        || existing().schoolId == '20320262'
         || incoming().schoolId == existing().schoolId
         || (
-          incoming().schoolId == 'sch_20320123'
+          incoming().schoolId == 'sch_20320262'
           && existing().schoolId is string
           && !exists(/databases/$(database)/documents/schools/$(existing().schoolId))
         )
@@ -101,9 +101,9 @@ service cloud.firestore {
           || !('schoolId' in existing())
           || existing().schoolId == null
           || existing().schoolId == ''
-          || existing().schoolId == '20320123'
+          || existing().schoolId == '20320262'
           || (
-            incoming().schoolId == 'sch_20320123'
+            incoming().schoolId == 'sch_20320262'
             && existing().schoolId is string
             && !exists(/databases/$(database)/documents/schools/$(existing().schoolId))
           )
@@ -112,13 +112,13 @@ service cloud.firestore {
 
     function isLegacyServiceDocRebindable() {
       return hasValidSchoolId(incoming())
-        && incoming().schoolId == 'sch_20320123'
+        && incoming().schoolId == 'sch_20320262'
         && isCallerCanonicalSchoolMember()
         && (
           !('schoolId' in existing())
           || existing().schoolId == null
           || existing().schoolId == ''
-          || existing().schoolId == '20320123'
+          || existing().schoolId == '20320262'
           || !exists(/databases/$(database)/documents/schools/$(existing().schoolId))
           || ('nis' in existing() && !('nisn' in existing()))
           || isCallerSuperAdmin()

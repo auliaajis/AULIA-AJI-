@@ -276,7 +276,7 @@ export default function JurnalWizardModal({
   onSaved,
 }: JurnalWizardModalProps) {
   const schoolValidation = useMemo(() => getValidatedSchoolIdentity(activeCounselor), [activeCounselor]);
-  const schoolId = schoolValidation.schoolId || activeCounselor?.schoolId || 'sch_20320123';
+  const schoolId = schoolValidation.schoolId || activeCounselor?.schoolId || 'sch_20320262';
   const schoolName = schoolValidation.schoolName || activeCounselor?.schoolName || 'SMP N 2 Susukan';
 
   // Wizard Step
@@ -578,7 +578,7 @@ export default function JurnalWizardModal({
     const guestUses = readGuestTeacherUses();
     Object.entries(guestUses).forEach(([rawKey, entry]) => {
       if (!entry || entry.count < 3 || !entry.name) return;
-      const entrySchool = entry.schoolId || 'sch_20320123';
+      const entrySchool = entry.schoolId || 'sch_20320262';
       if (entrySchool !== schoolId) return;
       const nameKey = entry.name.trim().toLowerCase();
       if (!seen.has(nameKey)) {

@@ -31,7 +31,7 @@ import { getAssignedRombelList, isClassAllowed } from '../utils/accessControl';
 import RombelScopeToggle from './RombelScopeToggle';
 
 export const SCHOOLS_BY_SLUG: Record<string, { id: string; name: string }> = {
-  'smpn-2-susukan': { id: 'sch_20320123', name: 'SMP N 2 Susukan' },
+  'smpn-2-susukan': { id: 'sch_20320262', name: 'SMP N 2 Susukan' },
   'smpn-1-susukan': { id: 'sch_20320124', name: 'SMP N 1 Susukan' },
 };
 
@@ -62,7 +62,7 @@ export function getSchoolFromSlug(slug?: string | null): { id: string; name: str
   if (compact === 'smpn1susukan' || compact === 'smpnegeri1susukan' || compact === '20320124') {
     return SCHOOLS_BY_SLUG['smpn-1-susukan'];
   }
-  if (compact === 'smpn2susukan' || compact === 'smpnegeri2susukan' || compact === '20320123') {
+  if (compact === 'smpn2susukan' || compact === 'smpnegeri2susukan' || compact === '20320262') {
     return SCHOOLS_BY_SLUG['smpn-2-susukan'];
   }
   return SCHOOLS_BY_SLUG['smpn-2-susukan'];
@@ -454,7 +454,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
               typeof data.avatarUrl === 'string' && data.avatarUrl.trim()
                 ? data.avatarUrl.trim()
                 : undefined;
-            const schoolId = String(data.schoolId || 'sch_20320123').trim() || 'sch_20320123';
+            const schoolId = String(data.schoolId || 'sch_20320262').trim() || 'sch_20320262';
             const schoolName = String(data.schoolName || 'SMP N 2 Susukan').trim() || 'SMP N 2 Susukan';
             map.set(d.id, {
               id: d.id,
@@ -519,7 +519,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
     const guestUses = readGuestTeacherUses();
     Object.entries(guestUses).forEach(([rawKey, entry]) => {
       if (!entry || entry.count < 3 || !entry.name) return;
-      const entrySchool = entry.schoolId || 'sch_20320123';
+      const entrySchool = entry.schoolId || 'sch_20320262';
       if (entrySchool !== school.id) return;
       const nameKey = entry.name.trim().toLowerCase();
       if (!seen.has(nameKey)) {

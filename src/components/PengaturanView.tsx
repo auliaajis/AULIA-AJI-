@@ -525,7 +525,7 @@ export default function PengaturanView({
       const cSchoolId = c.schoolId ? sanitizeSchoolId(c.schoolId) : '';
       const cNpsn = c.schoolNpsn ? String(c.schoolNpsn).replace(/[^0-9a-zA-Z]/g, '') : '';
       if (cSchoolId === curSchoolId || (cNpsn && curNpsn && cNpsn === curNpsn)) return true;
-      if (!cSchoolId && !cNpsn && curSchoolId === 'sch_20320123') return true;
+      if (!cSchoolId && !cNpsn && curSchoolId === 'sch_20320262') return true;
       return false;
     };
 
@@ -566,7 +566,7 @@ export default function PengaturanView({
       const cSchoolId = c.schoolId ? sanitizeSchoolId(c.schoolId) : '';
       const cNpsn = c.schoolNpsn ? String(c.schoolNpsn).replace(/[^0-9a-zA-Z]/g, '') : '';
       if (cSchoolId !== curSchoolId && !(cNpsn && curNpsn && cNpsn === curNpsn)) {
-        if (!(!cSchoolId && !cNpsn && curSchoolId === 'sch_20320123')) return;
+        if (!(!cSchoolId && !cNpsn && curSchoolId === 'sch_20320262')) return;
       }
       map.set(c.uid || c.id, c);
     });
@@ -5177,7 +5177,7 @@ export default function PengaturanView({
                     }
                   } else if (act.kind === 'reset-school') {
                     resetSchoolConfigToDefault();
-                    const defaultConfig = getSchoolConfig('sch_20320123');
+                    const defaultConfig = getSchoolConfig('sch_20320262');
                     setConfig(defaultConfig);
                     window.dispatchEvent(new Event('logo-update'));
                     window.dispatchEvent(new Event('storage'));

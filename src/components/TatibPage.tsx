@@ -227,7 +227,7 @@ export default function TatibPage({ schoolCode }: TatibPageProps) {
         // Safe canonical fallback ONLY for SMPN2SUSUKAN if `schools` doc has not yet been created
         if (!matched && normalizedCode === 'SMPN2SUSUKAN') {
           matched = {
-            schoolId: 'sch_20320123',
+            schoolId: 'sch_20320262',
             schoolCode: 'SMPN2SUSUKAN',
             schoolName: 'SMP N 2 Susukan',
           };

@@ -21,7 +21,7 @@ export const initialLogs: ActivityLog[] = [
     studentName: 'Rangga Wijaya',
     studentClass: 'Kelas 9B',
     timestamp: new Date(),
-    schoolId: 'sch_20320123'
+    schoolId: 'sch_20320262'
   },
   {
     id: 'l2',
@@ -32,7 +32,7 @@ export const initialLogs: ActivityLog[] = [
     studentName: 'Bagas Saputra',
     studentClass: 'Kelas 8A',
     timestamp: new Date(),
-    schoolId: 'sch_20320123'
+    schoolId: 'sch_20320262'
   },
   {
     id: 'l3',
@@ -43,7 +43,7 @@ export const initialLogs: ActivityLog[] = [
     studentName: 'Lina Marlina',
     studentClass: 'Kelas 7A',
     timestamp: new Date(Date.now() - 24 * 60 * 60 * 1000),
-    schoolId: 'sch_20320123'
+    schoolId: 'sch_20320262'
   }
 ];
 

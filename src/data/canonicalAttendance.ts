@@ -45,7 +45,7 @@ function createClassRecord(
     records,
     updatedAt: new Date(`${dateStr}T12:00:00Z`).toISOString(),
     submittedBy: 'Aulia Aji Sasongko, S.Pd.',
-    schoolId: 'sch_20320123' as any
+    schoolId: 'sch_20320262' as any
   };
 }
 

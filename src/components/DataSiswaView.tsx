@@ -245,7 +245,7 @@ export default function DataSiswaView({
         onStudentsImported(res.importedStudents);
       }
 
-      const targetSid = res.schoolId || activeCounselor?.schoolId || 'sch_20320123';
+      const targetSid = res.schoolId || activeCounselor?.schoolId || 'sch_20320262';
       const summary = res.failCount > 0
         ? `Berhasil import ${res.successCount} siswa ke ${targetSid} (Gagal: ${res.failCount})`
         : `Berhasil import ${res.successCount} siswa ke ${targetSid}`;
