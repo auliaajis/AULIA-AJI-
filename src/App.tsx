@@ -16,6 +16,7 @@ import PanggilanOrangTuaView from './components/PanggilanOrangTuaView';
 import HomeVisitView from './components/HomeVisitView';
 import LoginView from './components/LoginView';
 import AsesmenBkView from './components/AsesmenBkView';
+import { JadwalMengajarWidget } from './components/JadwalMengajarWidget';
 import PembinaanPendisiplinanView from './components/PembinaanPendisiplinanView';
 import LaporanRekapView from './components/LaporanRekapView';
 import StudioPdfMakerView from './components/StudioPdfMakerView';
@@ -4152,6 +4153,28 @@ function AuthenticatedBkApp() {
             activeCounselor={activeCounselor}
           />
         );
+      case 'jadwal':
+      case 'jadwal-mengajar':
+        return (
+          <JadwalMengajarWidget
+            activeCounselor={activeCounselor}
+            classList={[
+              '7A', '7B', '7C', '7D', '7E', '7F', '7G',
+              '8A', '8B', '8C', '8D', '8E', '8F', '8G',
+              '9A', '9B', '9C', '9D', '9E', '9F', '9G',
+            ]}
+            onFillJournalForClass={(className, lastTopicProgress, subject, startTime, endTime, period) =>
+              handleNavigateToTab('jurnal-harian', undefined, {
+                className,
+                topic: lastTopicProgress,
+                subject,
+                startTime,
+                endTime,
+                period,
+              })
+            }
+          />
+        );
       case 'lainnya':
       case 'menu-lainnya':
         return (
@@ -4352,11 +4375,21 @@ function AuthenticatedBkApp() {
 
   if (!authChecked) {
     return (
-      <div className="min-h-screen liquid-canvas-bg flex flex-col items-center justify-center p-6 text-center">
-        <div className="liquid-glass rounded-3xl px-8 py-7 flex flex-col items-center max-w-sm w-full">
-          <div className="w-10 h-10 border-4 border-[#00685f]/20 border-t-[#00685f] rounded-full animate-spin mb-3" />
-          <p className="text-sm font-bold text-[#0b1c30]">Memeriksa sesi autentikasi...</p>
-          <p className="text-xs text-[#3d4947] mt-1">Menghubungkan dengan Firebase Authentication</p>
+      <div className="neo-outer-bg">
+        <div className="neo-phone-shell flex flex-col items-center justify-center p-6 text-center">
+          <div className="neo-card px-6 py-7 flex flex-col items-center w-full max-w-[320px]">
+            <h1
+              className="text-2xl font-extrabold text-[#141418] tracking-[-0.04em] mb-4"
+              style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+            >
+              SIMAGU<span className="text-[#FF5C35]">.</span>
+            </h1>
+            <div className="w-9 h-9 border-4 border-[#ECEAE2] border-t-[#141418] rounded-full animate-spin mb-3" />
+            <p className="text-sm font-bold text-[#141418]">Memeriksa sesi akun...</p>
+            <p className="font-mono text-[10px] font-bold uppercase text-[#52525B] mt-1">
+              SMP N 2 Susukan • NPSN 20320262
+            </p>
+          </div>
         </div>
       </div>
     );
@@ -4365,19 +4398,6 @@ function AuthenticatedBkApp() {
   if (!isLoggedIn || !activeCounselor) {
     return (
       <>
-        <div className={`px-4 py-1.5 text-[11px] sm:text-xs font-bold flex flex-wrap items-center justify-between gap-2 border-b backdrop-blur-md relative z-[1200] ${
-          firebaseConnectionError
-            ? 'bg-red-50/80 text-red-800 border-red-200/70'
-            : 'bg-[#e6f4f1]/75 text-[#005049] border-white/60'
-        }`}>
-          <div className="flex items-center gap-2">
-            <span className={`w-2 h-2 rounded-full shrink-0 ${firebaseConnectionError ? 'bg-red-600' : 'bg-emerald-600 animate-pulse'}`} />
-            <span>Cloud: {firebaseConfig.projectId} • {firebaseConnectionError ? 'Gangguan Koneksi' : 'Siap Masuk'}</span>
-          </div>
-          <span className="text-[10px] opacity-80 font-mono">
-            {firebaseConnectionError ? `Error: ${firebaseConnectionError}` : 'TERHUBUNG'} • projectId: {firebaseConfig.projectId}
-          </span>
-        </div>
         {firebaseConnectionError && (
           <div className="bg-red-600 text-white px-4 py-3 text-xs sm:text-sm font-extrabold flex flex-wrap items-center justify-between gap-2 shadow-md relative z-[1200]">
             <div className="flex items-center gap-2">
@@ -4451,6 +4471,9 @@ function AuthenticatedBkApp() {
       case 'evaluasi-program':
       case 'evaluasi':
         return 'Evaluasi BK';
+      case 'jadwal':
+      case 'jadwal-mengajar':
+        return 'Jadwal BK & Kelas';
       case 'jurnal-harian':
       case 'jurnal':
         return 'Jurnal Harian Guru BK';
@@ -4532,10 +4555,9 @@ function AuthenticatedBkApp() {
     !isFormOrModalOpen;
 
   return (
-    <div className="min-h-screen text-[#0b1c30] app-root liquid-canvas-bg">
-      {/* Main Full-Width Column (Sidebar removed for clean, focused layout) */}
-      <div className="min-h-screen flex flex-col transition-all duration-300 app-main-column">
-        {/* Top Header bar with direct student search */}
+    <div className="neo-outer-bg app-root">
+      <div className="neo-phone-shell flex flex-col app-main-column">
+        {/* Top Header bar: SIMAGU. + Role Pill + Date Pill + Menu */}
         <Header
           activeCounselor={activeCounselor}
           allCounselors={allCounselors}
@@ -4556,53 +4578,8 @@ function AuthenticatedBkApp() {
           onSwitchActiveRole={handleSwitchActiveRole}
         />
 
-        {/* Central Workspace view with bottom padding 104px on both mobile and laptop for floating BottomNavBar */}
-        <main className="mt-[104px] md:mt-16 p-4 sm:p-6 lg:p-8 pb-[108px] flex-1 app-workspace">
-          <div className={`max-w-7xl mx-auto mb-3.5 px-4 py-2 rounded-2xl text-xs font-bold flex flex-wrap items-center justify-between gap-2 ${
-            firebaseConnectionError
-              ? 'bg-red-50/85 backdrop-blur-md text-red-800 border border-red-200/80 shadow-xs'
-              : 'liquid-glass text-[#005049]'
-          }`}>
-            <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <span className={`w-2 h-2 rounded-full shrink-0 ${
-                firebaseConnectionError
-                  ? 'bg-red-600'
-                  : (isManualRefreshing || cloudStatusInfo.isRefreshing || cloudStatusInfo.status === 'syncing')
-                    ? 'bg-amber-500 animate-pulse'
-                    : 'bg-emerald-600'
-              }`} />
-              <span>
-                {isSuperAdminViewActive
-                  ? `Mode Super Admin Global (${firebaseConfig.projectId}) • Isolasi Data Siswa Aktif`
-                  : `Cloud: ${firebaseConfig.projectId} • Siswa: ${isLoadingCounts ? 'Memuat...' : effectiveSchoolStudentsCount} • Layanan: ${isLoadingCounts && services.length === 0 && !(serverCounts?.services) ? 'Memuat...' : Math.max(services.length, serverCounts?.services ?? 0)}`}
-              </span>
-              {(isManualRefreshing || cloudStatusInfo.isRefreshing || cloudStatusInfo.status === 'syncing') && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-100/80 text-amber-900 text-[11px] font-extrabold">
-                  <RefreshCw className="w-3 h-3 animate-spin" />
-                  Memperbarui...
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <span className="text-[11px] opacity-85 font-mono">
-                {firebaseConnectionError
-                  ? `Error: ${firebaseConnectionError}`
-                  : `Terakhir diperbarui: ${cloudStatusInfo.lastSyncTime || '--:--:--'}`}
-              </span>
-              {!isSuperAdminViewActive && (
-                <button
-                  type="button"
-                  onClick={handleManualRefresh}
-                  disabled={isManualRefreshing || cloudStatusInfo.isRefreshing}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-[#00685f] hover:bg-[#005049] disabled:opacity-60 text-white text-[11px] font-extrabold shadow-2xs transition-all cursor-pointer shrink-0"
-                  title="Ambil data terbaru dari server Cloud tanpa menghapus data layar"
-                >
-                  <RefreshCw className={`w-3 h-3 ${(isManualRefreshing || cloudStatusInfo.isRefreshing) ? 'animate-spin' : ''}`} />
-                  <span>{(isManualRefreshing || cloudStatusInfo.isRefreshing) ? 'Memperbarui...' : 'Refresh'}</span>
-                </button>
-              )}
-            </div>
-          </div>
+        {/* Central Workspace with padding-bottom 96px for fixed 4-item BottomNavBar */}
+        <main className="flex-1 app-workspace">
           {firebaseConnectionError && (
             <div className="max-w-7xl mx-auto mb-4 bg-red-600 text-white px-4 py-3 rounded-2xl shadow-md flex flex-wrap items-center justify-between gap-3 border border-red-700">
               <div className="flex items-center gap-2.5 text-xs sm:text-sm font-extrabold">
@@ -4662,37 +4639,32 @@ function AuthenticatedBkApp() {
             </div>
           )}
           <div className="max-w-7xl mx-auto app-content-container">
-            {/* Tombol Kembali yang Jelas & Judul Halaman Besar di Atas */}
+            {/* Tombol Kembali & Judul Halaman Aktif (Neo-Swiss Compact Bar) */}
             {currentView !== 'dashboard' && currentView !== 'persetujuan-sekolah' && currentView !== 'lainnya' && currentView !== 'tambah-layanan' && currentView !== 'input-konseling' && currentView !== 'layanan-konseling' && currentView !== 'konseling' && currentView !== 'form-layanan' && (
-              <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 liquid-glass p-4 sm:p-5 rounded-3xl animate-in fade-in duration-200">
-                <div className="flex items-center gap-3.5 min-w-0">
+              <div className="mb-3.5 neo-card p-3 flex items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
                   <button
                     type="button"
                     onClick={() => setCurrentView(isSuperAdminViewActive ? 'persetujuan-sekolah' : 'dashboard')}
-                    className="inline-flex items-center gap-2 px-3.5 py-2 liquid-glass-btn text-[#00685f] rounded-xl text-xs sm:text-sm font-extrabold transition-all cursor-pointer active:scale-95 group shrink-0"
+                    className="w-9 h-9 rounded-[10px] bg-[#FFC224] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center text-[#141418] cursor-pointer shrink-0 active:translate-y-[1.5px] active:shadow-none"
                     title={isSuperAdminViewActive ? 'Kembali ke Dashboard Super Admin' : 'Kembali ke Beranda'}
+                    aria-label="Kembali"
                   >
-                    <ArrowLeft className="w-4 h-4 transition-transform group-hover:-translate-x-1" />
-                    <span>Kembali</span>
+                    <ArrowLeft className="w-4 h-4 stroke-[2.5]" />
                   </button>
 
                   <div className="min-w-0">
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#00685f] bg-[#00685f]/10 px-2 py-0.5 rounded-md">
-                      Halaman Aktif
-                    </span>
-                    <h1 className="text-xl sm:text-2xl font-black text-[#0b1c30] tracking-tight truncate mt-0.5">
+                    <p className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#52525B] leading-none">
+                      SIMAGU • Halaman
+                    </p>
+                    <h1
+                      className="text-[17px] font-extrabold text-[#141418] tracking-[-0.02em] truncate leading-tight mt-0.5"
+                      style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+                    >
                       {getPageTitle(currentView)}
                     </h1>
                   </div>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => setCurrentView(isSuperAdminViewActive ? 'persetujuan-sekolah' : 'dashboard')}
-                  className="self-end sm:self-auto text-xs font-bold text-gray-500 hover:text-gray-900 cursor-pointer px-2 py-1"
-                >
-                  {isSuperAdminViewActive ? 'Ke Dashboard Super Admin ↗' : 'Ke Beranda ↗'}
-                </button>
               </div>
             )}
 

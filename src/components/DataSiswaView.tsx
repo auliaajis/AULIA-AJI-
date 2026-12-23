@@ -1878,16 +1878,16 @@ export default function DataSiswaView({
         {activeDossierTab === 'rekomendasi' && recommendation && (
           <div className="space-y-5 animate-in fade-in duration-200">
             {/* Recommendation Main Dashboard */}
-            <div className="bg-gradient-to-br from-violet-600/10 to-indigo-600/5 border border-violet-500/20 rounded-2xl p-4.5 space-y-3.5">
+            <div className="bg-[#FFF8E1] border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] rounded-[16px] p-4 space-y-3">
               <div className="flex items-center gap-3">
-                <div className="p-2.5 bg-violet-600 rounded-xl text-white shadow-md flex-shrink-0">
-                  <Sparkles className="w-5 h-5 text-amber-300" />
+                <div className="p-2.5 bg-[#141418] border-[1.6px] border-[#141418] rounded-xl text-[#FFC224] flex-shrink-0">
+                  <Sparkles className="w-5 h-5" />
                 </div>
                 <div>
-                  <span className="text-[9px] font-extrabold uppercase bg-violet-100 text-violet-800 px-2 py-0.5 rounded border border-violet-200 tracking-wider">
-                    Hasil Analitik Kasus & Diagnosis
+                  <span className="font-mono text-[9.5px] font-bold uppercase bg-[#FFC224] text-[#141418] px-2 py-0.5 rounded-full border border-[#141418] tracking-wider">
+                    Hasil Analitik Kasus
                   </span>
-                  <h4 className="text-sm font-extrabold text-violet-900 mt-0.5">
+                  <h4 className="text-sm font-extrabold text-[#141418] mt-1">
                     {recommendation.title}
                   </h4>
                 </div>
@@ -2434,34 +2434,45 @@ export default function DataSiswaView({
               <p className="text-xs font-bold text-[#3d4947]">Memuat daftar kelas &amp; jumlah siswa dari Firestore...</p>
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-7 gap-3">
+            <div className="grid grid-cols-3 gap-2.5">
               {classGridSummaries.map((cls) => {
                 const isEmpty = cls.total === 0;
+                const gradePrefix = String(cls.label || '')[0];
+                const topStripe = isEmpty
+                  ? 'bg-[#FFF3CC]'
+                  : gradePrefix === '7'
+                    ? 'bg-[#E0F7FC]'
+                    : gradePrefix === '8'
+                      ? 'bg-[#E7FBF0]'
+                      : 'bg-[#FFE6F2]';
                 return (
                   <div
                     key={cls.key}
-                    className={`rounded-2xl border p-4 transition-all flex flex-col justify-between gap-3 ${
-                      isEmpty
-                        ? 'bg-[#f8faf9] border-dashed border-[#bcc9c6]'
-                        : 'bg-white border-[#bcc9c6]/60 hover:border-[#00685f] hover:shadow-sm'
+                    className={`rounded-[16px] border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] p-2.5 transition-all flex flex-col justify-between gap-2 ${
+                      isEmpty ? 'bg-[#FFFBF0]' : 'bg-white active:translate-y-[2px] active:shadow-none'
                     }`}
                   >
                     <button
                       type="button"
                       onClick={() => handleOpenClass(cls.key, cls.label)}
-                      className="text-left w-full cursor-pointer group"
+                      className="text-left w-full cursor-pointer"
                     >
-                      <div className="flex items-start justify-between gap-1">
-                        <span className={`text-2xl font-black tracking-tight leading-none ${isEmpty ? 'text-gray-400' : 'text-[#0b1c30] group-hover:text-[#00685f]'}`}>
+                      <div className="flex items-center justify-between gap-1">
+                        <span
+                          className={`text-[20px] font-extrabold tracking-tight leading-none ${isEmpty ? 'text-[#7A5300]' : 'text-[#141418]'}`}
+                          style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+                        >
                           {cls.label}
                         </span>
-                        <ChevronRight className={`w-4 h-4 mt-0.5 transition-transform group-hover:translate-x-0.5 ${isEmpty ? 'text-gray-300' : 'text-[#00685f]'}`} />
+                        <span className={`w-5 h-5 rounded-md border-[1.4px] border-[#141418] flex items-center justify-center shrink-0 ${topStripe}`}>
+                          <ChevronRight className="w-3 h-3 text-[#141418] stroke-[2.5]" />
+                        </span>
                       </div>
-                      <p className={`text-xs font-extrabold mt-2.5 ${isEmpty ? 'text-amber-700' : 'text-[#00685f]'}`}>
+                      <p className={`font-mono text-[10.5px] font-bold mt-2 leading-tight tabular-nums ${isEmpty ? 'text-[#9E2B10]' : 'text-[#141418]'}`}>
                         {cls.total} Siswa
                       </p>
-                      <p className="text-[11px] font-semibold text-[#3d4947] mt-1 tabular-nums">
-                        L: {cls.male} | P: {cls.female}
+                      <p className="font-mono text-[9.5px] font-bold text-[#52525B] mt-0.5 tabular-nums whitespace-nowrap">
+                        L:{cls.male} P:{cls.female}
                       </p>
                     </button>
 
@@ -2470,10 +2481,10 @@ export default function DataSiswaView({
                         type="button"
                         onClick={() => handleFixEmptyClass(cls.label)}
                         disabled={isFixingClass === cls.label}
-                        className="w-full inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-800 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-60"
+                        className="w-full inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded-[8px] bg-[#FFC224] border-[1.5px] border-[#141418] shadow-[1.5px_1.5px_0px_#141418] text-[#141418] text-[9.5px] font-extrabold cursor-pointer disabled:opacity-60"
                       >
-                        <Wrench className="w-3 h-3" />
-                        <span>{isFixingClass === cls.label ? 'Memeriksa...' : 'Perbaiki'}</span>
+                        <Wrench className="w-2.5 h-2.5" />
+                        <span>{isFixingClass === cls.label ? 'Cek...' : 'Perbaiki'}</span>
                       </button>
                     )}
                   </div>

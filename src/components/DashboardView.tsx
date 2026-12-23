@@ -8,6 +8,7 @@ import {
   Counselor,
   ProgramEvaluation,
   BKJournalEntry,
+  TeachingScheduleItem,
   ActiveRoleMode,
 } from '../types';
 import { getCloudCollectionData, subscribeCloudCollection } from '../utils/firestoreSync';
@@ -20,17 +21,26 @@ import {
   getViolationSortMs,
   isRujukanBaruPiket,
 } from '../utils/rujukanHelper';
-import { AlertTriangle, Check, ChevronRight, Copy, UserCheck, Users, X } from 'lucide-react';
+import {
+  UserCheck,
+  BookOpen,
+  HeartHandshake,
+  Users,
+  BarChart3,
+  Calendar,
+  ChevronRight,
+  Inbox,
+  Activity,
+  Grid,
+  X,
+} from 'lucide-react';
 import {
   isAdministrator,
   getAssignedRombelList,
-  isGuruBkMissingAssignedRombel,
   shouldFilterByAssignedClasses,
   isClassAllowed,
 } from '../utils/accessControl';
-import { deriveSchoolCode, getSchoolConfig } from '../utils/schoolConfig';
-import { showToast } from '../utils/toast';
-import RombelScopeToggle from './RombelScopeToggle';
+import { getActiveSchoolId, getSchoolConfig } from '../utils/schoolConfig';
 
 interface DashboardViewProps {
   students: Student[];
@@ -72,7 +82,6 @@ interface DashboardViewProps {
   onLogout?: () => void;
 }
 
-// 7 Tips BK Harian SMP (index = Date.getDay(): 0 Minggu .. 6 Sabtu)
 const DAILY_BK_TIPS: string[] = [
   'Luangkan waktu sejenak menandai kasus prioritas minggu depan agar Senin pagi lebih tenang dan terarah.',
   'Siswa yang sering telat biasanya bukan malas, tapi kurang tidur. Coba tanya jam tidurnya dulu.',
@@ -83,11 +92,23 @@ const DAILY_BK_TIPS: string[] = [
   'Siswa yang nilainya tiba-tiba turun atau menjadi pendiam sering menyimpan masalah di rumah—lakukan check-in singkat.',
 ];
 
+const DAY_NAMES_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'] as const;
+
 const toLocalYmd = (d: Date): string => {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
+};
+
+const getInitials = (name: string): string => {
+  const clean = String(name || 'BK')
+    .replace(/,\s*(S\.?Pd|M\.?Pd|S\.?Psi|S\.?Ag|S\.?Kom|M\.?Si).*$/i, '')
+    .trim();
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'BK';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 };
 
 export default function DashboardView({
@@ -96,9 +117,7 @@ export default function DashboardView({
   assignedOnlyStudentsCount,
   totalServicesCount,
   isLoadingCounts = false,
-  showAllSchoolStudents = false,
-  onToggleShowAllSchoolStudents,
-  onOpenRombelAmpuSetting,
+  showAllSchoolStudents = true,
   violations = [],
   services = [],
   activeCounselor,
@@ -109,94 +128,57 @@ export default function DashboardView({
 }: DashboardViewProps) {
   const [now, setNow] = useState<Date>(() => new Date());
   const [showTipBanner, setShowTipBanner] = useState<boolean>(true);
-  const [tatibCopied, setTatibCopied] = useState<boolean>(false);
-  const [schoolConfigVersion, setSchoolConfigVersion] = useState<number>(0);
-
-  useEffect(() => {
-    const onCfgUpdated = () => setSchoolConfigVersion((v) => v + 1);
-    window.addEventListener('bk_school_config_updated', onCfgUpdated);
-    return () => window.removeEventListener('bk_school_config_updated', onCfgUpdated);
-  }, []);
-
+  const schoolId = activeCounselor?.schoolId || getActiveSchoolId();
+  const schoolCfg = getSchoolConfig(schoolId);
   const isAdmin = useMemo(() => isAdministrator(activeCounselor, activeRole), [activeCounselor, activeRole]);
   const assignedRombels = useMemo(() => getAssignedRombelList(activeCounselor), [activeCounselor]);
-  const isMissingRombelBanner = useMemo(
-    () => isGuruBkMissingAssignedRombel(activeCounselor, activeRole),
-    [activeCounselor, activeRole]
-  );
   const isAmpuFilteredNow = useMemo(
     () => shouldFilterByAssignedClasses(activeCounselor, activeRole, showAllSchoolStudents),
     [activeCounselor, activeRole, showAllSchoolStudents]
   );
-  const schoolCode = useMemo(() => {
-    const cfg = getSchoolConfig(activeCounselor?.schoolId);
-    return deriveSchoolCode(
-      {
-        ...cfg,
-        schoolId: activeCounselor?.schoolId || cfg.schoolId,
-        schoolName: activeCounselor?.schoolName || cfg.schoolName,
-        npsn: activeCounselor?.schoolNpsn || cfg.npsn,
-      },
-      activeCounselor?.schoolId
-    );
-  }, [activeCounselor, schoolConfigVersion]);
-
-  const handleCopyTatibLink = async () => {
-    const baseUrl =
-      typeof window !== 'undefined' && window.location?.origin
-        ? window.location.origin
-        : 'https://bk-gridasus.vercel.app';
-    const tatibUrl = `${baseUrl}/tatib/${schoolCode}`;
-
-    try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(tatibUrl);
-      } else {
-        const ta = document.createElement('textarea');
-        ta.value = tatibUrl;
-        ta.setAttribute('readonly', '');
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
-      }
-      setTatibCopied(true);
-      showToast(`Link disalin: ${tatibUrl}`, 'success');
-      window.setTimeout(() => setTatibCopied(false), 2500);
-    } catch {
-      showToast(`Salin link ini: ${tatibUrl}`, 'info');
-    }
-  };
 
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      setNow(new Date());
-    }, 60000);
+    const timer = window.setInterval(() => setNow(new Date()), 60000);
     return () => window.clearInterval(timer);
   }, []);
 
-  // Subscribe ke koleksi cloud daily_journals untuk statistik Agenda ("X hari ini")
+  // Real Firestore cloud collections for journals & schedule
   const [dailyJournals, setDailyJournals] = useState<BKJournalEntry[]>(() =>
-    getCloudCollectionData<BKJournalEntry>('bk_daily_journals', activeCounselor?.schoolId)
+    getCloudCollectionData<BKJournalEntry>('bk_daily_journals', schoolId)
+  );
+  const [scheduleItems, setScheduleItems] = useState<TeachingScheduleItem[]>(() =>
+    (getCloudCollectionData<TeachingScheduleItem>('bk_teaching_schedule', schoolId) || []).filter(
+      (item) => item && (item as any).isDeleted !== true
+    )
   );
 
   useEffect(() => {
-    setDailyJournals(getCloudCollectionData<BKJournalEntry>('bk_daily_journals', activeCounselor?.schoolId));
-    const unsub = subscribeCloudCollection<BKJournalEntry>(
+    setDailyJournals(getCloudCollectionData<BKJournalEntry>('bk_daily_journals', schoolId));
+    const unsubJ = subscribeCloudCollection<BKJournalEntry>(
       'bk_daily_journals',
       (list) => setDailyJournals(list),
-      activeCounselor?.schoolId
+      schoolId
     );
-    return () => unsub();
-  }, [activeCounselor?.schoolId]);
+    const unsubS = subscribeCloudCollection<TeachingScheduleItem>(
+      'bk_teaching_schedule',
+      (list) => setScheduleItems((list || []).filter((item) => item && (item as any).isDeleted !== true)),
+      schoolId
+    );
+    return () => {
+      unsubJ();
+      unsubS();
+    };
+  }, [schoolId]);
 
-  // Data asli non-dummy dari koleksi students, violations, services
   const activeStudents = useMemo(
     () => (students || []).filter((s) => s && s.isDeleted !== true),
     [students]
   );
+
+  const realStudentTotal = useMemo(() => {
+    if (isAmpuFilteredNow) return Math.max(activeStudents.length, assignedOnlyStudentsCount ?? 0);
+    return Math.max(activeStudents.length, totalSchoolStudentsCount ?? 0);
+  }, [isAmpuFilteredNow, activeStudents.length, assignedOnlyStudentsCount, totalSchoolStudentsCount]);
 
   const activeClassCount = useMemo(
     () => new Set(activeStudents.map((s) => String(s.class || '').trim()).filter(Boolean)).size,
@@ -212,6 +194,13 @@ export default function DashboardView({
     () => (services || []).filter((s) => s && s.isDeleted !== true && isRealNonDummyService(s)),
     [services]
   );
+
+  const realServiceTotal = useMemo(() => {
+    if (!isAmpuFilteredNow && typeof totalServicesCount === 'number') {
+      return Math.max(realServices.length, totalServicesCount);
+    }
+    return realServices.length;
+  }, [isAmpuFilteredNow, totalServicesCount, realServices.length]);
 
   const activeJournals = useMemo(() => {
     const base = (dailyJournals || []).filter((j) => j && j.isDeleted !== true);
@@ -233,8 +222,13 @@ export default function DashboardView({
   }, [dailyJournals, isAmpuFilteredNow, assignedRombels]);
 
   const todayStr = useMemo(() => toLocalYmd(now), [now]);
+  const todayDayName = DAY_NAMES_ID[now.getDay()];
 
-  // Pisahkan Rujukan Baru dari Piket vs Data Lama / Absensi Harian
+  const agendaTodayCount = useMemo(
+    () => activeJournals.filter((j) => String(j.date || '').slice(0, 10) === todayStr).length,
+    [activeJournals, todayStr]
+  );
+
   const newPiketOnlyList = useMemo(
     () => realViolations.filter((v) => isRujukanBaruPiket(v) && !v.archivedFromRujukan),
     [realViolations]
@@ -245,12 +239,11 @@ export default function DashboardView({
     [newPiketOnlyList]
   );
 
-  const unfinishedPiketCount = useMemo(
-    () => newPiketOnlyList.filter((v) => getRujukanItemStatus(v) !== 'Selesai').length,
-    [newPiketOnlyList]
+  const scheduledServiceCount = useMemo(
+    () => realServices.filter((s) => s.status === 'Terjadwal').length,
+    [realServices]
   );
 
-  // Beranda: MAKSIMAL 5 item terbaru HARI INI dari Link Piket yang statusnya Baru (tanpa Absensi/Data Lama)
   const todayCompactReferrals = useMemo(() => {
     return newPiketOnlyList
       .filter(
@@ -262,53 +255,56 @@ export default function DashboardView({
       .slice(0, 5);
   }, [newPiketOnlyList, todayStr]);
 
-  // Hitung layanan minggu ini (Senin s.d. Minggu minggu berjalan)
-  const servicesThisWeekCount = useMemo(() => {
-    const startOfWeek = new Date(now);
-    const dayOfWeek = startOfWeek.getDay();
-    const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
-    startOfWeek.setDate(startOfWeek.getDate() + diffToMonday);
-    const endOfWeek = new Date(startOfWeek);
-    endOfWeek.setDate(startOfWeek.getDate() + 6);
-
-    const startStr = toLocalYmd(startOfWeek);
-    const endStr = toLocalYmd(endOfWeek);
-
-    return realServices.filter((srv) => {
-      const dStr = String(srv.date || '').slice(0, 10);
-      return dStr >= startStr && dStr <= endStr;
-    }).length;
-  }, [realServices, now]);
-
-  const agendaTodayCount = useMemo(() => {
-    return activeJournals.filter((j) => String(j.date || '').slice(0, 10) === todayStr).length;
-  }, [activeJournals, todayStr]);
-
-  // 1. Sapaan Dinamis sesuai jam
-  const greetingText = useMemo(() => {
-    const hour = now.getHours();
-    if (hour >= 5 && hour < 11) return 'Selamat Pagi, semangat hari ini! 🌤️';
-    if (hour >= 11 && hour < 15) return 'Selamat Siang, sudah istirahat belum? ☀️';
-    if (hour >= 15 && hour < 18) return 'Selamat Sore, tinggal sedikit lagi! 🌇';
-    return 'Selamat Malam, rekap hari ini yuk! 🌙';
-  }, [now]);
-
-  const formattedDate = useMemo(() => {
-    try {
-      return new Intl.DateTimeFormat('id-ID', {
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric',
-      }).format(now);
-    } catch {
-      return todayStr;
+  // Real next schedule card data (from Firestore bk_teaching_schedule or scheduled counseling services)
+  const nextScheduleInfo = useMemo(() => {
+    const todaySchedule = scheduleItems.filter(
+      (item) => String(item.day || '').toLowerCase() === todayDayName.toLowerCase()
+    );
+    if (todaySchedule.length > 0) {
+      const first = todaySchedule[0];
+      return {
+        label: 'JADWAL HARI INI',
+        time: first.timeRange || todayDayName,
+        title: first.subject || 'Bimbingan dan Konseling',
+        subtitle: `${first.className || 'Semua Kelas'}${first.period ? ` • ${first.period}` : ''}`,
+        ctaLabel: 'Isi Absen',
+        ctaTarget: 'absensi',
+      };
     }
-  }, [now, todayStr]);
 
-  const todayTip = useMemo(() => {
-    return DAILY_BK_TIPS[now.getDay()] || DAILY_BK_TIPS[1];
-  }, [now]);
+    const nextScheduledService = realServices
+      .filter((s) => s.status === 'Terjadwal' && String(s.date || '').slice(0, 10) >= todayStr)
+      .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')))[0];
+
+    if (nextScheduledService) {
+      const studentName = nextScheduledService.students?.[0]?.name || 'Siswa';
+      return {
+        label: 'LAYANAN TERJADWAL',
+        time: nextScheduledService.startTime
+          ? `${nextScheduledService.startTime}${nextScheduledService.endTime ? ` - ${nextScheduledService.endTime}` : ''}`
+          : String(nextScheduledService.date || '').slice(0, 10),
+        title: nextScheduledService.serviceType || 'Layanan BK',
+        subtitle: `${studentName} • ${String(nextScheduledService.date || '').slice(0, 10)}`,
+        ctaLabel: 'Buka',
+        ctaTarget: 'layanan-bk',
+      };
+    }
+
+    return {
+      label: 'STATUS SEKOLAH',
+      time: `NPSN ${schoolCfg.npsn || '20320262'}`,
+      title: 'Bimbingan dan Konseling',
+      subtitle: `${schoolCfg.schoolName || 'SMP N 2 Susukan'} • ${realStudentTotal > 0 ? `${realStudentTotal} Siswa` : 'Siap Input'}`,
+      ctaLabel: 'Isi Absen',
+      ctaTarget: 'absensi',
+    };
+  }, [scheduleItems, todayDayName, realServices, todayStr, schoolCfg, realStudentTotal]);
+
+  const counselorName = activeCounselor?.name || 'Guru BK';
+  const roleText = isAdmin ? 'Admin Sekolah' : 'Guru BK';
+  const schoolNameUpper = String(schoolCfg.schoolName || 'SMP N 2 Susukan').toUpperCase();
+  const initials = getInitials(counselorName);
+  const todayTip = DAILY_BK_TIPS[now.getDay()] || DAILY_BK_TIPS[1];
 
   const handleTindakLanjuti = (v: ViolationRecord) => {
     if (onTindakLanjuti) {
@@ -322,268 +318,250 @@ export default function DashboardView({
     onNavigateToTab('rujukan-piket', v.studentName);
   };
 
+  const mainMenuItems = [
+    {
+      id: 'absensi',
+      title: 'Absensi',
+      desc: 'Catat hadir H/I/S/A',
+      icon: UserCheck,
+      iconBg: 'bg-[#00C875] text-[#141418]',
+      badge: activeClassCount > 0 ? `${activeClassCount} Kelas` : '7A-9G',
+      badgeClass: 'bg-[#E7FBF0] text-[#05603A] border-[#00C875]',
+      target: 'absensi',
+    },
+    {
+      id: 'jurnal-harian',
+      title: 'Jurnal',
+      desc: 'Kegiatan & catatan BK',
+      icon: BookOpen,
+      iconBg: 'bg-[#FFC224] text-[#141418]',
+      badge: agendaTodayCount > 0 ? `${agendaTodayCount} Hari Ini` : 'Belum diisi',
+      badgeClass: agendaTodayCount > 0
+        ? 'bg-[#E7FBF0] text-[#05603A] border-[#00C875]'
+        : 'bg-[#FFF3CC] text-[#7A5300] border-[#FFC224]',
+      target: 'jurnal-harian',
+    },
+    {
+      id: 'layanan-bk',
+      title: 'Layanan BK',
+      desc: 'Konseling & tindak lanjut',
+      icon: HeartHandshake,
+      iconBg: 'bg-[#FF3B9A] text-white',
+      badge:
+        scheduledServiceCount > 0
+          ? `${scheduledServiceCount} Jadwal`
+          : `${isLoadingCounts && realServiceTotal === 0 ? '...' : realServiceTotal} Data`,
+      badgeClass: 'bg-[#FFE6F2] text-[#9E1053] border-[#FF3B9A]',
+      target: 'layanan-bk',
+    },
+    {
+      id: 'data-siswa',
+      title: 'Daftar Siswa',
+      desc: 'Grid kelas 7A sampai 9G',
+      icon: Users,
+      iconBg: 'bg-[#00B4D8] text-[#141418]',
+      badge: `${isLoadingCounts && realStudentTotal === 0 ? '...' : realStudentTotal} Siswa`,
+      badgeClass: 'bg-[#E0F7FC] text-[#005B6E] border-[#00B4D8]',
+      target: 'data-siswa',
+    },
+    {
+      id: 'laporan-rekap',
+      title: 'Rekap',
+      desc: 'Laporan bulanan & PDF',
+      icon: BarChart3,
+      iconBg: 'bg-[#FF5C35] text-white',
+      badge: 'Siap Cetak',
+      badgeClass: 'bg-[#FFEAE4] text-[#9E2B10] border-[#FF5C35]',
+      target: 'laporan-rekap',
+    },
+    {
+      id: 'jadwal',
+      title: 'Jadwal',
+      desc: 'Agenda layanan & kelas',
+      icon: Calendar,
+      iconBg: 'bg-[#2D6BFF] text-white',
+      badge: `${scheduleItems.length} Agenda`,
+      badgeClass: 'bg-[#E8F0FF] text-[#143B9E] border-[#2D6BFF]',
+      target: 'jadwal',
+    },
+  ];
+
   return (
-    <div className="max-w-5xl mx-auto space-y-4 pb-6">
-      {/* 1. HEADER SAPAAN DINAMIS + TANGGAL + STATUS */}
-      <section className="rounded-3xl liquid-hero-teal p-4 sm:p-5">
-        <div className="space-y-1.5">
-          <h1 className="text-lg sm:text-xl font-extrabold text-[#0b1c30] leading-snug tracking-tight">
-            {greetingText}
+    <div className="space-y-4 pb-4">
+      {/* 1. SAPAAN + AVATAR INITIALS */}
+      <section className="flex items-start justify-between gap-3 pt-1">
+        <div className="min-w-0">
+          <h1
+            className="text-[26px] font-extrabold text-[#141418] leading-[1.08] tracking-[-0.03em] break-words"
+            style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+          >
+            Halo, {counselorName},
           </h1>
-          <p className="text-[15px] font-semibold text-[#005049]">
-            {formattedDate}
+          <p className="mt-1.5 text-[12px] font-bold text-[#52525B] tracking-wide">
+            {roleText} &bull; {schoolNameUpper}
           </p>
-          <p className="text-[15px] text-[#3d4947] leading-relaxed">
-            {rujukanBaruPiketCount > 0 ? (
-              <>
-                Ada{' '}
-                <span className="font-bold text-[#0b1c30] tabular-nums">
-                  {rujukanBaruPiketCount} rujukan baru dari Catatan Kedisiplinan
-                </span>{' '}
-                yang perlu ditindaklanjuti
-              </>
-            ) : unfinishedPiketCount > 0 ? (
-              <>
-                Ada{' '}
-                <span className="font-bold text-[#0b1c30] tabular-nums">
-                  {unfinishedPiketCount} rujukan Catatan Kedisiplinan
-                </span>{' '}
-                yang masih dalam proses pembinaan
-              </>
-            ) : (
-              'Semua rujukan Catatan Kedisiplinan hari ini sudah tertangani'
-            )}
-          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onNavigateToTab('pengaturan')}
+          aria-label="Buka Profil Saya"
+          className="w-12 h-12 rounded-[14px] bg-[#FFC224] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center font-extrabold text-[15px] text-[#141418] shrink-0 cursor-pointer active:translate-y-[1.5px] active:shadow-none transition-all"
+          style={{ fontFamily: '"Space Mono", monospace' }}
+        >
+          {initials}
+        </button>
+      </section>
+
+      {/* 2. BLACK CARD: JADWAL BERIKUTNYA */}
+      <section className="neo-card-dark p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#FFC224] shrink-0" />
+            <span className="font-mono text-[10.5px] font-bold uppercase tracking-[0.06em] text-[#FFC224] truncate">
+              {nextScheduleInfo.label}
+            </span>
+          </div>
+          <span className="font-mono text-[11px] font-bold text-white/90 whitespace-nowrap shrink-0 tabular-nums">
+            {nextScheduleInfo.time}
+          </span>
+        </div>
+
+        <div className="flex items-end justify-between gap-3">
+          <div className="min-w-0">
+            <h2
+              className="text-[19px] font-extrabold text-white leading-tight tracking-[-0.02em] truncate"
+              style={{ fontFamily: '"Bricolage Grotesque", sans-serif', color: '#FFFFFF' }}
+            >
+              {nextScheduleInfo.title}
+            </h2>
+            <p className="text-[12.5px] font-medium text-white/75 mt-1 truncate">
+              {nextScheduleInfo.subtitle}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onNavigateToTab(nextScheduleInfo.ctaTarget)}
+            className="min-h-[44px] px-4 rounded-[12px] bg-[#00C875] text-[#141418] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#FFFFFF] text-[13px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer active:translate-y-[1.5px] active:shadow-none transition-all"
+          >
+            {nextScheduleInfo.ctaLabel}
+          </button>
         </div>
       </section>
 
-      {/* BANNER PERINGATAN: GURU BK BELUM SETTING ROMBEL AMPU */}
-      {isMissingRombelBanner && (
-        <button
-          type="button"
-          onClick={() =>
-            onOpenRombelAmpuSetting
-              ? onOpenRombelAmpuSetting()
-              : onNavigateToTab('kelola-guru-piket')
-          }
-          className="w-full text-left rounded-2xl bg-amber-50/80 hover:bg-amber-100/85 backdrop-blur-lg border border-amber-300/70 px-4 py-3 flex items-center justify-between gap-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.8),0_6px_18px_-8px_rgba(217,119,6,0.22)] transition-all cursor-pointer"
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
-            <p className="text-xs sm:text-sm font-extrabold text-amber-950 leading-snug">
-              Kamu belum setting rombel ampu. Klik di sini untuk pilih rombel yang kamu ampu.
-            </p>
-          </div>
-          <ChevronRight className="w-4 h-4 text-amber-700 shrink-0" />
-        </button>
-      )}
+      {/* 3. MENU UTAMA HEADER */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-mono text-[11px] font-bold uppercase tracking-[0.08em] text-[#52525B]">
+            MENU SIMAGU
+          </span>
+          <span className="px-2.5 py-0.5 rounded-full bg-white border-[1.4px] border-[#141418]/25 font-mono text-[10.5px] font-bold text-[#141418]">
+            6 Modul
+          </span>
+        </div>
 
-      {/* TOGGLE SEMENTARA: HANYA SISWA AMPU SAYA VS SEMUA SISWA SEKOLAH */}
-      {activeRole === 'guru_bk' && assignedRombels.length > 0 && onToggleShowAllSchoolStudents && (
-        <RombelScopeToggle
-          showAllSchoolStudents={showAllSchoolStudents}
-          onToggle={onToggleShowAllSchoolStudents}
-          assignedRombels={assignedRombels}
-          assignedCount={assignedOnlyStudentsCount ?? activeStudents.length}
-          totalSchoolCount={totalSchoolStudentsCount ?? activeStudents.length}
-        />
-      )}
+        {/* 2-COLUMN TACTILE MODULE GRID */}
+        <div className="grid grid-cols-2 gap-3">
+          {mainMenuItems.map((item) => {
+            const IconComp = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onNavigateToTab(item.target)}
+                className="neo-card-interactive p-3.5 text-left flex flex-col justify-between min-h-[144px] cursor-pointer"
+              >
+                <div className="flex items-start justify-between gap-2 w-full">
+                  <span className={`w-11 h-11 rounded-[12px] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center shrink-0 ${item.iconBg}`}>
+                    <IconComp className="w-5 h-5 stroke-[2.2]" />
+                  </span>
+                  <span className={`px-2 py-0.5 rounded-full border-[1.3px] font-mono text-[9.5px] font-bold leading-tight whitespace-nowrap truncate max-w-[92px] tabular-nums ${item.badgeClass}`}>
+                    {item.badge}
+                  </span>
+                </div>
 
-      {/* 2. 4 KARTU STATISTIK BERWARNA & ADA KONTEKS */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 tabular-nums">
-        {/* Siswa */}
-        <button
-          type="button"
-          onClick={() => onNavigateToTab('data-siswa')}
-          className="rounded-3xl liquid-tile-blue p-3.5 sm:p-4 text-left active:scale-[0.98] cursor-pointer flex flex-col justify-between min-h-[108px]"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[15px] font-bold text-blue-950">Siswa</span>
-            <span
-              aria-hidden="true"
-              className="w-9 h-9 rounded-2xl bg-white/65 backdrop-blur-sm border border-white/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] flex items-center justify-center text-base shrink-0"
-            >
-              👥
-            </span>
-          </div>
-          <div className="mt-2">
-            <p className="text-2xl sm:text-[26px] font-extrabold text-[#0b1c30] leading-none">
-              {isLoadingCounts && activeStudents.length === 0 && !(totalSchoolStudentsCount)
-                ? 'Memuat...'
-                : isAmpuFilteredNow
-                  ? Math.max(activeStudents.length, assignedOnlyStudentsCount ?? 0)
-                  : Math.max(activeStudents.length, totalSchoolStudentsCount ?? 0)}
-            </p>
-            <p className="text-[12px] sm:text-[13px] font-medium text-blue-900/85 mt-1.5 leading-snug">
-              {isLoadingCounts && activeStudents.length === 0 && !(totalSchoolStudentsCount)
-                ? 'Mengambil data dari Cloud...'
-                : isAmpuFilteredNow && totalSchoolStudentsCount !== undefined
-                  ? `dari total ${totalSchoolStudentsCount} siswa sekolah - ${assignedRombels.length} rombel ampu`
-                  : activeClassCount > 0
-                    ? `${activeClassCount} rombel aktif`
-                    : (totalSchoolStudentsCount ?? 0) > 0
-                      ? 'Data siswa aktif (Server)'
-                      : 'Data siswa aktif'}
-            </p>
-          </div>
-        </button>
+                <div className="mt-4">
+                  <h3
+                    className="text-[16px] font-extrabold text-[#141418] leading-tight tracking-[-0.02em]"
+                    style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+                  >
+                    {item.title}
+                  </h3>
+                  <p className="text-[11.5px] font-medium text-[#52525B] mt-0.5 leading-snug">
+                    {item.desc}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
 
-        {/* Rujukan Piket vs Data Lama */}
-        <button
-          type="button"
-          onClick={() => onNavigateToTab('rujukan-piket')}
-          className="rounded-3xl liquid-tile-rose p-3.5 sm:p-4 text-left active:scale-[0.98] cursor-pointer flex flex-col justify-between min-h-[108px]"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[15px] font-bold text-rose-950">Rujukan</span>
-            <span
-              aria-hidden="true"
-              className="w-9 h-9 rounded-2xl bg-white/65 backdrop-blur-sm border border-white/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] flex items-center justify-center text-base shrink-0"
-            >
-              📩
-            </span>
-          </div>
-          <div className="mt-2">
-            <p className="text-[12px] sm:text-[13px] font-extrabold text-[#0b1c30] leading-snug">
-              Rujukan Catatan Kedisiplinan:{' '}
-              <span className="text-lg sm:text-xl font-black text-rose-700 tabular-nums">
-                {rujukanBaruPiketCount}
-              </span>
-            </p>
-            <p className="text-[11px] sm:text-[12px] font-medium text-rose-900/75 mt-1 truncate">
-              Total + Data Lama: {realViolations.length}
-            </p>
-          </div>
-        </button>
-
-        {/* Layanan */}
-        <button
-          type="button"
-          onClick={() => onNavigateToTab('layanan-bk')}
-          className="rounded-3xl liquid-tile-emerald p-3.5 sm:p-4 text-left active:scale-[0.98] cursor-pointer flex flex-col justify-between min-h-[108px]"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[15px] font-bold text-emerald-950">Layanan</span>
-            <span
-              aria-hidden="true"
-              className="w-9 h-9 rounded-2xl bg-white/65 backdrop-blur-sm border border-white/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] flex items-center justify-center text-base shrink-0"
-            >
-              💬
-            </span>
-          </div>
-          <div className="mt-2">
-            <p className="text-2xl sm:text-[26px] font-extrabold text-[#0b1c30] leading-none">
-              {isLoadingCounts && realServices.length === 0 && !totalServicesCount
-                ? 'Memuat...'
-                : !isAmpuFilteredNow && typeof totalServicesCount === 'number'
-                  ? Math.max(realServices.length, totalServicesCount)
-                  : realServices.length}
-            </p>
-            <p className="text-[13px] font-medium text-emerald-900/85 mt-1.5 truncate">
-              {servicesThisWeekCount} minggu ini
-            </p>
-          </div>
-        </button>
-
-        {/* Agenda */}
-        <button
-          type="button"
-          onClick={() => onNavigateToTab('jurnal-harian')}
-          className="rounded-3xl liquid-tile-purple p-3.5 sm:p-4 text-left active:scale-[0.98] cursor-pointer flex flex-col justify-between min-h-[108px]"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[15px] font-bold text-purple-950">Agenda</span>
-            <span
-              aria-hidden="true"
-              className="w-9 h-9 rounded-2xl bg-white/65 backdrop-blur-sm border border-white/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] flex items-center justify-center text-base shrink-0"
-            >
-              📅
-            </span>
-          </div>
-          <div className="mt-2">
-            <p className="text-2xl sm:text-[26px] font-extrabold text-[#0b1c30] leading-none">
-              {activeJournals.length}
-            </p>
-            <p className="text-[13px] font-medium text-purple-900/85 mt-1.5 truncate">
-              {agendaTodayCount} hari ini
-            </p>
-          </div>
-        </button>
-      </section>
-
-      {/* Menu Cepat Kelola Siswa & Kelola Guru Piket */}
-      <section className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={() => onNavigateToTab('data-siswa')}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl liquid-glass-btn text-[#0b1c30] hover:text-[#00685f] text-xs font-extrabold transition-all cursor-pointer"
-        >
-          <Users className="w-3.5 h-3.5 text-[#00685f]" />
-          <span>Kelola Siswa</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => onNavigateToTab('kelola-guru-piket')}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl liquid-glass-btn text-[#0b1c30] hover:text-[#00685f] text-xs font-extrabold transition-all cursor-pointer"
-        >
-          <UserCheck className="w-3.5 h-3.5 text-[#00685f]" />
-          <span>Kelola Guru Pencatat</span>
-        </button>
-        {isAdmin && (
+        {/* QUICK SECONDARY LINKS: Kedisiplinan, Diagnosa, Lainnya */}
+        <div className="grid grid-cols-3 gap-2">
           <button
             type="button"
-            onClick={handleCopyTatibLink}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl liquid-glass-primary text-white text-xs font-extrabold transition-all cursor-pointer"
+            onClick={() => onNavigateToTab('rujukan-piket')}
+            className="neo-card-interactive px-2 py-2.5 flex flex-col items-center justify-center gap-1 text-center cursor-pointer"
           >
-            {tatibCopied ? (
-              <Check className="w-3.5 h-3.5 shrink-0" />
-            ) : (
-              <Copy className="w-3.5 h-3.5 shrink-0" />
-            )}
-            <span className="whitespace-nowrap">
-              {tatibCopied
-                ? 'Link Tata Tertib Tersalin!'
-                : 'Salin Link Laporan Tata Tertib Sekolah Ini'}
-            </span>
+            <div className="relative">
+              <Inbox className="w-4 h-4 text-[#141418]" />
+              {rujukanBaruPiketCount > 0 && (
+                <span className="absolute -top-1.5 -right-2.5 px-1 min-w-[16px] h-4 rounded-full bg-[#FF5C35] text-white border border-[#141418] font-mono text-[9px] font-bold flex items-center justify-center tabular-nums">
+                  {rujukanBaruPiketCount}
+                </span>
+              )}
+            </div>
+            <span className="text-[11px] font-extrabold text-[#141418] leading-tight">Kedisiplinan</span>
           </button>
-        )}
+
+          <button
+            type="button"
+            onClick={() => onNavigateToTab('diagnosa-data')}
+            className="neo-card-interactive px-2 py-2.5 flex flex-col items-center justify-center gap-1 text-center cursor-pointer"
+          >
+            <Activity className="w-4 h-4 text-[#141418]" />
+            <span className="text-[11px] font-extrabold text-[#141418] leading-tight">Diagnosa</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigateToTab('lainnya')}
+            className="neo-card-interactive px-2 py-2.5 flex flex-col items-center justify-center gap-1 text-center cursor-pointer"
+          >
+            <Grid className="w-4 h-4 text-[#141418]" />
+            <span className="text-[11px] font-extrabold text-[#141418] leading-tight">Lainnya</span>
+          </button>
+        </div>
       </section>
 
-      {/* 3. PERLU DIBINA HARI INI (COMPACT MAX 5 ITEM HARI INI DARI LINK PIKET) */}
-      <section className="rounded-3xl liquid-glass overflow-hidden">
-        <div className="px-4 py-3.5 sm:px-5 border-b border-white/60 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <h2 className="text-base sm:text-lg font-extrabold text-[#0b1c30] truncate">
-              Perlu Dibina Hari Ini
-            </h2>
-            <span
-              className={`px-2.5 py-0.5 rounded-full text-xs font-black tabular-nums shrink-0 ${
-                todayCompactReferrals.length > 0
-                  ? 'bg-rose-100/90 text-rose-800 border border-rose-200/80'
-                  : 'bg-emerald-100/90 text-emerald-800 border border-emerald-200/80'
-              }`}
-            >
-              {todayCompactReferrals.length} Baru
-            </span>
-          </div>
+      {/* 4. PERLU DIBINA HARI INI (REAL DATA ONLY) */}
+      <section className="neo-card overflow-hidden">
+        <div className="px-3.5 py-3 border-b-[1.8px] border-[#141418] bg-[#141418] text-white flex items-center justify-between gap-2">
+          <span className="font-mono text-[11px] font-bold uppercase tracking-[0.05em]">
+            Perlu Dibina Hari Ini
+          </span>
+          <span className="px-2 py-0.5 rounded-full bg-[#FFC224] text-[#141418] font-mono text-[10px] font-bold tabular-nums">
+            {todayCompactReferrals.length} Baru
+          </span>
         </div>
 
         {todayCompactReferrals.length === 0 ? (
-          <div className="px-4 py-6 text-center space-y-3 bg-emerald-500/5">
-            <p className="text-sm font-semibold text-emerald-950">
-              Belum ada rujukan baru dari Link Catatan Kedisiplinan hari ini.
+          <div className="p-4 text-center space-y-2.5">
+            <p className="text-[12.5px] font-medium text-[#52525B]">
+              Belum ada rujukan baru hari ini.
             </p>
             <button
               type="button"
               onClick={() => onNavigateToTab('rujukan-piket')}
-              className="inline-flex items-center gap-1 px-4 py-2 rounded-xl liquid-glass-btn text-[#00685f] text-xs font-extrabold transition-all cursor-pointer"
+              className="neo-btn-sm px-3.5 py-1.5 bg-[#E7FBF0] text-[#141418] text-[12px] inline-flex items-center gap-1"
             >
-              <span>Lihat Semua {realViolations.length} Rujukan</span>
-              <ChevronRight className="w-4 h-4" />
+              <span>Lihat {realViolations.length} Rujukan</span>
+              <ChevronRight className="w-3.5 h-3.5" />
             </button>
           </div>
         ) : (
-          <div className="divide-y divide-white/50">
+          <div className="divide-y divide-[#141418]/15">
             {todayCompactReferrals.map((v) => {
               const catLabel = getRujukanCategoryLabel(v);
               const firstBehavior = getRujukanSpecificBehaviors(v)[0];
@@ -591,68 +569,45 @@ export default function DashboardView({
                 firstBehavior && firstBehavior.toLowerCase() !== catLabel.toLowerCase()
                   ? `${catLabel} - ${firstBehavior}`
                   : catLabel;
-              const timeDisplay = formatCompactRujukanTime(v);
-              const studentClass = String(v.studentClass || '').trim();
-
               return (
                 <button
                   key={v.id}
                   type="button"
                   onClick={() => handleTindakLanjuti(v)}
-                  className="w-full px-4 py-3 sm:px-5 flex items-center justify-between gap-2.5 text-left hover:bg-white/60 active:bg-teal-500/10 transition-colors cursor-pointer group"
+                  className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left hover:bg-[#FFF4CC] transition-colors cursor-pointer"
                 >
-                  <div className="min-w-0 flex-1 flex items-center gap-2 text-xs sm:text-sm">
-                    <span className="font-extrabold text-[#0b1c30] truncate max-w-[42%] shrink-0">
-                      {v.studentName || 'Siswa'}
-                      {studentClass ? ` - ${studentClass}` : ''}
-                    </span>
-                    <span className="text-slate-300 shrink-0">|</span>
-                    <span className="font-semibold text-[#3d4947] truncate">
-                      {categoryDisplay}
-                    </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13px] font-extrabold text-[#141418] truncate">
+                      {v.studentName || 'Siswa'} {v.studentClass ? `• ${v.studentClass}` : ''}
+                    </p>
+                    <p className="text-[11.5px] text-[#52525B] truncate">{categoryDisplay}</p>
                   </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-xs font-bold text-[#00685f] bg-teal-500/12 border border-white/70 px-2 py-0.5 rounded-lg tabular-nums">
-                      {timeDisplay}
-                    </span>
-                    <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-[#00685f] transition-colors" />
-                  </div>
+                  <span className="font-mono text-[10px] font-bold text-[#141418] bg-[#FAF9F5] border border-[#141418] rounded-full px-2 py-0.5 shrink-0 tabular-nums">
+                    {formatCompactRujukanTime(v)}
+                  </span>
                 </button>
               );
             })}
-
-            <div className="p-3 sm:px-5 bg-white/35 backdrop-blur-sm text-center">
-              <button
-                type="button"
-                onClick={() => onNavigateToTab('rujukan-piket')}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl liquid-glass-btn text-[#00685f] text-xs font-extrabold cursor-pointer transition-all"
-              >
-                <span>Lihat Semua {realViolations.length} Rujukan</span>
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
           </div>
         )}
       </section>
 
-      {/* 4. TIPS BK HARIAN (DI PALING BAWAH & BISA DI-CLOSE) */}
+      {/* 5. TIPS BK HARIAN */}
       {showTipBanner && (
-        <section className="rounded-2xl bg-amber-50/75 backdrop-blur-md border border-amber-200/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.8),0_6px_16px_-10px_rgba(217,119,6,0.2)] px-4 py-3 flex items-start justify-between gap-3">
-          <div className="flex items-start gap-2.5 min-w-0">
-            <span aria-hidden="true" className="text-base leading-none mt-0.5 shrink-0">
-              💡
-            </span>
-            <p className="text-xs sm:text-sm text-[#3d4947] leading-snug">
-              <strong className="font-bold text-[#0b1c30]">Tips BK Hari Ini:</strong>{' '}
+        <section className="neo-card bg-[#FFF8E1] p-3.5 flex items-start justify-between gap-2.5">
+          <div className="min-w-0">
+            <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#7A5300]">
+              Tips BK Hari Ini
+            </p>
+            <p className="text-[12.5px] font-medium text-[#141418] mt-1 leading-snug">
               {todayTip}
             </p>
           </div>
           <button
             type="button"
             onClick={() => setShowTipBanner(false)}
-            aria-label="Tutup Tips BK Hari Ini"
-            className="p-1 rounded-lg text-amber-800/70 hover:text-amber-950 hover:bg-amber-200/50 transition-colors cursor-pointer shrink-0"
+            aria-label="Tutup Tips"
+            className="p-1 rounded-lg hover:bg-black/10 text-[#141418] shrink-0 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>

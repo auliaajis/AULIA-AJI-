@@ -1300,7 +1300,7 @@ export default function AbsensiView({
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-3">
+              <div className="grid grid-cols-3 gap-2.5">
                 {classGridSummaries.map((cls) => {
                   const isEmpty = cls.total === 0;
                   const savedRec = findMatchingRecord(cls.label, selectedDate);
@@ -1316,33 +1316,36 @@ export default function AbsensiView({
                           setSelectedClass(cls.label);
                         }
                       }}
-                      className={`group rounded-2xl border p-4 text-left transition-all cursor-pointer flex flex-col justify-between min-h-[124px] ${
+                      className={`rounded-[16px] border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] p-2.5 text-left transition-all cursor-pointer flex flex-col justify-between min-h-[104px] active:translate-y-[2px] active:shadow-none ${
                         isEmpty
-                          ? 'bg-amber-50/40 border-amber-200 hover:border-amber-400'
+                          ? 'bg-[#FFFBF0]'
                           : savedRec
-                            ? 'bg-[#e6f4f1]/60 border-[#00685f]/40 hover:border-[#00685f] hover:shadow-sm'
-                            : 'bg-[#f8faf9] border-[#bcc9c6]/50 hover:border-[#00685f] hover:bg-[#e6f4f1]/40 hover:shadow-sm'
+                            ? 'bg-[#E7FBF0]'
+                            : 'bg-white'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-1">
-                        <span className="text-2xl font-black text-[#0b1c30] tracking-tight group-hover:text-[#00685f] transition-colors">
+                        <span
+                          className={`text-[20px] font-extrabold tracking-tight leading-none ${isEmpty ? 'text-[#7A5300]' : 'text-[#141418]'}`}
+                          style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+                        >
                           {cls.label}
                         </span>
                         {savedRec && !isEmpty ? (
-                          <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 shrink-0">
-                            Terisi
+                          <span className="font-mono text-[8.5px] font-bold px-1.5 py-0.5 rounded-full bg-[#00C875] text-[#141418] border border-[#141418] shrink-0">
+                            OK
                           </span>
                         ) : (
-                          <ChevronRight className="w-4 h-4 text-[#bcc9c6] group-hover:text-[#00685f] shrink-0 mt-1" />
+                          <ChevronRight className="w-3.5 h-3.5 text-[#141418] shrink-0 mt-0.5 stroke-[2.5]" />
                         )}
                       </div>
 
-                      <div className="space-y-1.5 mt-3">
-                        <p className={`text-sm font-extrabold tabular-nums ${isEmpty ? 'text-amber-700' : 'text-[#00685f]'}`}>
+                      <div className="space-y-0.5 mt-2">
+                        <p className={`font-mono text-[10.5px] font-bold tabular-nums ${isEmpty ? 'text-[#9E2B10]' : 'text-[#141418]'}`}>
                           {cls.total} Siswa
                         </p>
-                        <p className="text-[11px] font-semibold text-[#3d4947] tabular-nums">
-                          L: {cls.male} | P: {cls.female}
+                        <p className="font-mono text-[9.5px] font-bold text-[#52525B] tabular-nums whitespace-nowrap">
+                          L:{cls.male} P:{cls.female}
                         </p>
 
                         {isEmpty && (
@@ -1353,12 +1356,12 @@ export default function AbsensiView({
                               handleFixEmptyClass(cls.label);
                             }}
                             disabled={isFixingClass === cls.label}
-                            className="mt-1.5 w-full inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-60 transition-colors"
+                            className="mt-1 w-full inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded-[8px] bg-[#FFC224] border-[1.5px] border-[#141418] shadow-[1.5px_1.5px_0px_#141418] text-[#141418] text-[9.5px] font-extrabold cursor-pointer disabled:opacity-60"
                           >
                             {isFixingClass === cls.label ? (
-                              <RefreshCw className="w-3 h-3 animate-spin" />
+                              <RefreshCw className="w-2.5 h-2.5 animate-spin" />
                             ) : (
-                              <Wrench className="w-3 h-3" />
+                              <Wrench className="w-2.5 h-2.5" />
                             )}
                             <span>Perbaiki</span>
                           </button>

@@ -1,15 +1,11 @@
 import React from 'react';
 import {
-  Home,
-  Users,
-  HeartHandshake,
-  Inbox,
-  Grid,
-  Building2,
+  LayoutGrid,
+  Calendar,
+  Bell,
   User,
+  Building2,
   LogOut,
-  UserCheck,
-  BookOpen,
 } from 'lucide-react';
 import { ActiveRoleMode } from '../types';
 
@@ -27,8 +23,6 @@ interface BottomNavBarProps {
 export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   currentView,
   onNavigate,
-  studentCount = 0,
-  isLoadingStudentCount = false,
   rujukanBaruCount = 0,
   isSuperAdmin = false,
   activeRole,
@@ -38,14 +32,14 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
     const superAdminItems = [
       {
         key: 'persetujuan-sekolah',
-        label: 'Dashboard Super Admin',
+        label: 'Sekolah',
         icon: Building2,
         active: currentView === 'persetujuan-sekolah' || currentView === 'dashboard',
         onClick: () => onNavigate('persetujuan-sekolah'),
       },
       {
         key: 'pengaturan',
-        label: 'Profil Saya',
+        label: 'Profil',
         icon: User,
         active: currentView === 'pengaturan',
         onClick: () => onNavigate('pengaturan'),
@@ -61,10 +55,11 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
 
     return (
       <nav
+        data-component="bottom-nav"
         aria-label="Navigasi Super Admin"
-        className="fixed bottom-2.5 inset-x-3 z-40 pointer-events-none"
+        className="neo-bottom-nav bottom-nav-bar fixed bottom-0 left-0 right-0 z-40 bg-white border-t-[1.8px] border-[#141418] px-3 py-2"
       >
-        <div className="max-w-xl mx-auto grid grid-cols-3 items-center h-16 px-2 rounded-[26px] liquid-glass-dock pointer-events-auto">
+        <div className="grid grid-cols-3 gap-2 items-center">
           {superAdminItems.map((item) => {
             const IconComponent = item.icon;
             const isLogout = item.key === 'logout';
@@ -73,30 +68,16 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
                 key={item.key}
                 type="button"
                 onClick={item.onClick}
-                className={`flex flex-col items-center justify-center py-1 transition-all cursor-pointer select-none active:scale-95 min-w-0 ${
-                  isLogout
-                    ? 'text-rose-600 hover:text-rose-700'
-                    : item.active
-                    ? 'text-[#00685f]'
-                    : 'text-[#3d4947] hover:text-[#0b1c30]'
+                className={`min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-[14px] px-2 py-1.5 transition-all cursor-pointer select-none ${
+                  item.active
+                    ? 'bg-[#FFC224] text-[#141418] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418]'
+                    : isLogout
+                      ? 'text-[#FF5C35] border-[1.8px] border-transparent hover:bg-[#FFF0EC]'
+                      : 'text-[#52525B] border-[1.8px] border-transparent hover:text-[#141418]'
                 }`}
               >
-                <div
-                  className={`px-3 py-1 rounded-2xl transition-all ${
-                    item.active
-                      ? 'bg-[#00685f]/15 text-[#00685f] border border-[#00685f]/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.75)]'
-                      : 'hover:bg-white/40'
-                  }`}
-                >
-                  <IconComponent className={`w-5 h-5 ${item.active ? 'stroke-[2.5]' : ''}`} />
-                </div>
-                <span
-                  className={`text-[10px] sm:text-xs mt-0.5 truncate max-w-full px-1 ${
-                    item.active ? 'font-extrabold text-[#00685f]' : 'font-semibold'
-                  }`}
-                >
-                  {item.label}
-                </span>
+                <IconComponent className={`w-5 h-5 ${item.active ? 'stroke-[2.4]' : 'stroke-[2]'}`} />
+                <span className="text-[11px] font-bold leading-none">{item.label}</span>
               </button>
             );
           })}
@@ -106,9 +87,15 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   }
 
   const isNavActive = (key: string) => {
-    if (key === 'dashboard') return currentView === 'dashboard';
-    if (key === 'layanan') {
+    if (key === 'dashboard') {
       return [
+        'dashboard',
+        'data-siswa',
+        'profil-siswa',
+        'profil',
+        'absensi',
+        'jurnal-harian',
+        'jurnal',
         'layanan-bk',
         'layanan',
         'tambah-layanan',
@@ -119,18 +106,18 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
         'riwayat-layanan',
         'riwayat',
         'riwayat-konseling',
-        'home-visit',
-        'homevisit',
-        'panggilan-ortu',
-        'panggilan-orang-tua',
-        'panggilan',
-        'surat-panggilan',
+        'laporan-rekap',
+        'laporan',
+        'studio-pdf',
+        'pdf-maker',
+        'lainnya',
+        'menu-lainnya',
       ].includes(currentView);
     }
-    if (key === 'absensi') {
-      return currentView === 'absensi';
+    if (key === 'jadwal') {
+      return ['jadwal', 'jadwal-mengajar'].includes(currentView);
     }
-    if (key === 'rujukan-piket') {
+    if (key === 'aktivitas') {
       return [
         'rujukan-piket',
         'rujukan',
@@ -144,44 +131,28 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
         'pembinaan-pendisiplinan',
         'pembinaan',
         'pendisiplinan',
+        'peringatan',
+        'home-visit',
+        'homevisit',
+        'panggilan-ortu',
+        'panggilan-orang-tua',
+        'panggilan',
+        'surat-panggilan',
       ].includes(currentView);
     }
-    if (key === 'jurnal-harian') {
-      return ['jurnal-harian', 'jurnal'].includes(currentView);
-    }
-    if (key === 'data-siswa') {
+    if (key === 'profil') {
       return [
-        'data-siswa',
+        'pengaturan',
+        'diagnosa-data',
         'kelola-guru-piket',
         'guru-piket',
-        'profil-siswa',
-        'profil',
-      ].includes(currentView);
-    }
-    if (key === 'lainnya') {
-      return [
-        'lainnya',
-        'menu-lainnya',
+        'backup-restore',
+        'google-sync',
         'evaluasi-bk',
         'evaluasi-program',
         'evaluasi',
-        'peringatan',
-        'google-sync',
-        'backup-restore',
-        'laporan-rekap',
-        'laporan',
-        'studio-pdf',
-        'pdf-maker',
-        'pilar-bk',
         'asesmen-bk',
         'asesmen',
-        'rpl',
-        'prota',
-        'apresiasi',
-        'catat-apresiasi',
-        'si-becik',
-        'diagnosa-data',
-        'pengaturan',
       ].includes(currentView);
     }
     return false;
@@ -192,66 +163,39 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
       key: 'dashboard',
       target: 'dashboard',
       label: 'Beranda',
-      icon: Home,
-      badge: 0,
-      badgeColor: '',
+      icon: LayoutGrid,
+      hasDot: false,
     },
     {
-      key: 'layanan',
-      target: 'layanan-bk',
-      label: 'Layanan BK',
-      icon: HeartHandshake,
-      badge: 0,
-      badgeColor: '',
+      key: 'jadwal',
+      target: 'jadwal',
+      label: 'Jadwal',
+      icon: Calendar,
+      hasDot: false,
     },
     {
-      key: 'absensi',
-      target: 'absensi',
-      label: 'Absensi',
-      icon: UserCheck,
-      badge: 0,
-      badgeColor: '',
-    },
-    {
-      key: 'rujukan-piket',
+      key: 'aktivitas',
       target: 'rujukan-piket',
-      label: 'Kedisiplinan',
-      icon: Inbox,
-      badge: rujukanBaruCount,
-      badgeColor: 'bg-rose-600',
+      label: 'Aktivitas',
+      icon: Bell,
+      hasDot: rujukanBaruCount > 0,
     },
     {
-      key: 'jurnal-harian',
-      target: 'jurnal-harian',
-      label: 'Jurnal',
-      icon: BookOpen,
-      badge: 0,
-      badgeColor: '',
-    },
-    {
-      key: 'data-siswa',
-      target: 'data-siswa',
-      label: 'Siswa',
-      icon: Users,
-      badge: studentCount,
-      badgeColor: 'bg-[#00685f]',
-    },
-    {
-      key: 'lainnya',
-      target: 'lainnya',
-      label: 'Lainnya',
-      icon: Grid,
-      badge: 0,
-      badgeColor: '',
+      key: 'profil',
+      target: 'pengaturan',
+      label: 'Profil',
+      icon: User,
+      hasDot: false,
     },
   ];
 
   return (
     <nav
-      aria-label="Navigasi Utama BK"
-      className="fixed bottom-2.5 inset-x-2 sm:inset-x-4 z-40 pointer-events-none"
+      data-component="bottom-nav"
+      aria-label="Navigasi Utama SIMAGU"
+      className="neo-bottom-nav bottom-nav-bar fixed bottom-0 left-0 right-0 z-40 bg-white border-t-[1.8px] border-[#141418] px-3 pt-2 pb-2.5"
     >
-      <div className="max-w-4xl mx-auto grid grid-cols-7 items-center h-16 sm:h-[68px] px-0.5 sm:px-2 rounded-[26px] liquid-glass-dock pointer-events-auto">
+      <div className="grid grid-cols-4 gap-1.5 items-center">
         {navItems.map((item) => {
           const active = isNavActive(item.key);
           const IconComponent = item.icon;
@@ -260,35 +204,22 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
               key={item.key}
               type="button"
               onClick={() => onNavigate(item.target)}
-              className={`flex flex-col items-center justify-center py-1 transition-all cursor-pointer select-none active:scale-95 min-w-0 ${
-                active ? 'text-[#00685f]' : 'text-[#3d4947] hover:text-[#0b1c30]'
+              className={`min-h-[54px] relative flex flex-col items-center justify-center gap-1 rounded-[14px] px-1.5 py-1.5 transition-all cursor-pointer select-none active:translate-y-[2px] active:shadow-none ${
+                active
+                  ? 'bg-[#FFC224] text-[#141418] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418]'
+                  : 'bg-transparent text-[#52525B] border-[1.8px] border-transparent hover:text-[#141418]'
               }`}
             >
-              <div
-                className={`p-1.5 rounded-2xl transition-all relative ${
-                  active
-                    ? 'bg-[#00685f]/15 text-[#00685f] border border-[#00685f]/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]'
-                    : 'hover:bg-white/45'
-                }`}
-              >
-                <IconComponent className={`w-4.5 h-4.5 sm:w-5 sm:h-5 ${active ? 'stroke-[2.5]' : ''}`} />
-                {(item.badge > 0 || (item.key === 'data-siswa' && isLoadingStudentCount && item.badge === 0)) && (
+              <div className="relative">
+                <IconComponent className={`w-5 h-5 ${active ? 'stroke-[2.4]' : 'stroke-[1.9]'}`} />
+                {item.hasDot && (
                   <span
-                    className={`absolute -top-1 -right-2 px-1 text-[9px] font-black ${item.badgeColor} text-white rounded-full min-w-[16px] h-4 flex items-center justify-center border-2 border-white/90 shadow-2xs tabular-nums`}
-                  >
-                    {item.key === 'data-siswa' && isLoadingStudentCount && item.badge === 0
-                      ? '...'
-                      : item.badge > 999
-                        ? '999+'
-                        : item.badge}
-                  </span>
+                    aria-label={`${rujukanBaruCount} aktivitas baru`}
+                    className="absolute -top-0.5 -right-1.5 w-2.5 h-2.5 rounded-full bg-[#FF5C35] border-[1.5px] border-white"
+                  />
                 )}
               </div>
-              <span
-                className={`text-[9px] sm:text-[11px] mt-0.5 truncate max-w-full px-0.5 ${
-                  active ? 'font-extrabold text-[#00685f]' : 'font-semibold'
-                }`}
-              >
+              <span className={`text-[11px] leading-none whitespace-nowrap ${active ? 'font-extrabold text-[#141418]' : 'font-semibold'}`}>
                 {item.label}
               </span>
             </button>

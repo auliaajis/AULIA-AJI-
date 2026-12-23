@@ -803,38 +803,42 @@ export default function LoginView({
   }, [registeredSchools, schoolSearch]);
 
   return (
-    <div className="min-h-screen liquid-canvas-bg flex flex-col justify-between py-8 px-4 sm:px-6 lg:px-8 font-sans">
-      {/* Top Bar: Identitas Sekolah */}
-      <header className="w-full max-w-xl mx-auto flex items-center justify-between gap-3 px-4 py-3 rounded-2xl liquid-glass mb-4">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2">
-            <KabupatenLogo size={38} className="shadow-2xs border border-amber-600/10 bg-white/85 rounded-xl" />
-            <SchoolLogo size={38} className="shadow-2xs border border-[#00685f]/15 rounded-xl" />
+    <div className="neo-outer-bg font-sans">
+      <div className="neo-phone-shell flex flex-col justify-between p-4 gap-4">
+        {/* Top Bar: Identitas Sekolah */}
+        <header className="w-full flex items-center justify-between gap-2.5 px-3.5 py-3 rounded-[16px] bg-white border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex items-center gap-1.5 shrink-0">
+              <KabupatenLogo size={34} className="border border-[#141418] bg-white rounded-lg" />
+              <SchoolLogo size={34} className="border border-[#141418] rounded-lg" />
+            </div>
+            <div className="min-w-0">
+              <h1
+                className="text-[20px] font-extrabold text-[#141418] tracking-[-0.04em] leading-none"
+                style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+              >
+                SIMAGU<span className="text-[#FF5C35]">.</span>
+              </h1>
+              <p className="font-mono text-[9.5px] text-[#52525B] font-bold mt-1 truncate">
+                {getActiveSchool().schoolName} • NPSN {getActiveSchool().npsn}
+              </p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-lg font-black text-[#0b1c30] tracking-tight leading-none">
-              SIKAP-BK
-            </h1>
-            <p className="text-[11px] text-[#00685f] font-bold mt-1">
-              {getActiveSchool().schoolName} • NPSN {getActiveSchool().npsn}
-            </p>
-          </div>
-        </div>
 
-        <button
-          type="button"
-          onClick={() => setShowSchoolModal(true)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 liquid-glass-btn text-[#0b1c30] rounded-xl text-xs font-bold cursor-pointer"
-          title="Ganti database sekolah"
-        >
-          <Building2 className="w-3.5 h-3.5 text-[#00685f]" />
-          <span>Ganti Sekolah</span>
-        </button>
-      </header>
+          <button
+            type="button"
+            onClick={() => setShowSchoolModal(true)}
+            className="inline-flex items-center gap-1 px-2.5 py-2 bg-[#FFC224] text-[#141418] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] rounded-[10px] text-[10.5px] font-extrabold cursor-pointer whitespace-nowrap shrink-0 active:translate-y-[1.5px] active:shadow-none"
+            title="Ganti database sekolah"
+          >
+            <Building2 className="w-3.5 h-3.5" />
+            <span>Ganti</span>
+          </button>
+        </header>
 
-      {/* Main Login Card */}
-      <main className="w-full max-w-xl mx-auto my-auto">
-        <div className="liquid-glass-strong p-5 sm:p-7 rounded-3xl space-y-4">
+        {/* Main Login Card */}
+        <main className="w-full my-auto">
+          <div className="bg-white border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] p-5 rounded-[20px] space-y-4">
           <div className="text-center space-y-1 pb-1">
             <h2 className="text-xl font-extrabold text-[#0b1c30] tracking-tight">
               Masuk Guru &amp; Petugas BK
@@ -1461,6 +1465,7 @@ export default function LoginView({
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }
