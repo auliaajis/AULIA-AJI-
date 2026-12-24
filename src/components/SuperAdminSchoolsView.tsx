@@ -17,7 +17,9 @@ import {
   RefreshCw,
   MapPin,
   GraduationCap,
-  Lock
+  Lock,
+  Pencil,
+  Wrench
 } from 'lucide-react';
 import { deleteDoc, doc } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -36,6 +38,8 @@ import {
   purgeTestHihuuData,
   rejectSchoolRequest,
   replaceSchoolAdmin,
+  superAdminRepairSusukanSuruhSplit,
+  superAdminUpdateSchoolIdentity,
   toggleSchoolUserActive,
   UserAccountDoc
 } from '../utils/firestoreSync';
@@ -90,6 +94,18 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
   const [selectedNewAdminUid, setSelectedNewAdminUid] = useState('');
   const [oldAdminAction, setOldAdminAction] = useState<'demote' | 'deactivate'>('demote');
   const [isReplacingAdmin, setIsReplacingAdmin] = useState(false);
+
+  // Modal Edit Identitas Sekolah (Khusus Super Admin)
+  const [editSchoolTarget, setEditSchoolTarget] = useState<GlobalSchoolRecord | null>(null);
+  const [editSchoolName, setEditSchoolName] = useState('');
+  const [editSchoolNpsn, setEditSchoolNpsn] = useState('');
+  const [editSchoolConfirmStep, setEditSchoolConfirmStep] = useState<1 | 2>(1);
+  const [isSavingSchoolEdit, setIsSavingSchoolEdit] = useState(false);
+
+  // Modal Pemulihan Data Susukan (sch_20320262) & Suruh (sch_20320280)
+  const [showRepairModal, setShowRepairModal] = useState(false);
+  const [selectedSuruhUids, setSelectedSuruhUids] = useState<string[]>([]);
+  const [isRunningRepair, setIsRunningRepair] = useState(false);
 
   useEffect(() => {
     if (!canAccess) return;
@@ -440,6 +456,121 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
     }
   };
 
+  // Deteksi apakah record sch_20320262 tertimpa oleh sekolah lain (mis. SMP Negeri 3 Suruh / 20320280)
+  const susukanRecord = useMemo(
+    () => activeSchools.find((s) => sanitizeSchoolId(s.schoolId) === 'sch_20320262'),
+    [activeSchools]
+  );
+  const suruhRecord = useMemo(
+    () => activeSchools.find((s) => sanitizeSchoolId(s.schoolId) === 'sch_20320280'),
+    [activeSchools]
+  );
+  const isSusukanOverwritten = useMemo(() => {
+    if (!susukanRecord) return false;
+    const npsn = String(susukanRecord.npsn || '').replace(/[^0-9]/g, '').trim();
+    const name = String(susukanRecord.schoolName || '').toLowerCase();
+    return npsn !== '20320262' || name.includes('suruh') || !name.includes('susukan');
+  }, [susukanRecord]);
+  const needsSusukanSuruhSplit = isSusukanOverwritten || !suruhRecord;
+
+  const openRepairModal = () => {
+    // Auto-select teachers clearly associated with Suruh / 20320280
+    const suruhReqUids = new Set<string>();
+    schoolRequests.forEach((r) => {
+      const rNpsn = String(r.npsn || '').replace(/[^0-9]/g, '').trim();
+      const rName = String(r.schoolName || '').toLowerCase();
+      if ((rNpsn === '20320280' || rName.includes('suruh')) && r.requesterUid) {
+        suruhReqUids.add(r.requesterUid);
+      }
+    });
+    const autoSelected = globalUsers
+      .filter((u) => {
+        const uid = u.uid || u.id || '';
+        const uNpsn = String((u as any).schoolNpsn || (u as any).npsn || '').replace(/[^0-9]/g, '').trim();
+        const uName = String(u.schoolName || '').toLowerCase();
+        const uSchoolId = String(u.schoolId || '').toLowerCase();
+        return (
+          suruhReqUids.has(uid) ||
+          uSchoolId === 'sch_20320280' ||
+          uNpsn === '20320280' ||
+          uName.includes('suruh')
+        );
+      })
+      .map((u) => u.uid || u.id || '')
+      .filter(Boolean);
+
+    setSelectedSuruhUids(autoSelected);
+    setShowRepairModal(true);
+  };
+
+  const toggleSuruhTeacherUid = (uid: string) => {
+    setSelectedSuruhUids((prev) =>
+      prev.includes(uid) ? prev.filter((id) => id !== uid) : [...prev, uid]
+    );
+  };
+
+  const handleConfirmRepairSplit = async () => {
+    setIsRunningRepair(true);
+    try {
+      const res = await superAdminRepairSusukanSuruhSplit({
+        suruhTeacherUids: selectedSuruhUids,
+        actorUid: activeCounselor.uid || activeCounselor.id
+      });
+      setShowRepairModal(false);
+      // Force refresh aggregate student counts for both schools
+      const counts = await fetchSchoolStudentCounts([
+        ...activeSchools.map((s) => sanitizeSchoolId(s.schoolId || s.npsn || s.schoolName)),
+        'sch_20320262',
+        'sch_20320280'
+      ]);
+      setStudentCounts(counts);
+      showToast(
+        `Pemulihan selesai! Susukan (sch_20320262) & Suruh (sch_20320280) terpisah. Guru Suruh: ${res.movedTeachers}, Guru Susukan: ${res.keptSusukanTeachers}. Semua data siswa tetap aman.`,
+        'success'
+      );
+    } catch (err: any) {
+      showToast('Gagal memulihkan data sekolah: ' + (err?.message || err), 'error');
+    } finally {
+      setIsRunningRepair(false);
+    }
+  };
+
+  const openEditSchoolModal = (school: GlobalSchoolRecord) => {
+    setEditSchoolTarget(school);
+    setEditSchoolName(school.schoolName || '');
+    setEditSchoolNpsn(String(school.npsn || '').replace(/[^0-9]/g, ''));
+    setEditSchoolConfirmStep(1);
+  };
+
+  const handleSaveSchoolEdit = async () => {
+    if (!editSchoolTarget) return;
+    const cleanName = editSchoolName.trim();
+    const cleanNpsn = editSchoolNpsn.replace(/[^0-9]/g, '').trim();
+    if (!cleanName || cleanNpsn.length < 6) {
+      showToast('Nama sekolah dan NPSN (minimal 6 digit angka) wajib diisi.', 'error');
+      return;
+    }
+    if (editSchoolConfirmStep === 1) {
+      setEditSchoolConfirmStep(2);
+      return;
+    }
+    setIsSavingSchoolEdit(true);
+    try {
+      await superAdminUpdateSchoolIdentity({
+        schoolId: editSchoolTarget.schoolId,
+        schoolName: cleanName,
+        npsn: cleanNpsn
+      });
+      setEditSchoolTarget(null);
+      setEditSchoolConfirmStep(1);
+      showToast(`Identitas sekolah "${cleanName}" (NPSN ${cleanNpsn}) berhasil diperbarui.`, 'success');
+    } catch (err: any) {
+      showToast('Gagal memperbarui identitas sekolah: ' + (err?.message || err), 'error');
+    } finally {
+      setIsSavingSchoolEdit(false);
+    }
+  };
+
   const handleManualPurgeTest = async () => {
     setIsPurgingTest(true);
     try {
@@ -530,6 +661,41 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
           <span>Bersihkan Data Uji (1234 / Hihuu)</span>
         </button>
       </div>
+
+      {/* Peringatan Otomatis & Tombol Pemulihan Data Sekolah Tertimpa */}
+      {needsSusukanSuruhSplit && (
+        <div
+          className={`rounded-2xl border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+            isSusukanOverwritten ? 'bg-[#FFF0EB]' : 'bg-[#FFFBEB]'
+          }`}
+        >
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-white border-[1.6px] border-[#141418] text-[#DC2626] flex items-center justify-center shrink-0">
+              <ShieldAlert className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-sm font-extrabold text-[#141418]">
+                {isSusukanOverwritten
+                  ? 'Terdeteksi Data Sekolah Tertimpa pada sch_20320262'
+                  : 'Pemisahan Record SMP Negeri 3 Suruh (sch_20320280)'}
+              </h3>
+              <p className="text-xs text-[#3d4947] mt-0.5 leading-relaxed">
+                {isSusukanOverwritten
+                  ? `Record sch_20320262 saat ini tercatat sebagai "${susukanRecord?.schoolName}" (NPSN ${susukanRecord?.npsn || '-'}). Pulihkan ke SMP NEGERI 2 SUSUKAN (20320262) dan buat record terpisah SMP NEGERI 3 SURUH (sch_20320280) tanpa menghapus atau memindahkan 194 siswa.`
+                  : 'Buat / sinkronkan record terpisah untuk SMP NEGERI 3 SURUH (sch_20320280) dan pisahkan akun Guru BK masing-masing sekolah secara aman.'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={openRepairModal}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#FFC224] hover:bg-[#f5b614] text-[#141418] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] rounded-xl text-xs font-extrabold cursor-pointer whitespace-nowrap shrink-0 active:translate-y-[1px] active:shadow-none"
+          >
+            <Wrench className="w-3.5 h-3.5" />
+            <span>Pulihkan Susukan &amp; Pisahkan Suruh</span>
+          </button>
+        </div>
+      )}
 
       {/* Statistik Global */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -677,7 +843,6 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
                           <div className="font-bold text-[#0b1c30]">{row.schoolName}</div>
                           <div className="text-[11px] text-[#3d4947] mt-0.5 font-mono">
                             {row.schoolId}
-                            {isPrimarySchool ? ' · Sekolah Utama' : ''}
                           </div>
                         </td>
                         <td className="py-3 px-4 font-mono font-semibold text-[#0b1c30] tabular-nums">
@@ -704,6 +869,14 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
                           <div className="inline-flex items-center justify-end gap-1.5">
                             {row.status === 'active' && row.schoolConfig && (
                               <>
+                                <button
+                                  type="button"
+                                  onClick={() => openEditSchoolModal(row.schoolConfig!)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white hover:bg-gray-50 text-[#0b1c30] border border-[#bcc9c6] rounded-xl text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                  <span>Edit</span>
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => openReplaceAdminModal(row.schoolConfig!)}
@@ -1297,6 +1470,227 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
                 </div>
               </>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Modal Edit Nama & NPSN Sekolah (Khusus Super Admin) */}
+      {editSchoolTarget && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-2xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 border-[1.8px] border-[#141418] shadow-[4px_4px_0px_#141418] space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+              <div className="flex items-center gap-2">
+                <div className="p-1.5 bg-[#e6f4f1] text-[#00685f] rounded-xl">
+                  <Pencil className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-sm text-[#0b1c30]">
+                    {editSchoolConfirmStep === 1 ? 'Edit Identitas Sekolah' : 'Konfirmasi Perubahan Identitas'}
+                  </h3>
+                  <p className="text-[11px] font-mono text-[#3d4947]">{editSchoolTarget.schoolId}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditSchoolTarget(null);
+                  setEditSchoolConfirmStep(1);
+                }}
+                className="text-gray-400 hover:text-gray-600 p-1 rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {editSchoolConfirmStep === 1 ? (
+              <div className="space-y-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-[#0b1c30] block">Nama Resmi Sekolah</label>
+                  <input
+                    type="text"
+                    value={editSchoolName}
+                    onChange={(e) => setEditSchoolName(e.target.value)}
+                    className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] font-semibold"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-[#0b1c30] block">NPSN (angka)</label>
+                  <input
+                    type="text"
+                    value={editSchoolNpsn}
+                    onChange={(e) => setEditSchoolNpsn(e.target.value.replace(/[^0-9]/g, ''))}
+                    className="w-full text-xs p-2.5 bg-[#f8faf9] border border-[#bcc9c6] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] font-mono font-bold"
+                  />
+                </div>
+                <p className="text-[11px] text-[#3d4947] bg-amber-50 border border-amber-200 rounded-xl p-2.5 leading-snug">
+                  Hanya Super Admin yang dapat mengubah nama &amp; NPSN sekolah. Data siswa dan layanan di dalam <strong>{editSchoolTarget.schoolId}</strong> tidak akan dihapus.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2.5 bg-amber-50 border border-amber-200 rounded-xl p-3.5 text-xs text-[#0b1c30]">
+                <p className="font-bold">Pastikan perubahan berikut sudah benar:</p>
+                <div className="space-y-1 font-mono text-[11px]">
+                  <div>ID: <strong>{editSchoolTarget.schoolId}</strong></div>
+                  <div>Nama Lama: {editSchoolTarget.schoolName}</div>
+                  <div>Nama Baru: <strong className="text-[#00685f]">{editSchoolName.trim()}</strong></div>
+                  <div>NPSN Lama: {editSchoolTarget.npsn || '-'}</div>
+                  <div>NPSN Baru: <strong className="text-[#00685f]">{editSchoolNpsn.replace(/[^0-9]/g, '')}</strong></div>
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
+              <button
+                type="button"
+                disabled={isSavingSchoolEdit}
+                onClick={() => {
+                  if (editSchoolConfirmStep === 2) {
+                    setEditSchoolConfirmStep(1);
+                  } else {
+                    setEditSchoolTarget(null);
+                  }
+                }}
+                className="px-4 py-2 border border-gray-200 text-gray-600 hover:bg-gray-50 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {editSchoolConfirmStep === 2 ? 'Kembali' : 'Batal'}
+              </button>
+              <button
+                type="button"
+                disabled={isSavingSchoolEdit}
+                onClick={handleSaveSchoolEdit}
+                className="px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {isSavingSchoolEdit
+                  ? 'Menyimpan...'
+                  : editSchoolConfirmStep === 1
+                    ? 'Lanjutkan'
+                    : 'Ya, Simpan Perubahan'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Pemulihan Data Susukan (sch_20320262) & Suruh (sch_20320280) */}
+      {showRepairModal && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-2xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 border-[1.8px] border-[#141418] shadow-[4px_4px_0px_#141418] space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+              <div className="flex items-center gap-2">
+                <div className="p-1.5 bg-[#FFC224] text-[#141418] rounded-xl border border-[#141418]">
+                  <Wrench className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-sm text-[#0b1c30]">
+                    Pulihkan Susukan &amp; Pisahkan Suruh
+                  </h3>
+                  <p className="text-[11px] text-[#3d4947]">
+                    Tanpa menghapus siswa, guru, layanan, Prota, atau need asesmen
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isRunningRepair}
+                onClick={() => setShowRepairModal(false)}
+                className="text-gray-400 hover:text-gray-600 p-1 rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+              <div className="p-3 rounded-xl bg-[#e6f4f1] border border-[#00685f]/30 space-y-1">
+                <p className="font-mono text-[10px] font-bold text-[#00685f]">sch_20320262</p>
+                <p className="font-extrabold text-[#0b1c30]">SMP NEGERI 2 SUSUKAN</p>
+                <p className="text-[11px] text-[#3d4947] font-mono">NPSN: 20320262 · Aktif</p>
+                <p className="text-[11px] text-emerald-800 font-semibold">
+                  Semua siswa ({(studentCounts['sch_20320262'] ?? 0).toLocaleString('id-ID')}) tetap aman di sini.
+                </p>
+              </div>
+              <div className="p-3 rounded-xl bg-[#FFFBEB] border border-amber-300 space-y-1">
+                <p className="font-mono text-[10px] font-bold text-amber-800">sch_20320280</p>
+                <p className="font-extrabold text-[#0b1c30]">SMP NEGERI 3 SURUH</p>
+                <p className="text-[11px] text-[#3d4947] font-mono">NPSN: 20320280 · Aktif</p>
+                <p className="text-[11px] text-amber-900 font-semibold">
+                  Record terpisah · 0 siswa disalin.
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-xs font-bold text-[#0b1c30]">
+                Pilih akun Guru BK yang berasal dari SMP NEGERI 3 SURUH:
+              </p>
+              <p className="text-[11px] text-[#3d4947] leading-snug">
+                Akun yang dicentang akan dipindahkan ke <code className="font-mono">sch_20320280</code>. Akun lainnya tetap berada di <code className="font-mono">sch_20320262</code> (Susukan).
+              </p>
+              <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+                {globalUsers.length === 0 ? (
+                  <p className="text-xs text-gray-500 p-3 bg-gray-50 rounded-xl">
+                    Tidak ada akun Guru BK ditemukan.
+                  </p>
+                ) : (
+                  globalUsers.map((u) => {
+                    const uid = u.uid || u.id || '';
+                    if (!uid) return null;
+                    const checked = selectedSuruhUids.includes(uid);
+                    return (
+                      <label
+                        key={uid}
+                        className={`flex items-start gap-2.5 p-2.5 rounded-xl border cursor-pointer transition-colors ${
+                          checked
+                            ? 'bg-amber-50 border-amber-400'
+                            : 'bg-[#f8faf9] border-[#bcc9c6]/60 hover:bg-white'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleSuruhTeacherUid(uid)}
+                          className="mt-0.5 accent-[#00685f]"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-[#0b1c30] truncate">
+                            {u.name || u.displayName || u.username}
+                          </p>
+                          <p className="text-[11px] font-mono text-[#3d4947] truncate">
+                            @{u.username || '-'} · {u.email || '-'}
+                          </p>
+                          <p className="text-[10px] font-semibold text-[#00685f]">
+                            Tercatat: {u.schoolName || '-'} ({u.schoolId || '-'})
+                          </p>
+                        </div>
+                      </label>
+                    );
+                  })
+                )}
+              </div>
+              <p className="text-[11px] font-semibold text-[#3d4947]">
+                Pembagian: <strong className="text-amber-800">{selectedSuruhUids.length} Guru Suruh</strong> ·{' '}
+                <strong className="text-[#00685f]">{Math.max(0, globalUsers.length - selectedSuruhUids.length)} Guru Susukan</strong>
+              </p>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
+              <button
+                type="button"
+                disabled={isRunningRepair}
+                onClick={() => setShowRepairModal(false)}
+                className="px-4 py-2 border border-gray-200 text-gray-600 hover:bg-gray-50 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={isRunningRepair}
+                onClick={handleConfirmRepairSplit}
+                className="px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+              >
+                {isRunningRepair ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                <span>{isRunningRepair ? 'Memulihkan...' : 'Pulihkan & Pisahkan Sekarang'}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

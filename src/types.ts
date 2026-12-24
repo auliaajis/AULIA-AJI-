@@ -1219,6 +1219,12 @@ export interface ProtaTopNeedItem {
   percentage: number;
 }
 
+export interface ProtaNeedBidangItem {
+  id?: string;
+  kebutuhan: string;
+  persentase: number;
+}
+
 export interface ProtaNeedAssessmentResult {
   id: string;
   instrument: ProtaNeedInstrument;
@@ -1226,8 +1232,15 @@ export interface ProtaNeedAssessmentResult {
   platform: string;
   targetClasses: string;
   respondentCount: number;
-  topNeeds: ProtaTopNeedItem[];
-  dominantBidang: ProtaBidang;
+  kebutuhanPribadi: ProtaNeedBidangItem[];
+  kebutuhanSosial: ProtaNeedBidangItem[];
+  kebutuhanBelajar: ProtaNeedBidangItem[];
+  kebutuhanKarir: ProtaNeedBidangItem[];
+  /** @deprecated Legacy single-bidang fields kept only to preserve old data */
+  topNeeds?: ProtaTopNeedItem[];
+  /** @deprecated Legacy single-bidang field kept only to preserve old data */
+  dominantBidang?: ProtaBidang;
+  isLegacySingleBidang?: boolean;
   resultLink?: string;
   updatedAt?: string;
 }

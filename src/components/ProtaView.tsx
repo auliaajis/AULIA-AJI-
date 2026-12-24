@@ -3,6 +3,8 @@ import {
   ArrowLeft,
   Calendar,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardList,
   Clock,
   ExternalLink,
@@ -28,6 +30,7 @@ import {
   ProtaNextYearCarryOverItem,
 } from '../types';
 import {
+  PROTA_BIDANG_META,
   PROTA_BIDANG_OPTIONS,
   PROTA_INSTRUMENT_OPTIONS,
   PROTA_JENIS_LAYANAN_OPTIONS,
@@ -37,10 +40,13 @@ import {
   buildEmptyProtaDinamisData,
   buildFallbackProtaServices,
   buildProtaDinamisDocId,
+  createEmptyBidangItem,
   createEmptyNeedAssessment,
   formatRencanaBulan,
   formatShortRealisasiDate,
+  getAssessmentValidNeedsCountByBidang,
   matchProtaItemWithServices,
+  normalizeNeedAssessment,
 } from '../utils/protaHelpers';
 import { showToast } from '../utils/toast';
 import { getTahunAjaranFromDate } from '../utils/evaluationHelpers';
@@ -123,7 +129,14 @@ const ProtaView: React.FC<ProtaViewProps> = ({
   }, [evaluations, currentDocId, selectedTa, schoolId]);
 
   const [draft, setDraft] = useState<ProtaDinamisData>(() => {
-    if (savedDoc?.protaDinamis) return savedDoc.protaDinamis;
+    if (savedDoc?.protaDinamis) {
+      return {
+        ...savedDoc.protaDinamis,
+        needAssessments: Array.isArray(savedDoc.protaDinamis.needAssessments)
+          ? savedDoc.protaDinamis.needAssessments.map(normalizeNeedAssessment)
+          : [],
+      };
+    }
     return buildEmptyProtaDinamisData(selectedTa);
   });
 
@@ -135,7 +148,7 @@ const ProtaView: React.FC<ProtaViewProps> = ({
           ? savedDoc.protaDinamis.selectedInstruments
           : [],
         needAssessments: Array.isArray(savedDoc.protaDinamis.needAssessments)
-          ? savedDoc.protaDinamis.needAssessments
+          ? savedDoc.protaDinamis.needAssessments.map(normalizeNeedAssessment)
           : [],
         layananItems: Array.isArray(savedDoc.protaDinamis.layananItems)
           ? savedDoc.protaDinamis.layananItems
@@ -149,6 +162,15 @@ const ProtaView: React.FC<ProtaViewProps> = ({
       setDraft(buildEmptyProtaDinamisData(selectedTa));
     }
   }, [savedDoc, selectedTa]);
+
+  // Accordion open state keyed by `${assessmentId}:${bidang}` (default all 4 open so fields are obvious)
+  const [closedAccordions, setClosedAccordions] = useState<Record<string, boolean>>({});
+  const isAccordionOpen = (assessmentId: string, bidang: ProtaBidang) =>
+    !closedAccordions[`${assessmentId}:${bidang}`];
+  const toggleAccordion = (assessmentId: string, bidang: ProtaBidang) => {
+    const key = `${assessmentId}:${bidang}`;
+    setClosedAccordions((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const [activeTab, setActiveTab] = useState<'pengingat' | 'need-asesmen'>(() =>
     (savedDoc?.protaDinamis?.layananItems || []).length > 0 ? 'pengingat' : 'need-asesmen'
@@ -276,7 +298,9 @@ const ProtaView: React.FC<ProtaViewProps> = ({
         existing &&
           (existing.respondentCount > 0 ||
             existing.resultLink?.trim() ||
-            existing.topNeeds.some((n) => n.label.trim().length > 0))
+            PROTA_BIDANG_META.some((meta) =>
+              (existing[meta.key] || []).some((n) => n.kebutuhan.trim().length > 0)
+            ))
       );
 
       const performRemove = () => {
@@ -323,71 +347,75 @@ const ProtaView: React.FC<ProtaViewProps> = ({
     }));
   };
 
-  const updateTopNeed = (
+  type BidangArrayKey = 'kebutuhanPribadi' | 'kebutuhanSosial' | 'kebutuhanBelajar' | 'kebutuhanKarir';
+
+  const updateBidangNeed = (
     assessmentId: string,
-    needId: string,
-    patch: { label?: string; percentage?: number }
+    key: BidangArrayKey,
+    index: number,
+    patch: { kebutuhan?: string; persentase?: number }
   ) => {
     setDraft((prev) => ({
       ...prev,
       needAssessments: prev.needAssessments.map((na) => {
         if (na.id !== assessmentId) return na;
+        const norm = normalizeNeedAssessment(na);
+        const list = [...(norm[key] || [])];
+        if (!list[index]) return norm;
+        list[index] = { ...list[index], ...patch };
         return {
-          ...na,
-          topNeeds: na.topNeeds.map((n) => (n.id === needId ? { ...n, ...patch } : n)),
+          ...norm,
+          [key]: list,
           updatedAt: new Date().toISOString(),
         };
       }),
     }));
   };
 
-  const addTopNeedRow = (assessmentId: string) => {
+  const addBidangNeedRow = (assessmentId: string, key: BidangArrayKey) => {
     setDraft((prev) => ({
       ...prev,
       needAssessments: prev.needAssessments.map((na) => {
-        if (na.id !== assessmentId || na.topNeeds.length >= 5) return na;
+        if (na.id !== assessmentId) return na;
+        const norm = normalizeNeedAssessment(na);
+        const list = norm[key] || [];
+        if (list.length >= 5) return norm;
         return {
-          ...na,
-          topNeeds: [
-            ...na.topNeeds,
-            { id: `need-${Date.now()}-${Math.floor(Math.random() * 1000)}`, label: '', percentage: 0 },
-          ],
+          ...norm,
+          [key]: [...list, createEmptyBidangItem(key)],
+          updatedAt: new Date().toISOString(),
         };
       }),
     }));
   };
 
-  const removeTopNeedRow = (assessmentId: string, needId: string) => {
+  const removeBidangNeedRow = (assessmentId: string, key: BidangArrayKey, index: number) => {
     setDraft((prev) => ({
       ...prev,
       needAssessments: prev.needAssessments.map((na) => {
-        if (na.id !== assessmentId || na.topNeeds.length <= 1) return na;
+        if (na.id !== assessmentId) return na;
+        const norm = normalizeNeedAssessment(na);
+        const list = norm[key] || [];
+        if (list.length <= 1) {
+          return { ...norm, [key]: [createEmptyBidangItem(key)] };
+        }
         return {
-          ...na,
-          topNeeds: na.topNeeds.filter((n) => n.id !== needId),
+          ...norm,
+          [key]: list.filter((_, idx) => idx !== index),
+          updatedAt: new Date().toISOString(),
         };
       }),
     }));
   };
 
   const handleSaveNeedAssessments = () => {
-    persistDraft(draft, 'Hasil Need Asesmen berhasil disimpan.');
+    persistDraft(draft, 'Hasil Need Asesmen per bidang berhasil disimpan.');
   };
 
-  const handleGenerateServices = async () => {
-    const validAssessments = draft.needAssessments.filter((na) =>
-      na.topNeeds.some((n) => n.label.trim().length > 0)
-    );
-    if (validAssessments.length === 0) {
-      showToast(
-        'Isi minimal 1 kebutuhan/masalah pada hasil Need Asesmen terlebih dahulu.',
-        'error'
-      );
-      return;
-    }
-
+  const executeGenerateServices = async () => {
+    const normalizedAssessments = draft.needAssessments.map(normalizeNeedAssessment);
     // Save current Need Asesmen inputs first
-    persistDraft(draft);
+    persistDraft({ ...draft, needAssessments: normalizedAssessments });
     setIsGenerating(true);
 
     try {
@@ -397,7 +425,7 @@ const ProtaView: React.FC<ProtaViewProps> = ({
         body: JSON.stringify({
           tahunAjaran: selectedTa,
           schoolName,
-          assessments: validAssessments,
+          assessments: normalizedAssessments,
         }),
       });
       const json = await resp.json().catch(() => null);
@@ -406,19 +434,71 @@ const ProtaView: React.FC<ProtaViewProps> = ({
         setPreviewSource(json.source === 'gemini' ? 'gemini' : 'fallback');
         setShowPreviewModal(true);
       } else {
-        const fallback = buildFallbackProtaServices(validAssessments);
+        const fallback = buildFallbackProtaServices(normalizedAssessments);
         setPreviewItems(fallback);
         setPreviewSource('fallback');
         setShowPreviewModal(true);
       }
     } catch {
-      const fallback = buildFallbackProtaServices(validAssessments);
+      const fallback = buildFallbackProtaServices(normalizedAssessments);
       setPreviewItems(fallback);
       setPreviewSource('fallback');
       setShowPreviewModal(true);
     } finally {
       setIsGenerating(false);
     }
+  };
+
+  const handleGenerateServices = () => {
+    const normalizedAssessments = draft.needAssessments.map(normalizeNeedAssessment);
+    const countsByBidang = getAssessmentValidNeedsCountByBidang(normalizedAssessments);
+    const totalValid = Object.values(countsByBidang).reduce((a, b) => a + b, 0);
+
+    // Count rows that have label filled but invalid 0%
+    let zeroPctCount = 0;
+    normalizedAssessments.forEach((na) => {
+      PROTA_BIDANG_META.forEach((meta) => {
+        (na[meta.key] || []).forEach((item) => {
+          if (item.kebutuhan.trim().length > 0 && !(item.persentase >= 1 && item.persentase <= 100)) {
+            zeroPctCount += 1;
+          }
+        });
+      });
+    });
+
+    if (totalValid === 0) {
+      showToast(
+        zeroPctCount > 0
+          ? 'Persentase kebutuhan wajib diisi angka 1–100% (tidak boleh 0%).'
+          : 'Isi minimal 1 kebutuhan dengan persentase 1–100% pada salah satu bidang.',
+        'error'
+      );
+      return;
+    }
+
+    const emptyBidangs = PROTA_BIDANG_OPTIONS.filter((b) => countsByBidang[b] === 0);
+    if (emptyBidangs.length > 0 || zeroPctCount > 0) {
+      const missingText =
+        emptyBidangs.length > 0
+          ? `Bidang ${emptyBidangs.join(emptyBidangs.length === 2 ? ' dan ' : ', ')} belum diisi, layanan dari bidang itu tidak akan di-generate.`
+          : '';
+      const zeroText =
+        zeroPctCount > 0
+          ? ` Terdapat ${zeroPctCount} kebutuhan dengan persentase 0% yang akan dilewati.`
+          : '';
+      setConfirmState({
+        title: 'Lanjutkan Generate Layanan?',
+        message: `${missingText}${zeroText} Lanjutkan?`.trim(),
+        confirmLabel: 'Lanjutkan',
+        onConfirm: () => {
+          setConfirmState(null);
+          void executeGenerateServices();
+        },
+      });
+      return;
+    }
+
+    void executeGenerateServices();
   };
 
   const handleCommitPreview = (mode: 'merge' | 'replace') => {
@@ -1139,98 +1219,157 @@ const ProtaView: React.FC<ProtaViewProps> = ({
                     ))}
                   </div>
 
-                  {/* Bidang Dominan */}
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-extrabold uppercase text-[#3F3F48]">
-                      Bidang Dominan
-                    </label>
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {PROTA_BIDANG_OPTIONS.map((b) => {
-                        const active = na.dominantBidang === b;
-                        return (
-                          <button
-                            key={b}
-                            type="button"
-                            onClick={() =>
-                              updateAssessment(na.id, { dominantBidang: b })
-                            }
-                            className={`py-1.5 rounded-xl text-[11px] font-extrabold border-2 border-[#141418] transition-all ${
-                              active
-                                ? 'bg-[#FFC224] text-[#141418] shadow-[1.5px_1.5px_0_#141418]'
-                                : 'bg-[#FFFDF7] text-[#3F3F48]'
-                            }`}
-                          >
-                            {b}
-                          </button>
-                        );
-                      })}
+                  {/* Legacy Data Preservation Notice (if migrated from old single-bidang record) */}
+                  {na.isLegacySingleBidang && (
+                    <div className="bg-[#FFF5D6] border border-[#E6B800] rounded-xl px-3 py-2 text-[11px] font-semibold text-[#6E5200]">
+                      <strong>Data lama dipertahankan:</strong> kebutuhan lama pada bidang{' '}
+                      <strong>{na.dominantBidang || 'Pribadi'}</strong> tetap ada. Silakan lengkapi 3 bidang lainnya.
                     </div>
-                  </div>
+                  )}
 
-                  {/* 3-5 Kebutuhan / Masalah Tertinggi */}
-                  <div className="space-y-1.5">
+                  {/* 4 SEKSI BIDANG (ACCORDION): PRIBADI, SOSIAL, BELAJAR, KARIR */}
+                  <div className="space-y-2.5 pt-1">
                     <div className="flex items-center justify-between gap-2">
-                      <label className="text-[10px] font-extrabold uppercase text-[#3F3F48]">
-                        3–5 Kebutuhan / Masalah Tertinggi + %
+                      <label className="text-[10px] font-extrabold uppercase tracking-wide text-[#141418]">
+                        Hasil Kebutuhan per Bidang (4 Bidang)
                       </label>
-                      {na.topNeeds.length < 5 && (
-                        <button
-                          type="button"
-                          onClick={() => addTopNeedRow(na.id)}
-                          className="text-[10px] font-extrabold text-[#1843A8] flex items-center gap-0.5"
-                        >
-                          <Plus className="w-3 h-3" strokeWidth={2.8} />
-                          Tambah
-                        </button>
-                      )}
+                      <span className="text-[10px] font-bold text-[#5C5C66]">
+                        Persentase wajib 1–100%
+                      </span>
                     </div>
 
-                    <div className="space-y-2">
-                      {na.topNeeds.map((need, idx) => (
-                        <div key={need.id} className="flex items-center gap-1.5">
-                          <input
-                            type="text"
-                            value={need.label}
-                            onChange={(e) =>
-                              updateTopNeed(na.id, need.id, { label: e.target.value })
-                            }
-                            placeholder={`Kebutuhan #${idx + 1} (mis. Kecemasan Ujian)`}
-                            className="flex-1 min-w-0 px-2.5 py-2 text-xs font-semibold bg-[#FFFDF7] border-2 border-[#141418] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#2D6BFF]"
-                          />
-                          <div className="relative w-16 shrink-0">
-                            <input
-                              type="number"
-                              min={0}
-                              max={100}
-                              value={need.percentage || ''}
-                              onChange={(e) =>
-                                updateTopNeed(na.id, need.id, {
-                                  percentage: Math.max(
-                                    0,
-                                    Math.min(100, Number(e.target.value) || 0)
-                                  ),
-                                })
-                              }
-                              placeholder="0"
-                              className="w-full pl-2 pr-5 py-2 text-xs font-extrabold bg-[#FFFDF7] border-2 border-[#141418] rounded-xl text-right focus:outline-none focus:ring-2 focus:ring-[#2D6BFF]"
-                            />
-                            <span className="text-[10px] font-extrabold text-[#5C5C66] absolute right-2 top-1/2 -translate-y-1/2">
-                              %
-                            </span>
-                          </div>
-                          {na.topNeeds.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => removeTopNeedRow(na.id, need.id)}
-                              className="w-7 h-7 shrink-0 rounded-lg bg-[#FFEAEA] text-[#B42318] border border-[#141418] flex items-center justify-center"
-                              aria-label="Hapus baris kebutuhan"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
+                    {PROTA_BIDANG_META.map((meta) => {
+                      const bStyle = BIDANG_STYLE[meta.bidang];
+                      const rows = na[meta.key] || [createEmptyBidangItem(meta.key)];
+                      const validCount = rows.filter(
+                        (r) => r.kebutuhan.trim().length > 0 && r.persentase >= 1 && r.persentase <= 100
+                      ).length;
+                      const invalidZeroCount = rows.filter(
+                        (r) => r.kebutuhan.trim().length > 0 && !(r.persentase >= 1 && r.persentase <= 100)
+                      ).length;
+                      const open = isAccordionOpen(na.id, meta.bidang);
+
+                      return (
+                        <div
+                          key={meta.key}
+                          className={`rounded-2xl border-2 overflow-hidden ${bStyle.border}`}
+                        >
+                          {/* Accordion Header */}
+                          <button
+                            type="button"
+                            onClick={() => toggleAccordion(na.id, meta.bidang)}
+                            className={`w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left ${bStyle.bg}`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                              <span className={`text-[11px] font-extrabold tracking-wide ${bStyle.text}`}>
+                                {meta.label}
+                              </span>
+                              {validCount > 0 ? (
+                                <span className="text-[10px] font-extrabold text-[#006B41] bg-[#FFFFFF]/85 border border-[#00C875] px-1.5 py-0.5 rounded-md">
+                                  ✓ {validCount} kebutuhan
+                                </span>
+                              ) : (
+                                <span className="text-[10px] font-bold text-[#5C5C66] bg-[#FFFFFF]/75 border border-[#D0D0D8] px-1.5 py-0.5 rounded-md">
+                                  • Belum diisi
+                                </span>
+                              )}
+                              {invalidZeroCount > 0 && (
+                                <span className="text-[10px] font-extrabold text-[#B42318] bg-[#FFEAEA] border border-[#F04438] px-1.5 py-0.5 rounded-md">
+                                  % 0 tidak valid
+                                </span>
+                              )}
+                            </div>
+                            {open ? (
+                              <ChevronUp className={`w-4 h-4 shrink-0 ${bStyle.text}`} strokeWidth={2.6} />
+                            ) : (
+                              <ChevronDown className={`w-4 h-4 shrink-0 ${bStyle.text}`} strokeWidth={2.6} />
+                            )}
+                          </button>
+
+                          {/* Accordion Body */}
+                          {open && (
+                            <div className="p-2.5 bg-[#FFFFFF] space-y-2">
+                              <p className="text-[10px] font-medium text-[#5C5C66]">
+                                {meta.exampleHint}
+                              </p>
+                              {rows.map((item, idx) => {
+                                const hasLabel = item.kebutuhan.trim().length > 0;
+                                const isZeroPct = hasLabel && !(item.persentase >= 1 && item.persentase <= 100);
+                                return (
+                                  <div key={item.id || `${meta.key}-${idx}`} className="space-y-1">
+                                    <div className="flex items-center gap-1.5">
+                                      <input
+                                        type="text"
+                                        value={item.kebutuhan}
+                                        onChange={(e) =>
+                                          updateBidangNeed(na.id, meta.key, idx, {
+                                            kebutuhan: e.target.value,
+                                          })
+                                        }
+                                        placeholder={idx === 0 ? meta.placeholder : `Kebutuhan #${idx + 1}`}
+                                        className="flex-1 min-w-0 px-2.5 py-2 text-xs font-semibold bg-[#FFFDF7] border-2 border-[#141418] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#2D6BFF]"
+                                      />
+                                      <div className="relative w-16 shrink-0">
+                                        <input
+                                          type="number"
+                                          min={1}
+                                          max={100}
+                                          value={item.persentase > 0 ? item.persentase : ''}
+                                          onChange={(e) => {
+                                            const rawVal = e.target.value;
+                                            const num = rawVal === '' ? 0 : Math.max(0, Math.min(100, Math.round(Number(rawVal) || 0)));
+                                            updateBidangNeed(na.id, meta.key, idx, { persentase: num });
+                                          }}
+                                          placeholder="%"
+                                          className={`w-full pl-2 pr-5 py-2 text-xs font-extrabold rounded-xl text-right focus:outline-none focus:ring-2 ${
+                                            isZeroPct
+                                              ? 'bg-[#FFEAEA] border-2 border-[#F04438] text-[#B42318] focus:ring-[#F04438]'
+                                              : 'bg-[#FFFDF7] border-2 border-[#141418] text-[#141418] focus:ring-[#2D6BFF]'
+                                          }`}
+                                        />
+                                        <span
+                                          className={`text-[10px] font-extrabold absolute right-2 top-1/2 -translate-y-1/2 ${
+                                            isZeroPct ? 'text-[#B42318]' : 'text-[#5C5C66]'
+                                          }`}
+                                        >
+                                          %
+                                        </span>
+                                      </div>
+                                      {rows.length > 1 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => removeBidangNeedRow(na.id, meta.key, idx)}
+                                          className="w-7 h-7 shrink-0 rounded-lg bg-[#FFEAEA] text-[#B42318] border border-[#141418] flex items-center justify-center"
+                                          aria-label={`Hapus kebutuhan ${meta.bidang}`}
+                                        >
+                                          <X className="w-3.5 h-3.5" />
+                                        </button>
+                                      )}
+                                    </div>
+                                    {isZeroPct && (
+                                      <p className="text-[10px] font-bold text-[#B42318] px-1">
+                                        Persentase wajib diisi 1–100% agar kebutuhan ini ikut di-generate.
+                                      </p>
+                                    )}
+                                  </div>
+                                );
+                              })}
+
+                              {rows.length < 5 && (
+                                <button
+                                  type="button"
+                                  onClick={() => addBidangNeedRow(na.id, meta.key)}
+                                  className="w-full py-1.5 rounded-xl border border-dashed border-[#141418] bg-[#FFFDF7] text-[11px] font-extrabold text-[#141418] flex items-center justify-center gap-1"
+                                >
+                                  <Plus className="w-3 h-3" strokeWidth={2.8} />
+                                  Tambah Kebutuhan ({rows.length}/5)
+                                </button>
+                              )}
+                            </div>
                           )}
                         </div>
-                      ))}
-                    </div>
+                      );
+                    })}
                   </div>
 
                   {/* Link / File Hasil Opsional */}
@@ -1323,57 +1462,71 @@ const ProtaView: React.FC<ProtaViewProps> = ({
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
-              {previewItems.map((it) => {
-                const bStyle = BIDANG_STYLE[it.bidang] || BIDANG_STYLE.Pribadi;
+            <div className="flex-1 overflow-y-auto p-3 space-y-3.5">
+              {PROTA_BIDANG_OPTIONS.map((bidang) => {
+                const groupItems = previewItems.filter((it) => it.bidang === bidang);
+                if (groupItems.length === 0) return null;
+                const bStyle = BIDANG_STYLE[bidang] || BIDANG_STYLE.Pribadi;
                 return (
-                  <div
-                    key={it.id}
-                    className="bg-[#FFFFFF] border-2 border-[#141418] rounded-xl p-3 space-y-1.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md border ${bStyle.bg} ${bStyle.text} ${bStyle.border}`}
+                  <div key={bidang} className="space-y-2">
+                    <div className={`px-2.5 py-1.5 rounded-xl border-2 flex items-center justify-between ${bStyle.bg} ${bStyle.border}`}>
+                      <span className={`text-[11px] font-extrabold ${bStyle.text}`}>
+                        Layanan {bidang}
+                      </span>
+                      <span className={`text-[10px] font-extrabold ${bStyle.text}`}>
+                        {groupItems.length} layanan
+                      </span>
+                    </div>
+                    {groupItems.map((it) => (
+                      <div
+                        key={it.id}
+                        className="bg-[#FFFFFF] border-2 border-[#141418] rounded-xl p-3 space-y-1.5"
                       >
-                        {it.bidang}
-                      </span>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(it, 'preview')}
-                          className="w-7 h-7 rounded-lg bg-[#FFFDF7] border border-[#141418] flex items-center justify-center"
-                          aria-label="Edit item preview"
-                        >
-                          <Pencil className="w-3 h-3 text-[#141418]" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPreviewItems((prev) =>
-                              (prev || []).filter((p) => p.id !== it.id)
-                            )
-                          }
-                          className="w-7 h-7 rounded-lg bg-[#FFEAEA] border border-[#141418] flex items-center justify-center text-[#B42318]"
-                          aria-label="Hapus item preview"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md border ${bStyle.bg} ${bStyle.text} ${bStyle.border}`}
+                          >
+                            {it.bidang}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(it, 'preview')}
+                              className="w-7 h-7 rounded-lg bg-[#FFFDF7] border border-[#141418] flex items-center justify-center"
+                              aria-label="Edit item preview"
+                            >
+                              <Pencil className="w-3 h-3 text-[#141418]" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewItems((prev) =>
+                                  (prev || []).filter((p) => p.id !== it.id)
+                                )
+                              }
+                              className="w-7 h-7 rounded-lg bg-[#FFEAEA] border border-[#141418] flex items-center justify-center text-[#B42318]"
+                              aria-label="Hapus item preview"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                        <div className="text-xs font-extrabold text-[#141418] leading-snug">
+                          {it.judul}
+                        </div>
+                        <div className="text-[10px] font-semibold text-[#5C5C66]">
+                          {it.jenisLayanan} • {it.kelasSasaran}
+                        </div>
+                        <div className="flex items-start justify-between gap-2 text-[10px] pt-1 border-t border-[#ECEAE2]">
+                          <span className="font-bold text-[#3F3F48]">
+                            Dasar: {it.dasarNeedAsesmen}
+                          </span>
+                          <span className="font-extrabold text-[#1843A8] shrink-0">
+                            {formatRencanaBulan(it.rencanaBulan)}
+                          </span>
+                        </div>
                       </div>
-                    </div>
-                    <div className="text-xs font-extrabold text-[#141418] leading-snug">
-                      {it.judul}
-                    </div>
-                    <div className="text-[10px] font-semibold text-[#5C5C66]">
-                      {it.jenisLayanan} • {it.kelasSasaran}
-                    </div>
-                    <div className="flex items-center justify-between gap-2 text-[10px] pt-1 border-t border-[#ECEAE2]">
-                      <span className="font-bold text-[#3F3F48]">
-                        Dasar: {it.dasarNeedAsesmen}
-                      </span>
-                      <span className="font-extrabold text-[#1843A8]">
-                        {formatRencanaBulan(it.rencanaBulan)}
-                      </span>
-                    </div>
+                    ))}
                   </div>
                 );
               })}

@@ -6,6 +6,7 @@ import {
   ProtaKetercapaianNarrative,
   ProtaLayananItem,
   ProtaNeedAssessmentResult,
+  ProtaNeedBidangItem,
   ProtaNeedInstrument,
   ProtaNextYearCarryOverItem,
   ProtaUnexecutedReasonEntry,
@@ -142,6 +143,119 @@ export function formatRencanaBulan(months: string[]): string {
   return `${cleaned.slice(0, -1).join(', ')} & ${cleaned[cleaned.length - 1]}`;
 }
 
+export const PROTA_BIDANG_META: {
+  bidang: ProtaBidang;
+  key: 'kebutuhanPribadi' | 'kebutuhanSosial' | 'kebutuhanBelajar' | 'kebutuhanKarir';
+  label: string;
+  placeholder: string;
+  exampleHint: string;
+}[] = [
+  {
+    bidang: 'Pribadi',
+    key: 'kebutuhanPribadi',
+    label: 'BIDANG PRIBADI',
+    placeholder: 'Contoh: Kecemasan, kurang percaya diri',
+    exampleHint: 'Emosi, percaya diri, kedisiplinan, kontrol diri',
+  },
+  {
+    bidang: 'Sosial',
+    key: 'kebutuhanSosial',
+    label: 'BIDANG SOSIAL',
+    placeholder: 'Contoh: Konflik teman, bullying',
+    exampleHint: 'Relasi teman sebaya, komunikasi, perundungan',
+  },
+  {
+    bidang: 'Belajar',
+    key: 'kebutuhanBelajar',
+    label: 'BIDANG BELAJAR',
+    placeholder: 'Contoh: Malas belajar, sulit konsentrasi',
+    exampleHint: 'Motivasi, manajemen waktu, persiapan ujian',
+  },
+  {
+    bidang: 'Karir',
+    key: 'kebutuhanKarir',
+    label: 'BIDANG KARIR',
+    placeholder: 'Contoh: Bingung pilih jurusan / studi lanjut',
+    exampleHint: 'SMA/SMK, minat bakat, rencana masa depan',
+  },
+];
+
+export function createEmptyBidangItem(prefix = 'kb'): ProtaNeedBidangItem {
+  return {
+    id: `${prefix}-${Date.now()}-${Math.floor(Math.random() * 100000)}`,
+    kebutuhan: '',
+    persentase: 0,
+  };
+}
+
+export function normalizeNeedAssessment(raw: any): ProtaNeedAssessmentResult {
+  const hasNewStructure =
+    Array.isArray(raw?.kebutuhanPribadi) ||
+    Array.isArray(raw?.kebutuhanSosial) ||
+    Array.isArray(raw?.kebutuhanBelajar) ||
+    Array.isArray(raw?.kebutuhanKarir);
+
+  const mapArr = (arr: any, prefix: string): ProtaNeedBidangItem[] => {
+    if (!Array.isArray(arr) || arr.length === 0) return [createEmptyBidangItem(prefix)];
+    return arr.slice(0, 5).map((item: any, idx: number) => ({
+      id: item?.id || `${prefix}-${idx}-${Math.floor(Math.random() * 10000)}`,
+      kebutuhan: String(item?.kebutuhan ?? item?.label ?? '').trim(),
+      persentase: Math.max(0, Math.min(100, Number(item?.persentase ?? item?.percentage ?? 0) || 0)),
+    }));
+  };
+
+  if (hasNewStructure) {
+    return {
+      ...raw,
+      kebutuhanPribadi: mapArr(raw?.kebutuhanPribadi, 'pribadi'),
+      kebutuhanSosial: mapArr(raw?.kebutuhanSosial, 'sosial'),
+      kebutuhanBelajar: mapArr(raw?.kebutuhanBelajar, 'belajar'),
+      kebutuhanKarir: mapArr(raw?.kebutuhanKarir, 'karir'),
+    };
+  }
+
+  // Backward compatibility: migrate legacy single-bidang data without deleting it
+  const legacyNeeds: ProtaNeedBidangItem[] = Array.isArray(raw?.topNeeds)
+    ? raw.topNeeds
+        .filter((n: any) => String(n?.label || n?.kebutuhan || '').trim().length > 0)
+        .slice(0, 5)
+        .map((n: any, idx: number) => ({
+          id: n?.id || `legacy-${idx}-${Math.floor(Math.random() * 10000)}`,
+          kebutuhan: String(n?.label ?? n?.kebutuhan ?? '').trim(),
+          persentase: Math.max(0, Math.min(100, Number(n?.percentage ?? n?.persentase ?? 0) || 0)),
+        }))
+    : [];
+  const legacyBidang: ProtaBidang =
+    raw?.dominantBidang === 'Sosial' || raw?.dominantBidang === 'Belajar' || raw?.dominantBidang === 'Karir'
+      ? raw.dominantBidang
+      : 'Pribadi';
+
+  return {
+    ...raw,
+    kebutuhanPribadi: legacyBidang === 'Pribadi' && legacyNeeds.length > 0 ? legacyNeeds : [createEmptyBidangItem('pribadi')],
+    kebutuhanSosial: legacyBidang === 'Sosial' && legacyNeeds.length > 0 ? legacyNeeds : [createEmptyBidangItem('sosial')],
+    kebutuhanBelajar: legacyBidang === 'Belajar' && legacyNeeds.length > 0 ? legacyNeeds : [createEmptyBidangItem('belajar')],
+    kebutuhanKarir: legacyBidang === 'Karir' && legacyNeeds.length > 0 ? legacyNeeds : [createEmptyBidangItem('karir')],
+    isLegacySingleBidang: legacyNeeds.length > 0,
+  };
+}
+
+export function getAssessmentValidNeedsCountByBidang(
+  assessments: ProtaNeedAssessmentResult[]
+): Record<ProtaBidang, number> {
+  const counts: Record<ProtaBidang, number> = { Pribadi: 0, Sosial: 0, Belajar: 0, Karir: 0 };
+  (assessments || []).forEach((raw) => {
+    const na = normalizeNeedAssessment(raw);
+    PROTA_BIDANG_META.forEach((meta) => {
+      const valid = (na[meta.key] || []).filter(
+        (item) => item.kebutuhan.trim().length > 0 && item.persentase >= 1 && item.persentase <= 100
+      );
+      counts[meta.bidang] += valid.length;
+    });
+  });
+  return counts;
+}
+
 export function createEmptyNeedAssessment(instrument: ProtaNeedInstrument): ProtaNeedAssessmentResult {
   const meta = PROTA_INSTRUMENT_OPTIONS.find((o) => o.id === instrument);
   return {
@@ -151,12 +265,10 @@ export function createEmptyNeedAssessment(instrument: ProtaNeedInstrument): Prot
     platform: meta?.defaultPlatform || 'Google Form',
     targetClasses: 'Semua Kelas',
     respondentCount: 0,
-    topNeeds: [
-      { id: `need-${Date.now()}-1`, label: '', percentage: 0 },
-      { id: `need-${Date.now()}-2`, label: '', percentage: 0 },
-      { id: `need-${Date.now()}-3`, label: '', percentage: 0 },
-    ],
-    dominantBidang: meta?.defaultBidang || 'Pribadi',
+    kebutuhanPribadi: [createEmptyBidangItem('pribadi')],
+    kebutuhanSosial: [createEmptyBidangItem('sosial')],
+    kebutuhanBelajar: [createEmptyBidangItem('belajar')],
+    kebutuhanKarir: [createEmptyBidangItem('karir')],
     resultLink: '',
     updatedAt: new Date().toISOString(),
   };
@@ -366,68 +478,72 @@ export function matchProtaItemWithServices(
  */
 export function buildFallbackProtaServices(assessments: ProtaNeedAssessmentResult[]): ProtaLayananItem[] {
   const results: ProtaLayananItem[] = [];
-  const defaultMonthsCycle = [
-    ['Agustus'],
-    ['September'],
-    ['Oktober'],
-    ['November'],
-    ['Januari'],
-    ['Februari'],
-    ['Maret'],
-    ['April'],
-  ];
+  const defaultMonthsCycle: Record<ProtaBidang, string[]> = {
+    Pribadi: ['Agustus', 'Januari'],
+    Sosial: ['September', 'Februari'],
+    Belajar: ['Oktober', 'Maret'],
+    Karir: ['November', 'April'],
+  };
   let idx = 0;
 
-  assessments.forEach((na) => {
-    const validNeeds = (na.topNeeds || []).filter((n) => String(n.label || '').trim().length > 0);
-    validNeeds.slice(0, 5).forEach((need) => {
-      const label = need.label.trim();
-      const pct = Number(need.percentage) || 0;
-      const lower = label.toLowerCase();
+  (assessments || []).forEach((raw) => {
+    const na = normalizeNeedAssessment(raw);
+    PROTA_BIDANG_META.forEach((meta) => {
+      const validNeeds = (na[meta.key] || [])
+        .filter((n) => n.kebutuhan.trim().length > 0 && n.persentase >= 1 && n.persentase <= 100)
+        .slice(0, 5);
 
-      let bidang: ProtaBidang = na.dominantBidang || 'Pribadi';
-      let jenis = 'Bimbingan Klasikal';
-      let judul = `Penguatan ${label}`;
+      validNeeds.forEach((need, needIdx) => {
+        const label = need.kebutuhan.trim();
+        const pct = Math.max(1, Math.min(100, Math.round(need.persentase)));
+        const lower = label.toLowerCase();
+        const bidang: ProtaBidang = meta.bidang;
 
-      if (lower.includes('cemas') || lower.includes('stres') || lower.includes('takut')) {
-        judul = `Manajemen ${label}`;
-        bidang = lower.includes('ujian') || lower.includes('nilai') ? 'Belajar' : 'Pribadi';
-        jenis = pct >= 55 ? 'Bimbingan Klasikal' : 'Konseling Kelompok';
-      } else if (lower.includes('belajar') || lower.includes('waktu') || lower.includes('konsentrasi') || lower.includes('tugas') || lower.includes('gaya')) {
-        judul = `Strategi ${label}`;
-        bidang = 'Belajar';
-        jenis = 'Bimbingan Klasikal';
-      } else if (lower.includes('bully') || lower.includes('perundung') || lower.includes('konflik') || lower.includes('teman') || lower.includes('komunikasi') || lower.includes('sosial')) {
-        judul = `Edukasi & Penguatan ${label}`;
-        bidang = 'Sosial';
-        jenis = pct >= 50 ? 'Bimbingan Klasikal' : 'Bimbingan Kelompok';
-      } else if (lower.includes('karir') || lower.includes('karier') || lower.includes('sma') || lower.includes('smk') || lower.includes('minat') || lower.includes('cita')) {
-        judul = `Eksplorasi & Perencanaan ${label}`;
-        bidang = 'Karir';
-        jenis = 'Perencanaan Karir & Studi Lanjut';
-      } else if (lower.includes('bolos') || lower.includes('alpa') || lower.includes('terlambat') || lower.includes('absen') || lower.includes('disiplin')) {
-        judul = `Pembinaan Kedisiplinan: ${label}`;
-        bidang = 'Pribadi';
-        jenis = 'Layanan Informasi';
-      }
+        let jenis = 'Bimbingan Klasikal';
+        let judul = `Penguatan ${label}`;
 
-      const months = pct >= 60
-        ? [defaultMonthsCycle[idx % defaultMonthsCycle.length][0], defaultMonthsCycle[(idx + 4) % defaultMonthsCycle.length][0]]
-        : defaultMonthsCycle[idx % defaultMonthsCycle.length];
-      idx += 1;
+        if (bidang === 'Pribadi') {
+          if (lower.includes('cemas') || lower.includes('stres') || lower.includes('emosi') || lower.includes('takut')) {
+            judul = `Manajemen ${label}`;
+            jenis = pct >= 55 ? 'Bimbingan Klasikal' : 'Konseling Kelompok';
+          } else if (lower.includes('bolos') || lower.includes('alpa') || lower.includes('terlambat') || lower.includes('disiplin')) {
+            judul = `Pembinaan Kedisiplinan: ${label}`;
+            jenis = 'Layanan Informasi';
+          } else {
+            judul = `Pengembangan Diri: Mengatasi ${label}`;
+            jenis = pct >= 50 ? 'Bimbingan Klasikal' : 'Bimbingan Kelompok';
+          }
+        } else if (bidang === 'Sosial') {
+          judul = `Edukasi & Penguatan Relasi: ${label}`;
+          jenis = pct >= 50 ? 'Bimbingan Klasikal' : 'Bimbingan Kelompok';
+        } else if (bidang === 'Belajar') {
+          judul = `Strategi Belajar: Mengatasi ${label}`;
+          jenis = 'Bimbingan Klasikal';
+        } else if (bidang === 'Karir') {
+          judul = `Eksplorasi & Perencanaan ${label}`;
+          jenis = 'Perencanaan Karir & Studi Lanjut';
+        }
 
-      results.push({
-        id: `prota-srv-${Date.now()}-${idx}-${Math.floor(Math.random() * 1000)}`,
-        judul,
-        bidang,
-        jenisLayanan: jenis,
-        kelasSasaran: na.targetClasses || 'Semua Kelas',
-        dasarNeedAsesmen: pct > 0 ? `${na.instrument} ${pct}%` : na.instrument,
-        rencanaBulan: Array.from(new Set(months)),
-        sourceInstrument: na.instrument,
-        sourceNeedLabel: label,
-        sourcePercentage: pct,
-        createdByAi: true,
+        const baseMonths = defaultMonthsCycle[bidang];
+        const months =
+          pct >= 60
+            ? [baseMonths[0], baseMonths[1]]
+            : [baseMonths[needIdx % baseMonths.length]];
+        idx += 1;
+
+        results.push({
+          id: `prota-srv-${Date.now()}-${idx}-${Math.floor(Math.random() * 1000)}`,
+          judul,
+          bidang,
+          jenisLayanan: jenis,
+          kelasSasaran: na.targetClasses || 'Semua Kelas',
+          dasarNeedAsesmen: `${na.instrument} Bidang ${bidang} - ${label} ${pct}%`,
+          rencanaBulan: Array.from(new Set(months)),
+          sourceInstrument: na.instrument,
+          sourceNeedLabel: label,
+          sourcePercentage: pct,
+          createdByAi: true,
+        });
       });
     });
   });

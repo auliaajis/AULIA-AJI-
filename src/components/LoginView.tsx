@@ -41,7 +41,6 @@ import {
   ensureFirebaseAuth,
   ensureDefaultSuperAdminDoc,
   ensureUserDocSchoolFields,
-  fixSchoolNpsnTo20320262,
   UserAccountDoc
 } from '../utils/firestoreSync';
 import { normalizeUsername, usernameToSyntheticEmail } from '../utils/passwordAuth';
@@ -226,8 +225,6 @@ export default function LoginView({
   const [registeredSchools, setRegisteredSchools] = useState<SchoolConfig[]>(() => getRegisteredSchools());
   const [showSchoolModal, setShowSchoolModal] = useState(false);
   const [schoolSearch, setSchoolSearch] = useState('');
-  const [isFixingSchoolNpsn, setIsFixingSchoolNpsn] = useState(false);
-  const [fixNpsnNotice, setFixNpsnNotice] = useState<{ success: boolean; message: string } | null>(null);
 
   // State modal registrasi akun (mode: existing school vs new school)
   const [regMode, setRegMode] = useState<'existing' | 'new_school'>('existing');
@@ -312,61 +309,28 @@ export default function LoginView({
 
   const handleSelectSchool = (school: SchoolConfig) => {
     const cleanSelectedNpsn = String(school.npsn || '').replace(/[^0-9]/g, '');
-    const isOldNpsn = cleanSelectedNpsn && cleanSelectedNpsn !== '20320262';
-    const active = getActiveSchool();
-    const canonicalSchool: SchoolConfig = {
+    const targetSchoolId = school.schoolId
+      ? sanitizeSchoolId(school.schoolId)
+      : (cleanSelectedNpsn.length >= 4 ? `sch_${cleanSelectedNpsn}` : sanitizeSchoolId(school.schoolName));
+    const targetSchool: SchoolConfig = {
       ...school,
-      schoolId: active.schoolId,
-      npsn: active.npsn,
-      schoolName: active.schoolName,
-      namaSekolah: active.namaSekolah,
+      schoolId: targetSchoolId,
+      npsn: cleanSelectedNpsn || school.npsn || '',
+      schoolName: school.schoolName,
+      namaSekolah: school.namaSekolah || school.schoolName,
     };
-    const switched = switchSchoolWorkspace(canonicalSchool, { skipReconnectEvent: true });
+    const switched = switchSchoolWorkspace(targetSchool, { skipReconnectEvent: true });
     setCurrentSchool(switched);
+    setRegSchoolId(switched.schoolId || targetSchoolId);
+    setRegSchoolNpsn(switched.npsn || '');
+    setRegSchoolName(switched.schoolName || '');
     setShowSchoolModal(false);
     setError(null);
     setUsername('');
     setPassword('');
     setSuccessNotice(
-      isOldNpsn
-        ? 'NPSN lama sudah tidak digunakan. Dialihkan otomatis ke SMP N 2 Susukan (NPSN: 20320262).'
-        : `Sekolah aktif diatur ke ${switched.schoolName} (NPSN: 20320262).`
+      `Sekolah aktif diatur ke ${switched.schoolName}${switched.npsn ? ` (NPSN: ${switched.npsn})` : ''}.`
     );
-  };
-
-  const handleFixSchoolNpsn = async () => {
-    setIsFixingSchoolNpsn(true);
-    setFixNpsnNotice(null);
-    setError(null);
-    try {
-      const result = await fixSchoolNpsnTo20320262();
-      const active = getActiveSchool();
-      const cfg = getSchoolConfig(active.schoolId);
-      setCurrentSchool({
-        ...cfg,
-        schoolId: active.schoolId,
-        npsn: active.npsn,
-        schoolName: active.schoolName,
-        namaSekolah: active.namaSekolah,
-      });
-      const updatedList = await fetchSchoolsCollection();
-      if (updatedList && updatedList.length > 0) {
-        setRegisteredSchools(updatedList);
-      }
-      setFixNpsnNotice({ success: result.success, message: result.message });
-      if (result.success) {
-        setSuccessNotice(result.message);
-        showToast('NPSN berhasil diperbaiki ke 20320262 (SMP N 2 Susukan).', 'success');
-      } else {
-        showToast(result.message, 'error');
-      }
-    } catch (err: any) {
-      const msg = err?.message || 'Gagal memperbaiki NPSN.';
-      setFixNpsnNotice({ success: false, message: msg });
-      showToast(msg, 'error');
-    } finally {
-      setIsFixingSchoolNpsn(false);
-    }
   };
 
   const openRegisterModal = (mode: 'existing' | 'new_school' = 'existing') => {
@@ -691,15 +655,26 @@ export default function LoginView({
       }
 
       if (regMode === 'new_school') {
-        const cleanNewNpsn = newSchoolNpsnInput.trim().replace(/[^0-9a-zA-Z]/g, '');
-        if (!newSchoolNameInput.trim() || cleanNewNpsn.length < 4) {
-          showToast('Nama Sekolah dan NPSN (minimal 4 karakter) wajib diisi.', 'error');
+        const cleanNewNpsn = newSchoolNpsnInput.trim().replace(/[^0-9]/g, '');
+        if (!newSchoolNameInput.trim() || cleanNewNpsn.length < 6) {
+          showToast('Nama Sekolah dan NPSN (minimal 6 digit angka) wajib diisi.', 'error');
           return;
         }
-        if (cleanNewNpsn !== '20320262') {
-          setNewSchoolNpsnInput('20320262');
-          setNewSchoolNameInput('SMP N 2 Susukan');
-          showToast('NPSN lama tidak boleh digunakan. Gunakan NPSN resmi 20320262 (SMP N 2 Susukan).', 'error');
+
+        const dupSchool = registeredSchools.find((s) => {
+          const sNpsn = String(s.npsn || '').replace(/[^0-9]/g, '');
+          return sNpsn === cleanNewNpsn || s.schoolId === `sch_${cleanNewNpsn}`;
+        });
+        if (dupSchool) {
+          setRegMode('existing');
+          setRegSchoolId(dupSchool.schoolId || `sch_${cleanNewNpsn}`);
+          setRegSchoolNpsn(dupSchool.npsn || cleanNewNpsn);
+          setRegSchoolName(dupSchool.schoolName);
+          setRegJabatan('Guru Pembimbing BK');
+          showToast(
+            `NPSN ${cleanNewNpsn} sudah terdaftar (${dupSchool.schoolName}). Dialihkan ke tab Sekolah Sudah Ada untuk bergabung.`,
+            'error'
+          );
           return;
         }
 
@@ -820,7 +795,7 @@ export default function LoginView({
                 SIKAP-BK<span className="text-[#FF5C35]">.</span>
               </h1>
               <p className="font-mono text-[9.5px] text-[#52525B] font-bold mt-1 truncate">
-                {getActiveSchool().schoolName} • NPSN {getActiveSchool().npsn}
+                {currentSchool.schoolName} {currentSchool.npsn ? `• NPSN ${currentSchool.npsn}` : ''}
               </p>
             </div>
           </div>
@@ -1069,33 +1044,6 @@ export default function LoginView({
             </div>
 
             <div className="space-y-3">
-              {/* Tombol Perbaiki NPSN ke 20320262 */}
-              <div className="p-3 rounded-2xl bg-[#e6f4f1] border border-[#00685f]/25 space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-[11px] font-bold text-[#0b1c30]">
-                      Sinkronkan Identitas Sekolah Resmi
-                    </p>
-                    <p className="text-[10px] text-[#3d4947] leading-snug">
-                      Perbarui koleksi <code className="font-mono">schools</code>, cache lokal, dan profil akun ke <strong>SMP N 2 Susukan (NPSN 20320262)</strong>.
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleFixSchoolNpsn}
-                  disabled={isFixingSchoolNpsn}
-                  className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-[#00685f] hover:bg-[#005049] disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isFixingSchoolNpsn ? 'animate-spin' : ''}`} />
-                  <span>{isFixingSchoolNpsn ? 'Memperbaiki NPSN...' : 'Perbaiki NPSN ke 20320262'}</span>
-                </button>
-                {fixNpsnNotice && (
-                  <p className={`text-[10px] font-semibold leading-snug ${fixNpsnNotice.success ? 'text-emerald-700' : 'text-amber-800'}`}>
-                    {fixNpsnNotice.message}
-                  </p>
-                )}
-              </div>
 
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-gray-700">Sekolah Terdaftar Aktif</span>
@@ -1272,7 +1220,7 @@ export default function LoginView({
                       required
                       value={newSchoolNameInput}
                       onChange={(e) => setNewSchoolNameInput(e.target.value)}
-                      placeholder="SMP N 2 Susukan"
+                      placeholder="Contoh: SMP Negeri 1 Contoh"
                       className="w-full text-xs p-2.5 bg-white/75 border border-white/80 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
                     />
                   </div>
@@ -1285,8 +1233,8 @@ export default function LoginView({
                         type="text"
                         required
                         value={newSchoolNpsnInput}
-                        onChange={(e) => setNewSchoolNpsnInput(e.target.value)}
-                        placeholder="20320262"
+                        onChange={(e) => setNewSchoolNpsnInput(e.target.value.replace(/[^0-9]/g, ''))}
+                        placeholder="8 digit NPSN"
                         className="w-full text-xs p-2.5 bg-white/75 border border-white/80 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] font-mono font-bold text-[#00685f]"
                       />
                     </div>

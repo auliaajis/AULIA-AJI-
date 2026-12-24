@@ -54,6 +54,7 @@ import {
   loadSchoolData,
   saveSchoolData,
   sanitizeSchoolId,
+  deriveSchoolIdFromNpsn,
   resolveImmutableSchoolId,
   matchesSchoolOrLegacy,
   isLegacyUnassignedRecord,
@@ -1556,14 +1557,34 @@ export async function registerSchoolToCloud(config: SchoolConfig, targetSchoolId
   if (isQuotaExceeded) return;
   try {
     await ensureFirebaseAuth();
-    const schoolId = targetSchoolId || config.schoolId || (config.npsn ? `sch_${config.npsn.replace(/[^0-9a-zA-Z]/g, '')}` : getActiveSchoolId());
+    const cleanNpsn = String(config.npsn || '').replace(/[^0-9]/g, '').trim();
+    const schoolId = targetSchoolId
+      ? sanitizeSchoolId(targetSchoolId)
+      : (cleanNpsn.length >= 4 ? `sch_${cleanNpsn}` : (config.schoolId ? sanitizeSchoolId(config.schoolId) : getActiveSchoolId()));
     const nowIso = new Date().toISOString();
     const nowMs = Date.now();
+
+    // Protect existing school identity (schoolName & npsn) from accidental overwrite
+    let existingData: Record<string, any> | null = null;
+    try {
+      const existingSnap = await getDoc(doc(db, 'schools', schoolId));
+      if (existingSnap.exists()) {
+        existingData = existingSnap.data() as Record<string, any>;
+      }
+    } catch {}
+
+    const safeSchoolName = existingData?.schoolName || config.schoolName;
+    const safeNamaSekolah = existingData?.namaSekolah || existingData?.schoolName || config.namaSekolah || config.schoolName;
+    const safeNpsn = existingData?.npsn || config.npsn || (schoolId === CANONICAL_SCHOOL_ID ? CANONICAL_NPSN : cleanNpsn);
+
     const stampedPayload = {
       ...config,
       id: schoolId,
       schoolId,
-      createdAt: (config as any).createdAt || nowIso,
+      schoolName: safeSchoolName,
+      namaSekolah: safeNamaSekolah,
+      ...(safeNpsn ? { npsn: safeNpsn, schoolNpsn: safeNpsn } : {}),
+      createdAt: existingData?.createdAt || (config as any).createdAt || nowIso,
       updatedAt: nowIso,
       _updatedAt: nowMs,
     };
@@ -1601,26 +1622,44 @@ export async function syncSettingsToPengaturan(
   const nowMs = Date.now();
   const cfg = partialSettings?.schoolConfig || getSchoolConfig(schoolId);
   const schoolCode = deriveSchoolCode(cfg, schoolId);
-  const payload: Record<string, any> = {
-    id: schoolId,
-    schoolId,
-    ...cfg,
-    schoolCode,
-    ...(partialSettings?.walikelasConfig !== undefined ? { walikelasConfig: partialSettings.walikelasConfig } : {}),
-    ...(partialSettings?.violationRules !== undefined ? { violationRules: partialSettings.violationRules } : {}),
-    ...(partialSettings?.parentSummonTemplates !== undefined ? { parentSummonTemplates: partialSettings.parentSummonTemplates } : {}),
-    ...(partialSettings?.akpdClassSessions !== undefined ? { akpdClassSessions: partialSettings.akpdClassSessions } : {}),
-    ...(partialSettings?.autoJournalSettings !== undefined ? { autoJournalSettings: partialSettings.autoJournalSettings } : {}),
-    ...(partialSettings?.siBecikFabEnabled !== undefined ? { siBecikFabEnabled: partialSettings.siBecikFabEnabled } : {}),
-    createdAt: (cfg as any)?.createdAt || nowIso,
-    updatedAt: nowIso,
-    _updatedAt: nowMs,
-    _lastModifiedByTab: CLIENT_TAB_ID,
-  };
 
   try {
     await ensureFirebaseAuth();
     notifyCloudStatusChange('syncing');
+
+    // Guard: never overwrite an existing school's locked name/NPSN via routine settings sync
+    let existingSchool: Record<string, any> | null = null;
+    try {
+      const existingSnap = await getDoc(doc(db, 'schools', schoolId));
+      if (existingSnap.exists()) {
+        existingSchool = existingSnap.data() as Record<string, any>;
+      }
+    } catch {}
+
+    const lockedSchoolName = existingSchool?.schoolName || cfg.schoolName;
+    const lockedNamaSekolah = existingSchool?.namaSekolah || existingSchool?.schoolName || cfg.namaSekolah || cfg.schoolName;
+    const lockedNpsn = existingSchool?.npsn || cfg.npsn || (schoolId === CANONICAL_SCHOOL_ID ? CANONICAL_NPSN : '');
+
+    const payload: Record<string, any> = {
+      id: schoolId,
+      schoolId,
+      ...cfg,
+      schoolName: lockedSchoolName,
+      namaSekolah: lockedNamaSekolah,
+      ...(lockedNpsn ? { npsn: lockedNpsn, schoolNpsn: lockedNpsn } : {}),
+      schoolCode,
+      ...(partialSettings?.walikelasConfig !== undefined ? { walikelasConfig: partialSettings.walikelasConfig } : {}),
+      ...(partialSettings?.violationRules !== undefined ? { violationRules: partialSettings.violationRules } : {}),
+      ...(partialSettings?.parentSummonTemplates !== undefined ? { parentSummonTemplates: partialSettings.parentSummonTemplates } : {}),
+      ...(partialSettings?.akpdClassSessions !== undefined ? { akpdClassSessions: partialSettings.akpdClassSessions } : {}),
+      ...(partialSettings?.autoJournalSettings !== undefined ? { autoJournalSettings: partialSettings.autoJournalSettings } : {}),
+      ...(partialSettings?.siBecikFabEnabled !== undefined ? { siBecikFabEnabled: partialSettings.siBecikFabEnabled } : {}),
+      createdAt: existingSchool?.createdAt || (cfg as any)?.createdAt || nowIso,
+      updatedAt: nowIso,
+      _updatedAt: nowMs,
+      _lastModifiedByTab: CLIENT_TAB_ID,
+    };
+
     await Promise.all([
       setDoc(doc(db, 'pengaturan', schoolId), payload, { merge: true }),
       setDoc(doc(db, 'schools', schoolId), payload, { merge: true }),
@@ -5068,20 +5107,32 @@ export async function fetchSchoolsCollection(): Promise<SchoolConfig[]> {
   const normalizeFetchedSchool = (d: any): SchoolConfig | null => {
     const data = d.data() as any;
     if (data.isDeleted === true || data.status === 'pending_school' || data.status === 'rejected') return null;
-    const sId = CANONICAL_SCHOOL_ID;
-    if (isBlockedTestSchool({ schoolId: data.schoolId || d.id, schoolName: data.schoolName, npsn: data.npsn })) return null;
+    const rawNpsn = String(data.npsn || data.schoolNpsn || '').replace(/[^0-9]/g, '').trim();
+    const rawDocId = String(d.id || data.schoolId || '').trim();
+    const sId = rawDocId ? sanitizeSchoolId(rawDocId) : (rawNpsn.length >= 4 ? `sch_${rawNpsn}` : '');
+    if (!sId) return null;
+    if (isBlockedTestSchool({ schoolId: sId, schoolName: data.schoolName, npsn: data.npsn })) return null;
+    const resolvedName = String(data.schoolName || data.namaSekolah || '').trim();
+    if (!resolvedName) return null;
+    const isCanonical = sId === CANONICAL_SCHOOL_ID;
     return {
-      ...DEFAULT_SCHOOL_CONFIG,
       schoolId: sId,
-      schoolCode: deriveSchoolCode({ ...data, npsn: CANONICAL_NPSN }, sId),
-      schoolName: CANONICAL_SCHOOL_NAME,
-      namaSekolah: CANONICAL_SCHOOL_NAME,
-      npsn: CANONICAL_NPSN,
-      schoolAddress: data.schoolAddress || DEFAULT_SCHOOL_CONFIG.schoolAddress,
-      principalName: data.principalName || DEFAULT_SCHOOL_CONFIG.principalName,
-      principalNip: data.principalNip || DEFAULT_SCHOOL_CONFIG.principalNip,
-      governmentName: data.governmentName || DEFAULT_SCHOOL_CONFIG.governmentName,
-      departmentName: data.departmentName || DEFAULT_SCHOOL_CONFIG.departmentName,
+      schoolCode: deriveSchoolCode(data, sId),
+      schoolName: resolvedName,
+      namaSekolah: String(data.namaSekolah || resolvedName).trim(),
+      npsn: rawNpsn || (isCanonical ? CANONICAL_NPSN : sId.replace(/^sch_/, '')),
+      schoolAddress: data.schoolAddress || (isCanonical ? DEFAULT_SCHOOL_CONFIG.schoolAddress : 'Alamat Sekolah'),
+      principalName: data.principalName || (isCanonical ? DEFAULT_SCHOOL_CONFIG.principalName : 'Kepala Sekolah'),
+      principalNip: data.principalNip || (isCanonical ? DEFAULT_SCHOOL_CONFIG.principalNip : '-'),
+      koordinatorBkName: data.koordinatorBkName || 'Koordinator BK',
+      koordinatorBkNip: data.koordinatorBkNip || '-',
+      governmentName: data.governmentName || (isCanonical ? DEFAULT_SCHOOL_CONFIG.governmentName : 'PEMERINTAH KABUPATEN / KOTA'),
+      departmentName: data.departmentName || (isCanonical ? DEFAULT_SCHOOL_CONFIG.departmentName : 'DINAS PENDIDIKAN'),
+      jenjang: data.jenjang || 'SMP',
+      statusSekolah: data.statusSekolah || 'Negeri',
+      tahunAjaran: data.tahunAjaran || '2024/2025',
+      semester: data.semester || 'Ganjil',
+      updatedAt: data.updatedAt,
     };
   };
 
@@ -5089,9 +5140,9 @@ export async function fetchSchoolsCollection(): Promise<SchoolConfig[]> {
     const schoolsCol = collection(db, 'schools');
     const snap = await getDocs(schoolsCol);
     snap.forEach((d) => {
-      if (d.id === CANONICAL_SCHOOL_ID || !map.has(CANONICAL_SCHOOL_ID)) {
-        const entry = normalizeFetchedSchool(d);
-        if (entry) map.set(CANONICAL_SCHOOL_ID, entry);
+      const entry = normalizeFetchedSchool(d);
+      if (entry && entry.schoolId) {
+        map.set(entry.schoolId, entry);
       }
     });
   } catch (err) {
@@ -5102,14 +5153,14 @@ export async function fetchSchoolsCollection(): Promise<SchoolConfig[]> {
     const regCol = collection(db, 'schools_registry');
     const snap = await getDocs(regCol);
     snap.forEach((d) => {
-      if (!map.has(CANONICAL_SCHOOL_ID)) {
-        const entry = normalizeFetchedSchool(d);
-        if (entry) map.set(CANONICAL_SCHOOL_ID, entry);
+      const entry = normalizeFetchedSchool(d);
+      if (entry && entry.schoolId && !map.has(entry.schoolId)) {
+        map.set(entry.schoolId, entry);
       }
     });
-  } catch (err) {}
+  } catch {}
 
-  // Ensure canonical SMP N 2 Susukan (NPSN 20320262) is always returned
+  // Ensure canonical SMP N 2 Susukan (NPSN 20320262) is present as fallback ONLY if missing completely
   if (!map.has(CANONICAL_SCHOOL_ID)) {
     map.set(CANONICAL_SCHOOL_ID, {
       ...DEFAULT_SCHOOL_CONFIG,
@@ -5135,124 +5186,50 @@ export interface FixSchoolNpsnResult {
 }
 
 /**
- * Repairs school identity everywhere at once:
- * 1. Firestore `schools` & `schools_registry`: ensures single doc `sch_20320262`
- *    with npsn="20320262", schoolId="sch_20320262", namaSekolah="SMP N 2 Susukan",
- *    and deletes any stale duplicate school doc with a different NPSN/id.
- * 2. localStorage: overwrites activeSchool, bk_active_school_id, bk_school_config*, bk_registered_schools.
- * 3. Firestore `users/{uid}`: forces schoolId="sch_20320262", npsn="20320262", namaSekolah="SMP N 2 Susukan".
+ * Non-destructive repair ONLY for SMP N 2 Susukan (sch_20320262).
+ * NEVER deletes or modifies other registered schools (e.g., sch_20320280).
  */
 export async function fixSchoolNpsnTo20320262(): Promise<FixSchoolNpsnResult> {
   const nowIso = new Date().toISOString();
   let updatedSchools = 0;
-  let deletedOldSchools = 0;
-  let updatedUserDoc = false;
   let cloudErrorMsg = '';
 
-  // 1. Always fix localStorage immediately
   enforceCanonicalSchoolCacheRepair();
-  saveSchoolConfig({
-    ...DEFAULT_SCHOOL_CONFIG,
-    schoolId: CANONICAL_SCHOOL_ID,
-    npsn: CANONICAL_NPSN,
-    schoolName: CANONICAL_SCHOOL_NAME,
-    namaSekolah: CANONICAL_SCHOOL_NAME,
-    updatedAt: nowIso,
-  });
 
-  // 2. Fix Firestore `schools` and `schools_registry` (merge into sch_20320262, delete old duplicate docs)
-  const repairSchoolCollection = async (colName: 'schools' | 'schools_registry') => {
-    const snap = await getDocs(collection(db, colName));
-    const canonicalDoc = snap.docs.find((d) => d.id === CANONICAL_SCHOOL_ID);
-    const oldDocs = snap.docs.filter((d) => {
-      if (d.id === CANONICAL_SCHOOL_ID) return false;
-      const data = d.data() || {};
-      const docNpsn = String(data.npsn || '').replace(/[^0-9]/g, '');
-      const docName = String(data.schoolName || data.namaSekolah || '').toLowerCase();
-      return docNpsn !== CANONICAL_NPSN || docName.includes('susukan');
-    });
-
-    const baseData = (canonicalDoc?.data() || oldDocs[0]?.data() || {}) as Record<string, any>;
+  try {
+    await ensureFirebaseAuth();
     const canonicalPayload: Record<string, any> = {
-      ...baseData,
       id: CANONICAL_SCHOOL_ID,
       schoolId: CANONICAL_SCHOOL_ID,
       npsn: CANONICAL_NPSN,
       schoolNpsn: CANONICAL_NPSN,
-      schoolName: CANONICAL_SCHOOL_NAME,
-      namaSekolah: CANONICAL_SCHOOL_NAME,
-      schoolAddress: baseData.schoolAddress || DEFAULT_SCHOOL_CONFIG.schoolAddress,
-      principalName: baseData.principalName || DEFAULT_SCHOOL_CONFIG.principalName,
-      principalNip: baseData.principalNip || DEFAULT_SCHOOL_CONFIG.principalNip,
-      governmentName: baseData.governmentName || DEFAULT_SCHOOL_CONFIG.governmentName,
-      departmentName: baseData.departmentName || DEFAULT_SCHOOL_CONFIG.departmentName,
-      updatedAt: nowIso,
+      schoolName: 'SMP NEGERI 2 SUSUKAN',
+      namaSekolah: 'SMP NEGERI 2 SUSUKAN',
+      schoolCode: 'SMPN2SUSUKAN',
+      status: 'active',
       isActive: true,
+      updatedAt: nowIso,
     };
-    delete canonicalPayload.password;
-
-    await setDoc(doc(db, colName, CANONICAL_SCHOOL_ID), canonicalPayload, { merge: true });
+    await setDoc(doc(db, 'schools', CANONICAL_SCHOOL_ID), canonicalPayload, { merge: true });
     updatedSchools += 1;
-
-    // Delete stale old school docs so zero duplicates remain
-    for (const oldDoc of oldDocs) {
-      await deleteDoc(doc(db, colName, oldDoc.id));
-      deletedOldSchools += 1;
-    }
-  };
-
-  try {
-    await ensureFirebaseAuth();
-    await repairSchoolCollection('schools');
-    try {
-      await repairSchoolCollection('schools_registry');
-    } catch (regErr: any) {
-      console.warn('[FixSchoolNpsn] schools_registry cleanup info:', regErr?.code || regErr?.message);
-    }
-
-    // 3. Update users/{uid} if logged in
-    const uid = auth.currentUser?.uid;
-    if (uid && !auth.currentUser?.isAnonymous) {
-      await setDoc(
-        doc(db, 'users', uid),
-        {
-          schoolId: CANONICAL_SCHOOL_ID,
-          npsn: CANONICAL_NPSN,
-          schoolNpsn: CANONICAL_NPSN,
-          namaSekolah: CANONICAL_SCHOOL_NAME,
-          schoolName: CANONICAL_SCHOOL_NAME,
-          updatedAt: nowIso,
-        },
-        { merge: true }
-      );
-      updatedUserDoc = true;
-    }
+    await setDoc(doc(db, 'schools_registry', CANONICAL_SCHOOL_ID), canonicalPayload, { merge: true }).catch(() => {});
   } catch (err: any) {
-    cloudErrorMsg = err?.message || err?.code || 'Izin Firestore diperlukan (silakan login sebagai Admin).';
-    console.warn('[FixSchoolNpsn] Cloud repair error:', err);
+    cloudErrorMsg = err?.message || err?.code || 'Izin Super Admin diperlukan.';
   }
 
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('bk_school_config_updated', {
-      detail: { schoolId: CANONICAL_SCHOOL_ID, npsn: CANONICAL_NPSN, schoolName: CANONICAL_SCHOOL_NAME }
-    }));
-    window.dispatchEvent(new CustomEvent('bk_school_changed', {
-      detail: { schoolId: CANONICAL_SCHOOL_ID, config: getSchoolConfig(CANONICAL_SCHOOL_ID) }
-    }));
+    window.dispatchEvent(new CustomEvent('bk_school_config_updated'));
   }
 
-  const success = !cloudErrorMsg;
-  const message = success
-    ? `NPSN berhasil diperbaiki ke 20320262 (${CANONICAL_SCHOOL_ID})! Dokumen sekolah diperbarui: ${updatedSchools}, duplikat lama dihapus: ${deletedOldSchools}${updatedUserDoc ? ', profil user diperbarui' : ''}.`
-    : `Cache lokal sudah diperbaiki ke 20320262, namun update Cloud memerlukan login Admin (${cloudErrorMsg}).`;
-
   return {
-    success,
+    success: !cloudErrorMsg,
     updatedSchools,
-    deletedOldSchools,
-    updatedUserDoc,
+    deletedOldSchools: 0,
+    updatedUserDoc: false,
     localFixed: true,
-    message,
+    message: cloudErrorMsg
+      ? `Gagal memperbarui dokumen sch_20320262 di Cloud: ${cloudErrorMsg}`
+      : 'Dokumen sch_20320262 berhasil dipulihkan menjadi SMP NEGERI 2 SUSUKAN (NPSN 20320262). Sekolah lain tidak diubah.',
   };
 }
 
@@ -5303,35 +5280,53 @@ export async function submitNewSchoolRegistrationInFirestore(payload: {
 }): Promise<{ requestDoc: SchoolRequestDoc; userDoc: UserAccountDoc }> {
   await ensureFirebaseAuth();
 
-  const cleanNpsn = payload.npsn.trim().replace(/[^0-9a-zA-Z]/g, '');
+  const cleanNpsn = payload.npsn.trim().replace(/[^0-9]/g, '');
   const cleanSchoolName = payload.schoolName.trim();
   const cleanUsername = normalizeUsername(payload.username);
   const cleanEmail = (payload.email || '').trim().toLowerCase();
 
-  if (!cleanSchoolName || cleanNpsn.length < 4) {
-    throw new Error('Nama Sekolah dan NPSN (minimal 4 karakter) wajib diisi.');
+  if (!cleanSchoolName || cleanNpsn.length < 6) {
+    throw new Error('Nama Sekolah dan NPSN (minimal 6 digit angka) wajib diisi.');
   }
   if (!payload.requesterName.trim() || cleanUsername.length < 3 || payload.password.length < 6) {
     throw new Error('Nama pendaftar, username (min. 3 karakter), dan kata sandi (min. 6 karakter) wajib diisi.');
   }
 
-  const schoolId = sanitizeSchoolId(cleanNpsn || cleanSchoolName);
+  // Strictly derive schoolId from the registrant's OWN NPSN (e.g. 20320280 -> sch_20320280)
+  const schoolId = deriveSchoolIdFromNpsn(cleanNpsn);
+  if (!schoolId) {
+    throw new Error('Format NPSN tidak valid. Gunakan angka NPSN resmi sekolah Anda.');
+  }
   const schoolCode = deriveSchoolCode({ schoolName: cleanSchoolName, npsn: cleanNpsn, schoolId }, schoolId);
 
-  // Cek apakah sekolah dengan NPSN ini sudah aktif atau sedang diajukan
+  // Guard 1: Check direct document & NPSN query in `schools` and `schools_registry`
+  const directSchoolSnap = await getDoc(doc(db, 'schools', schoolId)).catch(() => null);
+  if (directSchoolSnap?.exists()) {
+    const existingData = directSchoolSnap.data() as any;
+    if (existingData.isDeleted !== true && existingData.status !== 'rejected') {
+      const existingName = existingData.schoolName || existingData.namaSekolah || schoolId;
+      throw new Error(`NPSN ${cleanNpsn} sudah terdaftar atas nama ${existingName}. Silakan pilih tab "Sekolah Sudah Ada" untuk bergabung.`);
+    }
+  }
+
   const existingSchools = await fetchSchoolsCollection();
-  if (existingSchools.some((s) => s.schoolId === schoolId || (cleanNpsn && s.npsn === cleanNpsn))) {
-    throw new Error(`Sekolah dengan NPSN ${cleanNpsn} sudah terdaftar aktif. Silakan pilih sekolah tersebut di daftar sekolah.`);
+  const duplicateSchool = existingSchools.find((s) => {
+    const sNpsn = String(s.npsn || '').replace(/[^0-9]/g, '');
+    return s.schoolId === schoolId || (cleanNpsn && sNpsn === cleanNpsn);
+  });
+  if (duplicateSchool) {
+    throw new Error(`NPSN ${cleanNpsn} sudah terdaftar atas nama ${duplicateSchool.schoolName}. Silakan pilih tab "Sekolah Sudah Ada" untuk bergabung.`);
   }
 
   try {
     const reqSnap = await getDocs(collection(db, 'school_requests'));
     reqSnap.forEach((docSnap) => {
       const rd = docSnap.data() as any;
+      const rdNpsn = String(rd.npsn || '').replace(/[^0-9]/g, '');
+      const rdId = rd.schoolId ? sanitizeSchoolId(rd.schoolId) : (rdNpsn ? `sch_${rdNpsn}` : '');
       if (
-        rd.status === 'pending_school' &&
-        (sanitizeSchoolId(rd.schoolId || rd.npsn || '') === schoolId ||
-          String(rd.npsn || '').trim() === cleanNpsn)
+        (rd.status === 'pending_school' || rd.status === 'pending') &&
+        (rdId === schoolId || (rdNpsn && rdNpsn === cleanNpsn))
       ) {
         throw new Error(`Pengajuan sekolah dengan NPSN ${cleanNpsn} sudah masuk antrian verifikasi Admin Utama.`);
       }
@@ -5459,15 +5454,45 @@ export async function approveSchoolRequest(
   reviewerName?: string
 ): Promise<void> {
   await ensureFirebaseAuth();
-  const schoolId = sanitizeSchoolId(req.schoolId || req.npsn || req.schoolName);
-  const schoolCode = req.schoolCode || deriveSchoolCode({ schoolName: req.schoolName, npsn: req.npsn, schoolId }, schoolId);
+  const cleanNpsn = String(req.npsn || '').replace(/[^0-9]/g, '').trim();
+  if (cleanNpsn.length < 6) {
+    throw new Error('NPSN pada pengajuan sekolah tidak valid (minimal 6 digit angka).');
+  }
+  const cleanSchoolName = String(req.schoolName || '').trim();
+  if (!cleanSchoolName) {
+    throw new Error('Nama sekolah pada pengajuan tidak boleh kosong.');
+  }
+
+  // Strictly derive schoolId from the request's OWN NPSN — never fallback to sch_20320262
+  const schoolId = deriveSchoolIdFromNpsn(cleanNpsn);
+  const schoolCode = req.schoolCode || deriveSchoolCode({ schoolName: cleanSchoolName, npsn: cleanNpsn, schoolId }, schoolId);
   const nowIso = new Date().toISOString();
+
+  // Safety guard: refuse to overwrite an existing school document with a different NPSN or name
+  const existingSchoolSnap = await getDoc(doc(db, 'schools', schoolId));
+  if (existingSchoolSnap.exists()) {
+    const existingData = existingSchoolSnap.data() as any;
+    if (existingData.isDeleted !== true && existingData.status !== 'rejected') {
+      const existingNpsn = String(existingData.npsn || '').replace(/[^0-9]/g, '').trim();
+      const existingNameNorm = String(existingData.schoolName || existingData.namaSekolah || '').toLowerCase().replace(/\s+/g, ' ').trim();
+      const reqNameNorm = cleanSchoolName.toLowerCase().replace(/\s+/g, ' ').trim();
+      if ((existingNpsn && existingNpsn !== cleanNpsn) || (existingNameNorm && existingNameNorm !== reqNameNorm)) {
+        throw new Error(
+          `NPSN ${cleanNpsn} / ID ${schoolId} sudah terdaftar atas nama "${existingData.schoolName}" (NPSN ${existingNpsn || '-'}). Persetujuan dibatalkan agar tidak menimpa data sekolah lain.`
+        );
+      }
+      throw new Error(
+        `NPSN ${cleanNpsn} sudah terdaftar aktif atas nama "${existingData.schoolName}". Arahkan guru untuk bergabung ke sekolah tersebut.`
+      );
+    }
+  }
 
   const activeSchoolDoc: SchoolConfig = {
     schoolId,
     schoolCode,
-    schoolName: req.schoolName.trim(),
-    npsn: (req.npsn || '').trim(),
+    schoolName: cleanSchoolName,
+    namaSekolah: cleanSchoolName,
+    npsn: cleanNpsn,
     schoolAddress: (req.schoolAddress || '').trim() || 'Alamat Sekolah',
     principalName: (req.principalName || '').trim() || 'Kepala Sekolah',
     principalNip: (req.principalNip || '').trim() || '-',
@@ -5479,23 +5504,27 @@ export async function approveSchoolRequest(
     doc(db, 'schools', schoolId),
     {
       ...activeSchoolDoc,
+      id: schoolId,
+      schoolNpsn: cleanNpsn,
       status: 'active',
+      isActive: true,
       approvedBy: reviewerUid || 'SUPER_ADMIN',
       approvedAt: serverTimestamp(),
       createdAt: serverTimestamp(),
       updatedAt: nowIso
-    },
-    { merge: true }
+    }
   );
 
   await setDoc(
     doc(db, 'schools_registry', schoolId),
     {
       ...activeSchoolDoc,
+      id: schoolId,
+      schoolNpsn: cleanNpsn,
       status: 'active',
+      isActive: true,
       updatedAt: nowIso
-    },
-    { merge: true }
+    }
   );
 
   if (req.requesterUid) {
@@ -5510,8 +5539,10 @@ export async function approveSchoolRequest(
         isActive: true,
         isBlocked: false,
         schoolId,
+        npsn: cleanNpsn,
         schoolName: activeSchoolDoc.schoolName,
-        schoolNpsn: activeSchoolDoc.npsn || '',
+        namaSekolah: activeSchoolDoc.schoolName,
+        schoolNpsn: cleanNpsn,
         approvedAt: serverTimestamp(),
         approvedBy: reviewerUid || 'SUPER_ADMIN'
       },
@@ -5534,8 +5565,10 @@ export async function approveSchoolRequest(
       approvalStatus: 'approved',
       allowedClasses: [],
       schoolId,
+      npsn: cleanNpsn,
       schoolName: activeSchoolDoc.schoolName,
-      schoolNpsn: activeSchoolDoc.npsn || ''
+      namaSekolah: activeSchoolDoc.schoolName,
+      schoolNpsn: cleanNpsn
     };
 
     await Promise.all([
@@ -5547,6 +5580,8 @@ export async function approveSchoolRequest(
   await setDoc(
     doc(db, 'school_requests', req.id),
     {
+      schoolId,
+      npsn: cleanNpsn,
       status: 'approved',
       reviewedAt: serverTimestamp(),
       reviewedBy: reviewerName || reviewerUid || 'Super Admin'
@@ -6085,9 +6120,8 @@ export async function createUserRegistrationInFirestore(userData: {
 }
 
 /**
- * Auto-repair users/{uid} saat login/refresh: jika field schoolId / npsn / namaSekolah di Firestore users/{uid}
- * masih kosong atau belum ada, langsung isi default sch_20320262 / 20320262 / SMP N 2 Susukan
- * dan selaraskan getActiveSchoolId().
+ * Preserves each user's OWN schoolId / npsn / schoolName in multi-tenant mode!
+ * Only fills missing fields on legacy docs that have NO schoolId AND NO npsn at all.
  */
 export async function ensureUserDocSchoolFields(params: {
   uid: string;
@@ -6113,17 +6147,33 @@ export async function ensureUserDocSchoolFields(params: {
     } catch {}
   }
 
-  const resolvedSchoolId = CANONICAL_SCHOOL_ID;
-  const resolvedNpsn = CANONICAL_NPSN;
-  const resolvedSchoolName = CANONICAL_SCHOOL_NAME;
+  const existingSchoolId = isValidSchoolId((currentDoc as any)?.schoolId)
+    ? sanitizeSchoolId((currentDoc as any).schoolId)
+    : '';
+  const existingNpsn = String((currentDoc as any)?.schoolNpsn || (currentDoc as any)?.npsn || '')
+    .replace(/[^0-9]/g, '')
+    .trim();
+  const existingName = String((currentDoc as any)?.schoolName || (currentDoc as any)?.namaSekolah || '').trim();
 
+  // Derive target identity from the user's OWN stored fields first!
+  const resolvedSchoolId = existingSchoolId
+    ? existingSchoolId
+    : (existingNpsn.length >= 4 ? `sch_${existingNpsn}` : CANONICAL_SCHOOL_ID);
+  const isCanonical = resolvedSchoolId === CANONICAL_SCHOOL_ID;
+  const localCfg = getSchoolConfig(resolvedSchoolId);
+  const resolvedNpsn =
+    existingNpsn ||
+    (isCanonical ? CANONICAL_NPSN : (localCfg.npsn || resolvedSchoolId.replace(/^sch_/, '')));
+  const resolvedSchoolName =
+    existingName ||
+    (isCanonical ? CANONICAL_SCHOOL_NAME : (localCfg.schoolName || resolvedSchoolId));
+
+  // Only repair if ANY required field is actually missing or blank — never overwrite another school!
   const needsRepair =
     !currentDoc ||
-    String((currentDoc as any).schoolId || '').trim() !== CANONICAL_SCHOOL_ID ||
-    String((currentDoc as any).npsn || '').trim() !== CANONICAL_NPSN ||
-    String((currentDoc as any).schoolNpsn || '').trim() !== CANONICAL_NPSN ||
-    String((currentDoc as any).namaSekolah || '').trim() !== CANONICAL_SCHOOL_NAME ||
-    String((currentDoc as any).schoolName || '').trim() !== CANONICAL_SCHOOL_NAME;
+    !existingSchoolId ||
+    !existingNpsn ||
+    !existingName;
 
   const fallbackName = String(
     currentDoc?.name ||
@@ -6177,20 +6227,13 @@ export async function ensureUserDocSchoolFields(params: {
     }
   }
 
-  // Juga pastikan dokumen users/{auth.currentUser.uid} terisi jika login bukan anonymous dan berbeda uid
+  // Only populate auth.currentUser's doc if it is genuinely missing schoolId
   if (auth.currentUser && !auth.currentUser.isAnonymous && auth.currentUser.uid !== uid) {
     try {
       const authUid = auth.currentUser.uid;
       const authSnap = await getDoc(doc(db, 'users', authUid));
       const authData = authSnap.exists() ? (authSnap.data() as any) : null;
-      if (
-        !authData ||
-        String(authData.schoolId || '').trim() !== CANONICAL_SCHOOL_ID ||
-        String(authData.npsn || '').trim() !== CANONICAL_NPSN ||
-        String(authData.schoolNpsn || '').trim() !== CANONICAL_NPSN ||
-        String(authData.namaSekolah || '').trim() !== CANONICAL_SCHOOL_NAME ||
-        String(authData.schoolName || '').trim() !== CANONICAL_SCHOOL_NAME
-      ) {
+      if (!authData || !isValidSchoolId(authData.schoolId)) {
         const authDisplayName = String(auth.currentUser.displayName || fallbackName).trim().slice(0, 160) || 'Guru BK';
         const authUsername = normalizeUsername(
           authData?.username ||
@@ -6707,6 +6750,309 @@ export async function toggleSchoolUserActive(params: {
   ]);
 
   window.dispatchEvent(new CustomEvent('bk_account_requests_updated'));
+}
+
+/**
+ * Super Admin ONLY: update a school's official name and/or NPSN after checking no duplicate NPSN exists.
+ */
+export async function superAdminUpdateSchoolIdentity(params: {
+  schoolId: string;
+  schoolName: string;
+  npsn: string;
+}): Promise<void> {
+  await ensureFirebaseAuth();
+  const sid = sanitizeSchoolId(params.schoolId);
+  const cleanName = params.schoolName.trim();
+  const cleanNpsn = params.npsn.replace(/[^0-9]/g, '').trim();
+
+  if (!sid || !cleanName || cleanNpsn.length < 6) {
+    throw new Error('Nama sekolah dan NPSN (minimal 6 digit angka) wajib diisi.');
+  }
+
+  // Ensure NPSN is not already assigned to another school
+  const schoolsSnap = await getDocs(collection(db, 'schools'));
+  schoolsSnap.forEach((d) => {
+    if (d.id === sid) return;
+    const data = d.data() as any;
+    if (data.isDeleted === true || data.status === 'rejected') return;
+    const otherNpsn = String(data.npsn || '').replace(/[^0-9]/g, '').trim();
+    if (otherNpsn && otherNpsn === cleanNpsn) {
+      throw new Error(`NPSN ${cleanNpsn} sudah digunakan oleh sekolah lain (${data.schoolName || d.id}).`);
+    }
+  });
+
+  const nowIso = new Date().toISOString();
+  const schoolCode = deriveSchoolCode({ schoolName: cleanName, npsn: cleanNpsn, schoolId: sid }, sid);
+  const patch = {
+    id: sid,
+    schoolId: sid,
+    schoolName: cleanName,
+    namaSekolah: cleanName,
+    npsn: cleanNpsn,
+    schoolNpsn: cleanNpsn,
+    schoolCode,
+    updatedAt: nowIso,
+  };
+
+  await Promise.all([
+    setDoc(doc(db, 'schools', sid), patch, { merge: true }),
+    setDoc(doc(db, 'schools_registry', sid), patch, { merge: true }).catch(() => {}),
+    setDoc(doc(db, 'pengaturan', sid), patch, { merge: true }).catch(() => {}),
+  ]);
+
+  // Also update localStorage cache for this specific school if present
+  try {
+    const existingRaw = localStorage.getItem(`bk_school_config_${sid}`);
+    const existingCfg = existingRaw ? JSON.parse(existingRaw) : getSchoolConfig(sid);
+    localStorage.setItem(`bk_school_config_${sid}`, JSON.stringify({ ...existingCfg, ...patch }));
+  } catch {}
+
+  window.dispatchEvent(new CustomEvent('bk_school_config_updated'));
+}
+
+export interface SusukanSuruhRepairResult {
+  restoredSusukan: boolean;
+  createdSuruh: boolean;
+  movedTeachers: number;
+  keptSusukanTeachers: number;
+  repairedRequests: number;
+}
+
+/**
+ * Super Admin ONLY: Safe, non-destructive recovery for the overwrite incident where
+ * SMP Negeri 3 Suruh (20320280) overwrote SMP Negeri 2 Susukan (sch_20320262).
+ *
+ * - NEVER touches students, services, violations, prota, or need assessments!
+ * - Restores sch_20320262 -> SMP NEGERI 2 SUSUKAN (NPSN 20320262, status active).
+ * - Creates/ensures separate sch_20320280 -> SMP NEGERI 3 SURUH (NPSN 20320280, status active, 0 students copied).
+ * - Moves ONLY the selected Suruh Guru BK UID(s) to sch_20320280.
+ */
+export async function superAdminRepairSusukanSuruhSplit(params: {
+  suruhTeacherUids: string[];
+  actorUid?: string;
+}): Promise<SusukanSuruhRepairResult> {
+  await ensureFirebaseAuth();
+  const nowIso = new Date().toISOString();
+  const SUSUKAN_ID = 'sch_20320262';
+  const SUSUKAN_NAME = 'SMP NEGERI 2 SUSUKAN';
+  const SUSUKAN_NPSN = '20320262';
+  const SURUH_ID = 'sch_20320280';
+  const SURUH_NAME = 'SMP NEGERI 3 SURUH';
+  const SURUH_NPSN = '20320280';
+
+  const suruhUidSet = new Set(params.suruhTeacherUids.map((u) => String(u || '').trim()).filter(Boolean));
+
+  // 1. Restore sch_20320262 -> SMP NEGERI 2 SUSUKAN (all 194 students & data remain untouched!)
+  const susukanPatch: Record<string, any> = {
+    id: SUSUKAN_ID,
+    schoolId: SUSUKAN_ID,
+    schoolCode: 'SMPN2SUSUKAN',
+    schoolName: SUSUKAN_NAME,
+    namaSekolah: SUSUKAN_NAME,
+    npsn: SUSUKAN_NPSN,
+    schoolNpsn: SUSUKAN_NPSN,
+    schoolAddress: DEFAULT_SCHOOL_CONFIG.schoolAddress,
+    principalName: DEFAULT_SCHOOL_CONFIG.principalName,
+    principalNip: DEFAULT_SCHOOL_CONFIG.principalNip,
+    governmentName: DEFAULT_SCHOOL_CONFIG.governmentName,
+    departmentName: DEFAULT_SCHOOL_CONFIG.departmentName,
+    status: 'active',
+    isActive: true,
+    updatedAt: nowIso,
+  };
+
+  await Promise.all([
+    setDoc(doc(db, 'schools', SUSUKAN_ID), susukanPatch, { merge: true }),
+    setDoc(doc(db, 'schools_registry', SUSUKAN_ID), susukanPatch, { merge: true }),
+    setDoc(doc(db, 'pengaturan', SUSUKAN_ID), susukanPatch, { merge: true }),
+  ]);
+
+  // 2. Create/ensure separate sch_20320280 -> SMP NEGERI 3 SURUH (ZERO students copied!)
+  const existingSuruhSnap = await getDoc(doc(db, 'schools', SURUH_ID)).catch(() => null);
+  const existingSuruh = existingSuruhSnap?.exists() ? (existingSuruhSnap.data() as any) : null;
+  const suruhPayload: Record<string, any> = {
+    id: SURUH_ID,
+    schoolId: SURUH_ID,
+    schoolCode: 'SMPN3SURUH',
+    schoolName: SURUH_NAME,
+    namaSekolah: SURUH_NAME,
+    npsn: SURUH_NPSN,
+    schoolNpsn: SURUH_NPSN,
+    schoolAddress: existingSuruh?.schoolAddress || 'Suruh, Kab. Semarang',
+    principalName: existingSuruh?.principalName || 'Kepala Sekolah',
+    principalNip: existingSuruh?.principalNip || '-',
+    governmentName: existingSuruh?.governmentName || 'PEMERINTAH KABUPATEN SEMARANG',
+    departmentName: existingSuruh?.departmentName || 'DINAS PENDIDIKAN, KEBUDAYAAN, KEPEMUDAAN DAN OLAHRAGA',
+    status: 'active',
+    isActive: true,
+    approvedBy: params.actorUid || 'SUPER_ADMIN',
+    approvedAt: existingSuruh?.approvedAt || serverTimestamp(),
+    createdAt: existingSuruh?.createdAt || serverTimestamp(),
+    updatedAt: nowIso,
+  };
+
+  await Promise.all([
+    setDoc(doc(db, 'schools', SURUH_ID), suruhPayload, { merge: true }),
+    setDoc(doc(db, 'schools_registry', SURUH_ID), suruhPayload, { merge: true }),
+    setDoc(doc(db, 'pengaturan', SURUH_ID), suruhPayload, { merge: true }),
+  ]);
+
+  // 3. Separate Guru BK accounts cleanly between sch_20320262 and sch_20320280
+  let movedTeachers = 0;
+  let keptSusukanTeachers = 0;
+  let suruhAdminName = '';
+  let suruhAdminNip = '-';
+
+  const usersSnap = await getDocs(collection(db, 'users'));
+  const userOps: Promise<any>[] = [];
+
+  usersSnap.forEach((docSnap) => {
+    const uid = docSnap.id;
+    const d = docSnap.data() as any;
+    if (
+      isSuperAdminIdentity({ uid, email: d.email, authEmail: d.authEmail, username: d.username, role: d.role }) ||
+      String(d.role || '').toUpperCase() === 'SUPER_ADMIN'
+    ) {
+      return;
+    }
+
+    if (suruhUidSet.has(uid)) {
+      movedTeachers += 1;
+      if (!suruhAdminName) {
+        suruhAdminName = String(d.name || d.displayName || d.username || '').trim();
+        suruhAdminNip = String(d.nip || '-').trim();
+      }
+      const suruhUserPatch = {
+        schoolId: SURUH_ID,
+        sekolahId: SURUH_ID,
+        schoolName: SURUH_NAME,
+        namaSekolah: SURUH_NAME,
+        npsn: SURUH_NPSN,
+        schoolNpsn: SURUH_NPSN,
+        role: d.role || 'ADMIN_SEKOLAH',
+        status: 'active',
+        approvalStatus: 'approved',
+        isApproved: true,
+        isActive: true,
+        isBlocked: false,
+        updatedAt: serverTimestamp(),
+      };
+      const suruhMirror = {
+        id: uid,
+        uid,
+        name: d.name || d.displayName || d.username || 'Guru BK',
+        username: d.username || '',
+        email: d.email || '',
+        nip: d.nip || '-',
+        jabatan: d.jabatan || 'Admin Sekolah & Koordinator BK',
+        role: d.role || 'ADMIN_SEKOLAH',
+        isApproved: true,
+        isActive: true,
+        isBlocked: false,
+        status: 'active',
+        approvalStatus: 'approved',
+        allowedClasses: Array.isArray(d.allowedClasses) ? d.allowedClasses : [],
+        schoolId: SURUH_ID,
+        schoolName: SURUH_NAME,
+        namaSekolah: SURUH_NAME,
+        npsn: SURUH_NPSN,
+        schoolNpsn: SURUH_NPSN,
+      };
+      userOps.push(setDoc(doc(db, 'users', uid), suruhUserPatch, { merge: true }));
+      userOps.push(setDoc(doc(db, 'counselors', uid), suruhMirror, { merge: true }).catch(() => {}));
+      userOps.push(setDoc(doc(db, 'schools', SURUH_ID, 'counselors', uid), suruhMirror, { merge: true }).catch(() => {}));
+      userOps.push(deleteDoc(doc(db, 'schools', SUSUKAN_ID, 'counselors', uid)).catch(() => {}));
+    } else {
+      const curSid = d.schoolId ? sanitizeSchoolId(d.schoolId) : '';
+      const curNpsn = String(d.schoolNpsn || d.npsn || '').replace(/[^0-9]/g, '').trim();
+      const curName = String(d.schoolName || d.namaSekolah || '').toLowerCase();
+      const isSusukanOrCorrupted =
+        !curSid ||
+        curSid === SUSUKAN_ID ||
+        curNpsn === SUSUKAN_NPSN ||
+        curName.includes('susukan') ||
+        curName.includes('suruh');
+      if (!isSusukanOrCorrupted) {
+        return;
+      }
+      keptSusukanTeachers += 1;
+      const susukanUserPatch = {
+        schoolId: SUSUKAN_ID,
+        sekolahId: SUSUKAN_ID,
+        schoolName: SUSUKAN_NAME,
+        namaSekolah: SUSUKAN_NAME,
+        npsn: SUSUKAN_NPSN,
+        schoolNpsn: SUSUKAN_NPSN,
+        updatedAt: serverTimestamp(),
+      };
+      userOps.push(setDoc(doc(db, 'users', uid), susukanUserPatch, { merge: true }));
+      userOps.push(setDoc(doc(db, 'counselors', uid), susukanUserPatch, { merge: true }).catch(() => {}));
+      userOps.push(setDoc(doc(db, 'schools', SUSUKAN_ID, 'counselors', uid), susukanUserPatch, { merge: true }).catch(() => {}));
+    }
+  });
+
+  if (suruhAdminName) {
+    userOps.push(
+      setDoc(
+        doc(db, 'schools', SURUH_ID),
+        { koordinatorBkName: suruhAdminName, koordinatorBkNip: suruhAdminNip, updatedAt: nowIso },
+        { merge: true }
+      ).catch(() => {})
+    );
+  }
+
+  // 4. Repair any school_requests matching Suruh / 20320280 so schoolId is sch_20320280
+  let repairedRequests = 0;
+  try {
+    const reqSnap = await getDocs(collection(db, 'school_requests'));
+    reqSnap.forEach((docSnap) => {
+      const rd = docSnap.data() as any;
+      const rdNpsn = String(rd.npsn || '').replace(/[^0-9]/g, '').trim();
+      const rdName = String(rd.schoolName || '').toLowerCase();
+      if (rdNpsn === SURUH_NPSN || rdName.includes('suruh')) {
+        repairedRequests += 1;
+        userOps.push(
+          setDoc(
+            doc(db, 'school_requests', docSnap.id),
+            { schoolId: SURUH_ID, npsn: SURUH_NPSN, schoolName: SURUH_NAME, status: 'approved' },
+            { merge: true }
+          ).catch(() => {})
+        );
+      }
+    });
+  } catch {}
+
+  await Promise.all(userOps);
+
+  // Sync localStorage registry immediately
+  registerSchoolConfigWithoutActivating({
+    ...susukanPatch,
+    schoolId: SUSUKAN_ID,
+    schoolName: SUSUKAN_NAME,
+    npsn: SUSUKAN_NPSN,
+  } as SchoolConfig);
+  registerSchoolConfigWithoutActivating({
+    ...suruhPayload,
+    schoolId: SURUH_ID,
+    schoolName: SURUH_NAME,
+    npsn: SURUH_NPSN,
+  } as SchoolConfig);
+
+  try {
+    localStorage.setItem(`bk_school_config_${SUSUKAN_ID}`, JSON.stringify(susukanPatch));
+    localStorage.setItem(`bk_school_config_${SURUH_ID}`, JSON.stringify(suruhPayload));
+  } catch {}
+
+  window.dispatchEvent(new CustomEvent('bk_school_config_updated'));
+  window.dispatchEvent(new CustomEvent('bk_account_requests_updated'));
+
+  return {
+    restoredSusukan: true,
+    createdSuruh: true,
+    movedTeachers,
+    keptSusukanTeachers,
+    repairedRequests,
+  };
 }
 
 /**

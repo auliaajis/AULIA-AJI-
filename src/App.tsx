@@ -4391,7 +4391,7 @@ function AuthenticatedBkApp() {
             <div className="w-9 h-9 border-4 border-[#ECEAE2] border-t-[#141418] rounded-full animate-spin mb-3" />
             <p className="text-sm font-bold text-[#141418]">Memeriksa sesi akun...</p>
             <p className="font-mono text-[10px] font-bold uppercase text-[#52525B] mt-1">
-              SMP N 2 Susukan • NPSN 20320262
+              SIKAP-BK • Multi-Sekolah
             </p>
           </div>
         </div>
