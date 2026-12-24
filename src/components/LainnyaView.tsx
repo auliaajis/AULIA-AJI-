@@ -23,6 +23,10 @@ import {
   ClipboardCheck,
   BellRing,
   Activity,
+  Image as ImageIcon,
+  Gavel,
+  Sparkles,
+  ShieldCheck,
 } from 'lucide-react';
 import { Counselor, CounselingService, Student, ViolationRecord } from '../types';
 import PanduanGabunganModal from './PanduanGabunganModal';
@@ -49,8 +53,12 @@ interface MenuItemCard {
   id: string;
   title: string;
   desc: string;
+  urlPreview?: string;
   icon: React.ReactNode;
+  iconBg: string;
   tag: string;
+  tagBg?: string;
+  trailingIcon?: React.ReactNode;
   action: () => void;
 }
 
@@ -124,6 +132,18 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
     }
   };
 
+  const openSettingsSubtab = (subtab: string) => {
+    try {
+      sessionStorage.setItem('bk_settings_subtab', subtab);
+    } catch {
+      // ignore storage errors
+    }
+    onNavigate('pengaturan');
+    window.setTimeout(() => {
+      window.dispatchEvent(new CustomEvent('bk_switch_settings_tab', { detail: { tab: subtab } }));
+    }, 50);
+  };
+
   // Gabungkan daftar guru dari Firestore `teachers`, Guru BK aktif (`allCounselors`), & Wali Kelas
   const combinedTeachers = useMemo(() => {
     const map = new Map<string, { name: string; role: string; source: string; extra?: string }>();
@@ -180,270 +200,409 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
     );
   }, [combinedTeachers, guruSearch]);
 
-  // PERANGKAT & ADMINISTRASI BK (7 kartu)
+  // 1. PERANGKAT & ADMINISTRASI BK (9 kartu)
   const perangkatItems: MenuItemCard[] = [
     {
       id: 'si-becik',
       title: 'Si Becik (Asisten AI BK)',
       desc: 'Konsultasi teknik konseling, rapikan laporan, & buat RPL otomatis',
-      icon: <Bot className="w-5 h-5 text-[#00685f]" />,
+      icon: <Bot className="w-5 h-5 text-[#141418]" strokeWidth={2.2} />,
+      iconBg: 'bg-[#00C875]',
       tag: 'Asisten AI',
+      tagBg: 'bg-[#E7FBF0]',
       action: () => onNavigate('si-becik'),
     },
     {
       id: 'prota',
       title: 'Program Tahunan (Prota)',
-      desc: 'Rencana kerja operasional & rekap laporan bimbingan konseling tahunan',
-      icon: <Calendar className="w-5 h-5 text-teal-600" />,
+      desc: 'Input hasil Need Asesmen eksternal, generate layanan & pengingat fleksibel',
+      icon: <Calendar className="w-5 h-5 text-[#FFFFFF]" strokeWidth={2.2} />,
+      iconBg: 'bg-[#2D6BFF]',
       tag: 'Perencanaan',
-      action: () => onNavigate('laporan-rekap'),
+      tagBg: 'bg-[#EEF3FF]',
+      action: () => onNavigate('prota'),
     },
     {
       id: 'evaluasi-bk',
       title: 'Evaluasi BK',
       desc: 'Evaluasi layanan & program per periode, grafik 4 bidang, saran AI, & cetak PDF resmi A4',
-      icon: <ClipboardCheck className="w-5 h-5 text-[#00685f]" />,
+      icon: <ClipboardCheck className="w-5 h-5 text-[#FFFFFF]" strokeWidth={2.2} />,
+      iconBg: 'bg-[#FF3B9A]',
       tag: 'Evaluasi',
+      tagBg: 'bg-[#FFEAF4]',
       action: () => onNavigate('evaluasi-bk'),
     },
     {
       id: 'tindak-lanjut',
       title: 'Tindak Lanjut',
-      desc: 'Pusat pengingat restitusi kasus, layanan belum dievaluasi, & jadwal tindak lanjut BK',
-      icon: <BellRing className="w-5 h-5 text-amber-600" />,
+      desc: 'Pusat pengingat restitusi kasus, layanan belum dievaluasi, & tindak lanjut BK',
+      icon: <BellRing className="w-5 h-5 text-[#141418]" strokeWidth={2.2} />,
+      iconBg: 'bg-[#FFC224]',
       tag: 'Monitoring',
+      tagBg: 'bg-[#FFF5D6]',
       action: () => onNavigate('peringatan'),
     },
     {
       id: 'pilar',
       title: 'Pilar 1-4 Bimbingan Konseling',
       desc: 'Layanan Dasar, Perencanaan Individual, Responsif, & Dukungan Sistem',
-      icon: <Columns3 className="w-5 h-5 text-indigo-600" />,
+      icon: <Columns3 className="w-5 h-5 text-[#141418]" strokeWidth={2.2} />,
+      iconBg: 'bg-[#00B4D8]',
       tag: 'Komprehensif',
+      tagBg: 'bg-[#E6F9FC]',
       action: () => setShowPilarModal(true),
     },
     {
       id: 'rpl',
       title: 'RPL (Rencana Pelaksanaan Layanan)',
       desc: 'Format RPL 1 Lembar Kurikulum Merdeka untuk bimbingan klasikal & kelompok',
-      icon: <FileText className="w-5 h-5 text-blue-600" />,
+      icon: <FileText className="w-5 h-5 text-[#FFFFFF]" strokeWidth={2.2} />,
+      iconBg: 'bg-[#141418]',
       tag: 'RPL BK',
+      tagBg: 'bg-[#F3F1EA]',
       action: () => onNavigate('studio-pdf'),
     },
     {
       id: 'sosiometri',
       title: 'Sosiometri Lanjutan',
       desc: 'Pemetaan hubungan pertemanan, dinamika sosial siswa, & sosiogram kelas',
-      icon: <Share2 className="w-5 h-5 text-purple-600" />,
+      icon: <Share2 className="w-5 h-5 text-[#FFFFFF]" strokeWidth={2.2} />,
+      iconBg: 'bg-[#FF3B9A]',
       tag: 'Asesmen',
+      tagBg: 'bg-[#FFEAF4]',
       action: () => onNavigate('asesmen-bk'),
     },
     {
       id: 'panggilan-ortu',
       title: 'Surat Panggilan Orang Tua',
       desc: 'Pembuatan surat undangan pemanggilan resmi, berita acara, & tanda tangan',
-      icon: <Mail className="w-5 h-5 text-rose-600" />,
+      icon: <Mail className="w-5 h-5 text-[#FFFFFF]" strokeWidth={2.2} />,
+      iconBg: 'bg-[#FF5C35]',
       tag: 'Undangan',
+      tagBg: 'bg-[#FFF0EC]',
       action: () => onNavigate('panggilan-ortu'),
     },
     {
       id: 'alih-tangan',
       title: 'Alih Tangan Kasus (Referral)',
       desc: 'Prosedur & rujukan kasus siswa ke pihak ahli eksternal (Psikolog/Puskesmas)',
-      icon: <UserCheck className="w-5 h-5 text-purple-600" />,
+      icon: <UserCheck className="w-5 h-5 text-[#141418]" strokeWidth={2.2} />,
+      iconBg: 'bg-[#FFC224]',
       tag: 'Rujukan',
+      tagBg: 'bg-[#FFF5D6]',
       action: () => setShowAlihTanganModal(true),
     },
   ];
 
-  // DATA & KEAMANAN (Backup & Restore + Diagnosa Data & Pemulihan Sekolah)
+  // 2. DATA & KEAMANAN (2 kartu)
   const dataKeamananItems: MenuItemCard[] = [
     {
       id: 'diagnosa-data',
-      title: 'Diagnosa Data & Pulihkan Sekolah Lama',
-      desc: 'Cek schoolId & NPSN aktif, jumlah siswa/layanan di Cloud Firestore, kembali ke sekolah sebelumnya, & pulihkan data lama',
-      icon: <Activity className="w-5 h-5 text-amber-600" />,
+      title: 'Diagnosa Data & Pulihkan Sekolah',
+      desc: 'Cek schoolId & NPSN aktif, jumlah siswa/layanan di Cloud Firestore, & pulihkan data lama',
+      icon: <Activity className="w-5 h-5 text-[#141418]" strokeWidth={2.2} />,
+      iconBg: 'bg-[#FFC224]',
       tag: 'Diagnosa',
+      tagBg: 'bg-[#FFF5D6]',
       action: () => onNavigate('diagnosa-data'),
     },
     {
       id: 'backup-restore',
-      title: 'Backup, Perbaikan & Keamanan Data',
-      desc: '3 Tab Lengkap: Backup & Restore (JSON/CSV/Excel/PDF), Perbaikan Data & Sampah, serta Audit Identitas Sekolah',
-      icon: <Database className="w-5 h-5 text-[#00685f]" />,
+      title: 'Backup, Perbaikan & Keamanan',
+      desc: 'Backup & Restore (JSON/CSV/Excel/PDF), perbaikan data & sampah, serta audit sekolah',
+      icon: <Database className="w-5 h-5 text-[#141418]" strokeWidth={2.2} />,
+      iconBg: 'bg-[#00C875]',
       tag: '3 Tab Data',
+      tagBg: 'bg-[#E7FBF0]',
       action: () => onNavigate('backup-restore'),
     },
   ];
 
-  // ALAT BANTU & REFERENSI (3 kartu: Apresiasi, Jurnal Harian, Panduan Aplikasi & BK)
+  // 3. ALAT BANTU & REFERENSI (3 kartu)
   const alatBantuItems: MenuItemCard[] = [
     {
       id: 'apresiasi',
       title: 'Apresiasi & Prestasi Siswa',
       desc: 'Pencatatan penghargaan karakter baik, bakat, minat, & prestasi siswa',
-      icon: <Award className="w-5 h-5 text-amber-600" />,
+      icon: <Award className="w-5 h-5 text-[#141418]" strokeWidth={2.2} />,
+      iconBg: 'bg-[#FFC224]',
       tag: 'Prestasi',
+      tagBg: 'bg-[#FFF5D6]',
       action: () => onNavigate('apresiasi'),
     },
     {
       id: 'jurnal',
       title: 'Jurnal Harian Guru BK',
       desc: 'Buku catatan harian kegiatan bimbingan siap cetak untuk pengawas sekolah',
-      icon: <FileText className="w-5 h-5 text-teal-600" />,
+      icon: <FileText className="w-5 h-5 text-[#FFFFFF]" strokeWidth={2.2} />,
+      iconBg: 'bg-[#2D6BFF]',
       tag: 'Jurnal',
+      tagBg: 'bg-[#EEF3FF]',
       action: () => onNavigate('jurnal-harian'),
     },
     {
       id: 'panduan-gabungan',
       title: 'Panduan Aplikasi & BK',
-      desc: '2 Tab Lengkap: Cara Pakai Aplikasi (Ekspor PDF) & Panduan Resmi BK BSKAP 2022',
-      icon: <BookOpen className="w-5 h-5 text-sky-600" />,
+      desc: 'Cara pakai aplikasi (Ekspor PDF) & Panduan Resmi BK BSKAP 2022',
+      icon: <BookOpen className="w-5 h-5 text-[#141418]" strokeWidth={2.2} />,
+      iconBg: 'bg-[#00B4D8]',
       tag: '2 Tab Panduan',
+      tagBg: 'bg-[#E6F9FC]',
       action: () => setShowPanduanModal(true),
     },
   ];
 
-  // PENGATURAN, DAFTAR GURU, & LINK PIKET (3 kartu)
+  // 3b. KONFIGURASI SEKOLAH & SISTEM (dipindahkan dari Menu Profil agar Profil fokus akun pribadi)
+  const konfigurasiSekolahItems: MenuItemCard[] = [
+    {
+      id: 'cfg-identitas',
+      title: 'Identitas & Logo Kop Dinas',
+      desc: 'Nama sekolah, alamat, kepala sekolah, NPSN, serta logo kabupaten & kop surat PDF',
+      icon: <ImageIcon className="w-5 h-5 text-[#141418]" strokeWidth={2.2} />,
+      iconBg: 'bg-[#00B4D8]',
+      tag: 'Kop Surat',
+      tagBg: 'bg-[#E6F9FC]',
+      action: () => openSettingsSubtab('identitas'),
+    },
+    {
+      id: 'cfg-walikelas',
+      title: 'Wali Kelas & Email',
+      desc: 'Kelola daftar nama dan email Wali Kelas untuk notifikasi & laporan otomatis',
+      icon: <Users className="w-5 h-5 text-[#FFFFFF]" strokeWidth={2.2} />,
+      iconBg: 'bg-[#2D6BFF]',
+      tag: 'Rombel',
+      tagBg: 'bg-[#EEF3FF]',
+      action: () => openSettingsSubtab('walikelas'),
+    },
+    {
+      id: 'cfg-tatatertib',
+      title: 'Bobot & Tata Tertib Pelanggaran',
+      desc: 'Atur standar kategori, poin pelanggaran, dan panduan kedisiplinan sekolah',
+      icon: <Gavel className="w-5 h-5 text-[#FFFFFF]" strokeWidth={2.2} />,
+      iconBg: 'bg-[#E63946]',
+      tag: 'Tata Tertib',
+      tagBg: 'bg-[#FFE5E7]',
+      action: () => openSettingsSubtab('tata-tertib'),
+    },
+    {
+      id: 'cfg-otomatisasi',
+      title: 'Otomatisasi Jurnal',
+      desc: 'Atur pencatatan otomatis ke Jurnal Harian dari layanan, pelanggaran, & apresiasi',
+      icon: <Sparkles className="w-5 h-5 text-[#141418]" strokeWidth={2.2} />,
+      iconBg: 'bg-[#FFC224]',
+      tag: 'Otomatis',
+      tagBg: 'bg-[#FFF5D6]',
+      action: () => openSettingsSubtab('otomatisasi'),
+    },
+    {
+      id: 'cfg-akses',
+      title: 'Hak Akses & Pengguna',
+      desc: 'Kelola akun Guru BK, persetujuan (ACC) pendaftar baru, dan hak akses admin',
+      icon: <ShieldCheck className="w-5 h-5 text-[#FFFFFF]" strokeWidth={2.2} />,
+      iconBg: 'bg-[#7C3AED]',
+      tag: 'Admin',
+      tagBg: 'bg-[#F3E8FF]',
+      action: () => openSettingsSubtab('akses'),
+    },
+    {
+      id: 'cfg-database',
+      title: 'Database & Cadangan Sistem',
+      desc: 'Pengaturan sinkronisasi, ekspor arsip, dan manajemen database tingkat lanjut',
+      icon: <Database className="w-5 h-5 text-[#141418]" strokeWidth={2.2} />,
+      iconBg: 'bg-[#00C875]',
+      tag: 'Database',
+      tagBg: 'bg-[#E7FBF0]',
+      action: () => openSettingsSubtab('database'),
+    },
+  ];
+
+  // 4. PENGATURAN, DAFTAR GURU, & LINK PIKET (5 kartu)
   const pengaturanItems: MenuItemCard[] = [
     {
       id: 'pengaturan',
       title: 'Pengaturan',
-      desc: 'Profil Guru BK, penetapan rombel kelas asuhan, tanda tangan, & konfigurasi sekolah',
-      icon: <Settings className="w-5 h-5 text-slate-700" />,
+      desc: 'Profil Guru BK, rombel kelas asuhan, tanda tangan, & konfigurasi sekolah',
+      icon: <Settings className="w-5 h-5 text-[#FFFFFF]" strokeWidth={2.2} />,
+      iconBg: 'bg-[#141418]',
       tag: 'Sistem',
+      tagBg: 'bg-[#F3F1EA]',
       action: () => onNavigate('pengaturan'),
     },
     {
       id: 'kelola-guru-piket',
-      title: 'Kelola Guru Pencatat (Upload CSV)',
+      title: 'Kelola Guru Pencatat (CSV)',
       desc: `Tambah & kelola daftar guru pencatat via CSV (${teachersList.length} guru di cloud)`,
-      icon: <Users className="w-5 h-5 text-[#00685f]" />,
+      icon: <Users className="w-5 h-5 text-[#141418]" strokeWidth={2.2} />,
+      iconBg: 'bg-[#00C875]',
       tag: `${teachersList.length} Guru`,
+      tagBg: 'bg-[#E7FBF0]',
       action: () => onNavigate('kelola-guru-piket'),
     },
     {
       id: 'daftar-guru',
       title: 'Daftar Guru Lengkap',
       desc: `Direktori gabungan Guru Pencatat, Wali Kelas, & Guru BK (${combinedTeachers.length} guru)`,
-      icon: <Users className="w-5 h-5 text-slate-600" />,
+      icon: <Users className="w-5 h-5 text-[#FFFFFF]" strokeWidth={2.2} />,
+      iconBg: 'bg-[#2D6BFF]',
       tag: `${combinedTeachers.length} Guru`,
+      tagBg: 'bg-[#EEF3FF]',
       action: () => setShowDaftarGuruModal(true),
     },
     {
       id: 'salin-link-piket',
-      title: copiedPiketLink ? 'Link Catatan Kedisiplinan Tersalin ✓' : 'Salin Link Catatan Kedisiplinan',
-      desc: `Salin tautan form rujukan untuk Guru Pencatat: ${piketUrl}`,
-      icon: copiedPiketLink ? <Check className="w-5 h-5 text-emerald-600" /> : <Link2 className="w-5 h-5 text-[#00685f]" />,
+      title: copiedPiketLink ? 'Link Catatan Kedisiplinan Tersalin' : 'Salin Link Catatan Kedisiplinan',
+      desc: 'Tautan form rujukan untuk Guru Pencatat tanpa perlu login penuh',
+      urlPreview: piketUrl,
+      icon: copiedPiketLink
+        ? <Check className="w-5 h-5 text-[#141418]" strokeWidth={2.5} />
+        : <Link2 className="w-5 h-5 text-[#FFFFFF]" strokeWidth={2.2} />,
+      iconBg: copiedPiketLink ? 'bg-[#00C875]' : 'bg-[#FF5C35]',
       tag: copiedPiketLink ? 'Tersalin' : 'Salin URL',
+      tagBg: copiedPiketLink ? 'bg-[#E7FBF0]' : 'bg-[#FFF0EC]',
+      trailingIcon: copiedPiketLink
+        ? <Check className="w-4 h-4 text-[#00A862]" strokeWidth={2.5} />
+        : <Copy className="w-4 h-4 text-[#141418]" strokeWidth={2.2} />,
       action: handleCopyLinkPiket,
     },
     {
       id: 'salin-link-absensi',
-      title: copiedAbsensiLink ? 'Link Form Absensi & Jurnal Tersalin ✓' : 'Salin Link Form Absensi & Jurnal',
-      desc: `Bagikan ke Wali Kelas / Guru Piket / Guru Mapel tanpa login BK: ${absensiUrl}`,
-      icon: copiedAbsensiLink ? <Check className="w-5 h-5 text-emerald-600" /> : <Link2 className="w-5 h-5 text-teal-700" />,
+      title: copiedAbsensiLink ? 'Link Form Absensi & Jurnal Tersalin' : 'Salin Link Form Absensi & Jurnal',
+      desc: 'Bagikan ke Wali Kelas / Guru Piket / Guru Mapel tanpa login BK',
+      urlPreview: absensiUrl,
+      icon: copiedAbsensiLink
+        ? <Check className="w-5 h-5 text-[#141418]" strokeWidth={2.5} />
+        : <Link2 className="w-5 h-5 text-[#141418]" strokeWidth={2.2} />,
+      iconBg: copiedAbsensiLink ? 'bg-[#00C875]' : 'bg-[#00B4D8]',
       tag: copiedAbsensiLink ? 'Tersalin' : 'Share URL',
+      tagBg: copiedAbsensiLink ? 'bg-[#E7FBF0]' : 'bg-[#E6F9FC]',
+      trailingIcon: copiedAbsensiLink
+        ? <Check className="w-4 h-4 text-[#00A862]" strokeWidth={2.5} />
+        : <Copy className="w-4 h-4 text-[#141418]" strokeWidth={2.2} />,
       action: handleCopyLinkAbsensi,
     },
   ];
 
-  const renderSection = (
-    title: string,
-    dotClass: string,
-    items: MenuItemCard[],
-    colsClass: string = 'grid-cols-1 md:grid-cols-2'
-  ) => (
-    <div className="space-y-3">
-      <div className="flex items-center gap-2 px-1">
-        <div className={`w-2.5 h-2.5 rounded-full ${dotClass}`} />
-        <h2 className="text-xs sm:text-sm font-black text-[#0b1c30] uppercase tracking-wider">
-          {title}
-        </h2>
+  const renderSection = (title: string, dotClass: string, items: MenuItemCard[]) => (
+    <section className="space-y-2.5">
+      <div className="flex items-center justify-between gap-2 px-0.5">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className={`w-2.5 h-2.5 rounded-[4px] border-[1.5px] border-[#141418] shrink-0 ${dotClass}`} />
+          <h2 className="font-mono text-[10.5px] font-bold text-[#141418] uppercase tracking-[0.06em] truncate">
+            {title}
+          </h2>
+        </div>
+        <span className="font-mono text-[9.5px] font-bold text-[#141418] bg-[#FFFFFF] border-[1.4px] border-[#141418] rounded-full px-2 py-0.5 shrink-0">
+          {items.length} MENU
+        </span>
       </div>
-      <div className={`grid ${colsClass} gap-3.5`}>
+
+      <div className="grid grid-cols-1 gap-2.5">
         {items.map((item) => (
           <button
             key={item.id}
             type="button"
             onClick={item.action}
-            className="flex items-start gap-4 p-4 liquid-glass hover:border-[#00685f]/40 hover:-translate-y-0.5 rounded-2xl text-left transition-all cursor-pointer group active:scale-98"
+            className="neo-card-interactive w-full flex items-center gap-3 p-3.5 text-left cursor-pointer group"
           >
-            <div className="p-3 rounded-xl bg-white/65 group-hover:bg-teal-500/12 transition-colors border border-white/80 shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]">
+            <div
+              className={`w-11 h-11 rounded-[13px] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center shrink-0 ${item.iconBg}`}
+            >
               {item.icon}
             </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-black text-[#0b1c30] group-hover:text-[#00685f] transition-colors leading-snug">
-                  {item.title}
-                </h3>
-                <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-white/75 border border-white/80 text-gray-700 shrink-0">
-                  {item.tag}
-                </span>
-              </div>
-              <p className="text-xs text-[#3d4947] opacity-80 mt-1 line-clamp-2 leading-relaxed">
+
+            <div className="min-w-0 flex-1 space-y-1">
+              <h3 className="font-display text-[14px] font-extrabold text-[#141418] leading-snug">
+                {item.title}
+              </h3>
+
+              <p className="text-[11.5px] font-medium text-[#52525B] leading-[1.4] line-clamp-2">
                 {item.desc}
               </p>
+
+              <div className="flex items-center gap-1.5 pt-0.5 min-w-0">
+                <span
+                  className={`font-mono text-[8.5px] font-bold uppercase tracking-[0.04em] text-[#141418] px-2 py-0.5 rounded-full border-[1.3px] border-[#141418] shrink-0 whitespace-nowrap ${item.tagBg || 'bg-[#FAF9F5]'}`}
+                >
+                  {item.tag}
+                </span>
+                {item.urlPreview && (
+                  <span className="min-w-0 flex-1 truncate font-mono text-[9.5px] text-[#3F3F46] bg-[#F3F1EA] border border-[#141418]/25 rounded-md px-2 py-0.5">
+                    {item.urlPreview}
+                  </span>
+                )}
+              </div>
             </div>
-            <ChevronRight className="w-4 h-4 text-gray-400 group-hover:text-[#00685f] group-hover:translate-x-0.5 transition-all shrink-0 mt-3" />
+
+            <div className="w-7 h-7 rounded-lg bg-[#FAF9F5] border-[1.4px] border-[#141418]/25 group-hover:border-[#141418] group-hover:bg-[#FFC224] flex items-center justify-center shrink-0 transition-colors">
+              {item.trailingIcon || (
+                <ChevronRight className="w-4 h-4 text-[#141418]" strokeWidth={2.4} />
+              )}
+            </div>
           </button>
         ))}
       </div>
-    </div>
+    </section>
   );
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto pb-[100px]">
+    <div className="space-y-5 pb-[100px]">
       {/* Tombol Kembali */}
       <div>
         <button
           type="button"
           onClick={() => onNavigate('dashboard')}
-          className="inline-flex items-center gap-2 px-4 py-2 liquid-glass-btn text-[#00685f] rounded-xl text-sm font-extrabold transition-all cursor-pointer active:scale-95 group"
+          className="neo-btn-sm inline-flex items-center gap-2 px-3.5 py-2 bg-[#FFFFFF] text-[#141418] text-xs font-extrabold group"
         >
-          <ArrowLeft className="w-4 h-4 transition-transform group-hover:-translate-x-1" />
+          <ArrowLeft className="w-4 h-4 transition-transform group-hover:-translate-x-0.5" strokeWidth={2.4} />
           <span>Kembali ke Beranda</span>
         </button>
       </div>
 
-      {/* Judul Halaman */}
-      <div className="liquid-glass p-5 sm:p-6 rounded-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#00685f] bg-teal-500/10 px-2.5 py-0.5 rounded-md border border-teal-500/20">
+      {/* Header Halaman */}
+      <div className="neo-card p-4 space-y-3.5">
+        <div className="space-y-1.5">
+          <span className="inline-block font-mono text-[9.5px] font-bold uppercase tracking-[0.06em] text-[#141418] bg-[#FFC224] border-[1.4px] border-[#141418] px-2 py-0.5 rounded-full">
             Administrasi &amp; Perangkat BK
           </span>
-          <h1 className="text-2xl sm:text-3xl font-black text-[#0b1c30] mt-1 tracking-tight">
+          <h1 className="font-display text-[22px] font-extrabold text-[#141418] leading-tight tracking-[-0.03em]">
             Menu Lainnya
           </h1>
-          <p className="text-xs sm:text-sm text-[#3d4947] mt-1 font-medium">
-            Program tahunan, instrumen sosiometri, RPL, backup &amp; keamanan data, daftar guru, serta salin link catatan kedisiplinan.
+          <p className="text-[12px] font-medium text-[#52525B] leading-relaxed">
+            Program tahunan, evaluasi, RPL, sosiometri, backup &amp; diagnosa data, daftar guru, dan link rujukan.
           </p>
         </div>
 
         {activeCounselor && (
-          <div className="flex items-center gap-3 p-3 bg-white/60 backdrop-blur-sm rounded-2xl border border-white/80 self-start sm:self-auto shrink-0">
-            <div className="w-10 h-10 rounded-full liquid-glass-primary text-white flex items-center justify-center font-bold text-sm">
-              {activeCounselor.name ? activeCounselor.name.charAt(0) : 'G'}
+          <div className="flex items-center gap-3 p-2.5 bg-[#FAF9F5] rounded-[13px] border-[1.5px] border-[#141418]">
+            <div className="w-9 h-9 rounded-[11px] bg-[#FFC224] border-[1.6px] border-[#141418] shadow-[1.5px_1.5px_0px_#141418] text-[#141418] flex items-center justify-center font-display font-extrabold text-sm shrink-0">
+              {activeCounselor.name ? activeCounselor.name.charAt(0).toUpperCase() : 'G'}
             </div>
-            <div className="min-w-0">
-              <p className="text-xs font-black text-[#0b1c30] truncate">{activeCounselor.name}</p>
-              <p className="text-[11px] text-gray-500 truncate">{activeCounselor.role || 'Guru BK'}</p>
+            <div className="min-w-0 flex-1">
+              <p className="font-display text-[13px] font-extrabold text-[#141418] truncate leading-tight">
+                {activeCounselor.name}
+              </p>
+              <p className="font-mono text-[10px] font-bold text-[#52525B] uppercase tracking-[0.03em] truncate mt-0.5">
+                {activeCounselor.role || 'Guru BK'}
+              </p>
             </div>
           </div>
         )}
       </div>
 
       {/* 1. PERANGKAT & ADMINISTRASI BK */}
-      {renderSection('Perangkat & Administrasi BK', 'bg-[#00685f]', perangkatItems, 'grid-cols-1 md:grid-cols-2')}
+      {renderSection('Perangkat & Administrasi BK', 'bg-[#00C875]', perangkatItems)}
 
       {/* 2. DATA & KEAMANAN */}
-      {renderSection('Data & Keamanan', 'bg-emerald-600', dataKeamananItems, 'grid-cols-1 md:grid-cols-2')}
+      {renderSection('Data & Keamanan', 'bg-[#FFC224]', dataKeamananItems)}
 
       {/* 3. ALAT BANTU & REFERENSI */}
-      {renderSection('Alat Bantu & Referensi', 'bg-blue-600', alatBantuItems, 'grid-cols-1 md:grid-cols-2')}
+      {renderSection('Alat Bantu & Referensi', 'bg-[#2D6BFF]', alatBantuItems)}
+
+      {/* 3b. KONFIGURASI SEKOLAH & SISTEM (dipindahkan dari Profil) */}
+      {renderSection('Konfigurasi Sekolah & Sistem', 'bg-[#7C3AED]', konfigurasiSekolahItems)}
 
       {/* 4. PENGATURAN, DAFTAR GURU & LINK CATATAN KEDISIPLINAN */}
-      {renderSection('Pengaturan, Daftar Guru & Link Catatan Kedisiplinan', 'bg-slate-600', pengaturanItems, 'grid-cols-1 md:grid-cols-2')}
+      {renderSection('Pengaturan, Guru & Link', 'bg-[#FF5C35]', pengaturanItems)}
 
       {/* Tombol Keluar / Ganti Akun */}
       {onLogout && (
@@ -451,20 +610,22 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
           <button
             type="button"
             onClick={onLogout}
-            className="w-full flex items-center justify-between gap-4 p-4 bg-rose-50/75 hover:bg-rose-100/80 backdrop-blur-md border border-rose-200/80 rounded-2xl text-left transition-all cursor-pointer active:scale-99 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]"
+            className="neo-card-interactive w-full flex items-center gap-3 p-3.5 !bg-[#FFF0F3] text-left cursor-pointer group"
           >
-            <div className="flex items-center gap-3.5 min-w-0">
-              <div className="p-2.5 rounded-xl bg-white/80 text-rose-600 border border-rose-200/80 shrink-0">
-                <LogOut className="w-5 h-5" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="text-sm font-black text-rose-900">Ganti Sekolah / Pindah Akun</h3>
-                <p className="text-xs text-rose-700 mt-0.5">
-                  Bersihkan cache sesi &amp; listener Firebase secara aman lalu masuk dengan akun atau sekolah lainnya.
-                </p>
-              </div>
+            <div className="w-11 h-11 rounded-[13px] bg-[#FF5C35] text-[#FFFFFF] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center shrink-0">
+              <LogOut className="w-5 h-5" strokeWidth={2.2} />
             </div>
-            <ChevronRight className="w-4 h-4 text-rose-500 shrink-0" />
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <h3 className="font-display text-[14px] font-extrabold text-[#141418] leading-tight">
+                Ganti Sekolah / Pindah Akun
+              </h3>
+              <p className="text-[11.5px] font-medium text-[#52525B] leading-[1.4]">
+                Bersihkan cache sesi secara aman lalu masuk dengan akun atau sekolah lainnya.
+              </p>
+            </div>
+            <div className="w-7 h-7 rounded-lg bg-[#FFFFFF] border-[1.4px] border-[#141418] flex items-center justify-center shrink-0">
+              <ChevronRight className="w-4 h-4 text-[#141418]" strokeWidth={2.4} />
+            </div>
           </button>
         </div>
       )}
@@ -472,65 +633,68 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
       {/* Modal Daftar Guru */}
       {showDaftarGuruModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0b1c30]/45 backdrop-blur-md"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#141418]/55 backdrop-blur-[2px]"
           onClick={() => setShowDaftarGuruModal(false)}
         >
           <div
-            className="liquid-glass-strong rounded-3xl max-w-2xl w-full p-5 sm:p-6 space-y-4 max-h-[88vh] flex flex-col"
+            className="bg-[#FFFFFF] border-[2px] border-[#141418] shadow-[5px_5px_0px_#141418] rounded-[20px] max-w-[392px] w-full p-4 space-y-3.5 max-h-[86vh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between pb-3 border-b border-gray-100 shrink-0">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-[#e6f4f1] text-[#00685f]">
-                  <Users className="w-5 h-5" />
+            <div className="flex items-start justify-between gap-2 pb-3 border-b-[1.8px] border-[#141418]/15 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-10 h-10 rounded-[12px] bg-[#2D6BFF] text-[#FFFFFF] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center shrink-0">
+                  <Users className="w-5 h-5" strokeWidth={2.2} />
                 </div>
-                <div>
-                  <h3 className="text-base font-black text-[#0b1c30]">Daftar Guru &amp; Tim Pencatat</h3>
-                  <p className="text-xs text-gray-500">
-                    Total {combinedTeachers.length} guru (Cloud Teachers, Guru BK, &amp; Wali Kelas)
+                <div className="min-w-0">
+                  <h3 className="font-display text-[15px] font-extrabold text-[#141418] leading-tight">
+                    Daftar Guru &amp; Pencatat
+                  </h3>
+                  <p className="font-mono text-[10px] font-bold text-[#52525B] uppercase mt-0.5">
+                    {combinedTeachers.length} guru terdaftar
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setShowDaftarGuruModal(false)}
-                className="p-1.5 text-gray-400 hover:text-gray-700 rounded-full hover:bg-gray-100 cursor-pointer"
+                className="w-8 h-8 rounded-lg bg-[#FAF9F5] border-[1.6px] border-[#141418] text-[#141418] flex items-center justify-center shrink-0 cursor-pointer"
+                aria-label="Tutup"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" strokeWidth={2.5} />
               </button>
             </div>
 
             <div className="relative shrink-0">
-              <Search className="w-4 h-4 text-[#00685f] absolute left-3.5 top-3 pointer-events-none" />
+              <Search className="w-4 h-4 text-[#141418] absolute left-3.5 top-3.5 pointer-events-none" strokeWidth={2.2} />
               <input
                 type="text"
                 value={guruSearch}
                 onChange={(e) => setGuruSearch(e.target.value)}
                 placeholder="Cari nama guru atau jabatan..."
-                className="w-full bg-[#f8faf9] border border-[#bcc9c6]/60 focus:border-[#00685f] rounded-xl pl-10 pr-4 py-2.5 text-xs sm:text-sm font-semibold text-[#0b1c30] focus:outline-none"
+                className="neo-input w-full pl-10 pr-3.5 py-2.5 text-[13px] font-semibold"
               />
             </div>
 
-            <div className="overflow-y-auto flex-1 space-y-2 pr-1">
+            <div className="overflow-y-auto flex-1 space-y-2 pr-0.5">
               {filteredTeachers.length === 0 ? (
-                <div className="p-8 text-center text-xs text-gray-500 font-semibold">
-                  Tidak ada data guru yang cocok dengan pencarian "{guruSearch}".
+                <div className="p-6 text-center text-xs text-[#52525B] font-semibold bg-[#FAF9F5] border-[1.6px] border-dashed border-[#141418]/40 rounded-[14px]">
+                  Tidak ada data guru yang cocok dengan pencarian &ldquo;{guruSearch}&rdquo;.
                 </div>
               ) : (
                 filteredTeachers.map((t, idx) => (
                   <div
                     key={`${t.name}-${idx}`}
-                    className="p-3 rounded-xl bg-[#f8faf9] border border-[#bcc9c6]/40 flex items-center justify-between gap-3"
+                    className="p-3 rounded-[13px] bg-[#FAF9F5] border-[1.6px] border-[#141418] flex items-center justify-between gap-2.5"
                   >
                     <div className="min-w-0">
-                      <p className="text-xs sm:text-sm font-extrabold text-[#0b1c30] truncate">
+                      <p className="font-display text-[13px] font-extrabold text-[#141418] truncate leading-tight">
                         {t.name}
                       </p>
-                      <p className="text-[11px] text-[#3d4947] truncate">
+                      <p className="text-[11px] font-medium text-[#52525B] truncate mt-0.5">
                         {t.role} {t.extra ? `• ${t.extra}` : ''}
                       </p>
                     </div>
-                    <span className="px-2.5 py-0.5 rounded-lg bg-white border border-gray-200 text-[10px] font-bold text-[#00685f] shrink-0">
+                    <span className="font-mono text-[8.5px] font-bold uppercase px-2 py-0.5 rounded-full bg-[#FFFFFF] border-[1.4px] border-[#141418] text-[#141418] shrink-0 whitespace-nowrap">
                       {t.source}
                     </span>
                   </div>
@@ -538,13 +702,13 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
               )}
             </div>
 
-            <div className="pt-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div className="pt-3 border-t-[1.8px] border-[#141418]/15 flex flex-col gap-2 shrink-0">
               <button
                 type="button"
                 onClick={handleCopyLinkPiket}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#e6f4f1] hover:bg-[#00685f] text-[#00685f] hover:text-white rounded-xl text-xs font-extrabold transition-colors cursor-pointer"
+                className="neo-btn-sm w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-[#E7FBF0] text-[#141418] text-xs font-extrabold"
               >
-                {copiedPiketLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedPiketLink ? <Check className="w-4 h-4" strokeWidth={2.5} /> : <Copy className="w-4 h-4" strokeWidth={2.2} />}
                 <span>{copiedPiketLink ? 'Link Catatan Kedisiplinan Tersalin' : 'Salin Link Catatan Kedisiplinan'}</span>
               </button>
               <button
@@ -553,7 +717,7 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
                   setShowDaftarGuruModal(false);
                   onNavigate('pengaturan');
                 }}
-                className="px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-extrabold cursor-pointer"
+                className="neo-btn-sm w-full px-4 py-2.5 bg-[#141418] text-[#FFFFFF] text-xs font-extrabold"
               >
                 Kelola di Pengaturan
               </button>
@@ -564,36 +728,49 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
 
       {/* Modal Alih Tangan Kasus */}
       {showAlihTanganModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0b1c30]/45 backdrop-blur-md">
-          <div className="liquid-glass-strong rounded-3xl max-w-lg w-full p-6 space-y-4 animate-in fade-in zoom-in-95 duration-200">
-            <div className="flex items-center justify-between pb-3 border-b border-white/60">
-              <div className="flex items-center gap-2">
-                <div className="p-2 rounded-xl bg-rose-100/90 text-rose-700">
-                  <UserCheck className="w-5 h-5" />
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#141418]/55 backdrop-blur-[2px]"
+          onClick={() => setShowAlihTanganModal(false)}
+        >
+          <div
+            className="bg-[#FFFFFF] border-[2px] border-[#141418] shadow-[5px_5px_0px_#141418] rounded-[20px] max-w-[392px] w-full p-4 space-y-3.5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2 pb-3 border-b-[1.8px] border-[#141418]/15">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-10 h-10 rounded-[12px] bg-[#FFC224] text-[#141418] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center shrink-0">
+                  <UserCheck className="w-5 h-5" strokeWidth={2.2} />
                 </div>
-                <div>
-                  <h3 className="text-base font-black text-[#0b1c30]">Alih Tangan Kasus (Referral)</h3>
-                  <p className="text-xs text-gray-500">Prosedur rujukan kasus siswa ke pihak ahli</p>
+                <div className="min-w-0">
+                  <h3 className="font-display text-[15px] font-extrabold text-[#141418] leading-tight">
+                    Alih Tangan Kasus (Referral)
+                  </h3>
+                  <p className="text-[11px] font-medium text-[#52525B] mt-0.5">
+                    Prosedur rujukan kasus siswa ke pihak ahli
+                  </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setShowAlihTanganModal(false)}
-                className="p-1.5 text-gray-400 hover:text-gray-700 rounded-full hover:bg-white/60 cursor-pointer"
+                className="w-8 h-8 rounded-lg bg-[#FAF9F5] border-[1.6px] border-[#141418] text-[#141418] flex items-center justify-center shrink-0 cursor-pointer"
+                aria-label="Tutup"
               >
-                ✕
+                <X className="w-4 h-4" strokeWidth={2.5} />
               </button>
             </div>
 
-            <div className="text-xs text-[#3d4947] space-y-3 leading-relaxed">
+            <div className="text-[12px] text-[#3F3F46] space-y-3 leading-relaxed">
               <p>
-                <strong>Kapan Alih Tangan Kasus dilakukan?</strong>
+                <strong className="text-[#141418]">Kapan Alih Tangan Kasus dilakukan?</strong>
                 <br />
                 Dilakukan saat masalah siswa berada di luar kewenangan guru BK, seperti gangguan klinis/kejiwaan berat, kecanduan narkoba, kekerasan seksual/hukum, atau penyakit fisik kronis.
               </p>
-              <div className="p-3 bg-amber-50/80 rounded-2xl border border-amber-200/80 space-y-1">
-                <p className="font-bold text-amber-900">Alur Standar Referral:</p>
-                <ol className="list-decimal pl-4 space-y-0.5 text-amber-800">
+              <div className="p-3 bg-[#FFF5D6] rounded-[14px] border-[1.6px] border-[#141418] space-y-1">
+                <p className="font-display font-extrabold text-[#141418] text-[12.5px]">
+                  Alur Standar Referral:
+                </p>
+                <ol className="list-decimal pl-4 space-y-0.5 text-[#3F3F46] font-medium">
                   <li>Konsultasi dengan Kepala Sekolah &amp; orang tua/wali.</li>
                   <li>Pembuatan Surat Pengantar / Berita Acara Alih Tangan.</li>
                   <li>Pemberian rujukan ke Lembaga Ahli (Psikolog/Puskesmas/Dinsos).</li>
@@ -602,14 +779,14 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2">
+            <div className="flex items-center justify-end pt-1">
               <button
                 type="button"
                 onClick={() => {
                   setShowAlihTanganModal(false);
                   onNavigate('layanan-bk');
                 }}
-                className="px-4 py-2 liquid-glass-primary text-white rounded-xl text-xs font-black cursor-pointer"
+                className="neo-btn-sm w-full px-4 py-2.5 bg-[#141418] text-[#FFFFFF] text-xs font-extrabold"
               >
                 Buka Format Surat Rujukan di Layanan BK
               </button>
@@ -620,59 +797,70 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
 
       {/* Modal 4 Pilar BK */}
       {showPilarModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0b1c30]/45 backdrop-blur-md">
-          <div className="liquid-glass-strong rounded-3xl max-w-2xl w-full p-6 space-y-4 animate-in fade-in zoom-in-95 duration-200 max-h-[85vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b">
-              <div className="flex items-center gap-2">
-                <div className="p-2 rounded-xl bg-indigo-100 text-indigo-700">
-                  <Columns3 className="w-5 h-5" />
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#141418]/55 backdrop-blur-[2px]"
+          onClick={() => setShowPilarModal(false)}
+        >
+          <div
+            className="bg-[#FFFFFF] border-[2px] border-[#141418] shadow-[5px_5px_0px_#141418] rounded-[20px] max-w-[392px] w-full p-4 space-y-3.5 max-h-[85vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2 pb-3 border-b-[1.8px] border-[#141418]/15">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-10 h-10 rounded-[12px] bg-[#00B4D8] text-[#141418] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center shrink-0">
+                  <Columns3 className="w-5 h-5" strokeWidth={2.2} />
                 </div>
-                <div>
-                  <h3 className="text-base font-black text-[#0b1c30]">4 Pilar Bimbingan Konseling Komprehensif</h3>
-                  <p className="text-xs text-gray-500">Struktur program resmi Kemendikbudristek &amp; POP BK</p>
+                <div className="min-w-0">
+                  <h3 className="font-display text-[15px] font-extrabold text-[#141418] leading-tight">
+                    4 Pilar BK Komprehensif
+                  </h3>
+                  <p className="text-[11px] font-medium text-[#52525B] mt-0.5">
+                    Struktur program resmi Kemendikbudristek &amp; POP BK
+                  </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setShowPilarModal(false)}
-                className="p-1.5 text-gray-400 hover:text-gray-700 rounded-full hover:bg-gray-100 cursor-pointer"
+                className="w-8 h-8 rounded-lg bg-[#FAF9F5] border-[1.6px] border-[#141418] text-[#141418] flex items-center justify-center shrink-0 cursor-pointer"
+                aria-label="Tutup"
               >
-                ✕
+                <X className="w-4 h-4" strokeWidth={2.5} />
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="p-3.5 rounded-xl bg-teal-50 border border-teal-200 space-y-1">
-                <p className="font-black text-teal-900 text-sm">1. Layanan Dasar</p>
-                <p className="text-teal-800 leading-relaxed">
+            <div className="grid grid-cols-1 gap-2.5 text-[12px]">
+              <div className="p-3 rounded-[14px] bg-[#E7FBF0] border-[1.6px] border-[#141418] space-y-1">
+                <p className="font-display font-extrabold text-[#141418] text-[13.5px]">1. Layanan Dasar</p>
+                <p className="text-[#3F3F46] font-medium leading-relaxed">
                   Bimbingan klasikal tatap muka di kelas, bimbingan kelompok, serta papan bimbingan untuk seluruh siswa tanpa terkecuali.
                 </p>
               </div>
-              <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 space-y-1">
-                <p className="font-black text-blue-900 text-sm">2. Perencanaan Individual</p>
-                <p className="text-blue-800 leading-relaxed">
+              <div className="p-3 rounded-[14px] bg-[#EEF3FF] border-[1.6px] border-[#141418] space-y-1">
+                <p className="font-display font-extrabold text-[#141418] text-[13.5px]">2. Perencanaan Individual</p>
+                <p className="text-[#3F3F46] font-medium leading-relaxed">
                   Membantu siswa merencanakan masa depan, studi lanjut ke SMA/SMK, asesmen minat bakat, dan pemilihan karir.
                 </p>
               </div>
-              <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 space-y-1">
-                <p className="font-black text-rose-900 text-sm">3. Layanan Responsif</p>
-                <p className="text-rose-800 leading-relaxed">
+              <div className="p-3 rounded-[14px] bg-[#FFF0EC] border-[1.6px] border-[#141418] space-y-1">
+                <p className="font-display font-extrabold text-[#141418] text-[13.5px]">3. Layanan Responsif</p>
+                <p className="text-[#3F3F46] font-medium leading-relaxed">
                   Konseling individual, mediasi masalah teman sebaya, home visit, pemanggilan ortu, serta penanganan kasus darurat.
                 </p>
               </div>
-              <div className="p-3.5 rounded-xl bg-purple-50 border border-purple-200 space-y-1">
-                <p className="font-black text-purple-900 text-sm">4. Dukungan Sistem</p>
-                <p className="text-purple-800 leading-relaxed">
+              <div className="p-3 rounded-[14px] bg-[#FFEAF4] border-[1.6px] border-[#141418] space-y-1">
+                <p className="font-display font-extrabold text-[#141418] text-[13.5px]">4. Dukungan Sistem</p>
+                <p className="text-[#3F3F46] font-medium leading-relaxed">
                   Pengembangan keprofesian berkelanjutan, manajemen prota/prosem, riset sosiometri, dan kolaborasi pihak sekolah.
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center justify-end pt-2">
+            <div className="pt-1">
               <button
                 type="button"
                 onClick={() => setShowPilarModal(false)}
-                className="px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-800 rounded-xl text-xs font-bold cursor-pointer"
+                className="neo-btn-sm w-full px-4 py-2.5 bg-[#FAF9F5] text-[#141418] text-xs font-extrabold"
               >
                 Tutup
               </button>

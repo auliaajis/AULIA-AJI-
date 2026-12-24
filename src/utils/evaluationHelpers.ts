@@ -1627,6 +1627,7 @@ export function computeProgramFromServiceEvaluations(params: {
       ev.evaluationScope !== 'program' &&
       ev.evaluationScope !== 'kebutuhan-awal' &&
       ev.evaluationScope !== 'rencana-tahunan' &&
+      ev.evaluationScope !== 'prota-dinamis' &&
       Boolean(ev.serviceId || ev.scores6 || ev.jenisMasalah)
   );
   const periodEvals = cleanEvals.filter((ev) => {
@@ -2215,7 +2216,8 @@ export async function syncProgramFromServiceEvaluations(params: {
       e.id &&
       e.evaluationScope !== 'program' &&
       e.evaluationScope !== 'kebutuhan-awal' &&
-      e.evaluationScope !== 'rencana-tahunan'
+      e.evaluationScope !== 'rencana-tahunan' &&
+      e.evaluationScope !== 'prota-dinamis'
     ) {
       evalMap.set(String(e.id), e);
     }
@@ -2624,7 +2626,8 @@ export function computePeriodEvaluasiAggregation(params: {
       !ev.isDeleted &&
       ev.evaluationScope !== 'program' &&
       ev.evaluationScope !== 'kebutuhan-awal' &&
-      ev.evaluationScope !== 'rencana-tahunan'
+      ev.evaluationScope !== 'rencana-tahunan' &&
+      ev.evaluationScope !== 'prota-dinamis'
   );
 
   const evalByServiceId = new Map<string, ProgramEvaluation>();

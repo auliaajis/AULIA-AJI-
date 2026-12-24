@@ -2485,92 +2485,97 @@ export default function TambahLayananForm({
       {/* ========================================================================= */}
       {/* TOP HEADER & WIZARD STEP PROGRESS TRACKER                                 */}
       {/* ========================================================================= */}
-      <div className="bg-white p-4 sm:p-5 rounded-2xl border border-[#bcc9c6]/40 shadow-2xs space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+      <div className="neo-card p-3.5 space-y-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-start gap-2.5 min-w-0">
             <button
               type="button"
               onClick={onCancel}
-              className="inline-flex items-center gap-2 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 text-[#00685f] border border-[#bcc9c6]/50 rounded-xl text-xs font-black transition-all cursor-pointer shadow-2xs"
-              title="Batal & Kembali ke Beranda"
+              className="w-9 h-9 rounded-[10px] bg-[#FAF9F5] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center text-[#141418] cursor-pointer shrink-0 active:translate-y-[1px] active:shadow-none"
+              title="Batal & Kembali"
+              aria-label="Batal"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Batal</span>
+              <ArrowLeft className="w-4 h-4 stroke-[2.5]" />
             </button>
-            <div>
-              <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#00685f] bg-[#00685f]/10 px-2.5 py-0.5 rounded-md border border-[#00685f]/15">
-                Wizard Pengisian Layanan BK
+            <div className="min-w-0">
+              <span className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#143B9E] bg-[#E8F0FF] border-[1.3px] border-[#141418] px-2 py-0.5 rounded-full inline-block">
+                Form Layanan BK
               </span>
-              <h1 className="text-lg sm:text-2xl font-black text-[#0b1c30] tracking-tight mt-0.5">
-                {currentStep === 1 && 'Langkah 1: Mau Isi Layanan Apa?'}
-                {currentStep === 2 && 'Langkah 2: Siswanya Siapa?'}
-                {currentStep === 3 && `Isi Form - ${selectedService.label} - ${studentDisplayText}`}
+              <h1
+                className="text-[16px] font-extrabold text-[#141418] leading-tight mt-1 break-words"
+                style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+              >
+                {currentStep === 1 && 'Pilih Jenis Layanan'}
+                {currentStep === 2 && 'Pilih Siswa Sasaran'}
+                {currentStep === 3 && `${selectedService.label}`}
               </h1>
+              {currentStep === 3 && (
+                <p className="text-[11px] font-semibold text-[#52525B] truncate mt-0.5">
+                  {studentDisplayText}
+                </p>
+              )}
             </div>
           </div>
 
-          <div className="text-right shrink-0">
-            {currentStep === 3 ? (
-              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-indigo-700 bg-indigo-50 border border-indigo-200 px-3 py-1 rounded-xl shadow-2xs animate-pulse">
-                <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
-                <span>Dibantu Meta AI ✨</span>
-              </span>
-            ) : (
-              <span className="text-xs font-black text-[#00685f] bg-[#e6f4f1] border border-[#00685f]/20 px-3 py-1 rounded-xl">
-                Langkah {currentStep} dari 3
-              </span>
-            )}
-          </div>
+          <span className="font-mono text-[10px] font-bold text-[#141418] bg-[#FFC224] border-[1.5px] border-[#141418] shadow-[1.5px_1.5px_0px_#141418] px-2 py-1 rounded-[8px] shrink-0 tabular-nums">
+            {currentStep}/3
+          </span>
         </div>
 
         {/* 3 Steps Visual Stepper Bar */}
-        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-gray-100">
+        <div className="grid grid-cols-3 gap-1.5 pt-2 border-t-[1.5px] border-[#141418]/12">
           <button
             type="button"
             onClick={() => setCurrentStep(1)}
-            className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+            className={`p-2 rounded-[10px] border-[1.6px] text-left transition-all cursor-pointer ${
               currentStep === 1
-                ? 'bg-[#00685f] text-white border-[#00685f] shadow-xs'
+                ? 'bg-[#FFC224] text-[#141418] border-[#141418] shadow-[2px_2px_0px_#141418]'
                 : currentStep > 1
-                ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
-                : 'bg-gray-50 text-gray-400 border-gray-200'
+                  ? 'bg-[#E7FBF0] text-[#05603A] border-[#00C875]'
+                  : 'bg-[#FAF9F5] text-[#52525B] border-[#141418]/20'
             }`}
           >
-            <div className="flex items-center gap-2">
-              <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black ${
-                currentStep === 1 ? 'bg-white text-[#00685f]' : currentStep > 1 ? 'bg-emerald-600 text-white' : 'bg-gray-200 text-gray-500'
-              }`}>
-                {currentStep > 1 ? <Check className="w-3 h-3 stroke-[3]" /> : '1'}
+            <div className="flex items-center gap-1.5">
+              <span
+                className={`w-4.5 h-4.5 rounded-full flex items-center justify-center text-[9.5px] font-extrabold shrink-0 border border-[#141418] ${
+                  currentStep === 1
+                    ? 'bg-white text-[#141418]'
+                    : currentStep > 1
+                      ? 'bg-[#00C875] text-[#141418]'
+                      : 'bg-white text-[#52525B]'
+                }`}
+              >
+                {currentStep > 1 ? <Check className="w-2.5 h-2.5 stroke-[3]" /> : '1'}
               </span>
-              <span className="text-xs font-black truncate">1. Pilih Layanan</span>
+              <span className="text-[11px] font-extrabold truncate">Layanan</span>
             </div>
-            <p className={`text-[10px] truncate mt-0.5 pl-7 ${currentStep === 1 ? 'text-white/80' : 'text-gray-500'}`}>
-              {selectedService.label}
-            </p>
           </button>
 
           <button
             type="button"
             onClick={() => setCurrentStep(2)}
-            className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+            className={`p-2 rounded-[10px] border-[1.6px] text-left transition-all cursor-pointer ${
               currentStep === 2
-                ? 'bg-[#00685f] text-white border-[#00685f] shadow-xs'
+                ? 'bg-[#FFC224] text-[#141418] border-[#141418] shadow-[2px_2px_0px_#141418]'
                 : currentStep > 2
-                ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
-                : 'bg-gray-50 text-gray-400 border-gray-200'
+                  ? 'bg-[#E7FBF0] text-[#05603A] border-[#00C875]'
+                  : 'bg-[#FAF9F5] text-[#52525B] border-[#141418]/20'
             }`}
           >
-            <div className="flex items-center gap-2">
-              <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black ${
-                currentStep === 2 ? 'bg-white text-[#00685f]' : currentStep > 2 ? 'bg-emerald-600 text-white' : 'bg-gray-200 text-gray-500'
-              }`}>
-                {currentStep > 2 ? <Check className="w-3 h-3 stroke-[3]" /> : '2'}
+            <div className="flex items-center gap-1.5">
+              <span
+                className={`w-4.5 h-4.5 rounded-full flex items-center justify-center text-[9.5px] font-extrabold shrink-0 border border-[#141418] ${
+                  currentStep === 2
+                    ? 'bg-white text-[#141418]'
+                    : currentStep > 2
+                      ? 'bg-[#00C875] text-[#141418]'
+                      : 'bg-white text-[#52525B]'
+                }`}
+              >
+                {currentStep > 2 ? <Check className="w-2.5 h-2.5 stroke-[3]" /> : '2'}
               </span>
-              <span className="text-xs font-black truncate">2. Pilih Siswa</span>
+              <span className="text-[11px] font-extrabold truncate">Siswa</span>
             </div>
-            <p className={`text-[10px] truncate mt-0.5 pl-7 ${currentStep === 2 ? 'text-white/80' : 'text-gray-500'}`}>
-              {selectedStudents.length > 0 ? `${selectedStudents.length} Siswa (${mode})` : 'Pilih siswa'}
-            </p>
           </button>
 
           <button
@@ -2579,23 +2584,22 @@ export default function TambahLayananForm({
               if (selectedStudents.length > 0) setCurrentStep(3);
               else showToast('Pilih minimal 1 siswa terlebih dahulu.', 'warning');
             }}
-            className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+            className={`p-2 rounded-[10px] border-[1.6px] text-left transition-all cursor-pointer ${
               currentStep === 3
-                ? 'bg-[#00685f] text-white border-[#00685f] shadow-xs'
-                : 'bg-gray-50 text-gray-400 border-gray-200'
+                ? 'bg-[#FFC224] text-[#141418] border-[#141418] shadow-[2px_2px_0px_#141418]'
+                : 'bg-[#FAF9F5] text-[#52525B] border-[#141418]/20'
             }`}
           >
-            <div className="flex items-center gap-2">
-              <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black ${
-                currentStep === 3 ? 'bg-white text-[#00685f]' : 'bg-gray-200 text-gray-500'
-              }`}>
+            <div className="flex items-center gap-1.5">
+              <span
+                className={`w-4.5 h-4.5 rounded-full flex items-center justify-center text-[9.5px] font-extrabold shrink-0 border border-[#141418] ${
+                  currentStep === 3 ? 'bg-white text-[#141418]' : 'bg-white text-[#52525B]'
+                }`}
+              >
                 3
               </span>
-              <span className="text-xs font-black truncate">3. Form + Meta AI ✨</span>
+              <span className="text-[11px] font-extrabold truncate">Isi Form</span>
             </div>
-            <p className={`text-[10px] truncate mt-0.5 pl-7 ${currentStep === 3 ? 'text-white/80' : 'text-gray-500'}`}>
-              Formulir khusus & bantuan cerdas
-            </p>
           </button>
         </div>
       </div>

@@ -16,7 +16,6 @@ import PanggilanOrangTuaView from './components/PanggilanOrangTuaView';
 import HomeVisitView from './components/HomeVisitView';
 import LoginView from './components/LoginView';
 import AsesmenBkView from './components/AsesmenBkView';
-import { JadwalMengajarWidget } from './components/JadwalMengajarWidget';
 import PembinaanPendisiplinanView from './components/PembinaanPendisiplinanView';
 import LaporanRekapView from './components/LaporanRekapView';
 import StudioPdfMakerView from './components/StudioPdfMakerView';
@@ -24,6 +23,7 @@ import EditLayananModal from './components/EditLayananModal';
 import LayananDetailModal from './components/LayananDetailModal';
 import ErrorBoundary from './components/ErrorBoundary';
 import ToastContainer from './components/ToastContainer';
+import NeoDialogModal from './components/NeoDialogModal';
 import BottomNavBar from './components/BottomNavBar';
 import PageHeaderBanner from './components/PageHeaderBanner';
 import LainnyaView from './components/LainnyaView';
@@ -31,6 +31,7 @@ import PeringatanView, { PeringatanFilterTab } from './components/PeringatanView
 import { RiwayatLayananView } from './components/RiwayatLayananView';
 import EvaluasiProgramView from './components/EvaluasiProgramView';
 import EvaluasiWizardModal from './components/EvaluasiWizardModal';
+import ProtaView from './components/ProtaView';
 import FloatingSiBecik from './components/FloatingSiBecik';
 import AiAssistantWidget from './components/AiAssistantWidget';
 import RujukanPiketView from './components/RujukanPiketView';
@@ -1567,6 +1568,10 @@ function AuthenticatedBkApp() {
   ) => {
     if (tab === 'si-becik') {
       handleOpenSiBecik();
+      return;
+    }
+    if (tab === 'jadwal' || tab === 'jadwal-mengajar') {
+      setCurrentView('dashboard');
       return;
     }
     if (tab === 'persetujuan-sekolah' && isSuperAdmin(activeCounselor)) {
@@ -3489,6 +3494,8 @@ function AuthenticatedBkApp() {
     }
 
     switch (currentView) {
+      case 'jadwal':
+      case 'jadwal-mengajar':
       case 'dashboard':
         return (
           <DashboardView
@@ -3668,6 +3675,7 @@ function AuthenticatedBkApp() {
           <CatatApresiasiForm
             students={filteredStudents}
             achievements={filteredAchievements}
+            violations={filteredViolations}
             activeCounselor={activeCounselor}
             preSelectedStudentId={preSelectedStudentId}
             onSaveAchievement={handleSaveAchievement}
@@ -4016,6 +4024,19 @@ function AuthenticatedBkApp() {
             onDeleteEvaluation={handleDeleteEvaluation}
             onSaveServiceEvaluation={handleSaveServiceEvaluation}
             onDeleteServiceEvaluation={handleDeleteServiceEvaluation}
+            onEvaluateService={(srv) => setGlobalEvalServiceTarget(srv)}
+            onBack={() => setCurrentView('lainnya')}
+          />
+        );
+      case 'prota':
+      case 'program-tahunan':
+        return (
+          <ProtaView
+            evaluations={programEvaluations}
+            services={filteredServices}
+            activeCounselor={activeCounselor}
+            onSaveEvaluation={handleSaveEvaluation}
+            onNavigateToTab={handleNavigateToTab}
             onBack={() => setCurrentView('lainnya')}
           />
         );
@@ -4104,6 +4125,7 @@ function AuthenticatedBkApp() {
             onSwitchActiveRole={handleSwitchActiveRole}
             onNavigate={handleNavigateToTab}
             onWorkspaceSwitched={handleWorkspaceRestoredOrSwitched}
+            onLogout={handleLogout}
           />
         );
       case 'google-sync':
@@ -4151,28 +4173,6 @@ function AuthenticatedBkApp() {
           <PanggilanOrangTuaView
             students={filteredStudents}
             activeCounselor={activeCounselor}
-          />
-        );
-      case 'jadwal':
-      case 'jadwal-mengajar':
-        return (
-          <JadwalMengajarWidget
-            activeCounselor={activeCounselor}
-            classList={[
-              '7A', '7B', '7C', '7D', '7E', '7F', '7G',
-              '8A', '8B', '8C', '8D', '8E', '8F', '8G',
-              '9A', '9B', '9C', '9D', '9E', '9F', '9G',
-            ]}
-            onFillJournalForClass={(className, lastTopicProgress, subject, startTime, endTime, period) =>
-              handleNavigateToTab('jurnal-harian', undefined, {
-                className,
-                topic: lastTopicProgress,
-                subject,
-                startTime,
-                endTime,
-                period,
-              })
-            }
           />
         );
       case 'lainnya':
@@ -4293,6 +4293,10 @@ function AuthenticatedBkApp() {
       handleOpenSiBecik();
       return;
     }
+    if (tab === 'jadwal' || tab === 'jadwal-mengajar') {
+      setCurrentView('dashboard');
+      return;
+    }
     if (query) {
       setSearchQuery(query);
     }
@@ -4382,7 +4386,7 @@ function AuthenticatedBkApp() {
               className="text-2xl font-extrabold text-[#141418] tracking-[-0.04em] mb-4"
               style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
             >
-              SIMAGU<span className="text-[#FF5C35]">.</span>
+              SIKAP-BK<span className="text-[#FF5C35]">.</span>
             </h1>
             <div className="w-9 h-9 border-4 border-[#ECEAE2] border-t-[#141418] rounded-full animate-spin mb-3" />
             <p className="text-sm font-bold text-[#141418]">Memeriksa sesi akun...</p>
@@ -4470,10 +4474,10 @@ function AuthenticatedBkApp() {
       case 'evaluasi-bk':
       case 'evaluasi-program':
       case 'evaluasi':
-        return 'Evaluasi BK';
-      case 'jadwal':
-      case 'jadwal-mengajar':
-        return 'Jadwal BK & Kelas';
+        return 'Evaluasi Program';
+      case 'prota':
+      case 'program-tahunan':
+        return 'Program Tahunan (Prota)';
       case 'jurnal-harian':
       case 'jurnal':
         return 'Jurnal Harian Guru BK';
@@ -4557,7 +4561,7 @@ function AuthenticatedBkApp() {
   return (
     <div className="neo-outer-bg app-root">
       <div className="neo-phone-shell flex flex-col app-main-column">
-        {/* Top Header bar: SIMAGU. + Role Pill + Date Pill + Menu */}
+        {/* Top Header bar: SIKAP-BK. + Role Pill + Date Pill + Menu */}
         <Header
           activeCounselor={activeCounselor}
           allCounselors={allCounselors}
@@ -4655,7 +4659,7 @@ function AuthenticatedBkApp() {
 
                   <div className="min-w-0">
                     <p className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#52525B] leading-none">
-                      SIMAGU • Halaman
+                      SIKAP-BK • Halaman
                     </p>
                     <h1
                       className="text-[17px] font-extrabold text-[#141418] tracking-[-0.02em] truncate leading-tight mt-0.5"
@@ -4815,6 +4819,11 @@ function AuthenticatedBkApp() {
       {/* Global Evaluasi Layanan Pop-up Form (dipicu dari Post-Save Prompt, Beranda, atau Riwayat) */}
       {globalEvalServiceTarget && (
         <EvaluasiWizardModal
+          key={`${globalEvalServiceTarget.id}-${
+            serviceEvaluations.find(
+              (ev) => !ev.isDeleted && String(ev.serviceId || '').trim() === String(globalEvalServiceTarget.id).trim()
+            )?.updatedAt || 'new'
+          }`}
           isOpen={Boolean(globalEvalServiceTarget)}
           onClose={() => setGlobalEvalServiceTarget(null)}
           onSave={(savedEval, printPdfAfterSave) => {
@@ -4827,6 +4836,21 @@ function AuthenticatedBkApp() {
           }}
           services={filteredServices}
           activeCounselor={activeCounselor}
+          initialEvaluation={
+            serviceEvaluations.find(
+              (ev) => !ev.isDeleted && String(ev.serviceId || '').trim() === String(globalEvalServiceTarget.id).trim()
+            ) ||
+            programEvaluations.find(
+              (ev) =>
+                !ev.isDeleted &&
+                ev.evaluationScope !== 'program' &&
+                ev.evaluationScope !== 'kebutuhan-awal' &&
+                ev.evaluationScope !== 'rencana-tahunan' &&
+                ev.evaluationScope !== 'prota-dinamis' &&
+                String(ev.serviceId || '').trim() === String(globalEvalServiceTarget.id).trim()
+            ) ||
+            null
+          }
           presetService={globalEvalServiceTarget}
           availableClasses={Array.from(
             new Set(filteredStudents.map((st) => st.class).filter(Boolean))
@@ -4877,30 +4901,33 @@ function AuthenticatedBkApp() {
 
       {/* Global 1-Item Safe Delete Confirmation Modal (Pengganti confirm() native) */}
       {deleteConfirmModal && (
-        <div className="fixed inset-0 z-[1050] bg-[#0b1c30]/45 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="liquid-glass-strong w-full max-w-md rounded-3xl border-red-300/60 p-6 space-y-4">
+        <div className="fixed inset-0 z-[1050] bg-[#141418]/55 flex items-center justify-center p-4">
+          <div className="w-full max-w-[372px] bg-white rounded-[18px] border-[2px] border-[#141418] shadow-[5px_5px_0px_#141418] p-5 space-y-4">
             <div className="flex items-start gap-3">
-              <div className="w-11 h-11 rounded-2xl bg-red-500/12 border border-red-300/60 text-red-600 flex items-center justify-center shrink-0">
-                <Trash2 className="w-5 h-5" />
+              <div className="w-11 h-11 rounded-[12px] bg-[#FFE5E0] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] text-[#B42318] flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5 stroke-[2.3]" />
               </div>
-              <div>
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-red-700 bg-red-500/10 px-2 py-0.5 rounded-md">
-                  Konfirmasi Hapus 1 Data
+              <div className="min-w-0 flex-1">
+                <span className="inline-block font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#B42318] bg-[#FFE5E0] border-[1.4px] border-[#141418] px-2 py-0.5 rounded-full">
+                  Konfirmasi Hapus
                 </span>
-                <h3 className="text-lg font-extrabold text-[#0b1c30] mt-1">
+                <h3
+                  className="text-[17px] font-extrabold text-[#141418] mt-1.5 leading-tight"
+                  style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+                >
                   {deleteConfirmModal.title}
                 </h3>
-                <p className="text-xs sm:text-sm text-[#3d4947] mt-1.5 leading-relaxed">
+                <p className="text-[13px] font-medium text-[#3F3F46] mt-1.5 leading-relaxed">
                   {deleteConfirmModal.message}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-white/60">
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t-[1.5px] border-[#141418]/15">
               <button
                 type="button"
                 onClick={() => setDeleteConfirmModal(null)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-[#3d4947] liquid-glass-btn cursor-pointer"
+                className="min-h-[44px] px-4 rounded-[12px] bg-[#FAF9F5] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] text-[12.5px] font-extrabold text-[#141418] cursor-pointer active:translate-y-[1.5px] active:shadow-none transition-all"
               >
                 Batal
               </button>
@@ -4911,7 +4938,7 @@ function AuthenticatedBkApp() {
                   setDeleteConfirmModal(null);
                   cb();
                 }}
-                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs sm:text-sm font-extrabold cursor-pointer shadow-xs"
+                className="min-h-[44px] px-4 rounded-[12px] bg-[#FF5C35] text-white border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] text-[12.5px] font-extrabold cursor-pointer active:translate-y-[1.5px] active:shadow-none transition-all"
               >
                 {deleteConfirmModal.confirmLabel || 'Ya, Hapus 1 Ini Saja'}
               </button>
@@ -4919,6 +4946,9 @@ function AuthenticatedBkApp() {
           </div>
         </div>
       )}
+
+      {/* Global Neo-Swiss Alert / Confirm Dialog Modal */}
+      <NeoDialogModal />
 
       {/* Global Floating Si Becik Button — HANYA SATU DI APP.TSX */}
       <FloatingSiBecik

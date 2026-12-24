@@ -817,7 +817,7 @@ export default function LoginView({
                 className="text-[20px] font-extrabold text-[#141418] tracking-[-0.04em] leading-none"
                 style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
               >
-                SIMAGU<span className="text-[#FF5C35]">.</span>
+                SIKAP-BK<span className="text-[#FF5C35]">.</span>
               </h1>
               <p className="font-mono text-[9.5px] text-[#52525B] font-bold mt-1 truncate">
                 {getActiveSchool().schoolName} • NPSN {getActiveSchool().npsn}

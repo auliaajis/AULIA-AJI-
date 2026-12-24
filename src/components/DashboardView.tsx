@@ -8,7 +8,6 @@ import {
   Counselor,
   ProgramEvaluation,
   BKJournalEntry,
-  TeachingScheduleItem,
   ActiveRoleMode,
 } from '../types';
 import { getCloudCollectionData, subscribeCloudCollection } from '../utils/firestoreSync';
@@ -27,10 +26,10 @@ import {
   HeartHandshake,
   Users,
   BarChart3,
-  Calendar,
+  ClipboardCheck,
+  Award,
+  ShieldAlert,
   ChevronRight,
-  Inbox,
-  Activity,
   Grid,
   X,
 } from 'lucide-react';
@@ -92,8 +91,6 @@ const DAILY_BK_TIPS: string[] = [
   'Siswa yang nilainya tiba-tiba turun atau menjadi pendiam sering menyimpan masalah di rumah—lakukan check-in singkat.',
 ];
 
-const DAY_NAMES_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'] as const;
-
 const toLocalYmd = (d: Date): string => {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -120,6 +117,9 @@ export default function DashboardView({
   showAllSchoolStudents = true,
   violations = [],
   services = [],
+  achievements = [],
+  serviceEvaluations = [],
+  programEvaluations = [],
   activeCounselor,
   activeRole,
   onNavigateToTab,
@@ -142,14 +142,9 @@ export default function DashboardView({
     return () => window.clearInterval(timer);
   }, []);
 
-  // Real Firestore cloud collections for journals & schedule
+  // Real Firestore cloud collection for daily journals
   const [dailyJournals, setDailyJournals] = useState<BKJournalEntry[]>(() =>
     getCloudCollectionData<BKJournalEntry>('bk_daily_journals', schoolId)
-  );
-  const [scheduleItems, setScheduleItems] = useState<TeachingScheduleItem[]>(() =>
-    (getCloudCollectionData<TeachingScheduleItem>('bk_teaching_schedule', schoolId) || []).filter(
-      (item) => item && (item as any).isDeleted !== true
-    )
   );
 
   useEffect(() => {
@@ -159,14 +154,8 @@ export default function DashboardView({
       (list) => setDailyJournals(list),
       schoolId
     );
-    const unsubS = subscribeCloudCollection<TeachingScheduleItem>(
-      'bk_teaching_schedule',
-      (list) => setScheduleItems((list || []).filter((item) => item && (item as any).isDeleted !== true)),
-      schoolId
-    );
     return () => {
       unsubJ();
-      unsubS();
     };
   }, [schoolId]);
 
@@ -202,6 +191,11 @@ export default function DashboardView({
     return realServices.length;
   }, [isAmpuFilteredNow, totalServicesCount, realServices.length]);
 
+  const realAchievementCount = useMemo(
+    () => (achievements || []).filter((a) => a && (a as any).isDeleted !== true).length,
+    [achievements]
+  );
+
   const activeJournals = useMemo(() => {
     const base = (dailyJournals || []).filter((j) => j && j.isDeleted !== true);
     if (!isAmpuFilteredNow || assignedRombels.length === 0) return base;
@@ -222,7 +216,6 @@ export default function DashboardView({
   }, [dailyJournals, isAmpuFilteredNow, assignedRombels]);
 
   const todayStr = useMemo(() => toLocalYmd(now), [now]);
-  const todayDayName = DAY_NAMES_ID[now.getDay()];
 
   const agendaTodayCount = useMemo(
     () => activeJournals.filter((j) => String(j.date || '').slice(0, 10) === todayStr).length,
@@ -239,11 +232,6 @@ export default function DashboardView({
     [newPiketOnlyList]
   );
 
-  const scheduledServiceCount = useMemo(
-    () => realServices.filter((s) => s.status === 'Terjadwal').length,
-    [realServices]
-  );
-
   const todayCompactReferrals = useMemo(() => {
     return newPiketOnlyList
       .filter(
@@ -255,50 +243,88 @@ export default function DashboardView({
       .slice(0, 5);
   }, [newPiketOnlyList, todayStr]);
 
-  // Real next schedule card data (from Firestore bk_teaching_schedule or scheduled counseling services)
-  const nextScheduleInfo = useMemo(() => {
-    const todaySchedule = scheduleItems.filter(
-      (item) => String(item.day || '').toLowerCase() === todayDayName.toLowerCase()
+  // Real Evaluasi Program summary from Firestore evaluations & services
+  const evalStats = useMemo(() => {
+    const activeProg = (programEvaluations || []).filter(
+      (e) => e && e.isDeleted !== true && e.evaluationScope !== 'prota-dinamis'
     );
-    if (todaySchedule.length > 0) {
-      const first = todaySchedule[0];
-      return {
-        label: 'JADWAL HARI INI',
-        time: first.timeRange || todayDayName,
-        title: first.subject || 'Bimbingan dan Konseling',
-        subtitle: `${first.className || 'Semua Kelas'}${first.period ? ` • ${first.period}` : ''}`,
-        ctaLabel: 'Isi Absen',
-        ctaTarget: 'absensi',
-      };
+    const programOnly = activeProg.filter(
+      (e) =>
+        e.evaluationScope === 'program' ||
+        e.evaluationScope === 'rencana-tahunan' ||
+        e.evaluationScope === 'kebutuhan-awal' ||
+        !e.serviceId
+    );
+
+    if (programOnly.length > 0) {
+      const done = programOnly.filter(
+        (e) => e.statusTindakLanjut === 'Selesai' || e.statusKetercapaian === 'Tercapai'
+      ).length;
+      const total = programOnly.length;
+      const pending = Math.max(0, total - done);
+      const percent = total > 0 ? Math.round((done / total) * 100) : 0;
+      return { total, done, pending, percent };
     }
 
-    const nextScheduledService = realServices
-      .filter((s) => s.status === 'Terjadwal' && String(s.date || '').slice(0, 10) >= todayStr)
-      .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')))[0];
+    const evalServiceIds = new Set<string>();
+    [...activeProg, ...(serviceEvaluations || [])].forEach((e) => {
+      if (e && e.isDeleted !== true && e.serviceId) {
+        evalServiceIds.add(String(e.serviceId).trim());
+      }
+    });
+    const total = realServices.length > 0 ? realServices.length : evalServiceIds.size;
+    const done =
+      realServices.length > 0
+        ? realServices.filter((s) => evalServiceIds.has(String(s.id).trim())).length
+        : evalServiceIds.size;
+    const pending = Math.max(0, total - done);
+    const percent = total > 0 ? Math.round((done / total) * 100) : 0;
+    return { total, done, pending, percent };
+  }, [programEvaluations, serviceEvaluations, realServices]);
 
-    if (nextScheduledService) {
-      const studentName = nextScheduledService.students?.[0]?.name || 'Siswa';
-      return {
-        label: 'LAYANAN TERJADWAL',
-        time: nextScheduledService.startTime
-          ? `${nextScheduledService.startTime}${nextScheduledService.endTime ? ` - ${nextScheduledService.endTime}` : ''}`
-          : String(nextScheduledService.date || '').slice(0, 10),
-        title: nextScheduledService.serviceType || 'Layanan BK',
-        subtitle: `${studentName} • ${String(nextScheduledService.date || '').slice(0, 10)}`,
-        ctaLabel: 'Buka',
-        ctaTarget: 'layanan-bk',
-      };
-    }
+  // Real student case handling monitor from Firestore violations (grouped by unique student)
+  const handlingStats = useMemo(() => {
+    const statusByStudent = new Map<string, 'Baru' | 'Sudah Ditindaklanjuti' | 'Selesai'>();
+    const rank = { Baru: 3, 'Sudah Ditindaklanjuti': 2, Selesai: 1 } as const;
+
+    realViolations.forEach((v) => {
+      const key = String(
+        v.studentId ||
+          (v as any).nisn ||
+          `${String(v.studentName || '').trim().toLowerCase()}|${String(v.studentClass || '').trim().toLowerCase()}`
+      ).trim();
+      if (!key) return;
+      const st = getRujukanItemStatus(v);
+      const prev = statusByStudent.get(key);
+      if (!prev || rank[st] > rank[prev]) {
+        statusByStudent.set(key, st);
+      }
+    });
+
+    let perluPenanganan = 0;
+    let sedangProses = 0;
+    let selesai = 0;
+    statusByStudent.forEach((st) => {
+      if (st === 'Baru') perluPenanganan += 1;
+      else if (st === 'Sudah Ditindaklanjuti') sedangProses += 1;
+      else selesai += 1;
+    });
+
+    const totalSiswa = statusByStudent.size;
+    const totalKasus = realViolations.length;
+    const selesaiPercent = totalSiswa > 0 ? Math.round((selesai / totalSiswa) * 100) : 0;
+    const prosesPercent = totalSiswa > 0 ? Math.round((sedangProses / totalSiswa) * 100) : 0;
 
     return {
-      label: 'STATUS SEKOLAH',
-      time: `NPSN ${schoolCfg.npsn || '20320262'}`,
-      title: 'Bimbingan dan Konseling',
-      subtitle: `${schoolCfg.schoolName || 'SMP N 2 Susukan'} • ${realStudentTotal > 0 ? `${realStudentTotal} Siswa` : 'Siap Input'}`,
-      ctaLabel: 'Isi Absen',
-      ctaTarget: 'absensi',
+      totalSiswa,
+      totalKasus,
+      perluPenanganan,
+      sedangProses,
+      selesai,
+      selesaiPercent,
+      prosesPercent,
     };
-  }, [scheduleItems, todayDayName, realServices, todayStr, schoolCfg, realStudentTotal]);
+  }, [realViolations]);
 
   const counselorName = activeCounselor?.name || 'Guru BK';
   const roleText = isAdmin ? 'Admin Sekolah' : 'Guru BK';
@@ -320,6 +346,16 @@ export default function DashboardView({
 
   const mainMenuItems = [
     {
+      id: 'data-siswa',
+      title: 'Siswa',
+      desc: 'Grid kelas 7A sampai 9G',
+      icon: Users,
+      iconBg: 'bg-[#00B4D8] text-[#141418]',
+      badge: `${isLoadingCounts && realStudentTotal === 0 ? '...' : realStudentTotal} Siswa`,
+      badgeClass: 'bg-[#E0F7FC] text-[#005B6E] border-[#00B4D8]',
+      target: 'data-siswa',
+    },
+    {
       id: 'absensi',
       title: 'Absensi',
       desc: 'Catat hadir H/I/S/A',
@@ -328,6 +364,16 @@ export default function DashboardView({
       badge: activeClassCount > 0 ? `${activeClassCount} Kelas` : '7A-9G',
       badgeClass: 'bg-[#E7FBF0] text-[#05603A] border-[#00C875]',
       target: 'absensi',
+    },
+    {
+      id: 'layanan-bk',
+      title: 'Layanan BK',
+      desc: 'Konseling & tindak lanjut',
+      icon: HeartHandshake,
+      iconBg: 'bg-[#2D6BFF] text-white',
+      badge: `${isLoadingCounts && realServiceTotal === 0 ? '...' : realServiceTotal} Data`,
+      badgeClass: 'bg-[#E8F0FF] text-[#143B9E] border-[#2D6BFF]',
+      target: 'layanan-bk',
     },
     {
       id: 'jurnal-harian',
@@ -342,29 +388,6 @@ export default function DashboardView({
       target: 'jurnal-harian',
     },
     {
-      id: 'layanan-bk',
-      title: 'Layanan BK',
-      desc: 'Konseling & tindak lanjut',
-      icon: HeartHandshake,
-      iconBg: 'bg-[#FF3B9A] text-white',
-      badge:
-        scheduledServiceCount > 0
-          ? `${scheduledServiceCount} Jadwal`
-          : `${isLoadingCounts && realServiceTotal === 0 ? '...' : realServiceTotal} Data`,
-      badgeClass: 'bg-[#FFE6F2] text-[#9E1053] border-[#FF3B9A]',
-      target: 'layanan-bk',
-    },
-    {
-      id: 'data-siswa',
-      title: 'Daftar Siswa',
-      desc: 'Grid kelas 7A sampai 9G',
-      icon: Users,
-      iconBg: 'bg-[#00B4D8] text-[#141418]',
-      badge: `${isLoadingCounts && realStudentTotal === 0 ? '...' : realStudentTotal} Siswa`,
-      badgeClass: 'bg-[#E0F7FC] text-[#005B6E] border-[#00B4D8]',
-      target: 'data-siswa',
-    },
-    {
       id: 'laporan-rekap',
       title: 'Rekap',
       desc: 'Laporan bulanan & PDF',
@@ -375,14 +398,36 @@ export default function DashboardView({
       target: 'laporan-rekap',
     },
     {
-      id: 'jadwal',
-      title: 'Jadwal',
-      desc: 'Agenda layanan & kelas',
-      icon: Calendar,
-      iconBg: 'bg-[#2D6BFF] text-white',
-      badge: `${scheduleItems.length} Agenda`,
-      badgeClass: 'bg-[#E8F0FF] text-[#143B9E] border-[#2D6BFF]',
-      target: 'jadwal',
+      id: 'evaluasi-program',
+      title: 'Evaluasi',
+      desc: 'Layanan & Program BK',
+      icon: ClipboardCheck,
+      iconBg: 'bg-[#FF3B9A] text-white',
+      badge: `${evalStats.done}/${evalStats.total} Dinilai`,
+      badgeClass: 'bg-[#FFE6F2] text-[#9E1053] border-[#FF3B9A]',
+      target: 'evaluasi-program',
+    },
+    {
+      id: 'rujukan-piket',
+      title: 'Kedisiplinan',
+      desc: 'Catatan & tindak lanjut kasus',
+      icon: ShieldAlert,
+      iconBg: 'bg-[#E63946] text-white',
+      badge: rujukanBaruPiketCount > 0 ? `${rujukanBaruPiketCount} Baru` : `${realViolations.length} Kasus`,
+      badgeClass: rujukanBaruPiketCount > 0
+        ? 'bg-[#FFE5E7] text-[#9B1C26] border-[#E63946]'
+        : 'bg-[#F4F4F5] text-[#3F3F46] border-[#71717A]',
+      target: 'rujukan-piket',
+    },
+    {
+      id: 'apresiasi',
+      title: 'Apresiasi',
+      desc: 'Kredit positif & potong poin',
+      icon: Award,
+      iconBg: 'bg-[#059669] text-white',
+      badge: `${realAchievementCount} Kredit`,
+      badgeClass: 'bg-[#E7FBF0] text-[#05603A] border-[#059669]',
+      target: 'apresiasi',
     },
   ];
 
@@ -413,40 +458,69 @@ export default function DashboardView({
         </button>
       </section>
 
-      {/* 2. BLACK CARD: JADWAL BERIKUTNYA */}
+      {/* 2. BLACK CARD: MONITOR PENANGANAN SISWA */}
       <section className="neo-card-dark p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#FFC224] shrink-0" />
-            <span className="font-mono text-[10.5px] font-bold uppercase tracking-[0.06em] text-[#FFC224] truncate">
-              {nextScheduleInfo.label}
+            <span
+              className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                handlingStats.perluPenanganan > 0 ? 'bg-[#FF5C35]' : 'bg-[#00C875]'
+              }`}
+            />
+            <span className="font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-[#FFC224] truncate">
+              MONITOR PENANGANAN SISWA
             </span>
           </div>
-          <span className="font-mono text-[11px] font-bold text-white/90 whitespace-nowrap shrink-0 tabular-nums">
-            {nextScheduleInfo.time}
+          <span className="font-mono text-[10.5px] font-bold text-white/90 whitespace-nowrap shrink-0 tabular-nums">
+            {handlingStats.selesaiPercent}% Tuntas
           </span>
         </div>
 
         <div className="flex items-end justify-between gap-3">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <h2
-              className="text-[19px] font-extrabold text-white leading-tight tracking-[-0.02em] truncate"
+              className="text-[19px] font-extrabold text-white leading-tight tracking-[-0.02em] truncate tabular-nums"
               style={{ fontFamily: '"Bricolage Grotesque", sans-serif', color: '#FFFFFF' }}
             >
-              {nextScheduleInfo.title}
+              {handlingStats.totalSiswa === 0
+                ? 'Semua Siswa Aman'
+                : handlingStats.perluPenanganan > 0
+                  ? `${handlingStats.perluPenanganan} Perlu Penanganan`
+                  : `${handlingStats.selesai} / ${handlingStats.totalSiswa} Tuntas`}
             </h2>
-            <p className="text-[12.5px] font-medium text-white/75 mt-1 truncate">
-              {nextScheduleInfo.subtitle}
+            <p className="text-[11.5px] font-medium text-white/75 mt-1 truncate tabular-nums">
+              {handlingStats.totalSiswa === 0
+                ? 'Belum ada kasus siswa aktif saat ini'
+                : `${handlingStats.totalKasus} kasus • ${handlingStats.sedangProses} proses • ${handlingStats.selesai} selesai`}
             </p>
           </div>
 
           <button
             type="button"
-            onClick={() => onNavigateToTab(nextScheduleInfo.ctaTarget)}
-            className="min-h-[44px] px-4 rounded-[12px] bg-[#00C875] text-[#141418] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#FFFFFF] text-[13px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer active:translate-y-[1.5px] active:shadow-none transition-all"
+            onClick={() => onNavigateToTab('rujukan-piket')}
+            className="min-h-[44px] px-3.5 rounded-[12px] bg-[#00C875] text-[#141418] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#FFFFFF] text-[12.5px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer active:translate-y-[1.5px] active:shadow-none transition-all"
           >
-            {nextScheduleInfo.ctaLabel}
+            Monitor Siswa
           </button>
+        </div>
+
+        <div className="space-y-2">
+          <div className="h-2.5 w-full rounded-full bg-white/15 border border-white/25 overflow-hidden flex">
+            <div
+              className="h-full bg-[#00C875] transition-all duration-300"
+              style={{ width: `${Math.min(100, Math.max(0, handlingStats.selesaiPercent))}%` }}
+            />
+            <div
+              className="h-full bg-[#FFC224] transition-all duration-300"
+              style={{ width: `${Math.min(100 - handlingStats.selesaiPercent, Math.max(0, handlingStats.prosesPercent))}%` }}
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-2 font-mono text-[9.5px] font-bold tabular-nums">
+            <span className="text-[#FF9E88]">Baru: {handlingStats.perluPenanganan}</span>
+            <span className="text-[#FFE08A]">Proses: {handlingStats.sedangProses}</span>
+            <span className="text-[#7CF0BE]">Selesai: {handlingStats.selesai}</span>
+          </div>
         </div>
       </section>
 
@@ -454,10 +528,10 @@ export default function DashboardView({
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <span className="font-mono text-[11px] font-bold uppercase tracking-[0.08em] text-[#52525B]">
-            MENU SIMAGU
+            MENU SIKAP-BK
           </span>
           <span className="px-2.5 py-0.5 rounded-full bg-white border-[1.4px] border-[#141418]/25 font-mono text-[10.5px] font-bold text-[#141418]">
-            6 Modul
+            8 Modul
           </span>
         </div>
 
@@ -473,7 +547,7 @@ export default function DashboardView({
                 className="neo-card-interactive p-3.5 text-left flex flex-col justify-between min-h-[144px] cursor-pointer"
               >
                 <div className="flex items-start justify-between gap-2 w-full">
-                  <span className={`w-11 h-11 rounded-[12px] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center shrink-0 ${item.iconBg}`}>
+                  <span className={`w-11 h-11 rounded-[14px] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center shrink-0 ${item.iconBg}`}>
                     <IconComp className="w-5 h-5 stroke-[2.2]" />
                   </span>
                   <span className={`px-2 py-0.5 rounded-full border-[1.3px] font-mono text-[9.5px] font-bold leading-tight whitespace-nowrap truncate max-w-[92px] tabular-nums ${item.badgeClass}`}>
@@ -497,42 +571,32 @@ export default function DashboardView({
           })}
         </div>
 
-        {/* QUICK SECONDARY LINKS: Kedisiplinan, Diagnosa, Lainnya */}
-        <div className="grid grid-cols-3 gap-2">
-          <button
-            type="button"
-            onClick={() => onNavigateToTab('rujukan-piket')}
-            className="neo-card-interactive px-2 py-2.5 flex flex-col items-center justify-center gap-1 text-center cursor-pointer"
-          >
-            <div className="relative">
-              <Inbox className="w-4 h-4 text-[#141418]" />
-              {rujukanBaruPiketCount > 0 && (
-                <span className="absolute -top-1.5 -right-2.5 px-1 min-w-[16px] h-4 rounded-full bg-[#FF5C35] text-white border border-[#141418] font-mono text-[9px] font-bold flex items-center justify-center tabular-nums">
-                  {rujukanBaruPiketCount}
-                </span>
-              )}
+        {/* MENU LAINNYA (Berisi Prota, RPL, Sosiometri, Diagnosa Data & Pengaturan) */}
+        <button
+          type="button"
+          onClick={() => onNavigateToTab('lainnya')}
+          className="neo-card-interactive w-full p-3 bg-[#FFFFFF] flex items-center justify-between gap-2.5 text-left cursor-pointer"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="w-10 h-10 rounded-[12px] bg-[#ECEAE2] text-[#141418] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center shrink-0">
+              <Grid className="w-5 h-5 stroke-[2.2]" />
+            </span>
+            <div className="min-w-0">
+              <h3
+                className="text-[14px] font-extrabold text-[#141418] leading-tight truncate"
+                style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+              >
+                Menu Lainnya
+              </h3>
+              <p className="text-[11px] font-semibold text-[#52525B] truncate mt-0.5">
+                Prota, RPL, Sosiometri, Diagnosa Data &amp; Pengaturan
+              </p>
             </div>
-            <span className="text-[11px] font-extrabold text-[#141418] leading-tight">Kedisiplinan</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigateToTab('diagnosa-data')}
-            className="neo-card-interactive px-2 py-2.5 flex flex-col items-center justify-center gap-1 text-center cursor-pointer"
-          >
-            <Activity className="w-4 h-4 text-[#141418]" />
-            <span className="text-[11px] font-extrabold text-[#141418] leading-tight">Diagnosa</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigateToTab('lainnya')}
-            className="neo-card-interactive px-2 py-2.5 flex flex-col items-center justify-center gap-1 text-center cursor-pointer"
-          >
-            <Grid className="w-4 h-4 text-[#141418]" />
-            <span className="text-[11px] font-extrabold text-[#141418] leading-tight">Lainnya</span>
-          </button>
-        </div>
+          </div>
+          <span className="w-8 h-8 rounded-[10px] bg-[#FAF9F5] border-[1.5px] border-[#141418] flex items-center justify-center shrink-0">
+            <ChevronRight className="w-4 h-4 text-[#141418]" />
+          </span>
+        </button>
       </section>
 
       {/* 4. PERLU DIBINA HARI INI (REAL DATA ONLY) */}

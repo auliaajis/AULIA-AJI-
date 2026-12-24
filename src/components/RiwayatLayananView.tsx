@@ -471,114 +471,103 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
       {/* HEADER LAYANAN BK + TOMBOL UTAMA (+ INPUT LAYANAN & EVALUASI PROGRAM)     */}
       {/* ========================================================================= */}
       {!embeddedMode && (
-        <div className="bg-white p-4 sm:p-6 rounded-2xl border border-[#bcc9c6]/40 shadow-2xs space-y-4">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="neo-card p-4 space-y-3.5">
+          <div className="space-y-3">
             <div>
-              <span className="text-[10px] font-black uppercase tracking-wider text-[#00685f] bg-[#e6f4f1] px-2.5 py-0.5 rounded-md border border-[#00685f]/15">
+              <span className="inline-block font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#143B9E] bg-[#E8F0FF] border-[1.4px] border-[#141418] px-2 py-0.5 rounded-full">
                 Layanan Bimbingan &amp; Konseling
               </span>
-              <h1 className="text-xl sm:text-2xl font-black text-[#0b1c30] tracking-tight mt-1">
+              <h1
+                className="text-[20px] font-extrabold text-[#141418] tracking-[-0.02em] mt-1.5 leading-tight"
+                style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+              >
                 Daftar Layanan BK
               </h1>
-              <p className="text-xs sm:text-sm text-[#3d4947] font-medium mt-0.5">
-                Semua sesi bimbingan klasikal, kelompok, konseling individu, dan dokumentasi BK tersimpan real-time di Cloud.
+              <p className="text-[11.5px] text-[#52525B] font-medium mt-0.5">
+                Semua sesi bimbingan, konseling &amp; dokumentasi sekolah tersimpan aman.
               </p>
             </div>
 
-            {/* Action Buttons */}
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {/* Action Buttons (412px-friendly) */}
+            <div className="space-y-2">
               {onNavigateToForm && (
                 <button
                   type="button"
                   onClick={() => onNavigateToForm('tambah-layanan')}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs sm:text-sm font-black shadow-sm transition-all cursor-pointer active:scale-97 whitespace-nowrap"
+                  className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#00C875] text-[#141418] border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] rounded-[12px] text-[13px] font-extrabold transition-all cursor-pointer active:translate-y-[2px] active:shadow-none"
                 >
-                  <Plus className="w-4 h-4" />
-                  <span>+ Input Layanan</span>
+                  <Plus className="w-4 h-4 stroke-[2.6]" />
+                  <span>Input Layanan Baru</span>
                 </button>
               )}
 
-              {onNavigateToTab && (
+              <div className="grid grid-cols-3 gap-2">
+                {onNavigateToTab && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateToTab('evaluasi-program')}
+                    className="min-h-[38px] inline-flex items-center justify-center gap-1 px-2 bg-[#FFE6F2] text-[#9E1053] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] rounded-[10px] text-[11px] font-extrabold cursor-pointer active:translate-y-[1px] active:shadow-none whitespace-nowrap"
+                    title="Buka Evaluasi Layanan & Program"
+                  >
+                    <ClipboardCheck className="w-3.5 h-3.5" />
+                    <span>Evaluasi</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
-                  onClick={() => onNavigateToTab('evaluasi-bk')}
-                  className="inline-flex items-center gap-2 px-3.5 py-2.5 bg-[#e6f4f1] hover:bg-[#d5ece7] text-[#00685f] border border-[#00685f]/30 rounded-xl text-xs sm:text-sm font-extrabold transition-all cursor-pointer active:scale-97 whitespace-nowrap"
-                  title="Shortcut ke menu Evaluasi BK di Menu Lainnya"
+                  onClick={() => {
+                    if (filteredServices.length === 0) {
+                      showToast('Tidak ada data layanan untuk diekspor ke PDF.', 'warning');
+                      return;
+                    }
+                    downloadRekapSemuaLayananPDF({
+                      services: filteredServices,
+                      filterInfo: 'Daftar Layanan BK',
+                      counselorOverride: activeCounselor,
+                    });
+                  }}
+                  className="min-h-[38px] inline-flex items-center justify-center gap-1 px-2 bg-[#FAF9F5] text-[#141418] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] rounded-[10px] text-[11px] font-extrabold cursor-pointer active:translate-y-[1px] active:shadow-none whitespace-nowrap"
+                  title="Unduh rekap semua layanan ke PDF"
                 >
-                  <ClipboardCheck className="w-4 h-4" />
-                  <span>Shortcut: Evaluasi BK</span>
+                  <Download className="w-3.5 h-3.5" />
+                  <span>PDF Semua</span>
                 </button>
-              )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  if (filteredServices.length === 0) {
-                    showToast('⚠️ Tidak ada data layanan untuk diekspor ke PDF.', 'warning');
-                    return;
-                  }
-                  downloadRekapSemuaLayananPDF({
-                    services: filteredServices,
-                    filterInfo: 'Daftar Layanan BK',
-                    counselorOverride: activeCounselor,
-                  });
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-2.5 bg-white hover:bg-gray-50 text-[#0b1c30] border border-[#bcc9c6]/60 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap"
-                title="Unduh rekap semua layanan ke PDF"
-              >
-                <Download className="w-3.5 h-3.5 text-[#00685f]" />
-                <span>PDF Semua</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setShowStudentPdfModal(true);
-                  if (!selectedStudentForPdf && students.length > 0) {
-                    setSelectedStudentForPdf(students[0]);
-                    handleGenerateStudentAiSummary(students[0]);
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-2.5 bg-white hover:bg-gray-50 text-[#0b1c30] border border-[#bcc9c6]/60 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap"
-                title="Unduh PDF rekap layanan per siswa"
-              >
-                <UserCheck className="w-3.5 h-3.5 text-blue-600" />
-                <span>PDF Siswa</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  exportServicesToIcs(
-                    filteredServices,
-                    `Jadwal-Layanan-BK-${new Date().toISOString().slice(0, 10)}.ics`,
-                    'Jadwal Layanan BK'
-                  )
-                }
-                className="inline-flex items-center gap-1.5 px-3 py-2.5 bg-white hover:bg-gray-50 text-[#3d4947] border border-[#bcc9c6]/60 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap"
-                title="Ekspor jadwal ke Kalender (.ics)"
-              >
-                <Calendar className="w-3.5 h-3.5 text-[#00685f]" />
-                <span>.ics</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowStudentPdfModal(true);
+                    if (!selectedStudentForPdf && students.length > 0) {
+                      setSelectedStudentForPdf(students[0]);
+                      handleGenerateStudentAiSummary(students[0]);
+                    }
+                  }}
+                  className="min-h-[38px] inline-flex items-center justify-center gap-1 px-2 bg-[#E8F0FF] text-[#143B9E] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] rounded-[10px] text-[11px] font-extrabold cursor-pointer active:translate-y-[1px] active:shadow-none whitespace-nowrap"
+                  title="Unduh PDF rekap layanan per siswa"
+                >
+                  <UserCheck className="w-3.5 h-3.5" />
+                  <span>PDF Siswa</span>
+                </button>
+              </div>
             </div>
           </div>
 
           {/* Search Bar */}
           <div className="relative">
-            <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-[#52525B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Cari berdasarkan nama siswa, kelas, jenis layanan, atau topik..."
-              className="w-full pl-10 pr-9 py-2.5 bg-[#f8faf9] border border-[#bcc9c6]/50 rounded-xl text-xs sm:text-sm font-semibold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] focus:bg-white"
+              placeholder="Cari siswa, kelas, jenis, topik..."
+              className="w-full pl-9 pr-9 py-2.5 bg-[#FAF9F5] border-[1.6px] border-[#141418] rounded-[12px] text-[12.5px] font-semibold text-[#141418] focus:outline-none focus:bg-white"
             />
             {searchTerm && (
               <button
                 type="button"
                 onClick={() => setSearchTerm('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 text-xs font-bold cursor-pointer"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#52525B] hover:text-[#141418] text-xs font-extrabold cursor-pointer"
                 aria-label="Hapus pencarian"
               >
                 ✕
@@ -587,60 +576,57 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
           </div>
 
           {/* 3 Filter Cepat: Waktu, Jenis, Guru */}
-          <div className="space-y-2.5 pt-1">
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Filter Waktu */}
-              <div className="flex items-center gap-1 bg-gray-100 p-1 rounded-xl overflow-x-auto max-w-full">
-                {(
-                  [
-                    { id: 'semua', label: 'Semua Waktu' },
-                    { id: 'hari-ini', label: 'Hari Ini' },
-                    { id: 'minggu-ini', label: 'Minggu Ini' },
-                    { id: 'bulan-ini', label: 'Bulan Ini' },
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setTimeFilter(item.id)}
-                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                      timeFilter === item.id
-                        ? 'bg-[#00685f] text-white shadow-2xs'
-                        : 'text-[#3d4947] hover:text-[#0b1c30]'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
+          <div className="space-y-2 pt-0.5">
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              {(
+                [
+                  { id: 'semua', label: 'Semua' },
+                  { id: 'hari-ini', label: 'Hari Ini' },
+                  { id: 'minggu-ini', label: 'Minggu Ini' },
+                  { id: 'bulan-ini', label: 'Bulan Ini' },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTimeFilter(item.id)}
+                  className={`px-2.5 py-1.5 rounded-[10px] text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap shrink-0 border-[1.5px] ${
+                    timeFilter === item.id
+                      ? 'bg-[#FFC224] text-[#141418] border-[#141418] shadow-[2px_2px_0px_#141418]'
+                      : 'bg-[#FAF9F5] text-[#52525B] border-[#141418]/25 hover:text-[#141418]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
 
-              {/* Filter Jenis */}
-              <div className="flex items-center gap-1 bg-gray-100 p-1 rounded-xl overflow-x-auto max-w-full">
-                {(['semua', 'Klasikal', 'Kelompok', 'Individu', 'Konseling'] as const).map((k) => (
-                  <button
-                    key={k}
-                    type="button"
-                    onClick={() => setKindFilter(k)}
-                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                      kindFilter === k
-                        ? 'bg-[#00685f] text-white shadow-2xs'
-                        : 'text-[#3d4947] hover:text-[#0b1c30]'
-                    }`}
-                  >
-                    {k === 'semua' ? 'Semua Jenis' : k}
-                  </button>
-                ))}
-              </div>
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              {(['semua', 'Klasikal', 'Kelompok', 'Individu', 'Konseling'] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setKindFilter(k)}
+                  className={`px-2.5 py-1.5 rounded-[10px] text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap shrink-0 border-[1.5px] ${
+                    kindFilter === k
+                      ? 'bg-[#2D6BFF] text-white border-[#141418] shadow-[2px_2px_0px_#141418]'
+                      : 'bg-[#FAF9F5] text-[#52525B] border-[#141418]/25 hover:text-[#141418]'
+                  }`}
+                >
+                  {k === 'semua' ? 'Semua Jenis' : k}
+                </button>
+              ))}
+            </div>
 
-              {/* Filter Guru */}
-              <div className="flex items-center gap-1 bg-gray-100 p-1 rounded-xl">
+            <div className="flex items-center justify-between gap-2 pt-2 border-t-[1.5px] border-[#141418]/10 text-[11.5px]">
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setTeacherFilter('semua')}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`px-2.5 py-1 rounded-[8px] text-[10.5px] font-extrabold border-[1.4px] cursor-pointer whitespace-nowrap ${
                     teacherFilter === 'semua'
-                      ? 'bg-[#00685f] text-white shadow-2xs'
-                      : 'text-[#3d4947] hover:text-[#0b1c30]'
+                      ? 'bg-[#141418] text-white border-[#141418]'
+                      : 'bg-white text-[#52525B] border-[#141418]/25'
                   }`}
                 >
                   Semua Guru
@@ -648,63 +634,56 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setTeacherFilter('saya')}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`px-2.5 py-1 rounded-[8px] text-[10.5px] font-extrabold border-[1.4px] cursor-pointer whitespace-nowrap ${
                     teacherFilter === 'saya'
-                      ? 'bg-[#00685f] text-white shadow-2xs'
-                      : 'text-[#3d4947] hover:text-[#0b1c30]'
+                      ? 'bg-[#141418] text-white border-[#141418]'
+                      : 'bg-white text-[#52525B] border-[#141418]/25'
                   }`}
                 >
                   {counselorLabel}
                 </button>
               </div>
-            </div>
 
-            {/* Ringkasan Angka di Bawah Filter */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100 text-xs">
-              <div className="font-extrabold text-[#0b1c30] tabular-nums flex items-center gap-2">
-                <span>
-                  Total: <span className="text-[#00685f]">{filteredServices.length}</span> layanan
-                </span>
-                <span className="text-gray-300">&bull;</span>
-                <span>
-                  Minggu ini: <span className="text-[#00685f]">{thisWeekCount}</span>
-                </span>
+              <div className="font-mono text-[10.5px] font-bold text-[#141418] tabular-nums flex items-center gap-1.5 shrink-0">
+                <span>{filteredServices.length} Data</span>
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchTerm('');
+                      setTimeFilter('semua');
+                      setKindFilter('semua');
+                      setTeacherFilter('semua');
+                    }}
+                    className="text-[#FF5C35] underline font-extrabold cursor-pointer"
+                  >
+                    Reset
+                  </button>
+                )}
               </div>
-
-              {hasActiveFilters && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchTerm('');
-                    setTimeFilter('semua');
-                    setKindFilter('semua');
-                    setTeacherFilter('semua');
-                  }}
-                  className="text-[11px] font-extrabold text-[#00685f] hover:underline cursor-pointer"
-                >
-                  Reset Filter
-                </button>
-              )}
             </div>
           </div>
         </div>
       )}
 
       {/* ========================================================================= */}
-      {/* DAFTAR KARTU LAYANAN (TERBARU DI ATAS)                                    */}
+      {/* TABEL LAYANAN BK (RAPI, STICKY HEADER, ZEBRA, SCROLL SAMPING DI HP)      */}
       {/* ========================================================================= */}
       {filteredServices.length === 0 ? (
-        <div className="bg-white rounded-2xl p-10 text-center border border-[#bcc9c6]/40 shadow-2xs space-y-3">
-          <div className="w-14 h-14 rounded-full bg-[#e6f4f1] text-[#00685f] flex items-center justify-center mx-auto">
+        <div className="neo-card p-8 text-center space-y-3">
+          <div className="w-14 h-14 rounded-[14px] bg-[#E8F0FF] border-[1.8px] border-[#141418] text-[#2D6BFF] flex items-center justify-center mx-auto">
             <HeartHandshake className="w-7 h-7" />
           </div>
-          <h3 className="text-base font-black text-[#0b1c30]">
+          <h3
+            className="text-[16px] font-extrabold text-[#141418]"
+            style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+          >
             {services.length === 0 ? 'Belum Ada Layanan Tercatat' : 'Tidak Ada Layanan Sesuai Filter'}
           </h3>
-          <p className="text-xs text-[#3d4947] max-w-md mx-auto">
+          <p className="text-[12px] text-[#52525B] max-w-md mx-auto">
             {services.length === 0
-              ? 'Klik "+ Input Layanan" di atas untuk mulai mencatat bimbingan klasikal, kelompok, atau konseling.'
-              : 'Coba ubah kata kunci pencarian atau pilih "Semua Waktu / Semua Jenis / Semua Guru".'}
+              ? 'Tekan "Input Layanan Baru" di atas untuk mencatat bimbingan klasikal, kelompok, atau konseling.'
+              : 'Coba ubah kata kunci pencarian atau tekan Reset Filter.'}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
             {hasActiveFilters && (
@@ -716,16 +695,16 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
                   setKindFilter('semua');
                   setTeacherFilter('semua');
                 }}
-                className="px-4 py-2 bg-[#e6f4f1] hover:bg-[#d5ece7] text-[#00685f] text-xs font-black rounded-xl cursor-pointer"
+                className="min-h-[42px] px-4 bg-[#FAF9F5] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] text-[#141418] text-xs font-extrabold rounded-[12px] cursor-pointer"
               >
-                Reset Semua Filter
+                Reset Filter
               </button>
             )}
             {onNavigateToForm && (
               <button
                 type="button"
                 onClick={() => onNavigateToForm('tambah-layanan')}
-                className="px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white text-xs font-black rounded-xl cursor-pointer"
+                className="min-h-[42px] px-4 bg-[#00C875] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] text-[#141418] text-xs font-extrabold rounded-[12px] cursor-pointer"
               >
                 + Input Layanan Baru
               </button>
@@ -733,147 +712,162 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
           </div>
         </div>
       ) : (
-        <div className="space-y-3">
-          {filteredServices.map((srv) => {
-            const targetDisplay = getDisplayStudentOrClass(srv);
-            const categoryLabel = getServiceCategoryBadge(srv);
-            const counselorNameDisplay = srv.counselorName || activeCounselor?.name || 'Guru BK';
-            const statusLabel =
-              srv.status === 'Terjadwal'
-                ? 'Dijadwalkan'
-                : srv.status === 'Dibatalkan'
-                ? 'Dibatalkan'
-                : 'Selesai';
-            const statusBadgeClass =
-              statusLabel === 'Selesai'
-                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                : statusLabel === 'Dibatalkan'
-                ? 'bg-rose-50 text-rose-800 border-rose-200'
-                : 'bg-amber-50 text-amber-800 border-amber-200';
-            const linkedEval = evalByServiceId.get(srv.id);
+        <div className="neo-card overflow-hidden">
+          <div className="overflow-x-auto max-h-[68vh]">
+            <table className="w-full min-w-[680px] border-collapse text-left text-[12.5px]">
+              <thead className="sticky top-0 z-10 bg-[#141418] text-white">
+                <tr className="font-mono text-[10px] uppercase tracking-wider">
+                  <th className="py-2.5 px-2.5 text-center w-10">No</th>
+                  <th className="py-2.5 px-2.5 whitespace-nowrap">Tanggal</th>
+                  <th className="py-2.5 px-2.5 whitespace-nowrap">Layanan</th>
+                  <th className="py-2.5 px-2.5 whitespace-nowrap">Sasaran</th>
+                  <th className="py-2.5 px-2.5 text-center whitespace-nowrap">Eval</th>
+                  <th className="py-2.5 px-2.5 text-center whitespace-nowrap">Status</th>
+                  <th className="py-2.5 px-2.5 text-right whitespace-nowrap">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#141418]/12">
+                {filteredServices.map((srv, idx) => {
+                  const targetDisplay = getDisplayStudentOrClass(srv);
+                  const categoryLabel = getServiceCategoryBadge(srv);
+                  const statusLabel =
+                    srv.status === 'Terjadwal'
+                      ? 'Terdata'
+                      : srv.status === 'Dibatalkan'
+                        ? 'Batal'
+                        : 'Selesai';
+                  const statusBadgeClass =
+                    statusLabel === 'Selesai'
+                      ? 'bg-[#E7FBF0] text-[#05603A] border-[#00C875]'
+                      : statusLabel === 'Batal'
+                        ? 'bg-[#FFE5E0] text-[#B42318] border-[#FF5C35]'
+                        : 'bg-[#FFF3CC] text-[#7A5300] border-[#FFC224]';
+                  const linkedEval = evalByServiceId.get(srv.id);
 
-            return (
-              <div
-                key={srv.id}
-                onClick={() => setDetailService(srv)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    setDetailService(srv);
-                  }
-                }}
-                className="bg-white rounded-2xl border border-[#bcc9c6]/40 hover:border-[#00685f]/60 p-4 sm:p-5 shadow-2xs hover:shadow-sm transition-all cursor-pointer group space-y-3"
-              >
-                {/* Baris Atas: Tanggal + Status */}
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="inline-flex items-center gap-1.5 font-extrabold text-[#00685f] bg-[#e6f4f1] px-2.5 py-1 rounded-lg">
-                      <Calendar className="w-3.5 h-3.5" />
-                      <span>{formatCardDate(srv.date)}</span>
-                    </span>
-                    {srv.startTime && (
-                      <span className="inline-flex items-center gap-1 text-[#3d4947] font-semibold">
-                        <Clock className="w-3.5 h-3.5 text-gray-400" />
-                        <span>{formatCardTime(srv.startTime)}</span>
-                      </span>
-                    )}
-                    <span className="px-2 py-0.5 rounded-md bg-gray-100 text-[#3d4947] text-[10px] font-extrabold">
-                      {categoryLabel}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    {linkedEval ? (
-                      <span className="text-[10px] font-black text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md tabular-nums">
-                        Skor {getEffectiveServiceEvalScore(linkedEval).toFixed(1)}/5
-                      </span>
-                    ) : (
-                      <span className="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md">
-                        Belum Dievaluasi
-                      </span>
-                    )}
-                    <span className={`text-[11px] font-extrabold px-2.5 py-0.5 rounded-full border ${statusBadgeClass}`}>
-                      {statusLabel}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Baris Tengah: Jenis Layanan, Nama Siswa/Kelas, Topik */}
-                <div className="space-y-1">
-                  <h3 className="text-sm sm:text-base font-black text-[#0b1c30] group-hover:text-[#00685f] transition-colors">
-                    {srv.serviceType}
-                  </h3>
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#3d4947]">
-                    <span className="inline-flex items-center gap-1.5 font-bold text-[#0b1c30]">
-                      <Users className="w-3.5 h-3.5 text-[#00685f]" />
-                      <span>{targetDisplay}</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-[#3d4947]">
-                      <User className="w-3.5 h-3.5 text-gray-400" />
-                      <span>{counselorNameDisplay}</span>
-                    </span>
-                  </div>
-                  {srv.problem && (
-                    <p className="text-xs text-[#3d4947] line-clamp-1 pt-0.5">
-                      <span className="font-bold text-[#0b1c30]">Topik:</span> {srv.problem}
-                    </p>
-                  )}
-                </div>
-
-                {/* Baris Bawah: Tombol Cepat & [Lihat Detail] */}
-                <div
-                  className="pt-2.5 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {!linkedEval && onEvaluateService && (
-                      <button
-                        type="button"
-                        onClick={() => onEvaluateService(srv)}
-                        className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 rounded-xl text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
+                  return (
+                    <tr
+                      key={srv.id}
+                      onClick={() => setDetailService(srv)}
+                      className={`cursor-pointer transition-colors hover:bg-[#FFF4CC] ${
+                        idx % 2 === 0 ? 'bg-white' : 'bg-[#F3F1EA]'
+                      }`}
+                    >
+                      <td className="py-2.5 px-2.5 text-center font-mono text-[11px] font-bold text-[#52525B] tabular-nums">
+                        {idx + 1}
+                      </td>
+                      <td className="py-2.5 px-2.5 whitespace-nowrap">
+                        <span className="font-bold text-[#141418] text-[12px] block">
+                          {formatCardDate(srv.date)}
+                        </span>
+                        {srv.startTime && (
+                          <span className="font-mono text-[10px] text-[#52525B]">
+                            {formatCardTime(srv.startTime)}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-2.5 max-w-[180px]">
+                        <span className="font-extrabold text-[#141418] block truncate">
+                          {srv.serviceType}
+                        </span>
+                        <span className="text-[10.5px] text-[#52525B] block truncate">
+                          {srv.problem || categoryLabel}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-2.5 max-w-[160px]">
+                        <span className="font-bold text-[#141418] block truncate">
+                          {targetDisplay}
+                        </span>
+                      </td>
+                      <td
+                        className="py-2.5 px-2.5 text-center whitespace-nowrap"
+                        onClick={(e) => {
+                          if (onEvaluateService) {
+                            e.stopPropagation();
+                            onEvaluateService(srv);
+                          }
+                        }}
                       >
-                        <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-                        <span>Nilai</span>
-                      </button>
-                    )}
-
-                    {onUpdateService && isLegacyServiceRecord(srv, linkedEval) && (
-                      <button
-                        type="button"
-                        onClick={() => openFixClassifyModal(srv)}
-                        className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 rounded-xl text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
+                        {linkedEval ? (
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded-full border border-[#00C875] bg-[#E7FBF0] text-[#05603A] font-mono text-[10px] font-bold tabular-nums ${
+                              onEvaluateService ? 'cursor-pointer hover:bg-[#d2f5e2]' : ''
+                            }`}
+                            title={onEvaluateService ? 'Klik untuk lihat/edit Evaluasi Layanan' : undefined}
+                          >
+                            {getEffectiveServiceEvalScore(linkedEval).toFixed(1)}/5
+                          </span>
+                        ) : (
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded-full border border-[#141418] bg-[#FFC224] text-[#141418] font-mono text-[10px] font-bold ${
+                              onEvaluateService ? 'cursor-pointer hover:bg-[#f4b619]' : ''
+                            }`}
+                            title={onEvaluateService ? 'Klik untuk isi Evaluasi Layanan' : undefined}
+                          >
+                            Nilai
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-2.5 text-center whitespace-nowrap">
+                        <span className={`inline-block px-2 py-0.5 rounded-full border font-mono text-[10px] font-bold whitespace-nowrap ${statusBadgeClass}`}>
+                          {statusLabel}
+                        </span>
+                      </td>
+                      <td
+                        className="py-2.5 px-2.5 text-right whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
                       >
-                        <Tag className="w-3 h-3" />
-                        <span>Klasifikasi</span>
-                      </button>
-                    )}
-
-                    {onEditService && (
-                      <button
-                        type="button"
-                        onClick={() => onEditService(srv)}
-                        className="px-2.5 py-1.5 bg-gray-50 hover:bg-gray-100 text-[#0b1c30] border border-gray-200 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                      >
-                        <Edit2 className="w-3 h-3 text-[#00685f]" />
-                        <span>Edit</span>
-                      </button>
-                    )}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setDetailService(srv)}
-                    className="px-3.5 py-1.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                    <span>Lihat Detail</span>
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+                        <div className="inline-flex items-center gap-1">
+                          {onEvaluateService && (
+                            <button
+                              type="button"
+                              onClick={() => onEvaluateService(srv)}
+                              className={`px-2 py-1 rounded-[8px] border border-[#141418] text-[10.5px] font-extrabold text-[#141418] cursor-pointer ${
+                                linkedEval ? 'bg-[#E7FBF0]' : 'bg-[#FFC224]'
+                              }`}
+                              title={linkedEval ? 'Edit Evaluasi Layanan' : 'Isi Evaluasi Layanan'}
+                            >
+                              {linkedEval ? 'Eval' : 'Nilai'}
+                            </button>
+                          )}
+                          {onUpdateService && isLegacyServiceRecord(srv, linkedEval) && (
+                            <button
+                              type="button"
+                              onClick={() => openFixClassifyModal(srv)}
+                              className="px-2 py-1 rounded-[8px] bg-white border border-[#141418] text-[10.5px] font-bold text-[#141418] cursor-pointer"
+                              title="Perbaiki Klasifikasi"
+                            >
+                              <Tag className="w-3 h-3" />
+                            </button>
+                          )}
+                          {onEditService && (
+                            <button
+                              type="button"
+                              onClick={() => onEditService(srv)}
+                              className="px-2 py-1 rounded-[8px] bg-white border border-[#141418] text-[10.5px] font-bold text-[#141418] cursor-pointer"
+                              title="Edit Layanan"
+                            >
+                              <Edit2 className="w-3 h-3" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setDetailService(srv)}
+                            className="px-2.5 py-1 rounded-[8px] bg-[#2D6BFF] border border-[#141418] text-[10.5px] font-extrabold text-white cursor-pointer"
+                          >
+                            Lihat
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div className="px-3 py-2 bg-[#FAF9F5] border-t-[1.5px] border-[#141418]/15 font-mono text-[10px] font-bold text-[#52525B] flex items-center justify-between">
+            <span>Menampilkan {filteredServices.length} layanan</span>
+            <span>Geser tabel ↔</span>
+          </div>
         </div>
       )}
 
@@ -901,6 +895,8 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
               }
             : undefined
         }
+        evaluation={detailService ? evalByServiceId.get(detailService.id) || null : null}
+        onEvaluateService={onEvaluateService}
       />
 
       {/* ========================================================================= */}

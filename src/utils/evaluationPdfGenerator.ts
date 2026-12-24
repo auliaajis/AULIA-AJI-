@@ -4,10 +4,16 @@ import {
   Counselor,
   EvaluasiProgramAiDraft,
   ProgramEvaluation,
+  ProtaKetercapaianNarrative,
   RencanaTahunanData,
   Student,
   BKJournalEntry,
 } from '../types';
+import {
+  ProtaKetercapaianReport,
+  formatRencanaBulan,
+  formatShortRealisasiDate,
+} from './protaHelpers';
 import {
   drawKabSemarangLogo,
   drawLetterhead,
@@ -1503,6 +1509,7 @@ export function downloadKepsekReportPDF(params: {
       e.evaluationScope !== 'program' &&
       e.evaluationScope !== 'kebutuhan-awal' &&
       e.evaluationScope !== 'rencana-tahunan' &&
+      e.evaluationScope !== 'prota-dinamis' &&
       (e.tahunAjaran || getTahunAjaranFromDate(e.tanggal)) === tahunAjaran
   );
   const scored = evalsInYear.map((e) => getEffectiveServiceEvalScore(e)).filter((v) => v > 0);
@@ -1783,10 +1790,12 @@ export interface OfficialEvaluasiProgramPdfParams {
   aggregation: PeriodEvaluasiAggregation;
   aiDraft: EvaluasiProgramAiDraft;
   activeCounselor?: Counselor;
+  protaReport?: ProtaKetercapaianReport | null;
+  protaNarrative?: ProtaKetercapaianNarrative | null;
 }
 
 export function downloadOfficialEvaluasiProgramPDF(params: OfficialEvaluasiProgramPdfParams) {
-  const { aggregation, aiDraft, activeCounselor } = params;
+  const { aggregation, aiDraft, activeCounselor, protaReport, protaNarrative } = params;
   const config = getSchoolConfig();
   const schoolNameOfficial = getKopSuratSchoolName(config);
   const signer = getActiveCounselorSigner(activeCounselor);
@@ -2183,6 +2192,103 @@ export function downloadOfficialEvaluasiProgramPDF(params: OfficialEvaluasiProgr
 
   y += 8;
   drawNarrativeSection('Rekomendasi untuk Periode Berikutnya', aiDraft.rekomendasiPeriodeBerikutnya);
+
+  // =========================================================================
+  // SUB-BAB KHUSUS: KETERCAPAIAN PROGRAM BERDASARKAN NEED ASESMEN (PROTA)
+  // =========================================================================
+  if (protaReport && protaReport.hasProtaData) {
+    doc.addPage();
+    y = 20;
+
+    doc.setFont('Times', 'bold');
+    doc.setFontSize(12);
+    doc.setTextColor(0, 0, 0);
+    doc.text('E2. KETERCAPAIAN PROGRAM BERDASARKAN NEED ASESMEN', marginX, y);
+    y += 6.5;
+
+    // Summary line box
+    doc.setFillColor(244, 247, 246);
+    doc.setDrawColor(160, 174, 172);
+    doc.rect(marginX, y, contentWidth, 12, 'FD');
+    doc.setFont('Times', 'bold');
+    doc.setFontSize(10.5);
+    doc.setTextColor(11, 28, 48);
+    doc.text(
+      `Total Layanan Prota: ${protaReport.total}   |   Terlaksana: ${protaReport.terlaksanaCount} (${protaReport.terlaksanaPercent}%)   |   Belum Terlaksana: ${protaReport.tidakTerlaksanaCount} (${protaReport.tidakTerlaksanaPercent}%)`,
+      marginX + 3,
+      y + 7.5
+    );
+    y += 16;
+
+    // Table: No | Judul & Dasar | Rencana Bulan | Status & Realisasi | Eval / Alasan (sum = 174)
+    const pCols = [9, 54, 27, 42, 42];
+    const drawProtaHeader = () => {
+      doc.setFillColor(11, 28, 48);
+      doc.rect(marginX, y, contentWidth, 8.5, 'F');
+      doc.setFont('Times', 'bold');
+      doc.setFontSize(9.5);
+      doc.setTextColor(255, 255, 255);
+      let px = marginX;
+      ['No', 'Layanan & Dasar Asesmen', 'Rencana Bulan', 'Status / Realisasi', 'Evaluasi / Alasan'].forEach((h, i) => {
+        doc.text(h, px + 1.8, y + 5.7);
+        px += pCols[i];
+      });
+      y += 8.5;
+    };
+
+    drawProtaHeader();
+
+    protaReport.rows.forEach((r, idx) => {
+      const reasonEntry = protaNarrative?.reasonsByProtaItemId?.[r.item.id];
+      const reasonText = [reasonEntry?.reason, reasonEntry?.note].filter(Boolean).join(' - ');
+
+      const judulText = `${r.item.judul}\n${r.item.bidang} | ${r.item.kelasSasaran}\nDasar: ${r.item.dasarNeedAsesmen}`;
+      const bulanText = formatRencanaBulan(r.item.rencanaBulan);
+      const statusText = r.isExecuted
+        ? `Terlaksana ${r.executionCount}x\n${r.lastDate ? formatShortRealisasiDate(r.lastDate) : '-'}${r.shiftedFromPlan ? '\n(Geser bulan - sah)' : ''}`
+        : 'Belum Terlaksana';
+      const evalOrReasonText = r.isExecuted
+        ? (r.evalCount > 0 ? r.evalLabel : 'Belum dievaluasi')
+        : (reasonText || 'Penyesuaian lapangan');
+
+      const jLines = doc.splitTextToSize(judulText, pCols[1] - 3.6);
+      const bLines = doc.splitTextToSize(bulanText, pCols[2] - 3.6);
+      const sLines = doc.splitTextToSize(statusText, pCols[3] - 3.6);
+      const eLines = doc.splitTextToSize(evalOrReasonText, pCols[4] - 3.6);
+      const maxL = Math.max(jLines.length, bLines.length, sLines.length, eLines.length, 1);
+      const rowH = Math.max(9, maxL * 4.3 + 4);
+
+      if (y + rowH > bottomLimit) {
+        doc.addPage();
+        y = 20;
+        drawProtaHeader();
+      }
+      if (idx % 2 === 1) {
+        doc.setFillColor(246, 248, 248);
+        doc.rect(marginX, y, contentWidth, rowH, 'F');
+      }
+      doc.setDrawColor(160, 174, 172);
+      doc.setLineWidth(0.25);
+
+      let cx = marginX;
+      doc.setFont('Times', 'normal');
+      doc.setFontSize(9);
+      doc.setTextColor(0, 0, 0);
+      [String(idx + 1), jLines, bLines, sLines, eLines].forEach((val, ci) => {
+        doc.rect(cx, y, pCols[ci], rowH, 'D');
+        doc.text(val, cx + 1.8, y + 4.8);
+        cx += pCols[ci];
+      });
+      y += rowH;
+    });
+
+    y += 7;
+    if (protaNarrative) {
+      drawNarrativeSection('1. Pembahasan', protaNarrative.pembahasan);
+      drawNarrativeSection('2. Pertimbangan (Perhatian Khusus & Kekuatan Program)', protaNarrative.pertimbangan);
+      drawNarrativeSection('3. Masukan / Rekomendasi Tahun Berikutnya', protaNarrative.masukanTahunDepan);
+    }
+  }
 
   // =========================================================================
   // HALAMAN TERAKHIR: PENUTUP + TANDA TANGAN (GURU BK & KEPALA SEKOLAH)

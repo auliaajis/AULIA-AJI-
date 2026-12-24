@@ -1,8 +1,8 @@
 import React from 'react';
 import {
   LayoutGrid,
-  Calendar,
-  Bell,
+  HeartHandshake,
+  UserCheck,
   User,
   Building2,
   LogOut,
@@ -93,32 +93,15 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
         'data-siswa',
         'profil-siswa',
         'profil',
-        'absensi',
         'jurnal-harian',
         'jurnal',
-        'layanan-bk',
-        'layanan',
-        'tambah-layanan',
-        'input-konseling',
-        'layanan-konseling',
-        'konseling',
-        'form-layanan',
-        'riwayat-layanan',
-        'riwayat',
-        'riwayat-konseling',
         'laporan-rekap',
         'laporan',
         'studio-pdf',
         'pdf-maker',
-        'lainnya',
-        'menu-lainnya',
-      ].includes(currentView);
-    }
-    if (key === 'jadwal') {
-      return ['jadwal', 'jadwal-mengajar'].includes(currentView);
-    }
-    if (key === 'aktivitas') {
-      return [
+        'evaluasi-bk',
+        'evaluasi-program',
+        'evaluasi',
         'rujukan-piket',
         'rujukan',
         'catat',
@@ -132,6 +115,22 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
         'pembinaan',
         'pendisiplinan',
         'peringatan',
+        'lainnya',
+        'menu-lainnya',
+      ].includes(currentView);
+    }
+    if (key === 'layanan') {
+      return [
+        'layanan-bk',
+        'layanan',
+        'tambah-layanan',
+        'input-konseling',
+        'layanan-konseling',
+        'konseling',
+        'form-layanan',
+        'riwayat-layanan',
+        'riwayat',
+        'riwayat-konseling',
         'home-visit',
         'homevisit',
         'panggilan-ortu',
@@ -139,6 +138,9 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
         'panggilan',
         'surat-panggilan',
       ].includes(currentView);
+    }
+    if (key === 'absensi') {
+      return ['absensi'].includes(currentView);
     }
     if (key === 'profil') {
       return [
@@ -148,9 +150,6 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
         'guru-piket',
         'backup-restore',
         'google-sync',
-        'evaluasi-bk',
-        'evaluasi-program',
-        'evaluasi',
         'asesmen-bk',
         'asesmen',
       ].includes(currentView);
@@ -167,18 +166,18 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
       hasDot: false,
     },
     {
-      key: 'jadwal',
-      target: 'jadwal',
-      label: 'Jadwal',
-      icon: Calendar,
-      hasDot: false,
+      key: 'layanan',
+      target: 'layanan-bk',
+      label: 'Layanan',
+      icon: HeartHandshake,
+      hasDot: rujukanBaruCount > 0,
     },
     {
-      key: 'aktivitas',
-      target: 'rujukan-piket',
-      label: 'Aktivitas',
-      icon: Bell,
-      hasDot: rujukanBaruCount > 0,
+      key: 'absensi',
+      target: 'absensi',
+      label: 'Absensi',
+      icon: UserCheck,
+      hasDot: false,
     },
     {
       key: 'profil',
@@ -192,7 +191,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   return (
     <nav
       data-component="bottom-nav"
-      aria-label="Navigasi Utama SIMAGU"
+      aria-label="Navigasi Utama SIKAP-BK"
       className="neo-bottom-nav bottom-nav-bar fixed bottom-0 left-0 right-0 z-40 bg-white border-t-[1.8px] border-[#141418] px-3 pt-2 pb-2.5"
     >
       <div className="grid grid-cols-4 gap-1.5 items-center">
@@ -214,7 +213,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
                 <IconComponent className={`w-5 h-5 ${active ? 'stroke-[2.4]' : 'stroke-[1.9]'}`} />
                 {item.hasDot && (
                   <span
-                    aria-label={`${rujukanBaruCount} aktivitas baru`}
+                    aria-label={`${rujukanBaruCount} rujukan baru`}
                     className="absolute -top-0.5 -right-1.5 w-2.5 h-2.5 rounded-full bg-[#FF5C35] border-[1.5px] border-white"
                   />
                 )}

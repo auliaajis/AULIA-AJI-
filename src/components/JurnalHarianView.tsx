@@ -300,7 +300,7 @@ export default function JurnalHarianView({
 
   const handleDownloadRangePDF = () => {
     if (rangeStartDate > rangeEndDate) {
-      alert('Tanggal mulai tidak boleh melebihi tanggal selesai.');
+      showToast('Tanggal mulai tidak boleh melebihi tanggal selesai.', 'warning');
       return;
     }
 
@@ -383,7 +383,7 @@ export default function JurnalHarianView({
   } | string | null>(null);
   const [offlineAnalysisObj, setOfflineAnalysisObj] = useState<any | null>(null);
 
-  // Handle incoming journal preset navigation from Jadwal Mengajar Widget
+  // Handle incoming journal preset navigation if provided
   useEffect(() => {
     if (presetJournalData) {
       setEditingEntry(null);
@@ -394,20 +394,6 @@ export default function JurnalHarianView({
       }
     }
   }, [presetJournalData]);
-
-  // Helper to compute day name in Indonesian for selectedDate
-  const selectedDayName = useMemo(() => {
-    if (!selectedDate) return 'Senin';
-    const dayMap = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
-    const d = new Date(selectedDate);
-    return dayMap[d.getDay()] || 'Senin';
-  }, [selectedDate]);
-
-  // Read teaching schedule for selected day strictly from Firestore cloud store
-  const daySchedules = useMemo(() => {
-    const list = getCloudCollectionData<any>('bk_teaching_schedule', activeCounselor?.schoolId);
-    return list.filter((s: any) => s && s.day === selectedDayName);
-  }, [selectedDayName, isWizardOpen, activeCounselor?.schoolId, cloudTick]);
 
   // Background Google sync trigger on journal edits
   useEffect(() => {
@@ -438,7 +424,6 @@ export default function JurnalHarianView({
     const unsubAttendances = subscribeSchoolAttendances(sId, (docs) => {
       setCloudAttendances(docs);
     });
-    const unsubSch = subscribeCloudCollection('bk_teaching_schedule', bump, sId);
     const unsubProg = subscribeCloudCollection('bk_class_teaching_progress', bump, sId);
 
     return () => {
@@ -448,7 +433,6 @@ export default function JurnalHarianView({
       unsubAch();
       unsubAtt();
       unsubAttendances();
-      unsubSch();
       unsubProg();
     };
   }, [activeCounselor?.schoolId]);
@@ -673,7 +657,7 @@ export default function JurnalHarianView({
   // Batch import all auto activities for selected date into manual journal
   const handleImportAllTodayAutoToManual = () => {
     if (mappedAutoActivities.length === 0) {
-      alert('Tidak ada aktivitas otomatis (Sesi Layanan / Pembinaan Karakter / Absensi) untuk tanggal ini.');
+      showToast('Tidak ada aktivitas otomatis untuk tanggal ini.', 'info');
       return;
     }
 
@@ -939,43 +923,45 @@ export default function JurnalHarianView({
           { label: 'Total Hari Ini', value: totalItemsCount, color: 'text-[#00685f]' }
         ]}
         actions={
-          <div className="flex flex-wrap gap-2 items-center">
-            <button
-              type="button"
-              onClick={async () => {
-                const shareUrl = getAbsensiShareUrl(activeCounselor?.schoolId);
-                try {
-                  await navigator.clipboard.writeText(shareUrl);
-                } catch {}
-                setShareLinkCopied(true);
-                showToast('Link Form Jurnal & Absensi berhasil disalin untuk dibagikan ke guru!', 'success');
-                setTimeout(() => setShareLinkCopied(false), 3000);
-              }}
-              className="flex items-center gap-2 px-3.5 py-2.5 liquid-glass-btn text-[#00685f] rounded-xl text-xs font-extrabold transition-all cursor-pointer active:scale-97"
-              title="Salin link Form Share Jurnal & Absensi untuk Guru lain"
-            >
-              {shareLinkCopied ? <Check className="w-4 h-4 text-emerald-600" /> : <Share2 className="w-4 h-4" />}
-              <span>{shareLinkCopied ? 'Link Tersalin' : 'Bagikan Form Jurnal'}</span>
-            </button>
+          <div className="w-full space-y-2">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  const shareUrl = getAbsensiShareUrl(activeCounselor?.schoolId);
+                  try {
+                    await navigator.clipboard.writeText(shareUrl);
+                  } catch {}
+                  setShareLinkCopied(true);
+                  showToast('Link Form Jurnal & Absensi berhasil disalin untuk dibagikan ke guru!', 'success');
+                  setTimeout(() => setShareLinkCopied(false), 3000);
+                }}
+                className="neo-btn-sm flex items-center justify-center gap-1.5 px-3 py-2 bg-[#FAF9F5] text-[#141418] text-[11.5px] font-extrabold"
+                title="Salin link Form Share Jurnal & Absensi untuk Guru lain"
+              >
+                {shareLinkCopied ? <Check className="w-3.5 h-3.5 text-[#00A862]" /> : <Share2 className="w-3.5 h-3.5" />}
+                <span>{shareLinkCopied ? 'Tersalin' : 'Bagikan Form'}</span>
+              </button>
 
-            <label className="flex items-center gap-2 text-xs font-bold text-gray-700 bg-white/65 backdrop-blur-sm border border-white/80 rounded-xl px-3.5 py-2.5 cursor-pointer select-none">
-              <input 
+              <button
+                onClick={handlePrintPDF}
+                className="neo-btn-sm flex items-center justify-center gap-1.5 px-3 py-2 bg-[#141418] text-[#FFFFFF] text-[11.5px] font-extrabold"
+                title="Cetak/Unduh Jurnal Hari Ini (PDF)"
+              >
+                <Printer className="w-3.5 h-3.5 text-[#FFC224]" />
+                <span>Cetak PDF</span>
+              </button>
+            </div>
+
+            <label className="flex items-center gap-2 text-[11.5px] font-bold text-[#141418] bg-[#FAF9F5] border-[1.4px] border-[#141418]/30 rounded-[10px] px-3 py-2 cursor-pointer select-none">
+              <input
                 type="checkbox"
                 checked={includeAutoInPrint}
                 onChange={(e) => setIncludeAutoInPrint(e.target.checked)}
-                className="w-4 h-4 rounded text-[#00685f] focus:ring-[#00685f] cursor-pointer"
+                className="w-4 h-4 rounded accent-[#141418] cursor-pointer"
               />
-              <span>Sertakan Layanan Otomatis di PDF</span>
+              <span>Sertakan layanan otomatis di PDF</span>
             </label>
-
-            <button
-              onClick={handlePrintPDF}
-              className="flex items-center gap-2 px-4 py-2.5 liquid-glass-primary text-white rounded-xl text-xs font-extrabold transition-all cursor-pointer active:scale-97"
-              title="Cetak/Unduh Jurnal Hari Ini (PDF)"
-            >
-              <Printer className="w-4 h-4" />
-              <span>Cetak PDF</span>
-            </button>
           </div>
         }
       />
@@ -991,64 +977,64 @@ export default function JurnalHarianView({
       )}
 
       {/* Mode Switcher Navigation Tabs */}
-      <div className="inline-flex items-center gap-1.5 bg-slate-900/5 backdrop-blur-md border border-white/65 p-1.5 rounded-2xl overflow-x-auto max-w-full">
+      <div className="grid grid-cols-2 gap-1.5 bg-[#ECEAE2] border-[1.8px] border-[#141418] p-1.5 rounded-[14px]">
         <button
           onClick={() => setViewMode('daily')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+          className={`min-h-[42px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-[10px] text-[11.5px] font-extrabold transition-all cursor-pointer ${
             viewMode === 'daily'
-              ? 'liquid-glass-primary text-white'
-              : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/55'
+              ? 'bg-[#FFC224] text-[#141418] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418]'
+              : 'text-[#52525B] border-[1.6px] border-transparent hover:text-[#141418]'
           }`}
         >
-          <Calendar className="w-4 h-4" />
-          <span>Catat & Lihat Jurnal Tanggal Terpilih</span>
+          <Calendar className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Catat Hari Ini</span>
         </button>
 
         <button
           onClick={() => setViewMode('history')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+          className={`min-h-[42px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-[10px] text-[11.5px] font-extrabold transition-all cursor-pointer ${
             viewMode === 'history'
-              ? 'liquid-glass-primary text-white'
-              : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/55'
+              ? 'bg-[#FFC224] text-[#141418] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418]'
+              : 'text-[#52525B] border-[1.6px] border-transparent hover:text-[#141418]'
           }`}
         >
-          <History className={`w-4 h-4 ${viewMode === 'history' ? 'text-amber-300' : 'text-amber-600'}`} />
-          <span>Lihat Riwayat Semua Jurnal BK ({allHistoryEntries.length})</span>
+          <History className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Riwayat ({allHistoryEntries.length})</span>
         </button>
       </div>
 
       {viewMode === 'history' ? (
         /* HISTORY MODE VIEW */
-        <div className="space-y-6 animate-in fade-in duration-200">
+        <div className="space-y-4 animate-in fade-in duration-200">
           {/* History Search & Filters Bar */}
-          <div className="bg-white p-5 rounded-2xl border border-[#bcc9c6]/30 shadow-xs space-y-4">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div className="relative flex-1">
-                <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
+          <div className="neo-card p-3.5 space-y-3">
+            <div className="space-y-2.5">
+              <div className="relative">
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#52525B] pointer-events-none" />
                 <input
                   type="text"
                   value={historySearch}
                   onChange={(e) => setHistorySearch(e.target.value)}
-                  placeholder="Cari judul kegiatan, deskripsi, sasaran, atau tanggal..."
-                  className="w-full pl-10 pr-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-medium text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                  placeholder="Cari judul, deskripsi, sasaran..."
+                  className="neo-input w-full pl-9 pr-8 py-2 text-[12.5px] font-semibold"
                 />
                 {historySearch && (
                   <button
                     onClick={() => setHistorySearch('')}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#52525B] hover:text-[#141418] cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 <select
                   value={historyActivityType}
                   onChange={(e) => setHistoryActivityType(e.target.value)}
-                  className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold text-gray-700 focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                  className="neo-input px-2.5 py-2 text-[11.5px] font-bold"
                 >
-                  <option value="Semua">Semua Jenis Kegiatan</option>
+                  <option value="Semua">Semua Kegiatan</option>
                   <option value="Bimbingan Klasikal">Bimbingan Klasikal</option>
                   <option value="Bimbingan Kelompok">Bimbingan Kelompok</option>
                   <option value="Konseling Individual">Konseling Individual</option>
@@ -1063,9 +1049,9 @@ export default function JurnalHarianView({
                 <select
                   value={historySelectedMonth}
                   onChange={(e) => setHistorySelectedMonth(e.target.value)}
-                  className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold text-gray-700 focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                  className="neo-input px-2.5 py-2 text-[11.5px] font-bold"
                 >
-                  <option value="Semua">Semua Bulan / Tahun</option>
+                  <option value="Semua">Semua Bulan</option>
                   <option value="2026-07">Juli 2026</option>
                   <option value="2026-08">Agustus 2026</option>
                   <option value="2026-09">September 2026</option>
@@ -1074,15 +1060,15 @@ export default function JurnalHarianView({
                   <option value="2026-12">Desember 2026</option>
                   <option value="2026-01">Januari 2026</option>
                 </select>
-
-                <button
-                  onClick={handleDownloadRangePDF}
-                  className="px-3.5 py-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Cetak PDF Rentang</span>
-                </button>
               </div>
+
+              <button
+                onClick={handleDownloadRangePDF}
+                className="neo-btn-sm w-full px-3.5 py-2 bg-[#00C875] text-[#141418] text-xs font-extrabold flex items-center justify-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Cetak PDF Rentang</span>
+              </button>
             </div>
 
             {/* Quick Metrics */}
@@ -1400,7 +1386,7 @@ export default function JurnalHarianView({
           {/* List of Manual entries for selected date */}
           <div className="space-y-4">
             <h3 className="font-extrabold text-[#0b1c30] text-base flex items-center justify-between">
-              <span>Kegiatan Manual Terjadwal ({filteredManualEntries.length})</span>
+              <span>Kegiatan Manual ({filteredManualEntries.length})</span>
               <span className="text-xs text-gray-500 font-bold bg-gray-100 px-2.5 py-1 rounded-full uppercase tracking-wider">
                 {formatIndonesianDate(selectedDate)}
               </span>
@@ -1876,7 +1862,7 @@ export default function JurnalHarianView({
     students={students || []}
     classList={classList}
     initialDate={selectedDate}
-    daySchedules={daySchedules}
+    daySchedules={[]}
     editingEntry={editingEntry}
     presetData={wizardPresetData}
     onSaved={handleWizardSaved}

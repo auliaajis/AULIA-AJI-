@@ -1096,7 +1096,7 @@ export interface ProgramEvaluation {
   buktiFoto: (EvaluationEvidenceFile | string)[];
   tanggal: string;
   createdBy: string;
-  evaluationScope?: 'program' | 'layanan' | 'kebutuhan-awal' | 'rencana-tahunan';
+  evaluationScope?: 'program' | 'layanan' | 'kebutuhan-awal' | 'rencana-tahunan' | 'prota-dinamis';
 
   // Evaluasi Layanan structured context + baseline + 6 scores + 14-day follow-up + AI
   jenisMasalah?: EvaluationJenisMasalah;
@@ -1117,6 +1117,8 @@ export interface ProgramEvaluation {
 
   // Rencana Program Tahunan (Kalkulasi AI, Tanpa Asesmen Awal) + Lapisan Evaluasi
   rencanaTahunan?: RencanaTahunanData;
+  protaDinamis?: ProtaDinamisData;
+  protaKetercapaian?: ProtaKetercapaianNarrative;
   kebutuhanAwal?: InitialProgramNeedPlan;
   suaraStakeholder?: ProgramStakeholderVoices;
   refleksiKonselor?: CounselorSemesterReflection;
@@ -1199,10 +1201,97 @@ export interface HapusLogEntry {
   permanentlyDeleted?: boolean;
 }
 
+export type ProtaNeedInstrument =
+  | 'AKPD'
+  | 'DCM'
+  | 'Sosiometri'
+  | 'ATP'
+  | 'Gaya Belajar'
+  | 'Minat Karier'
+  | 'Data Absensi & Pelanggaran'
+  | 'Observasi & Wawancara';
 
+export type ProtaBidang = 'Pribadi' | 'Sosial' | 'Belajar' | 'Karir';
 
+export interface ProtaTopNeedItem {
+  id: string;
+  label: string;
+  percentage: number;
+}
 
+export interface ProtaNeedAssessmentResult {
+  id: string;
+  instrument: ProtaNeedInstrument;
+  name: string;
+  platform: string;
+  targetClasses: string;
+  respondentCount: number;
+  topNeeds: ProtaTopNeedItem[];
+  dominantBidang: ProtaBidang;
+  resultLink?: string;
+  updatedAt?: string;
+}
 
+export interface ProtaLayananItem {
+  id: string;
+  judul: string;
+  bidang: ProtaBidang;
+  jenisLayanan: string;
+  kelasSasaran: string;
+  dasarNeedAsesmen: string;
+  rencanaBulan: string[];
+  sourceInstrument?: string;
+  sourceNeedLabel?: string;
+  sourcePercentage?: number;
+  createdByAi?: boolean;
+}
 
+export interface ProtaDinamisData {
+  tahunAjaran: string;
+  selectedInstruments: ProtaNeedInstrument[];
+  needAssessments: ProtaNeedAssessmentResult[];
+  layananItems: ProtaLayananItem[];
+  carryOverInputs?: ProtaNextYearCarryOverItem[];
+  updatedAt?: string;
+}
+
+export type ProtaUnexecutedReasonOption =
+  | 'Kondisi lapangan berubah / ada kasus lebih mendesak'
+  | 'Waktu tidak cukup'
+  | 'Kelas/siswa tidak tersedia'
+  | 'Sudah tertangani lewat layanan lain'
+  | 'Lainnya';
+
+export interface ProtaUnexecutedReasonEntry {
+  reason?: ProtaUnexecutedReasonOption | '';
+  note?: string;
+  updatedAt?: string;
+}
+
+export interface ProtaKetercapaianNarrative {
+  pembahasan: string;
+  pertimbangan: string;
+  masukanTahunDepan: string;
+  reasonsByProtaItemId: Record<string, ProtaUnexecutedReasonEntry>;
+  updatedAt?: string;
+}
+
+export interface ProtaNextYearCarryOverItem {
+  id: string;
+  sourceTahunAjaran: string;
+  judul: string;
+  bidang: ProtaBidang;
+  jenisLayanan: string;
+  kelasSasaran: string;
+  dasarNeedAsesmen: string;
+  sourcePercentage?: number;
+  statusSumber: 'tidak-terlaksana' | 'kurang-efektif' | 'rekomendasi';
+  reason?: string;
+  note?: string;
+  recommendation: string;
+  dismissed?: boolean;
+  addedToList?: boolean;
+  createdAt: string;
+}
 
 

@@ -41,6 +41,7 @@ import {
   Download
 } from 'lucide-react';
 import { downloadViolationPDF, generateAndUploadCasePdf } from '../utils/pdfGenerator';
+import { calculateNetViolationPoints } from '../data/appreciationTemplates';
 
 import { formatCardDateTime, formatCardDate } from '../utils/dateFormatter';
 import { defaultWaliKelasList, getNormalizedClassKey } from '../utils/classNormalizer';
@@ -266,6 +267,19 @@ export default function ProfilSiswaView({
     });
   }, [studentViolations]);
 
+  // Ringkasan Angka (dengan pemotongan otomatis bobot pelanggaran oleh kredit apresiasi)
+  const totalViolationsCount = studentViolations.length;
+  const totalViolationsPoints = Math.max(
+    Number(activeStudent.violationPoints) || 0,
+    studentViolations.reduce((acc, v) => acc + (v.pointsAdded || 0), 0)
+  );
+  const totalRewardPoints = Math.max(
+    Number(activeStudent.achievementPoints) || 0,
+    studentAchievements.reduce((acc, a) => acc + (a.pointsReward || (a as any).points || 10), 0)
+  );
+  const pointsBreakdown = calculateNetViolationPoints(totalViolationsPoints, totalRewardPoints);
+  const totalServicesCount = studentServices.length + studentHomeVisits.length;
+
   const disciplineStatus = useMemo(() => {
     const isOverdue = studentViolations.some((v) => {
       if (getViolationRestitutionStatus(v) !== 'Proses Restitusi') return false;
@@ -273,15 +287,15 @@ export default function ProfilSiswaView({
       return Math.floor((Date.now() - d.getTime()) / (1000 * 60 * 60 * 24)) >= 7;
     });
 
-    if (isOverdue || activeRestitutions.length > 0 || activeStudent.violationPoints > 40) {
+    if (isOverdue || pointsBreakdown.netPoints > 40) {
       return {
         label: 'Perlu Perhatian',
         colorBadge: 'bg-red-50 text-red-900 border-red-300',
         colorDot: 'bg-red-600',
-        desc: 'Terdapat catatan restitusi aktif atau poin kedisiplinan membutuhkan pendampingan intensif.',
+        desc: 'Terdapat catatan restitusi tertunda atau poin bersih kedisiplinan membutuhkan pendampingan intensif.',
       };
     }
-    if (activeStudent.violationPoints > 15 || studentViolations.length > 0) {
+    if (pointsBreakdown.netPoints > 15 || activeRestitutions.length > 0) {
       return {
         label: 'Sedang Dipantau',
         colorBadge: 'bg-amber-50 text-amber-900 border-amber-300',
@@ -293,15 +307,12 @@ export default function ProfilSiswaView({
       label: 'Baik',
       colorBadge: 'bg-emerald-50 text-emerald-800 border-emerald-300',
       colorDot: 'bg-emerald-600',
-      desc: 'Perkembangan perilaku sangat positif dan mematuhi seluruh kesepakatan sekolah.',
+      desc:
+        pointsBreakdown.deducted > 0
+          ? `Perkembangan positif! Kredit apresiasi berhasil memotong ${pointsBreakdown.deducted} bobot pelanggaran.`
+          : 'Perkembangan perilaku sangat positif dan mematuhi seluruh kesepakatan sekolah.',
     };
-  }, [studentViolations, activeRestitutions, activeStudent]);
-
-  // Ringkasan 3 Angka
-  const totalViolationsCount = studentViolations.length;
-  const totalViolationsPoints = activeStudent.violationPoints || studentViolations.reduce((acc, v) => acc + (v.pointsAdded || 0), 0);
-  const totalRewardPoints = studentAchievements.reduce((acc, a) => acc + (a.pointsReward || (a as any).points || 10), 0);
-  const totalServicesCount = studentServices.length + studentHomeVisits.length;
+  }, [studentViolations, activeRestitutions, pointsBreakdown]);
 
   // 2. Timeline Generator (Semua Layanan Terpadu)
   const timelineEvents = useMemo<TimelineEvent[]>(() => {
@@ -694,25 +705,27 @@ export default function ProfilSiswaView({
 
         {/* 3 Angka Ringkasan */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-4 border-t border-gray-100">
-          {/* Total Pelanggaran */}
+          {/* Total Pelanggaran & Poin Bersih */}
           <div className="bg-[#f8faf9] border border-[#bcc9c6]/40 rounded-xl p-4 shadow-2xs">
-            <span className="text-xs font-bold text-gray-500 block mb-1">Total Pelanggaran</span>
-            <div className="text-2xl font-black text-red-600">
-              {totalViolationsCount} Kasus
+            <span className="text-xs font-bold text-gray-500 block mb-1">Poin Bersih ({totalViolationsCount} Kasus)</span>
+            <div className={`text-2xl font-black ${pointsBreakdown.netPoints === 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+              {pointsBreakdown.netPoints} Poin
             </div>
             <span className="text-xs text-red-700 font-bold block mt-0.5">
-              +{totalViolationsPoints} Poin Akumulasi
+              {pointsBreakdown.deducted > 0
+                ? `Pelanggaran ${pointsBreakdown.rawViolation} − Kredit ${pointsBreakdown.deducted}`
+                : `+${pointsBreakdown.rawViolation} Poin Akumulasi`}
             </span>
           </div>
 
           {/* Total Reward */}
           <div className="bg-[#f8faf9] border border-[#bcc9c6]/40 rounded-xl p-4 shadow-2xs">
-            <span className="text-xs font-bold text-gray-500 block mb-1">Total Reward</span>
+            <span className="text-xs font-bold text-gray-500 block mb-1">Kredit Apresiasi</span>
             <div className="text-2xl font-black text-emerald-600">
               {studentAchievements.length} Catatan
             </div>
             <span className="text-xs text-emerald-700 font-bold block mt-0.5">
-              -{totalRewardPoints} Poin Penghargaan
+              -{pointsBreakdown.rawAchievement} Poin (Memotong Pelanggaran)
             </span>
           </div>
 

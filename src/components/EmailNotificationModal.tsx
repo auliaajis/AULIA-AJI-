@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Mail, Send, Copy, Check, ExternalLink, X, FileSpreadsheet, ShieldAlert, CheckCircle2, MessageSquare, UserCheck } from 'lucide-react';
 import { getSavedScriptUrl, callGasApi } from '../utils/googleSync';
 import { defaultWaliKelasList } from '../utils/classNormalizer';
+import { showToast } from '../utils/toast';
 
 interface EmailNotificationModalProps {
   studentName: string;
@@ -136,7 +137,7 @@ Tanggal: ${dateToday}`;
 
   const handleOpenMailto = () => {
     if (!homeroomEmail) {
-      alert('Harap masukkan alamat email Wali Kelas terlebih dahulu.');
+      showToast('Harap masukkan alamat email Wali Kelas terlebih dahulu.', 'warning');
       return;
     }
     const recipients = homeroomEmail.trim();
@@ -147,11 +148,11 @@ Tanggal: ${dateToday}`;
 
   const handleSaveToGmailDraft = async () => {
     if (!scriptUrl) {
-      alert('Integrasi Google Apps Script belum terhubung. Silakan atur URL Web App di menu Integrasi Google.');
+      showToast('Integrasi Google Apps Script belum terhubung. Atur URL Web App di menu Integrasi Google.', 'warning');
       return;
     }
     if (!homeroomEmail) {
-      alert('Harap masukkan alamat email Wali Kelas terlebih dahulu.');
+      showToast('Harap masukkan alamat email Wali Kelas terlebih dahulu.', 'warning');
       return;
     }
 
@@ -168,12 +169,12 @@ Tanggal: ${dateToday}`;
 
       const res = await callGasApi(scriptUrl, 'POST', payload);
       if (res.success) {
-        alert('Draf email pemberitahuan ke Wali Kelas berhasil dikirim/disimpan ke Google Apps Script!');
+        showToast('Draf email pemberitahuan ke Wali Kelas berhasil disimpan ke Apps Script!', 'success');
       } else {
-        alert(`Respons dari Google Apps Script: ${res.message}`);
+        showToast(`Respons dari Google Apps Script: ${res.message}`, 'info');
       }
     } catch (err: any) {
-      alert(`Terjadi kesalahan: ${err.message}`);
+      showToast(`Terjadi kesalahan: ${err.message}`, 'error');
     } finally {
       setSavingDraft(false);
     }

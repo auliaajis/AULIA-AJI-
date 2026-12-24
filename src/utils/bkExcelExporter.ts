@@ -112,7 +112,8 @@ export function exportBKProgramToExcel(params: {
       (e) =>
         e.evaluationScope !== 'program' &&
         e.evaluationScope !== 'kebutuhan-awal' &&
-        e.evaluationScope !== 'rencana-tahunan'
+        e.evaluationScope !== 'rencana-tahunan' &&
+        e.evaluationScope !== 'prota-dinamis'
     )
     .map((e) => ({
       Tanggal: formatTanggalIndonesia(e.tanggal),

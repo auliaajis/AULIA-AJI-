@@ -5,7 +5,7 @@ import {
   X,
   RefreshCw,
   LogOut,
-  Activity,
+  Award,
   Grid,
   Settings,
   Building2,
@@ -14,7 +14,7 @@ import {
   UserCheck,
   HeartHandshake,
   Inbox,
-  Calendar,
+  ClipboardCheck,
   FileSpreadsheet,
   Share2,
 } from 'lucide-react';
@@ -131,15 +131,15 @@ export default function Header({
   return (
     <>
       <header className="neo-sticky-header sticky top-0 z-40 bg-[#FAF9F5] border-b-[1.8px] border-[#141418]/10 px-4 py-3 flex items-center justify-between gap-2">
-        {/* Left: SIMAGU. wordmark + role pill */}
+        {/* Left: SIKAP-BK. wordmark + role pill */}
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={() => navigateAndClose(isSuperAdminViewActive ? 'persetujuan-sekolah' : 'dashboard')}
-            className="flex items-baseline gap-0 font-extrabold text-[22px] leading-none tracking-[-0.04em] text-[#141418] cursor-pointer whitespace-nowrap shrink-0"
+            className="flex items-baseline gap-0 font-extrabold text-[20px] leading-none tracking-[-0.04em] text-[#141418] cursor-pointer whitespace-nowrap shrink-0"
             style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
           >
-            <span>SIMAGU</span>
+            <span>SIKAP-BK</span>
             <span className="text-[#FF5C35]">.</span>
           </button>
 
@@ -160,7 +160,7 @@ export default function Header({
             <button
               type="button"
               onClick={() => setMenuOpen((v) => !v)}
-              aria-label="Buka Menu SIMAGU"
+              aria-label="Buka Menu SIKAP-BK"
               className="w-9 h-9 rounded-[10px] bg-white border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center text-[#141418] cursor-pointer active:translate-y-[1.5px] active:shadow-none transition-all"
             >
               {menuOpen ? <X className="w-4.5 h-4.5 stroke-[2.4]" /> : <Menu className="w-4.5 h-4.5 stroke-[2.4]" />}
@@ -218,11 +218,11 @@ export default function Header({
                       { id: 'data-siswa', label: 'Daftar Siswa (7A-9G)', icon: Users, color: 'bg-[#00B4D8]' },
                       { id: 'absensi', label: 'Absensi Harian', icon: UserCheck, color: 'bg-[#00C875]' },
                       { id: 'jurnal-harian', label: 'Jurnal Harian', icon: BookOpen, color: 'bg-[#FFC224]' },
-                      { id: 'layanan-bk', label: 'Layanan BK', icon: HeartHandshake, color: 'bg-[#FF3B9A]' },
+                      { id: 'layanan-bk', label: 'Layanan BK', icon: HeartHandshake, color: 'bg-[#2D6BFF]' },
                       { id: 'rujukan-piket', label: 'Kedisiplinan & Rujukan', icon: Inbox, color: 'bg-[#FF5C35]' },
-                      { id: 'jadwal', label: 'Jadwal BK', icon: Calendar, color: 'bg-[#2D6BFF]' },
+                      { id: 'evaluasi-program', label: 'Evaluasi Program', icon: ClipboardCheck, color: 'bg-[#FF3B9A]' },
                       { id: 'laporan-rekap', label: 'Rekap & Cetak PDF', icon: FileSpreadsheet, color: 'bg-[#FF5C35]' },
-                      { id: 'diagnosa-data', label: 'Diagnosa Data', icon: Activity, color: 'bg-[#FFC224]' },
+                      { id: 'apresiasi', label: 'Apresiasi & Kredit Positif', icon: Award, color: 'bg-[#00C875]' },
                       { id: 'lainnya', label: 'Semua Menu Lainnya', icon: Grid, color: 'bg-[#ECEAE2]' },
                       { id: 'pengaturan', label: 'Profil & Pengaturan', icon: Settings, color: 'bg-[#ECEAE2]' },
                     ] as const).map((item) => {

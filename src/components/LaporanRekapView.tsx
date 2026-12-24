@@ -828,251 +828,292 @@ ${
   return (
     <div className="space-y-4 animate-fade-in pb-[100px]">
       {/* HEADER: Clean Title + 1 Primary [Cetak / PDF] Dropdown */}
-      <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-2xs p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-[#e6f4f1] text-[#00685f] border border-[#00685f]/20 flex items-center justify-center shrink-0">
-            <FileBarChart className="w-5 h-5" />
+      <div className="neo-card p-4 space-y-3">
+        <div className="flex items-start justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-10 h-10 rounded-[12px] bg-[#FF5C35] text-white border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center shrink-0">
+              <FileBarChart className="w-5 h-5 stroke-[2.2]" />
+            </div>
+            <div className="min-w-0">
+              <span className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#52525B] block leading-none">
+                Laporan &amp; PDF
+              </span>
+              <h1
+                className="text-[18px] font-extrabold text-[#141418] tracking-[-0.02em] leading-tight mt-0.5 truncate"
+                style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+              >
+                Rekap Konseling BK
+              </h1>
+              <p className="text-[11px] text-[#52525B] font-medium truncate">
+                {formattedDateRange} &bull; {selectedClass === 'semua' ? 'Semua Kelas' : `Kelas ${selectedClass}`}
+              </p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <h1 className="text-lg sm:text-xl font-black text-[#0b1c30] tracking-tight truncate">
-              Laporan &amp; Rekap Konseling
-            </h1>
-            <p className="text-xs text-[#3d4947] font-medium truncate">
-              Periode {formattedDateRange} &bull; {selectedClass === 'semua' ? 'Semua Kelas' : `Kelas ${selectedClass}`}
-            </p>
-          </div>
-        </div>
 
-        {/* Single Primary Action: [Cetak / PDF] + Dropdown */}
-        <div className="relative self-start sm:self-center shrink-0" ref={exportMenuRef}>
-          <button
-            type="button"
-            onClick={() => setExportMenuOpen((prev) => !prev)}
-            aria-expanded={exportMenuOpen}
-            aria-haspopup="menu"
-            className="px-4 py-2.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-extrabold transition-colors shadow-xs flex items-center gap-2 cursor-pointer whitespace-nowrap"
-          >
-            <Printer className="w-4 h-4" />
-            <span>Cetak / PDF</span>
-            <ChevronDown className={`w-3.5 h-3.5 transition-transform ${exportMenuOpen ? 'rotate-180' : ''}`} />
-          </button>
-
-          {exportMenuOpen && (
-            <div
-              role="menu"
-              className="absolute right-0 mt-2 w-56 bg-white rounded-xl border border-[#bcc9c6]/50 shadow-lg py-1.5 z-40"
+          {/* Single Primary Action: [Cetak / PDF] + Dropdown */}
+          <div className="relative shrink-0" ref={exportMenuRef}>
+            <button
+              type="button"
+              onClick={() => setExportMenuOpen((prev) => !prev)}
+              aria-expanded={exportMenuOpen}
+              aria-haspopup="menu"
+              className="min-h-[42px] px-3 rounded-[12px] bg-[#00C875] text-[#141418] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] text-[12px] font-extrabold flex items-center gap-1.5 cursor-pointer whitespace-nowrap active:translate-y-[1.5px] active:shadow-none transition-all"
             >
-              <button
-                type="button"
-                role="menuitem"
-                onClick={handleExportPDF}
-                className="w-full px-3.5 py-2 text-left text-xs font-bold text-[#0b1c30] hover:bg-[#e6f4f1] hover:text-[#00685f] flex items-center gap-2.5 cursor-pointer"
-              >
-                <Printer className="w-4 h-4 text-[#00685f]" />
-                <span>PDF Resmi Dinas</span>
-              </button>
+              <Printer className="w-3.5 h-3.5 stroke-[2.4]" />
+              <span>PDF</span>
+              <ChevronDown className={`w-3.5 h-3.5 transition-transform ${exportMenuOpen ? 'rotate-180' : ''}`} />
+            </button>
 
-              <button
-                type="button"
-                role="menuitem"
-                onClick={handleExportCSV}
-                className="w-full px-3.5 py-2 text-left text-xs font-bold text-[#0b1c30] hover:bg-[#e6f4f1] hover:text-[#00685f] flex items-center gap-2.5 cursor-pointer"
+            {exportMenuOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 mt-2 w-56 bg-white rounded-[14px] border-[1.8px] border-[#141418] shadow-[4px_4px_0px_#141418] py-1.5 z-40"
               >
-                <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
-                <span>CSV</span>
-              </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={handleExportPDF}
+                  className="w-full px-3.5 py-2.5 text-left text-xs font-extrabold text-[#141418] hover:bg-[#FFF4CC] flex items-center gap-2.5 cursor-pointer"
+                >
+                  <Printer className="w-4 h-4 text-[#141418]" />
+                  <span>PDF Resmi Dinas</span>
+                </button>
 
-              <button
-                type="button"
-                role="menuitem"
-                onClick={handleCopyTextReport}
-                className="w-full px-3.5 py-2 text-left text-xs font-bold text-[#0b1c30] hover:bg-[#e6f4f1] hover:text-[#00685f] flex items-center gap-2.5 cursor-pointer"
-              >
-                {copiedSummary ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4 text-slate-600" />}
-                <span>{copiedSummary ? 'Tersalin ke Clipboard!' : 'Salin Text'}</span>
-              </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={handleExportCSV}
+                  className="w-full px-3.5 py-2.5 text-left text-xs font-extrabold text-[#141418] hover:bg-[#FFF4CC] flex items-center gap-2.5 cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-4 h-4 text-[#05603A]" />
+                  <span>Ekspor Excel (CSV)</span>
+                </button>
 
-              {onNavigateToStudioPdf && (
-                <>
-                  <div className="my-1 border-t border-gray-100" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={handleCopyTextReport}
+                  className="w-full px-3.5 py-2.5 text-left text-xs font-extrabold text-[#141418] hover:bg-[#FFF4CC] flex items-center gap-2.5 cursor-pointer"
+                >
+                  {copiedSummary ? <Check className="w-4 h-4 text-[#05603A]" /> : <Copy className="w-4 h-4 text-[#141418]" />}
+                  <span>{copiedSummary ? 'Tersalin!' : 'Salin Teks WA'}</span>
+                </button>
+
+                {(onNavigateToEvaluasi || onNavigateToTab) && (
                   <button
                     type="button"
                     role="menuitem"
                     onClick={() => {
                       setExportMenuOpen(false);
-                      onNavigateToStudioPdf();
+                      if (onNavigateToEvaluasi) onNavigateToEvaluasi();
+                      else if (onNavigateToTab) onNavigateToTab('evaluasi-program');
                     }}
-                    className="w-full px-3.5 py-2 text-left text-xs font-extrabold text-[#00685f] hover:bg-[#e6f4f1] flex items-center gap-2.5 cursor-pointer"
+                    className="w-full px-3.5 py-2.5 text-left text-xs font-extrabold text-[#9E1053] hover:bg-[#FFE6F2] flex items-center gap-2.5 cursor-pointer"
                   >
-                    <Sparkles className="w-4 h-4 text-amber-500" />
-                    <span>Buka Studio PDF Maker</span>
+                    <Target className="w-4 h-4 text-[#FF3B9A]" />
+                    <span>Buka Evaluasi Program</span>
                   </button>
-                </>
-              )}
-            </div>
-          )}
+                )}
+
+                {onNavigateToStudioPdf && (
+                  <>
+                    <div className="my-1 border-t border-[#141418]/15" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setExportMenuOpen(false);
+                        onNavigateToStudioPdf();
+                      }}
+                      className="w-full px-3.5 py-2.5 text-left text-xs font-extrabold text-[#141418] hover:bg-[#FFF4CC] flex items-center gap-2.5 cursor-pointer"
+                    >
+                      <Sparkles className="w-4 h-4 text-[#FF5C35]" />
+                      <span>Studio PDF Maker</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Quick 1-tap actions tailored for 412px mobile */}
+        <div className="grid grid-cols-3 gap-2 pt-2 border-t-[1.5px] border-[#141418]/10">
+          <button
+            type="button"
+            onClick={handleExportPDF}
+            className="min-h-[38px] px-2 rounded-[10px] bg-[#FAF9F5] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] text-[11px] font-extrabold text-[#141418] flex items-center justify-center gap-1 cursor-pointer active:translate-y-[1px] active:shadow-none"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>PDF Dinas</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (onNavigateToEvaluasi) onNavigateToEvaluasi();
+              else if (onNavigateToTab) onNavigateToTab('evaluasi-program');
+            }}
+            className="min-h-[38px] px-2 rounded-[10px] bg-[#FFE6F2] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] text-[11px] font-extrabold text-[#9E1053] flex items-center justify-center gap-1 cursor-pointer active:translate-y-[1px] active:shadow-none"
+          >
+            <Target className="w-3.5 h-3.5" />
+            <span>Evaluasi</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleCopyTextReport}
+            className="min-h-[38px] px-2 rounded-[10px] bg-[#E7FBF0] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] text-[11px] font-extrabold text-[#05603A] flex items-center justify-center gap-1 cursor-pointer active:translate-y-[1px] active:shadow-none"
+          >
+            {copiedSummary ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+            <span>{copiedSummary ? 'Disalin' : 'Salin WA'}</span>
+          </button>
         </div>
       </div>
 
       {/* STICKY 1-ROW FILTER BAR: [Periode] [Kelas] [Cari...] */}
-      <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-xs rounded-2xl border border-[#bcc9c6]/45 shadow-xs p-2.5 sm:p-3">
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 shrink-0">
-            <select
-              aria-label="Filter Periode"
-              value={periodPreset}
-              onChange={(e) => setPeriodPreset(e.target.value as PeriodPreset)}
-              className="w-full sm:w-52 bg-[#f8faf9] border border-[#bcc9c6]/50 rounded-xl px-3 py-2 text-xs font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
-            >
-              <option value="this_month">Periode: Bulan Ini ({currentMonthShort} {now.getFullYear()})</option>
-              <option value="last_month">Periode: Bulan Lalu ({prevMonthShort} {prevMonthDate.getFullYear()})</option>
-              <option value="this_semester">Periode: Semester Ini</option>
-              <option value="this_year">Periode: Tahun Ini ({now.getFullYear()})</option>
-              <option value="all">Periode: Semua Data</option>
-            </select>
+      <div className="sticky top-[62px] z-20 neo-card p-2.5 space-y-2">
+        <div className="grid grid-cols-2 gap-2">
+          <select
+            aria-label="Filter Periode"
+            value={periodPreset}
+            onChange={(e) => setPeriodPreset(e.target.value as PeriodPreset)}
+            className="w-full min-w-0 bg-[#FAF9F5] border-[1.6px] border-[#141418] rounded-[10px] px-2.5 py-2 text-[11.5px] font-bold text-[#141418] focus:outline-none focus:bg-white"
+          >
+            <option value="this_month">Bulan Ini ({currentMonthShort})</option>
+            <option value="last_month">Bulan Lalu ({prevMonthShort})</option>
+            <option value="this_semester">Semester Ini</option>
+            <option value="this_year">Tahun {now.getFullYear()}</option>
+            <option value="all">Semua Data</option>
+          </select>
 
-            <select
-              aria-label="Filter Kelas"
-              value={selectedClass}
-              onChange={(e) => setSelectedClass(e.target.value)}
-              className="w-full sm:w-40 bg-[#f8faf9] border border-[#bcc9c6]/50 rounded-xl px-3 py-2 text-xs font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
-            >
-              <option value="semua">Kelas: Semua Kelas</option>
-              {availableClasses.map((cls) => (
-                <option key={cls} value={cls}>
-                  Kelas {cls}
-                </option>
-              ))}
-            </select>
-          </div>
+          <select
+            aria-label="Filter Kelas"
+            value={selectedClass}
+            onChange={(e) => setSelectedClass(e.target.value)}
+            className="w-full min-w-0 bg-[#FAF9F5] border-[1.6px] border-[#141418] rounded-[10px] px-2.5 py-2 text-[11.5px] font-bold text-[#141418] focus:outline-none focus:bg-white"
+          >
+            <option value="semua">Semua Kelas</option>
+            {availableClasses.map((cls) => (
+              <option key={cls} value={cls}>
+                Kelas {cls}
+              </option>
+            ))}
+          </select>
+        </div>
 
-          <div className="relative flex-1 min-w-0">
-            <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              aria-label="Cari nama siswa atau topik"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Cari nama siswa, topik, atau kategori..."
-              className="w-full pl-8 pr-8 py-2 bg-[#f8faf9] border border-[#bcc9c6]/50 rounded-xl text-xs font-semibold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f]"
-            />
-            {searchTerm && (
-              <button
-                type="button"
-                onClick={() => setSearchTerm('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 text-xs font-bold cursor-pointer"
-                aria-label="Bersihkan pencarian"
-              >
-                ✕
-              </button>
-            )}
-          </div>
+        <div className="relative">
+          <Search className="w-3.5 h-3.5 text-[#52525B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            aria-label="Cari nama siswa atau topik"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Cari nama siswa, topik, kategori..."
+            className="w-full pl-8 pr-8 py-2 bg-[#FAF9F5] border-[1.6px] border-[#141418] rounded-[10px] text-[12px] font-semibold text-[#141418] focus:outline-none focus:bg-white"
+          />
+          {searchTerm && (
+            <button
+              type="button"
+              onClick={() => setSearchTerm('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#52525B] hover:text-[#141418] text-xs font-extrabold cursor-pointer"
+              aria-label="Bersihkan pencarian"
+            >
+              ✕
+            </button>
+          )}
         </div>
       </div>
 
-      {/* SEGMENTED TAB BAR: [Ringkasan] [Siswa] [Layanan] [Disiplin] + [Rekap Semester] [Evaluasi] */}
-      <div className="flex items-center gap-1.5 p-1.5 bg-gray-100 rounded-2xl border border-[#bcc9c6]/35 overflow-x-auto">
-        <button
-          type="button"
-          onClick={() => setActiveTab('ringkasan')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-            activeTab === 'ringkasan' ? 'bg-[#00685f] text-white shadow-2xs' : 'text-[#3d4947] hover:text-[#0b1c30]'
-          }`}
-        >
-          <BarChart3 className="w-3.5 h-3.5" />
-          <span>Ringkasan</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('siswa')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-            activeTab === 'siswa' ? 'bg-[#00685f] text-white shadow-2xs' : 'text-[#3d4947] hover:text-[#0b1c30]'
-          }`}
-        >
-          <AlertTriangle className="w-3.5 h-3.5" />
-          <span>Siswa</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('layanan')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-            activeTab === 'layanan' ? 'bg-[#00685f] text-white shadow-2xs' : 'text-[#3d4947] hover:text-[#0b1c30]'
-          }`}
-        >
-          <HeartHandshake className="w-3.5 h-3.5" />
-          <span>Layanan</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('disiplin')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-            activeTab === 'disiplin' ? 'bg-[#00685f] text-white shadow-2xs' : 'text-[#3d4947] hover:text-[#0b1c30]'
-          }`}
-        >
-          <BookOpen className="w-3.5 h-3.5" />
-          <span>Disiplin</span>
-        </button>
-
-        <div className="h-5 w-px bg-[#bcc9c6]/50 mx-0.5 shrink-0" />
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('rekap-semester')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-            activeTab === 'rekap-semester' ? 'bg-[#00685f] text-white shadow-2xs' : 'text-[#00685f] hover:bg-white/70'
-          }`}
-        >
-          <Calendar className="w-3.5 h-3.5" />
-          <span>Rekap Semester</span>
-        </button>
+      {/* SEGMENTED TAB BAR */}
+      <div className="flex items-center gap-1.5 p-1.5 bg-[#ECEAE2] rounded-[14px] border-[1.8px] border-[#141418] overflow-x-auto">
+        {([
+          { id: 'ringkasan', label: 'Ringkasan', Icon: BarChart3 },
+          { id: 'siswa', label: 'Siswa', Icon: AlertTriangle },
+          { id: 'layanan', label: 'Layanan', Icon: HeartHandshake },
+          { id: 'disiplin', label: 'Disiplin', Icon: BookOpen },
+          { id: 'rekap-semester', label: 'Semester', Icon: Calendar },
+        ] as const).map(({ id, label, Icon }) => {
+          const isActive = activeTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setActiveTab(id)}
+              className={`px-3 py-2 rounded-[10px] text-[11.5px] font-extrabold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                isActive
+                  ? 'bg-[#FFC224] text-[#141418] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418]'
+                  : 'text-[#52525B] border-[1.6px] border-transparent hover:text-[#141418]'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              <span>{label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* TAB 1: RINGKASAN (4 KPI Boxes 1x + Small Inline Line + 1 Unified Chart Only) */}
       {activeTab === 'ringkasan' && (
         <div className="space-y-4">
           {/* 4 Summary Boxes Only, Shown 1x Only */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 tabular-nums">
+          <div className="grid grid-cols-2 gap-2.5 tabular-nums">
             <button
               type="button"
               onClick={() => setActiveTab('layanan')}
-              className="bg-white p-4 rounded-2xl border border-[#bcc9c6]/40 shadow-2xs text-left hover:border-[#00685f]/50 transition-colors cursor-pointer"
+              className="neo-card-interactive p-3.5 text-left cursor-pointer"
             >
-              <span className="text-[11px] font-bold text-[#3d4947] uppercase tracking-wider block">
-                Sesi
+              <span className="font-mono text-[10px] font-bold text-[#52525B] uppercase tracking-wider block">
+                Total Sesi
               </span>
-              <p className="text-2xl sm:text-3xl font-black text-[#0b1c30] mt-1">{stats.totalServices}</p>
+              <p
+                className="text-[28px] font-extrabold text-[#141418] leading-tight mt-1"
+                style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+              >
+                {stats.totalServices}
+              </p>
             </button>
 
-            <div className="bg-white p-4 rounded-2xl border border-[#bcc9c6]/40 shadow-2xs">
-              <span className="text-[11px] font-bold text-[#3d4947] uppercase tracking-wider block">
+            <div className="neo-card p-3.5 bg-[#E7FBF0]">
+              <span className="font-mono text-[10px] font-bold text-[#05603A] uppercase tracking-wider block">
                 Terlayani
               </span>
-              <p className="text-2xl sm:text-3xl font-black text-[#00685f] mt-1">{stats.uniqueStudentsCount}</p>
+              <p
+                className="text-[28px] font-extrabold text-[#05603A] leading-tight mt-1"
+                style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+              >
+                {stats.uniqueStudentsCount}
+              </p>
             </div>
 
             <button
               type="button"
               onClick={() => setActiveTab('siswa')}
-              className="bg-white p-4 rounded-2xl border border-[#bcc9c6]/40 shadow-2xs text-left hover:border-amber-400 transition-colors cursor-pointer"
+              className="neo-card-interactive p-3.5 bg-[#FFF3CC] text-left cursor-pointer"
             >
-              <span className="text-[11px] font-bold text-amber-800 uppercase tracking-wider block">
+              <span className="font-mono text-[10px] font-bold text-[#7A5300] uppercase tracking-wider block">
                 Kritis
               </span>
-              <p className="text-2xl sm:text-3xl font-black text-amber-700 mt-1">{stats.criticalStudentsCount}</p>
+              <p
+                className="text-[28px] font-extrabold text-[#7A5300] leading-tight mt-1"
+                style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+              >
+                {stats.criticalStudentsCount}
+              </p>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab('disiplin')}
-              className="bg-white p-4 rounded-2xl border border-[#bcc9c6]/40 shadow-2xs text-left hover:border-red-300 transition-colors cursor-pointer"
+              className="neo-card-interactive p-3.5 bg-[#FFE5E0] text-left cursor-pointer"
             >
-              <span className="text-[11px] font-bold text-[#3d4947] uppercase tracking-wider block">
+              <span className="font-mono text-[10px] font-bold text-[#B42318] uppercase tracking-wider block">
                 Pelanggaran
               </span>
-              <p className="text-2xl sm:text-3xl font-black text-[#0b1c30] mt-1">{stats.totalViolationsCount}</p>
+              <p
+                className="text-[28px] font-extrabold text-[#B42318] leading-tight mt-1"
+                style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+              >
+                {stats.totalViolationsCount}
+              </p>
             </button>
           </div>
 

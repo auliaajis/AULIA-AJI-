@@ -37,7 +37,12 @@ import {
   Wrench
 } from 'lucide-react';
 import { downloadViolationPDF, downloadServicePDF, downloadStudentRecapPDF, getSchoolConfig, finalizeAndSavePdf } from '../utils/pdfGenerator';
-import { APPRECIATION_TEMPLATES, AppreciationCategory, AppreciationOption } from '../data/appreciationTemplates';
+import {
+  APPRECIATION_TEMPLATES,
+  calculateNetViolationPoints,
+  getCreditLevelBadgeClass,
+  getCreditLevelLabel,
+} from '../data/appreciationTemplates';
 import {
   getNormalizedClassKey,
   defaultWaliKelasList,
@@ -624,6 +629,17 @@ export default function DataSiswaView({
     return achievements.filter((a) => doesStudentMatchRecord(a, currentStudent));
   }, [currentStudent, achievements]);
 
+  const currentStudentPoints = useMemo(() => {
+    if (!currentStudent) {
+      return { rawViolation: 0, rawAchievement: 0, deducted: 0, netPoints: 0, surplusCredit: 0 };
+    }
+    const sumViolations = allStudentViolations.reduce((sum, v) => sum + (Number(v.pointsAdded) || 0), 0);
+    const sumAchievements = studentAchievements.reduce((sum, a) => sum + (Number(a.pointsReward) || 0), 0);
+    const rawViolation = Math.max(Number(currentStudent.violationPoints) || 0, sumViolations);
+    const rawAchievement = Math.max(Number(currentStudent.achievementPoints) || 0, sumAchievements);
+    return calculateNetViolationPoints(rawViolation, rawAchievement);
+  }, [currentStudent, allStudentViolations, studentAchievements]);
+
   // Add student form state
   const [newNis, setNewNis] = useState('');
   const [newName, setNewName] = useState('');
@@ -1151,8 +1167,8 @@ export default function DataSiswaView({
                         studentName: currentStudent.name,
                         studentClass: currentStudent.class,
                         studentNis: currentStudent.nisn || currentStudent.nis,
-                        netPoints: Math.max(0, currentStudent.violationPoints - (currentStudent.achievementPoints || 0)),
-                        riskLevel: currentStudent.violationPoints >= 50 ? 'Kritis' : currentStudent.violationPoints >= 25 ? 'Perhatian Khusus' : 'Sedang'
+                        netPoints: currentStudentPoints.netPoints,
+                        riskLevel: currentStudentPoints.netPoints >= 50 ? 'Kritis' : currentStudentPoints.netPoints >= 25 ? 'Perhatian Khusus' : 'Sedang'
                       })
                     }
                     className="px-2.5 py-1 bg-amber-600 text-white text-[10px] font-bold rounded-lg hover:bg-amber-700 transition-all flex items-center gap-1 cursor-pointer shadow-xs"
@@ -1195,51 +1211,64 @@ export default function DataSiswaView({
             {/* Student Dossier Tabs Body */}
             {activeDossierTab === 'riwayat' && (
               <div className="space-y-4 animate-in fade-in duration-200">
-                {/* Student Score Overview */}
-                <div className="grid grid-cols-2 gap-4 mb-5">
-                  <div className="bg-[#ffdad6]/20 border border-[#ba1a1a]/20 p-4 rounded-xl">
-                    <p className="text-[10px] uppercase font-bold text-[#ba1a1a]/80 tracking-wider">
-                      Bobot Pembinaan Aktif
+                {/* Student Score Overview: Net Points after Positive Credit Deduction */}
+                <div className="grid grid-cols-3 gap-2 mb-5">
+                  <div className="bg-[#ffdad6]/25 border-[1.5px] border-[#141418] p-3 rounded-[14px]">
+                    <p className="font-mono text-[9px] uppercase font-bold text-[#9B1C26] tracking-wide">
+                      Poin Bersih
                     </p>
-                    <p className="text-2xl font-extrabold text-[#ba1a1a] mt-1">
-                      {currentStudent.violationPoints} (Bobot)
+                    <p className="text-[20px] font-extrabold text-[#ba1a1a] mt-0.5 tabular-nums leading-tight">
+                      {currentStudentPoints.netPoints}
                     </p>
-                    <p className="text-[10px] text-gray-500 mt-1 font-medium">
-                      Batas eskalasi khusus: 100
+                    <p className="text-[9.5px] text-[#52525B] mt-0.5 font-semibold leading-tight">
+                      {currentStudentPoints.deducted > 0
+                        ? `Asal ${currentStudentPoints.rawViolation} - ${currentStudentPoints.deducted}`
+                        : 'Batas eskalasi: 100'}
                     </p>
                   </div>
-                  <div className="bg-[#f4fffc] border border-[#00685f]/20 p-4 rounded-xl">
-                    <p className="text-[10px] uppercase font-bold text-[#00685f]/80 tracking-wider">
-                      Keterlibatan Konseling
+                  <div className="bg-[#E7FBF0] border-[1.5px] border-[#141418] p-3 rounded-[14px]">
+                    <p className="font-mono text-[9px] uppercase font-bold text-[#05603A] tracking-wide">
+                      Kredit (+)
                     </p>
-                    <p className="text-2xl font-extrabold text-[#00685f] mt-1">
-                      {currentStudent.bkServicesCount} Sesi
+                    <p className="text-[20px] font-extrabold text-[#05603A] mt-0.5 tabular-nums leading-tight">
+                      +{currentStudentPoints.rawAchievement}
                     </p>
-                    <p className="text-[10px] text-gray-500 mt-1 font-medium">
-                      Bimbingan & Konseling
+                    <p className="text-[9.5px] text-[#3F3F46] mt-0.5 font-semibold leading-tight">
+                      Potong {currentStudentPoints.deducted} poin
+                    </p>
+                  </div>
+                  <div className="bg-[#EEF3FF] border-[1.5px] border-[#141418] p-3 rounded-[14px]">
+                    <p className="font-mono text-[9px] uppercase font-bold text-[#143B9E] tracking-wide">
+                      Layanan BK
+                    </p>
+                    <p className="text-[20px] font-extrabold text-[#143B9E] mt-0.5 tabular-nums leading-tight">
+                      {currentStudent.bkServicesCount}
+                    </p>
+                    <p className="text-[9.5px] text-[#3F3F46] mt-0.5 font-semibold leading-tight">
+                      Sesi tercatat
                     </p>
                   </div>
                 </div>
 
             {/* Timeline Alur Eskalasi & Notifikasi Wali Kelas */}
             <div className="mb-6 p-4 bg-gray-50 rounded-2xl border border-gray-200/80 space-y-4">
-              <div className="flex items-center justify-between border-b border-gray-200/60 pb-2.5">
+              <div className="flex items-center justify-between gap-2 border-b border-gray-200/60 pb-2.5 flex-wrap">
                 <h4 className="text-xs font-extrabold text-[#0b1c30] uppercase tracking-wider flex items-center gap-1.5">
                   <Mail className="w-4 h-4 text-[#00685f]" />
-                  <span>Timeline & Alur Eskalasi Penanganan</span>
+                  <span>Timeline &amp; Alur Eskalasi (Poin Bersih)</span>
                 </h4>
                 <span className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border ${
-                  currentStudent.violationPoints <= 20 
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-100' 
-                    : currentStudent.violationPoints <= 50 
+                  currentStudentPoints.netPoints <= 20
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-100'
+                    : currentStudentPoints.netPoints <= 50
                       ? 'bg-amber-50 text-amber-700 border-amber-100'
-                      : currentStudent.violationPoints <= 75 
+                      : currentStudentPoints.netPoints <= 75
                         ? 'bg-purple-50 text-purple-700 border-purple-100'
                         : 'bg-red-50 text-red-700 border-red-100'
                 }`}>
-                  {currentStudent.violationPoints <= 20 ? 'Pembinaan Wali Kelas' :
-                   currentStudent.violationPoints <= 50 ? 'Eskalasi Guru BK' :
-                   currentStudent.violationPoints <= 75 ? 'Sidang Dewan Guru' :
+                  {currentStudentPoints.netPoints <= 20 ? 'Pembinaan Wali Kelas' :
+                   currentStudentPoints.netPoints <= 50 ? 'Eskalasi Guru BK' :
+                   currentStudentPoints.netPoints <= 75 ? 'Sidang Dewan Guru' :
                    'Diserahkan Kepala Sekolah'}
                 </span>
               </div>
@@ -1250,7 +1279,7 @@ export default function DataSiswaView({
                 <div className="flex gap-3">
                   <div className="flex flex-col items-center flex-shrink-0">
                     <div className={`w-5.5 h-5.5 rounded-full flex items-center justify-center text-[10px] font-extrabold ${
-                      currentStudent.violationPoints >= 0 ? 'bg-emerald-600 text-white shadow-sm' : 'bg-gray-200 text-gray-400'
+                      currentStudentPoints.netPoints >= 0 ? 'bg-emerald-600 text-white shadow-sm' : 'bg-gray-200 text-gray-400'
                     }`}>
                       1
                     </div>
@@ -1259,7 +1288,7 @@ export default function DataSiswaView({
                   <div className="flex-1 min-w-0">
                     <p className="text-xs font-extrabold text-gray-800 flex justify-between items-center">
                       <span>Tahap I: Wali Kelas (Bobot 0 - 20)</span>
-                      {currentStudent.violationPoints > 20 ? (
+                      {currentStudentPoints.netPoints > 20 ? (
                         <span className="text-[10px] font-bold text-emerald-600">Terlewati</span>
                       ) : (
                         <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-100">Aktif</span>
@@ -1275,7 +1304,7 @@ export default function DataSiswaView({
                 <div className="flex gap-3">
                   <div className="flex flex-col items-center flex-shrink-0">
                     <div className={`w-5.5 h-5.5 rounded-full flex items-center justify-center text-[10px] font-extrabold ${
-                      currentStudent.violationPoints > 20 ? 'bg-amber-500 text-white shadow-sm' : 'bg-gray-200 text-gray-400'
+                      currentStudentPoints.netPoints > 20 ? 'bg-amber-500 text-white shadow-sm' : 'bg-gray-200 text-gray-400'
                     }`}>
                       2
                     </div>
@@ -1283,10 +1312,10 @@ export default function DataSiswaView({
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-xs font-extrabold text-gray-800 flex justify-between items-center">
-                      <span>Tahap II: Kolaborasi Wali Kelas & Guru BK (Bobot 21 - 50)</span>
-                      {currentStudent.violationPoints > 50 ? (
+                      <span>Tahap II: Kolaborasi Wali Kelas &amp; Guru BK (Bobot 21 - 50)</span>
+                      {currentStudentPoints.netPoints > 50 ? (
                         <span className="text-[10px] font-bold text-emerald-600">Terlewati</span>
-                      ) : currentStudent.violationPoints > 20 ? (
+                      ) : currentStudentPoints.netPoints > 20 ? (
                         <span className="text-[10px] font-bold text-amber-600 bg-amber-50 px-1.5 py-0.2 rounded border border-amber-100">Aktif</span>
                       ) : (
                         <span className="text-[10px] font-bold text-gray-400">Belum Aktif</span>
@@ -1302,7 +1331,7 @@ export default function DataSiswaView({
                 <div className="flex gap-3">
                   <div className="flex flex-col items-center flex-shrink-0">
                     <div className={`w-5.5 h-5.5 rounded-full flex items-center justify-center text-[10px] font-extrabold ${
-                      currentStudent.violationPoints > 50 ? 'bg-purple-600 text-white shadow-sm' : 'bg-gray-200 text-gray-400'
+                      currentStudentPoints.netPoints > 50 ? 'bg-purple-600 text-white shadow-sm' : 'bg-gray-200 text-gray-400'
                     }`}>
                       3
                     </div>
@@ -1310,10 +1339,10 @@ export default function DataSiswaView({
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-xs font-extrabold text-gray-800 flex justify-between items-center">
-                      <span>Tahap III: Dewan Guru & Dialog Pemulihan (Bobot 51 - 75)</span>
-                      {currentStudent.violationPoints > 75 ? (
+                      <span>Tahap III: Dewan Guru &amp; Dialog Pemulihan (Bobot 51 - 75)</span>
+                      {currentStudentPoints.netPoints > 75 ? (
                         <span className="text-[10px] font-bold text-emerald-600">Terlewati</span>
-                      ) : currentStudent.violationPoints > 50 ? (
+                      ) : currentStudentPoints.netPoints > 50 ? (
                         <span className="text-[10px] font-bold text-purple-600 bg-purple-50 px-1.5 py-0.2 rounded border border-purple-100">Aktif</span>
                       ) : (
                         <span className="text-[10px] font-bold text-gray-400">Belum Aktif</span>
@@ -1329,7 +1358,7 @@ export default function DataSiswaView({
                 <div className="flex gap-3">
                   <div className="flex flex-col items-center flex-shrink-0">
                     <div className={`w-5.5 h-5.5 rounded-full flex items-center justify-center text-[10px] font-extrabold ${
-                      currentStudent.violationPoints > 75 ? 'bg-red-600 text-white shadow-sm' : 'bg-gray-200 text-gray-400'
+                      currentStudentPoints.netPoints > 75 ? 'bg-red-600 text-white shadow-sm' : 'bg-gray-200 text-gray-400'
                     }`}>
                       4
                     </div>
@@ -1337,7 +1366,7 @@ export default function DataSiswaView({
                   <div className="flex-1 min-w-0">
                     <p className="text-xs font-extrabold text-gray-800 flex justify-between items-center">
                       <span>Tahap IV: Kepala Sekolah (Bobot &gt; 75)</span>
-                      {currentStudent.violationPoints > 75 ? (
+                      {currentStudentPoints.netPoints > 75 ? (
                         <span className="text-[10px] font-bold text-red-600 bg-red-50 px-1.5 py-0.2 rounded border border-red-100">Dukungan Khusus</span>
                       ) : (
                         <span className="text-[10px] font-bold text-gray-400">Belum Aktif</span>
@@ -1354,11 +1383,11 @@ export default function DataSiswaView({
               <div className="bg-white p-3 rounded-xl border border-gray-200 space-y-2 text-xs font-semibold">
                 <div className="flex items-center gap-1.5 text-gray-800 font-bold border-b border-gray-100 pb-1.5">
                   <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block animate-pulse"></span>
-                  <span>Notifikasi Email Sistem Otomatis</span>
+                  <span>Notifikasi Email Sistem Otomatis (Berdasarkan Poin Bersih)</span>
                 </div>
 
                 <div className="space-y-2 text-[10px] leading-relaxed text-gray-600">
-                  {currentStudent.violationPoints >= 20 ? (
+                  {currentStudentPoints.netPoints >= 20 ? (
                     <div className="p-2 bg-yellow-50 rounded border border-yellow-100 space-y-0.5">
                       <div className="flex items-center justify-between text-yellow-800 font-bold">
                         <span>📧 EMAIL DISPATCHED</span>
@@ -1368,11 +1397,11 @@ export default function DataSiswaView({
                       <p className="font-mono text-gray-800 font-bold bg-white/70 px-1.5 py-0.5 rounded border border-yellow-200/40 inline-block">
                         {getWaliKelasEmail(currentStudent.class)}
                       </p>
-                      <p className="text-gray-400 text-[9px] font-medium italic mt-1">Siswa telah menyentuh akumulasi &gt;= 20 poin. Wali Kelas berkewajiban memulai pembinaan tingkat kelas.</p>
+                      <p className="text-gray-400 text-[9px] font-medium italic mt-1">Poin bersih siswa telah menyentuh &gt;= 20 poin. Wali Kelas berkewajiban memulai pembinaan tingkat kelas.</p>
                     </div>
                   ) : null}
 
-                  {currentStudent.violationPoints >= 50 ? (
+                  {currentStudentPoints.netPoints >= 50 ? (
                     <div className="p-2 bg-orange-50 rounded border border-orange-100 space-y-0.5">
                       <div className="flex items-center justify-between text-orange-800 font-bold">
                         <span>📧 EMAIL DISPATCHED</span>
@@ -1382,11 +1411,11 @@ export default function DataSiswaView({
                       <p className="font-mono text-gray-800 font-bold bg-white/70 px-1.5 py-0.5 rounded border border-orange-200/40 inline-block">
                         {getWaliKelasEmail(currentStudent.class)}
                       </p>
-                      <p className="text-gray-400 text-[9px] font-medium italic mt-1">Siswa telah menyentuh akumulasi &gt;= 50 bobot. Guru BK & Wali kelas wajib menjadwalkan Panggilan Orang Tua I.</p>
+                      <p className="text-gray-400 text-[9px] font-medium italic mt-1">Poin bersih siswa telah menyentuh &gt;= 50 bobot. Guru BK &amp; Wali kelas wajib menjadwalkan Panggilan Orang Tua I.</p>
                     </div>
                   ) : null}
 
-                  {currentStudent.violationPoints >= 75 ? (
+                  {currentStudentPoints.netPoints >= 75 ? (
                     <div className="p-2 bg-red-50 rounded border border-red-100 space-y-0.5">
                       <div className="flex items-center justify-between text-red-800 font-bold">
                         <span>📧 EMAIL DISPATCHED</span>
@@ -1396,13 +1425,13 @@ export default function DataSiswaView({
                       <p className="font-mono text-gray-800 font-bold bg-white/70 px-1.5 py-0.5 rounded border border-red-200/40 inline-block">
                         {getWaliKelasEmail(currentStudent.class)}
                       </p>
-                      <p className="text-gray-400 text-[9px] font-medium italic mt-1">Siswa telah menyentuh akumulasi &gt;= 75 bobot. Penanganan resmi beralih ke Sidang Dewan Guru & Kepala Sekolah.</p>
+                      <p className="text-gray-400 text-[9px] font-medium italic mt-1">Poin bersih siswa telah menyentuh &gt;= 75 bobot. Penanganan resmi beralih ke Sidang Dewan Guru &amp; Kepala Sekolah.</p>
                     </div>
                   ) : null}
 
-                  {currentStudent.violationPoints < 20 ? (
+                  {currentStudentPoints.netPoints < 20 ? (
                     <div className="text-center py-4 bg-gray-100/50 rounded-xl text-gray-400 italic">
-                      Akumulasi bobot bimbingan masih di bawah batas peringatan otomatis (20 Bobot). Belum ada email notifikasi terkirim.
+                      Akumulasi poin bersih ({currentStudentPoints.netPoints}) di bawah batas peringatan otomatis (20 Bobot). Belum ada email notifikasi terkirim.
                     </div>
                   ) : null}
                 </div>
@@ -1574,39 +1603,43 @@ export default function DataSiswaView({
               </div>
 
               {/* INTEGRATED POIN APRESIASI SECTION WITH TEMPLATE-BASED SELECTION */}
-              <div className="bg-emerald-50/40 rounded-2xl border border-emerald-500/20 p-4.5 space-y-4">
-                <div className="flex items-center justify-between border-b border-emerald-500/15 pb-2.5">
-                  <h4 className="text-xs font-extrabold text-emerald-950 uppercase tracking-wider flex items-center gap-1.5">
-                    <Award className="w-4 h-4 text-emerald-600 animate-pulse" />
-                    <span>Apresiasi & Kredit Karakter Positif</span>
+              <div className="bg-[#E7FBF0] rounded-[16px] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b-[1.5px] border-[#141418]/20 pb-2.5">
+                  <h4 className="font-mono text-[10.5px] font-bold text-[#141418] uppercase tracking-wider flex items-center gap-1.5">
+                    <Award className="w-4 h-4 text-[#05603A] shrink-0" />
+                    <span>Apresiasi &amp; Kredit Karakter</span>
                   </h4>
-                  <span className="text-[10px] font-extrabold bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                    Akumulasi: +{currentStudent.achievementPoints || 0} Kredit
+                  <span className="font-mono text-[10px] font-bold bg-white text-[#05603A] px-2.5 py-0.5 rounded-full border-[1.4px] border-[#141418] tabular-nums whitespace-nowrap">
+                    Total: +{currentStudent.achievementPoints || 0} Kredit
                   </span>
                 </div>
 
                 {/* List of achievements */}
                 {studentAchievements.length > 0 ? (
-                  <div className="space-y-2 max-h-32 overflow-y-auto pr-1">
+                  <div className="space-y-2 max-h-40 overflow-y-auto pr-0.5">
                     {studentAchievements.map((a) => (
-                      <div key={a.id} className="bg-white/80 border border-emerald-500/10 rounded-xl p-2 text-xs flex items-center justify-between gap-3 shadow-xs">
+                      <div key={a.id} className="bg-white border-[1.5px] border-[#141418] rounded-[12px] p-2.5 text-xs flex items-start justify-between gap-2">
                         <div className="flex-1 min-w-0">
-                          <p className="font-extrabold text-emerald-800 truncate">{a.achievementName}</p>
-                          <p className="text-[9px] text-gray-500 font-semibold">{a.date} &bull; Dicatat oleh {a.recordedBy}</p>
+                          <p className="font-extrabold text-[#141418] leading-snug">{a.achievementName}</p>
+                          <p className="font-mono text-[9.5px] text-[#52525B] mt-0.5">
+                            {a.date} &bull; {a.recordedBy}
+                          </p>
                         </div>
-                        <div className="flex items-center gap-1.5 flex-shrink-0">
-                          <span className="text-[11px] font-extrabold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-500/10">
-                            +{a.pointsReward} Kredit
+                        <div className="flex items-center gap-1 shrink-0">
+                          <span className="font-mono text-[10px] font-bold text-[#05603A] bg-[#E7FBF0] px-1.5 py-0.5 rounded-[7px] border border-[#141418]">
+                            +{a.pointsReward}
                           </span>
                           <button
+                            type="button"
                             onClick={() => setEditingAchievement(a)}
-                            className="p-1.5 bg-[#00685f]/10 hover:bg-[#00685f] text-[#00685f] hover:text-white rounded-lg transition-all cursor-pointer shadow-sm"
+                            className="p-1.5 bg-[#FAF9F5] border border-[#141418] text-[#141418] rounded-[8px] cursor-pointer"
                             title="Edit Catatan"
                           >
-                            <Edit3 className="w-3.5 h-3.5" />
+                            <Edit3 className="w-3 h-3" />
                           </button>
                           {onDeleteAchievement && (
                             <button
+                              type="button"
                               onClick={() =>
                                 setPendingDossierDelete({
                                   type: 'achievement',
@@ -1614,10 +1647,10 @@ export default function DataSiswaView({
                                   label: `catatan apresiasi "${a.achievementName}"`,
                                 })
                               }
-                              className="p-1.5 bg-red-100 hover:bg-red-600 text-red-700 hover:text-white rounded-lg transition-all cursor-pointer shadow-sm"
+                              className="p-1.5 bg-[#FFE5E0] border border-[#141418] text-[#B42318] rounded-[8px] cursor-pointer"
                               title="Hapus Catatan"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 className="w-3 h-3" />
                             </button>
                           )}
                         </div>
@@ -1625,17 +1658,17 @@ export default function DataSiswaView({
                     ))}
                   </div>
                 ) : (
-                  <p className="text-[10px] text-emerald-700/70 font-medium italic bg-emerald-500/5 p-2 rounded-xl text-center border border-dashed border-emerald-500/15">
+                  <p className="text-[11px] text-[#3F3F46] font-medium italic bg-white/80 p-2.5 rounded-[10px] text-center border-[1.4px] border-dashed border-[#141418]/35">
                     Siswa ini belum memiliki catatan kredit apresiasi karakter.
                   </p>
                 )}
 
-                {/* Form to log new appreciation */}
+                {/* Form to log new appreciation — full width single-column for 412px phone */}
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
                     if (!achName.trim()) {
-                      alert('Silakan isi atau pilih nama pencapaian siswa!');
+                      showToast('Silakan isi atau pilih nama pencapaian siswa!', 'warning');
                       return;
                     }
                     if (onSaveAchievement) {
@@ -1659,58 +1692,63 @@ export default function DataSiswaView({
                       setAchNotes('');
                       setAchExtraNotes('');
                       setAchTemplateId('');
-                      alert('Kredit Apresiasi Karakter berhasil ditambahkan dan mendukung pemulihan perilaku!');
+                      showToast('Kredit Apresiasi Karakter berhasil ditambahkan!', 'success');
                     }
                   }}
-                  className="space-y-3 bg-white p-3 rounded-xl border border-emerald-500/10"
+                  className="space-y-3 bg-white p-3 rounded-[14px] border-[1.6px] border-[#141418]"
                 >
-                  <p className="text-[10px] font-bold text-emerald-800 uppercase tracking-wide">
-                    ➕ Berikan Apresiasi / Kredit Karakter Positif Baru:
+                  <p className="font-mono text-[10px] font-bold text-[#05603A] uppercase tracking-wide">
+                    + Berikan Apresiasi / Kredit Baru
                   </p>
-                  
-                  {/* Category select */}
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="space-y-1">
-                      <label className="text-[9px] font-bold text-gray-400 uppercase">Kategori</label>
-                      <select
-                        value={achCategory}
-                        onChange={(e) => {
-                          const cat = e.target.value;
-                          setAchCategory(cat);
-                          setAchTemplateId('');
-                          setAchName('');
-                          setAchPoints(10);
-                        }}
-                        className="w-full bg-gray-50 border border-gray-200 rounded-lg px-2 py-1.5 text-[11px] font-semibold text-[#0b1c30] focus:outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer"
-                      >
-                        <option value="Akademik">Akademik</option>
-                        <option value="Olahraga & Seni">Olahraga & Seni</option>
-                        <option value="Kedisiplinan">Kedisiplinan</option>
-                        <option value="Sosial">Sosial / Kepedulian</option>
-                        <option value="Keagamaan">Keagamaan</option>
-                      </select>
-                    </div>
 
-                    <div className="space-y-1">
-                      <label className="text-[9px] font-bold text-gray-400 uppercase">Pilih Template</label>
-                      <select
-                        value={achTemplateId}
-                        onChange={(e) => handleTemplateChange(e.target.value)}
-                        className="w-full bg-gray-50 border border-gray-200 rounded-lg px-2 py-1.5 text-[11px] font-semibold text-[#0b1c30] focus:outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer"
-                      >
-                        <option value="">-- Kustom / Ketik Sendiri --</option>
-                        {APPRECIATION_TEMPLATES.find(c => c.id === achCategory)?.options.map(opt => (
-                          <option key={opt.id} value={opt.id}>
-                            {opt.label.length > 32 ? opt.label.slice(0, 32) + '...' : opt.label} (+{opt.points} K)
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                  {/* Category select — full width */}
+                  <div className="space-y-1">
+                    <label className="font-mono text-[9.5px] font-bold text-[#141418] uppercase block">
+                      Kategori
+                    </label>
+                    <select
+                      value={achCategory}
+                      onChange={(e) => {
+                        const cat = e.target.value;
+                        setAchCategory(cat);
+                        setAchTemplateId('');
+                        setAchName('');
+                        setAchPoints(10);
+                      }}
+                      className="w-full px-3 py-2 text-[12.5px] font-semibold"
+                    >
+                      {APPRECIATION_TEMPLATES.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Template select — full width */}
+                  <div className="space-y-1">
+                    <label className="font-mono text-[9.5px] font-bold text-[#141418] uppercase block">
+                      Pilih Template (Opsional)
+                    </label>
+                    <select
+                      value={achTemplateId}
+                      onChange={(e) => handleTemplateChange(e.target.value)}
+                      className="w-full px-3 py-2 text-[12.5px] font-semibold"
+                    >
+                      <option value="">-- Kustom / Ketik Sendiri --</option>
+                      {APPRECIATION_TEMPLATES.find((c) => c.id === achCategory)?.options.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label.length > 44 ? opt.label.slice(0, 44) + '...' : opt.label} (+{opt.points} K)
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   {/* Manual entry / Name */}
                   <div className="space-y-1">
-                    <label className="text-[9px] font-bold text-gray-400 uppercase">Nama Pencapaian / Aksi Positif</label>
+                    <label className="font-mono text-[9.5px] font-bold text-[#141418] uppercase block">
+                      Nama Pencapaian / Aksi Positif
+                    </label>
                     <input
                       type="text"
                       value={achName}
@@ -1718,59 +1756,98 @@ export default function DataSiswaView({
                         setAchName(e.target.value);
                         setAchTemplateId(''); // switch to custom
                       }}
-                      placeholder="Pilih template di atas atau ketik pencapaian kustom..."
-                      className="w-full bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-gray-800 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                      placeholder="Pilih template atau ketik aksi positif..."
+                      className="w-full px-3 py-2 text-[12.5px] font-semibold"
                     />
                   </div>
 
-                  {/* Points slider & Notes */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-[9px] text-gray-400 font-bold uppercase">
-                        <span>Kredit Karakter</span>
-                        <span className="text-emerald-600 font-extrabold">+{achPoints} Kredit</span>
+                  {/* Points slider + quick chips + live violation deduction */}
+                  <div className="space-y-2 pt-0.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[9.5px] font-bold text-[#141418] uppercase">
+                        Bobot Kredit Karakter
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <span className={`font-mono text-[8.5px] font-bold uppercase px-1.5 py-0.5 rounded-[6px] border border-[#141418] ${getCreditLevelBadgeClass(achPoints)}`}>
+                          {getCreditLevelLabel(achPoints)}
+                        </span>
+                        <span className="font-mono text-[11px] font-bold text-[#05603A] bg-[#E7FBF0] px-2 py-0.5 rounded-[7px] border-[1.3px] border-[#141418] tabular-nums">
+                          +{achPoints}
+                        </span>
                       </div>
-                      <input
-                        type="range"
-                        min="5"
-                        max="50"
-                        step="5"
-                        value={achPoints}
-                        onChange={(e) => setAchPoints(Number(e.target.value))}
-                        className="w-full h-1 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-emerald-500 mt-1.5"
-                      />
                     </div>
+                    <input
+                      type="range"
+                      min="5"
+                      max="50"
+                      step="5"
+                      value={achPoints}
+                      onChange={(e) => setAchPoints(Number(e.target.value))}
+                      className="w-full h-2 bg-[#ECEAE2] rounded-lg appearance-none cursor-pointer accent-[#00C875]"
+                    />
+                    <div className="grid grid-cols-4 gap-1">
+                      {[5, 10, 15, 20, 25, 30, 40, 50].map((pt) => (
+                        <button
+                          key={pt}
+                          type="button"
+                          onClick={() => setAchPoints(pt)}
+                          className={`py-1 rounded-[7px] font-mono text-[10px] font-bold border-[1.3px] border-[#141418] cursor-pointer tabular-nums ${
+                            achPoints === pt
+                              ? 'bg-[#141418] text-[#FFC224]'
+                              : 'bg-[#FAF9F5] text-[#141418]'
+                          }`}
+                        >
+                          +{pt}
+                        </button>
+                      ))}
+                    </div>
+                    {currentStudentPoints.netPoints > 0 && (
+                      <div className="rounded-[9px] bg-[#FFF8E1] border border-[#141418] px-2.5 py-1.5 flex items-center justify-between gap-2">
+                        <span className="font-mono text-[9px] font-bold text-[#7A5300]">
+                          Memotong pelanggaran:
+                        </span>
+                        <span className="font-mono text-[10px] font-bold text-[#05603A] tabular-nums whitespace-nowrap">
+                          {currentStudentPoints.netPoints} → {Math.max(0, currentStudentPoints.netPoints - achPoints)}{' '}
+                          {currentStudentPoints.netPoints - achPoints <= 0 ? '(Lunas!)' : ''}
+                        </span>
+                      </div>
+                    )}
+                  </div>
 
-                    <div className="space-y-1">
-                      <label className="text-[9px] font-bold text-gray-400 uppercase">Konteks / Catatan Ringkas</label>
-                      <input
-                        type="text"
-                        value={achNotes}
-                        onChange={(e) => setAchNotes(e.target.value)}
-                        placeholder="Konteks tambahan (opsional)..."
-                        className="w-full bg-gray-50 border border-gray-200 rounded-lg px-2 py-1 text-[11px] font-semibold text-gray-800 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                      />
-                    </div>
+                  {/* Konteks / Catatan Ringkas */}
+                  <div className="space-y-1">
+                    <label className="font-mono text-[9.5px] font-bold text-[#141418] uppercase block">
+                      Konteks / Catatan Ringkas
+                    </label>
+                    <input
+                      type="text"
+                      value={achNotes}
+                      onChange={(e) => setAchNotes(e.target.value)}
+                      placeholder="Lokasi atau konteks singkat (opsional)"
+                      className="w-full px-3 py-2 text-[12px]"
+                    />
                   </div>
 
                   {/* Additional Notes Field */}
                   <div className="space-y-1">
-                    <label className="text-[9px] font-bold text-gray-400 uppercase block">Keterangan Tambahan / Catatan Khusus Guru</label>
+                    <label className="font-mono text-[9.5px] font-bold text-[#141418] uppercase block">
+                      Keterangan Tambahan Guru (Opsional)
+                    </label>
                     <textarea
                       rows={2}
                       value={achExtraNotes}
                       onChange={(e) => setAchExtraNotes(e.target.value)}
-                      placeholder="Masukkan detail tambahan, saksi, dewan juri, tempat pencapaian, atau catatan khusus pembinaan lainnya..."
-                      className="w-full bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-gray-800 focus:outline-none focus:ring-1 focus:ring-emerald-500 resize-none"
+                      placeholder="Detail saksi, juri, tempat, atau catatan pembinaan..."
+                      className="w-full px-3 py-2 text-[12px] resize-none"
                     />
                   </div>
 
                   <button
                     type="submit"
-                    className="w-full py-1.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[11px] rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-xs active:scale-97"
+                    className="neo-btn-sm w-full py-2.5 px-3 bg-[#00C875] text-[#141418] font-extrabold text-[12px] flex items-center justify-center gap-1.5"
                   >
-                    <ThumbsUp className="w-3.5 h-3.5" />
-                    <span>Simpan & Kurangi Poin Pelanggaran</span>
+                    <ThumbsUp className="w-4 h-4" />
+                    <span>Simpan &amp; Berikan Kredit Positif</span>
                   </button>
                 </form>
               </div>
@@ -3529,10 +3606,13 @@ export default function DataSiswaView({
                     <div className="flex justify-between items-center">
                       <span className="font-bold text-gray-500">Eskalasi Status</span>
                       <span className="font-extrabold text-[#00685f]">
-                        {printStudent.violationPoints <= 20 ? 'Level I (Pembinaan Wali Kelas)' :
-                         printStudent.violationPoints <= 50 ? 'Level II (Eskalasi Guru BK)' :
-                         printStudent.violationPoints <= 75 ? 'Level III (Sidang Dewan Guru)' :
-                         'Level IV (Tindakan Tegas Kepala Sekolah)'}
+                        {(() => {
+                          const pNet = Math.max(0, printStudent.violationPoints - (printStudent.achievementPoints || 0));
+                          return pNet <= 20 ? 'Level I (Pembinaan Wali Kelas)' :
+                            pNet <= 50 ? 'Level II (Eskalasi Guru BK)' :
+                            pNet <= 75 ? 'Level III (Sidang Dewan Guru)' :
+                            'Level IV (Tindakan Tegas Kepala Sekolah)';
+                        })()}
                       </span>
                     </div>
                   </div>
@@ -3656,17 +3736,22 @@ export default function DataSiswaView({
                     IV. REKOMENDASI DAN TINDAK LANJUT GURU BK:
                   </h4>
                   <div className="space-y-1 text-gray-700 leading-relaxed font-medium">
-                    {printStudent.violationPoints === 0 ? (
-                      <p>Siswa menunjukkan sikap, kedisiplinan, dan budi pekerti yang sangat baik serta patut diteladani. Disarankan untuk mempertahankan prestasi karakter ini dan terus berpartisipasi dalam program-program apresiasi positif di sekolah.</p>
-                    ) : printStudent.violationPoints <= 20 ? (
-                      <p>Rekomendasi Tahap I: Siswa berada dalam rentang pembinaan ringan. Wali kelas direkomendasikan melakukan bimbingan intensif persuasif secara mandiri di kelas, mengamati perubahan harian, dan memperbanyak ruang apresiasi bagi aksi positif siswa.</p>
-                    ) : printStudent.violationPoints <= 50 ? (
-                      <p>Rekomendasi Tahap II (Siaga): Kolaborasi wali kelas dan Guru BK wajib ditingkatkan. Perlu dipanggil Orang Tua/Wali (Panggilan I) untuk merancang komitmen tertulis bersama demi memulihkan motivasi kedisiplinan siswa di sekolah.</p>
-                    ) : printStudent.violationPoints <= 75 ? (
-                      <p>Rekomendasi Tahap III (Sidang Dewan Guru): Eskalasi ke Sidang Kasus BK yang melibatkan Dewan Guru dan Komite Sekolah. Pemanggilan Orang Tua II wajib segera diselenggarakan untuk menegaskan sanksi mengikat dan penugasan khusus pembinaan.</p>
-                    ) : (
-                      <p>Rekomendasi Tahap IV (Tindakan Kritis): Penanganan diserahkan penuh kepada Kepala Sekolah. Diperlukan tindakan tegas terukur, pengembalian sementara siswa kepada Orang Tua/Wali, atau komitmen bermeterai keras di hadapan jajaran pimpinan sekolah.</p>
-                    )}
+                    {(() => {
+                      const pNet = Math.max(0, printStudent.violationPoints - (printStudent.achievementPoints || 0));
+                      if (pNet === 0) {
+                        return <p>Siswa menunjukkan sikap, kedisiplinan, dan budi pekerti yang sangat baik serta patut diteladani. Disarankan untuk mempertahankan prestasi karakter ini dan terus berpartisipasi dalam program-program apresiasi positif di sekolah.</p>;
+                      }
+                      if (pNet <= 20) {
+                        return <p>Rekomendasi Tahap I: Siswa berada dalam rentang pembinaan ringan (Poin Bersih: {pNet}). Wali kelas direkomendasikan melakukan bimbingan intensif persuasif secara mandiri di kelas, mengamati perubahan harian, dan memperbanyak ruang apresiasi bagi aksi positif siswa.</p>;
+                      }
+                      if (pNet <= 50) {
+                        return <p>Rekomendasi Tahap II (Siaga): Kolaborasi wali kelas dan Guru BK wajib ditingkatkan (Poin Bersih: {pNet}). Perlu dipanggil Orang Tua/Wali (Panggilan I) untuk merancang komitmen tertulis bersama demi memulihkan motivasi kedisiplinan siswa di sekolah.</p>;
+                      }
+                      if (pNet <= 75) {
+                        return <p>Rekomendasi Tahap III (Sidang Dewan Guru): Eskalasi ke Sidang Kasus BK yang melibatkan Dewan Guru dan Komite Sekolah (Poin Bersih: {pNet}). Pemanggilan Orang Tua II wajib segera diselenggarakan untuk menegaskan sanksi mengikat dan penugasan khusus pembinaan.</p>;
+                      }
+                      return <p>Rekomendasi Tahap IV (Tindakan Kritis): Penanganan diserahkan penuh kepada Kepala Sekolah (Poin Bersih: {pNet}). Diperlukan tindakan tegas terukur, pengembalian sementara siswa kepada Orang Tua/Wali, atau komitmen bermeterai keras di hadapan jajaran pimpinan sekolah.</p>;
+                    })()}
                     <div className="mt-3 border-t border-gray-200 pt-2 flex flex-col gap-1 text-[10px] text-gray-500 italic">
                       <span>* Catatan: Catatan profil ini dicetak langsung dari sistem digital Portal BK {getSchoolConfig().schoolName}.</span>
                       <span>* Sifat dokumen: Rahasia, hanya digunakan untuk pembinaan internal dewan guru dan kepentingan orang tua wali siswa.</span>

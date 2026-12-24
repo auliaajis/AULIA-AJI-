@@ -503,7 +503,7 @@ export default function PembinaanPendisiplinanView({
     else if (targetFormType === 'komitmen-rtl') currentAnalytics = currentRtlAnalytics;
 
     if (!currentAnalytics?.student) {
-      alert('Pilih siswa terlebih dahulu!');
+      showToast('Pilih siswa terlebih dahulu!', 'warning');
       return;
     }
 

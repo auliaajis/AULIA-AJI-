@@ -99,7 +99,11 @@ import {
   ArrowRight,
   BookOpen,
   Gavel,
-  FileSpreadsheet
+  FileSpreadsheet,
+  ArrowLeft,
+  Grid,
+  LogOut,
+  ChevronRight,
 } from 'lucide-react';
 import { generateUserManualPDF } from '../utils/userManualPdfGenerator';
 import PengaturanTataTertibPelanggaran from './PengaturanTataTertibPelanggaran';
@@ -128,6 +132,7 @@ interface PengaturanViewProps {
   onSwitchActiveRole?: (role: ActiveRoleMode) => void;
   onNavigate?: (view: string) => void;
   onWorkspaceSwitched?: (info: { schoolId: string; npsn: string; schoolName: string }) => void;
+  onLogout?: () => void;
 }
 
 export default function PengaturanView({
@@ -142,7 +147,8 @@ export default function PengaturanView({
   activeRole,
   onSwitchActiveRole,
   onNavigate,
-  onWorkspaceSwitched
+  onWorkspaceSwitched,
+  onLogout
 }: PengaturanViewProps) {
   const isUserSuperAdmin = isSuperAdmin(activeCounselor);
   const effectiveActiveRole: ActiveRoleMode = isUserSuperAdmin ? (activeRole || 'guru_bk') : 'guru_bk';
@@ -178,7 +184,7 @@ export default function PengaturanView({
         return stored as any;
       }
     } catch (e) {}
-    return isUserAdmin ? 'identitas' : 'profil';
+    return 'profil';
   });
 
   useEffect(() => {
@@ -1485,677 +1491,525 @@ export default function PengaturanView({
     });
   };
 
+  const subpageMeta: Record<string, { title: string; desc: string; tag: string; tagBg: string }> = {
+    identitas: {
+      title: 'Identitas & Logo Kop Dinas',
+      desc: 'Nama sekolah, alamat, kepala sekolah, NPSN, & logo kop surat PDF.',
+      tag: 'Kop Surat',
+      tagBg: 'bg-[#E6F9FC]',
+    },
+    walikelas: {
+      title: 'Wali Kelas & Email',
+      desc: `Kelola ${waliKelasList.length} wali kelas untuk notifikasi otomatis & laporan.`,
+      tag: 'Rombel',
+      tagBg: 'bg-[#EEF3FF]',
+    },
+    'tata-tertib': {
+      title: 'Bobot & Tata Tertib Pelanggaran',
+      desc: 'Standar kategori, poin pelanggaran, dan panduan kedisiplinan sekolah.',
+      tag: 'Tata Tertib',
+      tagBg: 'bg-[#FFE5E7]',
+    },
+    database: {
+      title: 'Database & Cadangan Sistem',
+      desc: 'Sinkronisasi, arsip ekspor, & manajemen database sekolah.',
+      tag: 'Database',
+      tagBg: 'bg-[#E7FBF0]',
+    },
+    'database-personal': {
+      title: 'Cadangan Data Saya',
+      desc: 'Ekspor arsip data pribadi bimbingan & konseling Anda.',
+      tag: 'Cadangan',
+      tagBg: 'bg-[#E7FBF0]',
+    },
+    otomatisasi: {
+      title: 'Otomatisasi Jurnal',
+      desc: 'Atur catatan yang masuk otomatis ke Jurnal Harian BK.',
+      tag: 'Otomatis',
+      tagBg: 'bg-[#FFF5D6]',
+    },
+    panduan: {
+      title: 'Buku Panduan & Fitur (PDF)',
+      desc: 'Dokumentasi penggunaan aplikasi SIKAP-BK siap unduh PDF.',
+      tag: 'Panduan',
+      tagBg: 'bg-[#E6F9FC]',
+    },
+    akses: {
+      title: 'Hak Akses & Pengguna',
+      desc: `Kelola ${allCounselors.length} akun Guru BK & persetujuan pendaftar baru.`,
+      tag: 'Admin',
+      tagBg: 'bg-[#F3E8FF]',
+    },
+  };
+
+  const activeSubpage = subpageMeta[activeTab];
+  const profileInitials = String(safeDisplayName || 'BK')
+    .replace(/,\s*(S\.?Pd|M\.?Pd|S\.?Psi|S\.?Ag|S\.?Kom|M\.?Si).*$/i, '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0])
+    .join('')
+    .toUpperCase() || 'BK';
+
   return (
-    <div className="space-y-6 max-w-4xl mx-auto animate-in fade-in duration-300" id="pengaturan-view-container">
-      {!isSuperAdminViewActive && (
-        <div>
-          <h2 className="text-2xl font-extrabold text-[#0b1c30]">Pengaturan Sistem &amp; Wali Kelas</h2>
-          <p className="text-sm text-[#3d4947]/70 font-semibold mt-0.5">
-            Atur identitas sekolah, unggah logo kop surat, serta kelola nama dan alamat email Wali Kelas untuk otomatisasi notifikasi pelanggaran.
-          </p>
+    <div className="space-y-4 pb-10" id="pengaturan-view-container">
+      {/* Header navigasi untuk sub-halaman Konfigurasi Sekolah (dipindahkan ke Menu Lainnya) */}
+      {!isSuperAdminViewActive && activeTab !== 'profil' && activeSubpage && (
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => (onNavigate ? onNavigate('lainnya') : setActiveTab('profil'))}
+              className="neo-btn-sm inline-flex items-center gap-1.5 px-3 py-1.5 bg-white text-[#141418] text-[11.5px] font-extrabold"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Menu Lainnya</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('profil')}
+              className="neo-btn-sm inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FAF9F5] text-[#141418] text-[11px] font-bold"
+            >
+              <User className="w-3.5 h-3.5" />
+              <span>Profil Saya</span>
+            </button>
+          </div>
+
+          <div className="neo-card p-3.5 space-y-1">
+            <span className={`inline-block font-mono text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border border-[#141418] text-[#141418] ${activeSubpage.tagBg}`}>
+              {activeSubpage.tag}
+            </span>
+            <h2 className="font-display text-[18px] font-extrabold text-[#141418] leading-tight">
+              {activeSubpage.title}
+            </h2>
+            <p className="text-[11.5px] font-medium text-[#52525B] leading-snug">
+              {activeSubpage.desc}
+            </p>
+          </div>
         </div>
       )}
 
-      {/* Top Banner Alert for Admin: Pending Account Requests from Any School / Platform */}
+      {/* Top Banner Alert for Admin: Pending Account Requests */}
       {!isSuperAdminViewActive && isUserAdmin && allPendingCounselors.length > 0 && activeTab !== 'akses' && (
-        <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 animate-in fade-in slide-in-from-top-2 duration-300">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shadow-2xs relative shrink-0">
-              <UserCheck className="w-5 h-5" />
+        <div className="neo-card bg-[#FFF5D6] p-3.5 space-y-2.5">
+          <div className="flex items-start gap-2.5">
+            <div className="w-9 h-9 rounded-[11px] bg-[#FFC224] border-[1.6px] border-[#141418] text-[#141418] flex items-center justify-center shrink-0">
+              <UserCheck className="w-4.5 h-4.5" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h4 className="font-extrabold text-sm text-amber-950">
-                  {allPendingCounselors.length} Permintaan Akun Guru Baru Masuk
-                </h4>
-                <span className="px-2 py-0.5 bg-amber-200 text-amber-900 text-[10px] font-black rounded-full border border-amber-300">
-                  Menunggu Persetujuan (ACC)
-                </span>
-              </div>
-              <p className="text-[11px] text-amber-800 mt-0.5 font-medium">
-                Pendaftaran akun dari guru BK telah diterima via Cloud. Buka tab Hak Akses untuk memeriksa dan menyetujui (ACC).
+            <div className="min-w-0">
+              <h4 className="font-display text-[13.5px] font-extrabold text-[#141418] leading-tight">
+                {allPendingCounselors.length} Permintaan Akun Baru
+              </h4>
+              <p className="text-[11px] font-medium text-[#52525B] mt-0.5">
+                Menunggu persetujuan (ACC) di menu Hak Akses &amp; Pengguna.
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={() => setActiveTab('akses')}
-            className="px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer shrink-0 flex items-center gap-1.5 active:scale-97"
+            className="neo-btn-sm w-full py-2 bg-[#141418] text-white text-[11.5px] font-extrabold inline-flex items-center justify-center gap-1.5"
           >
-            <span>Buka & ACC Sekarang ({allPendingCounselors.length})</span>
+            <span>Tinjau &amp; ACC ({allPendingCounselors.length})</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
 
-      {/* Tab Switcher */}
-      {!isSuperAdminViewActive && (
-      <div className="flex border-b border-gray-200 gap-2 overflow-x-auto pb-0.5" id="tabs-container">
-        {/* Profil Tab */}
-        <button
-          type="button"
-          onClick={() => setActiveTab('profil')}
-          className={`pb-3 px-4 text-xs sm:text-sm font-extrabold transition-all border-b-2 cursor-pointer shrink-0 flex items-center gap-1.5 ${
-            activeTab === 'profil'
-              ? 'border-[#00685f] text-[#00685f]'
-              : 'border-transparent text-gray-500 hover:text-gray-700'
-          }`}
-        >
-          <User className="w-4 h-4" />
-          <span>Profil & Akun Saya</span>
-        </button>
-
-        {/* Identitas & Logo Kop Dinas */}
-        <button
-          type="button"
-          onClick={() => setActiveTab('identitas')}
-          className={`pb-3 px-4 text-xs sm:text-sm font-extrabold transition-all border-b-2 cursor-pointer shrink-0 flex items-center gap-1.5 ${
-            activeTab === 'identitas'
-              ? 'border-[#00685f] text-[#00685f]'
-              : 'border-transparent text-gray-500 hover:text-gray-700'
-          }`}
-        >
-          <ImageIcon className="w-4 h-4" />
-          <span>Identitas & Logo Kop Dinas</span>
-        </button>
-
-        {/* Wali Kelas & Email */}
-        <button
-          type="button"
-          onClick={() => setActiveTab('walikelas')}
-          className={`pb-3 px-4 text-xs sm:text-sm font-extrabold transition-all border-b-2 cursor-pointer shrink-0 flex items-center gap-1.5 ${
-            activeTab === 'walikelas'
-              ? 'border-[#00685f] text-[#00685f]'
-              : 'border-transparent text-gray-500 hover:text-gray-700'
-          }`}
-        >
-          <Users className="w-4 h-4" />
-          <span>Wali Kelas & Email ({waliKelasList.length})</span>
-        </button>
-
-        {/* Standar & Bobot Pelanggaran */}
-        <button
-          type="button"
-          onClick={() => setActiveTab('tata-tertib')}
-          className={`pb-3 px-4 text-xs sm:text-sm font-extrabold transition-all border-b-2 cursor-pointer shrink-0 flex items-center gap-1.5 ${
-            activeTab === 'tata-tertib'
-              ? 'border-[#00685f] text-[#00685f]'
-              : 'border-transparent text-gray-500 hover:text-gray-700'
-          }`}
-        >
-          <Gavel className="w-4 h-4 text-[#00685f]" />
-          <span>Bobot & Tata Tertib Pelanggaran</span>
-        </button>
-
-        {/* Database & Cadangan */}
-        <button
-          type="button"
-          onClick={() => setActiveTab('database')}
-          className={`pb-3 px-4 text-xs sm:text-sm font-extrabold transition-all border-b-2 cursor-pointer shrink-0 flex items-center gap-1.5 ${
-            activeTab === 'database'
-              ? 'border-[#00685f] text-[#00685f]'
-              : 'border-transparent text-gray-500 hover:text-gray-700'
-          }`}
-        >
-          <Database className="w-4 h-4" />
-          <span>Database & Cadangan</span>
-        </button>
-
-        {/* Otomatisasi Jurnal */}
-        <button
-          type="button"
-          onClick={() => setActiveTab('otomatisasi')}
-          className={`pb-3 px-4 text-xs sm:text-sm font-extrabold transition-all border-b-2 cursor-pointer shrink-0 flex items-center gap-1.5 ${
-            activeTab === 'otomatisasi'
-              ? 'border-[#00685f] text-[#00685f]'
-              : 'border-transparent text-gray-500 hover:text-gray-700'
-          }`}
-        >
-          <Sparkles className="w-4 h-4 text-[#00685f]" />
-          <span>Otomatisasi Jurnal</span>
-        </button>
-
-        {/* Buku Panduan */}
-        <button
-          type="button"
-          onClick={() => setActiveTab('panduan')}
-          className={`pb-3 px-4 text-xs sm:text-sm font-extrabold transition-all border-b-2 cursor-pointer shrink-0 flex items-center gap-1.5 ${
-            activeTab === 'panduan'
-              ? 'border-[#00685f] text-[#00685f]'
-              : 'border-transparent text-gray-500 hover:text-gray-700'
-          }`}
-        >
-          <BookOpen className="w-4 h-4 text-[#00685f]" />
-          <span>Buku Panduan & Fitur (PDF)</span>
-        </button>
-
-        {/* Hak Akses & Persetujuan Akun (ACC) */}
-        <button
-          type="button"
-          onClick={() => setActiveTab('akses')}
-          className={`pb-3 px-4 text-xs sm:text-sm font-extrabold transition-all border-b-2 cursor-pointer shrink-0 flex items-center gap-1.5 ${
-            activeTab === 'akses'
-              ? 'border-[#00685f] text-[#00685f]'
-              : 'border-transparent text-gray-500 hover:text-gray-700'
-          }`}
-        >
-          <ShieldCheck className="w-4 h-4 text-purple-600" />
-          <span>Hak Akses & Pengguna ({allCounselors.length})</span>
-          {allPendingCounselors.length > 0 && (
-            <span className="px-2 py-0.5 bg-amber-500 text-white text-[10px] font-black rounded-full shadow-2xs">
-              {allPendingCounselors.length} ACC
-            </span>
-          )}
-        </button>
-      </div>
-      )}
-
-      {/* TAB: Profil Saya */}
+      {/* TAB: Profil Saya — Bersih & Fokus Akun Pribadi (Neo-Swiss 412px) */}
       {(isSuperAdminViewActive || activeTab === 'profil') && (
-        <div className="space-y-6 animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl p-6 border border-[#bcc9c6]/30 shadow-sm space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-gray-100">
-              <div>
-                <h3 className="font-extrabold text-base text-[#0b1c30] flex items-center gap-2">
-                  <User className="w-5 h-5 text-[#00685f]" />
-                  <span>{isSuperAdminViewActive ? 'Profil Super Admin Global' : 'Profil & Kredensial Akun Saya'}</span>
-                </h3>
-                <p className="text-xs text-[#3d4947] mt-0.5">
-                  Kelola data pribadi, kontak, dan perbarui kata sandi akun Anda.
-                </p>
+        <div className="space-y-3.5">
+          {/* Kartu Identitas Ringkas */}
+          <div className="neo-card p-4 space-y-3">
+            <div className="flex items-center gap-3">
+              <div className="w-14 h-14 rounded-[16px] overflow-hidden border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] bg-[#FFC224] flex items-center justify-center shrink-0">
+                {activeCounselor?.avatar ? (
+                  <img referrerPolicy="no-referrer" src={activeCounselor.avatar} alt={profileName} className="w-full h-full object-cover" />
+                ) : (
+                  <span className="font-mono text-[18px] font-bold text-[#141418]">{profileInitials}</span>
+                )}
               </div>
-
-              <span className={`inline-flex items-center gap-1.5 text-[10px] font-black px-3 py-1 rounded-full border ${
-                isSuperAdminViewActive
-                  ? 'bg-purple-100 text-purple-800 border-purple-200'
-                  : (isUserSuperAdmin ? effectiveActiveRole === 'admin_sekolah' : isUserAdmin)
-                  ? 'bg-blue-100 text-blue-800 border-blue-200'
-                  : 'bg-emerald-100 text-emerald-900 border-emerald-300'
-              }`}>
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>{activeRoleButtonText}</span>
-              </span>
+              <div className="min-w-0 flex-1">
+                <h2 className="font-display text-[18px] font-extrabold text-[#141418] leading-tight truncate">
+                  {safeDisplayName}
+                </h2>
+                <p className="text-[11.5px] font-semibold text-[#52525B] truncate mt-0.5">
+                  {activeCounselor?.email || activeCounselor?.username || userSchoolLabel}
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                  <span className="inline-flex items-center gap-1 font-mono text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-[#141418] text-[#FFC224]">
+                    <ShieldCheck className="w-3 h-3" />
+                    <span>{isSuperAdminViewActive ? 'Super Admin' : isUserAdmin ? 'Admin Sekolah' : 'Guru BK'}</span>
+                  </span>
+                  <span className="font-mono text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-[#E7FBF0] border border-[#141418] text-[#05603A]">
+                    {isSuperAdminViewActive
+                      ? 'Global'
+                      : isUserAdmin
+                        ? 'Semua Kelas'
+                        : `${getAssignedRombelList(activeCounselor).length || 'Semua'} Kelas`}
+                  </span>
+                </div>
+              </div>
             </div>
 
+            {!isSuperAdminViewActive && (
+              <div className="rounded-[11px] bg-[#FAF9F5] border border-[#141418]/25 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-semibold text-[#52525B] truncate">{userSchoolLabel}</span>
+                <span className="font-mono text-[9.5px] font-bold text-[#141418] shrink-0">
+                  NPSN {config.npsn || '20320262'}
+                </span>
+              </div>
+            )}
+
             {isUserSuperAdmin && onSwitchActiveRole && (
-              <div className="p-4 rounded-2xl bg-[#f8faf9] border border-[#00685f]/25 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                <div>
-                  <p className="text-xs font-extrabold text-[#0b1c30]">
-                    Ganti Peran Aktif
-                  </p>
-                  <p className="text-[11px] text-[#3d4947] mt-0.5">
-                    Pilih peran kerja aktif Anda saat ini tanpa keluar akun.
-                  </p>
-                </div>
-                <div className="inline-flex flex-wrap items-center gap-1.5 p-1 rounded-2xl bg-gray-100 border border-[#bcc9c6]/60 shadow-2xs shrink-0 self-start lg:self-auto">
+              <div className="pt-2 border-t border-[#141418]/15 space-y-2">
+                <p className="font-mono text-[9.5px] font-bold uppercase text-[#52525B]">
+                  Ganti Peran Aktif
+                </p>
+                <div className="grid grid-cols-1 gap-1.5">
                   <button
                     type="button"
                     onClick={() => onSwitchActiveRole('guru_bk')}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
-                      effectiveActiveRole === 'guru_bk'
-                        ? 'bg-[#00685f] text-white shadow-xs'
-                        : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/70'
+                    className={`w-full px-3 py-2 rounded-[10px] border-[1.5px] border-[#141418] text-[11.5px] font-extrabold text-left cursor-pointer ${
+                      effectiveActiveRole === 'guru_bk' ? 'bg-[#00C875] text-[#141418]' : 'bg-[#FAF9F5] text-[#3F3F46]'
                     }`}
                   >
-                    <span className="font-mono">{effectiveActiveRole === 'guru_bk' ? '[✓]' : '[ ]'}</span>
-                    <span>Guru BK - {userSchoolLabel}</span>
+                    {effectiveActiveRole === 'guru_bk' ? '✓ ' : ''}Guru BK - {userSchoolLabel}
                   </button>
                   <button
                     type="button"
                     onClick={() => onSwitchActiveRole('admin_sekolah')}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
-                      effectiveActiveRole === 'admin_sekolah'
-                        ? 'bg-blue-600 text-white shadow-xs'
-                        : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/70'
+                    className={`w-full px-3 py-2 rounded-[10px] border-[1.5px] border-[#141418] text-[11.5px] font-extrabold text-left cursor-pointer ${
+                      effectiveActiveRole === 'admin_sekolah' ? 'bg-[#2D6BFF] text-white' : 'bg-[#FAF9F5] text-[#3F3F46]'
                     }`}
                   >
-                    <span className="font-mono">{effectiveActiveRole === 'admin_sekolah' ? '[✓]' : '[ ]'}</span>
-                    <span>Admin Sekolah - {userSchoolLabel}</span>
+                    {effectiveActiveRole === 'admin_sekolah' ? '✓ ' : ''}Admin Sekolah - {userSchoolLabel}
                   </button>
                   <button
                     type="button"
                     onClick={() => onSwitchActiveRole('super_admin')}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
-                      effectiveActiveRole === 'super_admin'
-                        ? 'bg-purple-600 text-white shadow-xs'
-                        : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-white/70'
+                    className={`w-full px-3 py-2 rounded-[10px] border-[1.5px] border-[#141418] text-[11.5px] font-extrabold text-left cursor-pointer ${
+                      effectiveActiveRole === 'super_admin' ? 'bg-[#7C3AED] text-white' : 'bg-[#FAF9F5] text-[#3F3F46]'
                     }`}
                   >
-                    <span className="font-mono">{effectiveActiveRole === 'super_admin' ? '[✓]' : '[ ]'}</span>
-                    <span>Super Admin - Global</span>
+                    {effectiveActiveRole === 'super_admin' ? '✓ ' : ''}Super Admin - Global
                   </button>
                 </div>
               </div>
             )}
+          </div>
 
-            {profileSaved && (
-              <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-bold flex items-center gap-2 animate-in fade-in">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                <span>Profil dan kredensial akun Anda berhasil disimpan!</span>
-              </div>
-            )}
+          {profileSaved && (
+            <div className="neo-card bg-[#E7FBF0] p-3 text-[12px] font-bold text-[#05603A] flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>Profil dan kredensial akun Anda berhasil disimpan!</span>
+            </div>
+          )}
 
-            <form onSubmit={handleSavePersonalProfile} className="space-y-5">
-              {/* Profile Card Summary */}
-              <div className="p-4 bg-slate-50 border border-gray-200/80 rounded-2xl flex flex-wrap items-center gap-4">
-                <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-[#00685f]/30 bg-gray-100 flex items-center justify-center shrink-0">
-                  {activeCounselor?.avatar ? (
-                    <img referrerPolicy="no-referrer" src={activeCounselor.avatar} alt={profileName} className="w-full h-full object-cover" />
-                  ) : (
-                    <User className="w-8 h-8 text-gray-400" />
-                  )}
-                </div>
-                <div className="space-y-0.5 flex-1 min-w-[200px]">
-                  <p className="font-extrabold text-sm text-[#0b1c30]">{safeDisplayName}</p>
-                  {(activeCounselor?.email || activeCounselor?.username) && (
-                    <p className="text-xs text-gray-600 font-medium">{activeCounselor.email || activeCounselor.username}</p>
-                  )}
-                  <p className="text-[11px] font-bold text-[#00685f]">Sedang aktif sebagai: {activeRoleLabel}</p>
-                </div>
-                <div className="bg-white p-3 rounded-xl border border-gray-200 shrink-0 text-right min-w-[160px]">
-                  <p className="text-[10px] font-black uppercase tracking-wider text-gray-400">
-                    {isSuperAdminViewActive ? 'Cakupan Akses' : 'Hak Akses Kelas'}
-                  </p>
-                  <p className="text-xs font-bold text-[#00685f] mt-0.5">
-                    {isSuperAdminViewActive
-                      ? 'Global (Semua Sekolah)'
-                      : isUserAdmin
-                      ? 'Semua Kelas (7, 8, 9)'
-                      : (activeCounselor?.allowedClasses.join(', ') || 'Semua Kelas')}
-                  </p>
-                </div>
+          {/* Form Data Pribadi & Keamanan */}
+          <form onSubmit={handleSavePersonalProfile} className="space-y-3.5">
+            <div className="neo-card p-4 space-y-3">
+              <div className="flex items-center gap-2 pb-2 border-b border-[#141418]/15">
+                <User className="w-4 h-4 text-[#141418]" />
+                <h3 className="font-mono text-[10.5px] font-bold uppercase tracking-wider text-[#141418]">
+                  Data Diri &amp; Kontak
+                </h3>
               </div>
 
-              {/* Form Input Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2.5">
                 <div>
-                  <label className="block text-[11px] font-bold text-gray-700 uppercase tracking-wider mb-1">
-                    Nama Lengkap & Gelar
+                  <label className="font-mono text-[9.5px] font-bold text-[#52525B] uppercase block mb-1">
+                    Nama Lengkap &amp; Gelar
                   </label>
                   <input
                     type="text"
                     value={profileName}
                     onChange={(e) => setProfileName(e.target.value)}
                     required
-                    className="w-full text-xs p-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-[#00685f] focus:border-[#00685f] bg-white font-semibold"
+                    className="neo-input w-full px-3 py-2 text-[12.5px] font-semibold"
                     placeholder="Masukkan nama lengkap & gelar"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-gray-700 uppercase tracking-wider mb-1">
-                    Nomor Induk Pegawai (NIP)
+                  <label className="font-mono text-[9.5px] font-bold text-[#52525B] uppercase block mb-1">
+                    NIP
                   </label>
                   <input
                     type="text"
                     value={profileNip}
                     onChange={(e) => setProfileNip(e.target.value)}
-                    className="w-full text-xs p-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-[#00685f] focus:border-[#00685f] bg-white font-semibold"
-                    placeholder="Contoh: NIP. 1993..."
+                    className="neo-input w-full px-3 py-2 text-[12.5px] font-semibold"
+                    placeholder="Contoh: 1993..."
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-gray-700 uppercase tracking-wider mb-1">
+                  <label className="font-mono text-[9.5px] font-bold text-[#52525B] uppercase block mb-1">
                     Jabatan / Peran BK
                   </label>
                   <input
                     type="text"
                     value={profileRole}
                     onChange={(e) => setProfileRole(e.target.value)}
-                    className="w-full text-xs p-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-[#00685f] focus:border-[#00685f] bg-white font-semibold"
-                    placeholder="Contoh: Guru BK Kelas 7 / Koordinator BK"
+                    className="neo-input w-full px-3 py-2 text-[12.5px] font-semibold"
+                    placeholder="Contoh: Guru BK / Koordinator BK"
                   />
-                  <p className="text-[10px] text-gray-400 mt-1">Jabatan atau peran spesialisasi Anda di sekolah.</p>
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-gray-700 uppercase tracking-wider mb-1">
-                    Email Akun (Google / Belajar.id)
+                  <label className="font-mono text-[9.5px] font-bold text-[#52525B] uppercase block mb-1">
+                    Email Akun
                   </label>
                   <input
                     type="email"
                     value={profileEmail}
                     onChange={(e) => setProfileEmail(e.target.value)}
-                    className="w-full text-xs p-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-[#00685f] focus:border-[#00685f] bg-white font-semibold"
+                    className="neo-input w-full px-3 py-2 text-[12.5px] font-semibold"
                     placeholder="email@guru.smp.belajar.id"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-gray-700 uppercase tracking-wider mb-1">
-                    Nomor WhatsApp / Telepon
+                  <label className="font-mono text-[9.5px] font-bold text-[#52525B] uppercase block mb-1">
+                    No. WhatsApp / Telepon
                   </label>
                   <input
                     type="text"
                     value={profilePhone}
                     onChange={(e) => setProfilePhone(e.target.value)}
-                    className="w-full text-xs p-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-[#00685f] focus:border-[#00685f] bg-white font-semibold"
+                    className="neo-input w-full px-3 py-2 text-[12.5px] font-semibold"
                     placeholder="08123456789"
                   />
                 </div>
+              </div>
+            </div>
 
-                <div>
-                  <label className="block text-[11px] font-bold text-gray-700 uppercase tracking-wider mb-1">
-                    Username &amp; Keamanan Kata Sandi
-                  </label>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setNewPasswordInput('');
-                        setConfirmPasswordInput('');
-                        setPasswordTargetUser({
-                          uid: activeCounselor?.uid || activeCounselor?.id || '',
-                          name: activeCounselor?.name || 'Akun Saya',
-                          username: activeCounselor?.username
-                        });
-                      }}
-                      className="flex-1 py-2.5 px-3 border border-[#00685f]/30 bg-teal-50/70 hover:bg-teal-100 text-[#00685f] rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                    >
-                      <Key className="w-3.5 h-3.5" />
-                      <span>Ubah Kata Sandi</span>
-                    </button>
-                    {(profileEmail || activeCounselor?.email || auth.currentUser?.email) && (
-                      <button
-                        type="button"
-                        disabled={isSendingResetEmail}
-                        onClick={handleSendMyPasswordReset}
-                        className="py-2.5 px-3 border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
-                      >
-                        <Mail className="w-3.5 h-3.5" />
-                        <span>{isSendingResetEmail ? 'Mengirim...' : 'Reset via Email'}</span>
-                      </button>
-                    )}
-                  </div>
-                  <p className="text-[10px] text-gray-500 mt-1">
-                    Username aktif: <strong className="font-mono text-[#00685f]">@{activeCounselor?.username || '-'}</strong>
-                  </p>
-                </div>
-
-                {/* Pengaturan Pilihan Kelas & Filter Database (Disembunyikan saat mode Super Admin Global) */}
-                {!isSuperAdminViewActive && (
-                <div className="md:col-span-2 pt-4 border-t border-gray-100 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <label className="block text-xs font-extrabold text-[#0b1c30] uppercase tracking-wider">
-                        Pilihan Kelas & Filter Tampilan Database Siswa
-                      </label>
-                      <p className="text-[11px] text-[#3d4947] mt-0.5">
-                        Pilih apakah Anda ingin menampilkan seluruh siswa di sekolah atau membatasi (filter) hanya kelas binaan tertentu.
-                      </p>
-                    </div>
-                    <span className="text-[10px] font-extrabold text-[#00685f] bg-teal-50 px-2.5 py-1 rounded-full border border-teal-200">
-                      Bebas Diubah Kapan Saja
-                    </span>
-                  </div>
-
-                  {/* Mode Selector */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setClassFilterMode('all');
-                        setSelectedClassesList([]);
-                        setProfileAllowedClasses('');
-                      }}
-                      className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-start gap-3 ${
-                        classFilterMode === 'all'
-                          ? 'bg-[#00685f]/5 border-[#00685f] ring-2 ring-[#00685f]/20 shadow-xs'
-                          : 'bg-white border-gray-200 hover:border-gray-300'
-                      }`}
-                    >
-                      <div className={`p-2 rounded-lg shrink-0 ${classFilterMode === 'all' ? 'bg-[#00685f] text-white' : 'bg-gray-100 text-gray-500'}`}>
-                        <Building2 className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-1.5">
-                          <p className="text-xs font-bold text-[#0b1c30]">Semua Kelas di Sekolah</p>
-                          {classFilterMode === 'all' && (
-                            <span className="text-[9px] bg-[#00685f] text-white px-1.5 py-0.2 rounded-full font-bold">Aktif</span>
-                          )}
-                        </div>
-                        <p className="text-[10px] text-gray-500 mt-0.5">
-                          Akses penuh: Tampilkan semua data siswa dari seluruh kelas di sekolah (Ideal untuk Koordinator BK / Administrator).
-                        </p>
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setClassFilterMode('custom');
-                        if (selectedClassesList.length === 0) {
-                          // Default to grade 8 or 7
-                          const defaultGrade = detectedClasses.filter(c => c.startsWith('8')).length > 0
-                            ? detectedClasses.filter(c => c.startsWith('8'))
-                            : detectedClasses.slice(0, 6);
-                          setSelectedClassesList(defaultGrade);
-                          setProfileAllowedClasses(defaultGrade.join(', '));
-                        }
-                      }}
-                      className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-start gap-3 ${
-                        classFilterMode === 'custom'
-                          ? 'bg-[#00685f]/5 border-[#00685f] ring-2 ring-[#00685f]/20 shadow-xs'
-                          : 'bg-white border-gray-200 hover:border-gray-300'
-                      }`}
-                    >
-                      <div className={`p-2 rounded-lg shrink-0 ${classFilterMode === 'custom' ? 'bg-[#00685f] text-white' : 'bg-gray-100 text-gray-500'}`}>
-                        <Filter className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-1.5">
-                          <p className="text-xs font-bold text-[#0b1c30]">Filter Kelas Binaan Saya</p>
-                          {classFilterMode === 'custom' && (
-                            <span className="text-[9px] bg-[#00685f] text-white px-1.5 py-0.2 rounded-full font-bold">Aktif</span>
-                          )}
-                        </div>
-                        <p className="text-[10px] text-gray-500 mt-0.5">
-                          Saring tampilan: Hanya tampilkan siswa dari kelas yang dicentang agar data rapi dan tidak campur aduk.
-                        </p>
-                      </div>
-                    </button>
-                  </div>
-
-                  {/* Custom Class Selection Panel */}
-                  {classFilterMode === 'custom' && (
-                    <div className="p-4 bg-gray-50/70 border border-teal-200/80 rounded-2xl space-y-3.5 animate-in fade-in duration-200">
-                      {/* Quick Select Toolbars */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-gray-200">
-                        <span className="text-[11px] font-extrabold text-[#00685f] flex items-center gap-1.5">
-                          <CheckSquare className="w-3.5 h-3.5" />
-                          <span>Pilih Cepat Tingkat / Jenjang:</span>
-                        </span>
-                        <div className="flex flex-wrap gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleSelectAllGrade('7')}
-                            className="px-2 py-1 bg-white hover:bg-teal-50 hover:text-[#00685f] text-gray-700 border border-gray-200 rounded-lg text-[10px] font-bold transition-all cursor-pointer shadow-2xs"
-                          >
-                            + Kelas 7
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleSelectAllGrade('8')}
-                            className="px-2 py-1 bg-white hover:bg-teal-50 hover:text-[#00685f] text-gray-700 border border-gray-200 rounded-lg text-[10px] font-bold transition-all cursor-pointer shadow-2xs"
-                          >
-                            + Kelas 8
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleSelectAllGrade('9')}
-                            className="px-2 py-1 bg-white hover:bg-teal-50 hover:text-[#00685f] text-gray-700 border border-gray-200 rounded-lg text-[10px] font-bold transition-all cursor-pointer shadow-2xs"
-                          >
-                            + Kelas 9
-                          </button>
-                          {detectedClasses.some(c => /^(10|11|12|X)/i.test(c)) && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => handleSelectAllGrade('10')}
-                                className="px-2 py-1 bg-white hover:bg-teal-50 hover:text-[#00685f] text-gray-700 border border-gray-200 rounded-lg text-[10px] font-bold transition-all cursor-pointer shadow-2xs"
-                              >
-                                + Kelas 10
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleSelectAllGrade('11')}
-                                className="px-2 py-1 bg-white hover:bg-teal-50 hover:text-[#00685f] text-gray-700 border border-gray-200 rounded-lg text-[10px] font-bold transition-all cursor-pointer shadow-2xs"
-                              >
-                                + Kelas 11
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleSelectAllGrade('12')}
-                                className="px-2 py-1 bg-white hover:bg-teal-50 hover:text-[#00685f] text-gray-700 border border-gray-200 rounded-lg text-[10px] font-bold transition-all cursor-pointer shadow-2xs"
-                              >
-                                + Kelas 12
-                              </button>
-                            </>
-                          )}
-                          <button
-                            type="button"
-                            onClick={handleSelectAllClasses}
-                            className="px-2 py-1 bg-teal-50 hover:bg-teal-100 text-[#00685f] border border-teal-200 rounded-lg text-[10px] font-extrabold transition-all cursor-pointer"
-                          >
-                            Centang Semua
-                          </button>
-                          <button
-                            type="button"
-                            onClick={handleClearSelectedClasses}
-                            className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[10px] font-extrabold transition-all cursor-pointer"
-                          >
-                            Reset Pilihan
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Checkable Class Chips Grid */}
-                      <div>
-                        <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-2">
-                          Checklist 20 Rombel Aktif (klik untuk centang / lepas):
-                        </p>
-                        <div className="grid grid-cols-3 sm:grid-cols-6 md:grid-cols-7 gap-1.5 max-h-52 overflow-y-auto pr-1">
-                          {detectedClasses.map((cls) => {
-                            const isSelected = selectedClassesList.includes(cls);
-                            const count = classStudentCounts[normalizeRombelCode(cls)] || 0;
-                            return (
-                              <button
-                                key={cls}
-                                type="button"
-                                onClick={() => {
-                                  setShowEmptyRombelConfirm(false);
-                                  handleToggleClassSelect(cls);
-                                }}
-                                className={`p-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-between gap-1 border ${
-                                  isSelected
-                                    ? 'bg-[#00685f] text-white border-[#00685f] shadow-xs'
-                                    : 'bg-white hover:bg-gray-100 text-gray-700 border-gray-200'
-                                }`}
-                              >
-                                <span className="truncate">{cls}</span>
-                                <span className="inline-flex items-center gap-1 shrink-0">
-                                  <span className={`text-[9px] px-1 rounded ${isSelected ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-600'}`}>
-                                    {count}
-                                  </span>
-                                  {isSelected ? (
-                                    <Check className="w-3 h-3 text-white" />
-                                  ) : (
-                                    <span className="w-3 h-3 rounded-full border border-gray-300"></span>
-                                  )}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {/* Add Custom Class Inline */}
-                      <div className="pt-2 flex flex-wrap items-center gap-2 border-t border-gray-200">
-                        <span className="text-[10px] font-bold text-gray-600">Tambah Kelas Baru:</span>
-                        <input
-                          type="text"
-                          value={customClassInput}
-                          onChange={(e) => setCustomClassInput(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              handleAddCustomClass();
-                            }
-                          }}
-                          placeholder="Misal: 7 Unggulan, X TKJ 1"
-                          className="text-xs px-2.5 py-1.5 bg-white border border-gray-300 rounded-lg focus:ring-1 focus:ring-[#00685f] w-48"
-                        />
-                        <button
-                          type="button"
-                          onClick={handleAddCustomClass}
-                          className="px-3 py-1.5 bg-[#00685f] hover:bg-[#005049] text-white text-[11px] font-bold rounded-lg cursor-pointer transition-all"
-                        >
-                          + Tambah
-                        </button>
-                      </div>
-
-                      {/* Selected Classes Summary Bar */}
-                      <div className="p-2.5 bg-teal-50/80 border border-teal-200 rounded-xl text-[11px] text-[#00685f] font-semibold flex items-center justify-between">
-                        <div className="flex items-center gap-1.5">
-                          <CheckCircle2 className="w-4 h-4 text-[#00685f] shrink-0" />
-                          <span>
-                            <strong>{selectedClassesList.length} Kelas Terpilih:</strong> {selectedClassesList.length > 0 ? selectedClassesList.join(', ') : 'Belum ada kelas yang dipilih'}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
+            {/* Keamanan Akun */}
+            <div className="neo-card p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-mono text-[10.5px] font-bold uppercase tracking-wider text-[#141418] flex items-center gap-1.5">
+                  <Key className="w-4 h-4" />
+                  <span>Keamanan Akun</span>
+                </h3>
+                <span className="font-mono text-[10px] font-bold text-[#05603A]">
+                  @{activeCounselor?.username || '-'}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNewPasswordInput('');
+                    setConfirmPasswordInput('');
+                    setPasswordTargetUser({
+                      uid: activeCounselor?.uid || activeCounselor?.id || '',
+                      name: activeCounselor?.name || 'Akun Saya',
+                      username: activeCounselor?.username,
+                    });
+                  }}
+                  className="neo-btn-sm w-full py-2.5 px-3 bg-[#E7FBF0] text-[#141418] text-[12px] font-extrabold inline-flex items-center justify-center gap-1.5"
+                >
+                  <Key className="w-3.5 h-3.5" />
+                  <span>Ubah Kata Sandi</span>
+                </button>
+                {(profileEmail || activeCounselor?.email || auth.currentUser?.email) && (
+                  <button
+                    type="button"
+                    disabled={isSendingResetEmail}
+                    onClick={handleSendMyPasswordReset}
+                    className="neo-btn-sm w-full py-2 px-3 bg-white text-[#141418] text-[11.5px] font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                  >
+                    <Mail className="w-3.5 h-3.5" />
+                    <span>{isSendingResetEmail ? 'Mengirim...' : 'Kirim Link Reset ke Email'}</span>
+                  </button>
                 )}
               </div>
+            </div>
 
-              {showEmptyRombelConfirm && (
-                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                  <div className="flex items-start gap-2">
-                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                    <div>
-                      <p className="text-xs font-extrabold text-amber-900">
-                        Belum setting rombel ampu, tampilkan semua dulu?
-                      </p>
-                      <p className="text-[11px] text-amber-800 mt-0.5">
-                        Jika belum ada rombel yang dicentang, Dashboard Guru BK akan menampilkan semua siswa sekolah sementara sampai rombel dipilih.
-                      </p>
+            {/* Rombel Binaan Saya (ringkas) */}
+            {!isSuperAdminViewActive && (
+              <div className="neo-card p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-mono text-[10.5px] font-bold uppercase tracking-wider text-[#141418]">
+                    Kelas Binaan Saya
+                  </h3>
+                  <span className="font-mono text-[9.5px] font-bold bg-[#FFF5D6] border border-[#141418] px-2 py-0.5 rounded-full">
+                    {classFilterMode === 'all' ? 'Semua' : `${selectedClassesList.length} Kelas`}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setClassFilterMode('all');
+                      setSelectedClassesList([]);
+                      setProfileAllowedClasses('');
+                    }}
+                    className={`p-2.5 rounded-[11px] border-[1.5px] border-[#141418] text-[11.5px] font-extrabold cursor-pointer ${
+                      classFilterMode === 'all'
+                        ? 'bg-[#FFC224] text-[#141418] shadow-[2px_2px_0px_#141418]'
+                        : 'bg-[#FAF9F5] text-[#52525B]'
+                    }`}
+                  >
+                    Semua Kelas
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setClassFilterMode('custom');
+                      if (selectedClassesList.length === 0) {
+                        const defaultGrade = detectedClasses.filter((c) => c.startsWith('8')).length > 0
+                          ? detectedClasses.filter((c) => c.startsWith('8'))
+                          : detectedClasses.slice(0, 6);
+                        setSelectedClassesList(defaultGrade);
+                        setProfileAllowedClasses(defaultGrade.join(', '));
+                      }
+                    }}
+                    className={`p-2.5 rounded-[11px] border-[1.5px] border-[#141418] text-[11.5px] font-extrabold cursor-pointer ${
+                      classFilterMode === 'custom'
+                        ? 'bg-[#FFC224] text-[#141418] shadow-[2px_2px_0px_#141418]'
+                        : 'bg-[#FAF9F5] text-[#52525B]'
+                    }`}
+                  >
+                    Pilih Tertentu
+                  </button>
+                </div>
+
+                {classFilterMode === 'custom' && (
+                  <div className="space-y-2.5 pt-1">
+                    <div className="flex flex-wrap gap-1">
+                      <button type="button" onClick={() => handleSelectAllGrade('7')} className="px-2 py-1 rounded-[7px] bg-[#FAF9F5] border border-[#141418] text-[10px] font-bold cursor-pointer">+ Kls 7</button>
+                      <button type="button" onClick={() => handleSelectAllGrade('8')} className="px-2 py-1 rounded-[7px] bg-[#FAF9F5] border border-[#141418] text-[10px] font-bold cursor-pointer">+ Kls 8</button>
+                      <button type="button" onClick={() => handleSelectAllGrade('9')} className="px-2 py-1 rounded-[7px] bg-[#FAF9F5] border border-[#141418] text-[10px] font-bold cursor-pointer">+ Kls 9</button>
+                      <button type="button" onClick={handleSelectAllClasses} className="px-2 py-1 rounded-[7px] bg-[#E7FBF0] border border-[#141418] text-[10px] font-bold cursor-pointer">Semua</button>
+                      <button type="button" onClick={handleClearSelectedClasses} className="px-2 py-1 rounded-[7px] bg-[#FFE5E0] border border-[#141418] text-[10px] font-bold text-[#B42318] cursor-pointer">Reset</button>
+                    </div>
+
+                    <div className="grid grid-cols-4 gap-1.5 max-h-48 overflow-y-auto pr-0.5">
+                      {detectedClasses.map((cls) => {
+                        const isSelected = selectedClassesList.includes(cls);
+                        const count = classStudentCounts[normalizeRombelCode(cls)] || 0;
+                        return (
+                          <button
+                            key={cls}
+                            type="button"
+                            onClick={() => {
+                              setShowEmptyRombelConfirm(false);
+                              handleToggleClassSelect(cls);
+                            }}
+                            className={`py-1.5 px-1 rounded-[9px] border-[1.3px] border-[#141418] text-[11px] font-extrabold cursor-pointer flex flex-col items-center leading-tight ${
+                              isSelected ? 'bg-[#00C875] text-[#141418]' : 'bg-[#FAF9F5] text-[#52525B]'
+                            }`}
+                          >
+                            <span>{cls}</span>
+                            <span className="font-mono text-[8.5px] opacity-80">{count}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={customClassInput}
+                        onChange={(e) => setCustomClassInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddCustomClass();
+                          }
+                        }}
+                        placeholder="Tambah kelas manual..."
+                        className="neo-input flex-1 px-2.5 py-1.5 text-[11.5px]"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddCustomClass}
+                        className="neo-btn-sm px-3 py-1.5 bg-[#141418] text-white text-[11px] font-bold"
+                      >
+                        + Tambah
+                      </button>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowEmptyRombelConfirm(false);
-                        setClassFilterMode('custom');
-                      }}
-                      className="px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-amber-900 text-xs font-bold hover:bg-amber-100 cursor-pointer"
-                    >
-                      Pilih Rombel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => commitProfileSave([])}
-                      className="px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 cursor-pointer"
-                    >
-                      Ya, Tampilkan Semua Dulu
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2 pt-4 border-t border-gray-100">
-                <button
-                  type="submit"
-                  className="px-5 py-2.5 bg-[#00685f] hover:bg-[#005049] text-white text-xs font-bold rounded-xl transition-all shadow-sm flex items-center gap-2 cursor-pointer"
-                >
-                  <Save className="w-4 h-4" />
-                  <span>Simpan Perubahan Profil</span>
-                </button>
+                )}
               </div>
-            </form>
-          </div>
+            )}
+
+            {showEmptyRombelConfirm && (
+              <div className="neo-card bg-[#FFF5D6] p-3 space-y-2">
+                <p className="text-[12px] font-extrabold text-[#141418]">
+                  Belum ada kelas dipilih — tampilkan semua dulu?
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowEmptyRombelConfirm(false);
+                      setClassFilterMode('custom');
+                    }}
+                    className="neo-btn-sm py-2 bg-white text-[#141418] text-[11px] font-bold"
+                  >
+                    Pilih Kelas
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => commitProfileSave([])}
+                    className="neo-btn-sm py-2 bg-[#141418] text-white text-[11px] font-bold"
+                  >
+                    Ya, Semua Dulu
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              className="neo-btn w-full py-3 bg-[#00C875] text-[#141418] text-[13px] font-extrabold flex items-center justify-center gap-2"
+            >
+              <Save className="w-4 h-4" />
+              <span>Simpan Perubahan Profil</span>
+            </button>
+          </form>
+
+          {/* Arahkan konfigurasi sekolah/sistem ke Menu Lainnya */}
+          {!isSuperAdminViewActive && onNavigate && (
+            <button
+              type="button"
+              onClick={() => onNavigate('lainnya')}
+              className="neo-card-interactive w-full p-3.5 bg-white flex items-center justify-between gap-2.5 text-left cursor-pointer"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-10 h-10 rounded-[12px] bg-[#ECEAE2] border-[1.6px] border-[#141418] flex items-center justify-center shrink-0">
+                  <Grid className="w-5 h-5 text-[#141418]" />
+                </span>
+                <div className="min-w-0">
+                  <p className="font-display text-[13.5px] font-extrabold text-[#141418] leading-tight">
+                    Konfigurasi Sekolah &amp; Sistem
+                  </p>
+                  <p className="text-[11px] font-medium text-[#52525B] mt-0.5 leading-snug">
+                    Kop surat, wali kelas, tata tertib, hak akses, &amp; database ada di Menu Lainnya.
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-[#141418] shrink-0" />
+            </button>
+          )}
+
+          {/* Keluar / Ganti Akun */}
+          {onLogout && (
+            <button
+              type="button"
+              onClick={onLogout}
+              className="neo-btn w-full py-2.5 bg-[#FFF0F3] text-[#B42318] text-[12.5px] font-extrabold flex items-center justify-center gap-2"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>Keluar / Ganti Akun</span>
+            </button>
+          )}
         </div>
       )}
 

@@ -3579,6 +3579,280 @@ INSTRUKSI OUTPUT JSON:
   }
 });
 
+// 8b. Endpoint: Generate Daftar Layanan Prota Dinamis dari Hasil Need Asesmen Eksternal
+app.post('/api/gemini/prota-generate-services', async (req, res) => {
+  const { tahunAjaran = '2026/2027', schoolName = 'SMP N 2 Susukan', assessments = [] } = req.body || {};
+  const validAssessments = Array.isArray(assessments)
+    ? assessments.filter(
+        (na: any) =>
+          na &&
+          Array.isArray(na.topNeeds) &&
+          na.topNeeds.some((n: any) => String(n?.label || '').trim().length > 0)
+      )
+    : [];
+
+  if (validAssessments.length === 0) {
+    return res.status(400).json({
+      success: false,
+      error: 'Minimal isi 1 kebutuhan/masalah pada hasil Need Asesmen sebelum generate layanan.',
+    });
+  }
+
+  const validBidang = ['Pribadi', 'Sosial', 'Belajar', 'Karir'];
+  const validMonths = [
+    'Juli',
+    'Agustus',
+    'September',
+    'Oktober',
+    'November',
+    'Desember',
+    'Januari',
+    'Februari',
+    'Maret',
+    'April',
+    'Mei',
+    'Juni',
+  ];
+
+  const buildLocalFallbackItems = () => {
+    const cycle = [
+      ['Agustus'],
+      ['September'],
+      ['Oktober'],
+      ['November'],
+      ['Januari'],
+      ['Februari'],
+      ['Maret'],
+      ['April'],
+    ];
+    const items: any[] = [];
+    let idx = 0;
+
+    validAssessments.forEach((na: any) => {
+      const instrument = String(na.instrument || 'Need Asesmen').trim();
+      const targetClasses = String(na.targetClasses || 'Semua Kelas').trim();
+      const fallbackBidang = validBidang.includes(na.dominantBidang) ? na.dominantBidang : 'Pribadi';
+      const topNeeds = (na.topNeeds || [])
+        .filter((n: any) => String(n?.label || '').trim().length > 0)
+        .slice(0, 5);
+
+      topNeeds.forEach((need: any) => {
+        const label = String(need.label || '').trim();
+        const pct = Math.max(0, Math.min(100, Number(need.percentage) || 0));
+        const lower = label.toLowerCase();
+
+        let bidang = fallbackBidang;
+        let jenisLayanan = 'Bimbingan Klasikal';
+        let judul = `Penguatan ${label}`;
+
+        if (lower.includes('cemas') || lower.includes('stres') || lower.includes('takut')) {
+          judul = `Manajemen ${label}`;
+          bidang = lower.includes('ujian') || lower.includes('nilai') ? 'Belajar' : 'Pribadi';
+          jenisLayanan = pct >= 55 ? 'Bimbingan Klasikal' : 'Konseling Kelompok';
+        } else if (
+          lower.includes('belajar') ||
+          lower.includes('waktu') ||
+          lower.includes('konsentrasi') ||
+          lower.includes('tugas') ||
+          lower.includes('gaya')
+        ) {
+          judul = `Strategi ${label}`;
+          bidang = 'Belajar';
+          jenisLayanan = 'Bimbingan Klasikal';
+        } else if (
+          lower.includes('bully') ||
+          lower.includes('perundung') ||
+          lower.includes('konflik') ||
+          lower.includes('teman') ||
+          lower.includes('komunikasi') ||
+          lower.includes('sosial')
+        ) {
+          judul = `Edukasi & Penguatan ${label}`;
+          bidang = 'Sosial';
+          jenisLayanan = pct >= 50 ? 'Bimbingan Klasikal' : 'Bimbingan Kelompok';
+        } else if (
+          lower.includes('karir') ||
+          lower.includes('karier') ||
+          lower.includes('sma') ||
+          lower.includes('smk') ||
+          lower.includes('minat') ||
+          lower.includes('cita')
+        ) {
+          judul = `Eksplorasi & Perencanaan ${label}`;
+          bidang = 'Karir';
+          jenisLayanan = 'Perencanaan Karir & Studi Lanjut';
+        } else if (
+          lower.includes('bolos') ||
+          lower.includes('alpa') ||
+          lower.includes('terlambat') ||
+          lower.includes('absen') ||
+          lower.includes('disiplin')
+        ) {
+          judul = `Pembinaan Kedisiplinan: ${label}`;
+          bidang = 'Pribadi';
+          jenisLayanan = 'Layanan Informasi';
+        }
+
+        const planned =
+          pct >= 60
+            ? [cycle[idx % cycle.length][0], cycle[(idx + 4) % cycle.length][0]]
+            : cycle[idx % cycle.length];
+        idx += 1;
+
+        items.push({
+          id: `prota-srv-${Date.now()}-${idx}-${Math.floor(Math.random() * 1000)}`,
+          judul,
+          bidang,
+          jenisLayanan,
+          kelasSasaran: targetClasses,
+          dasarNeedAsesmen: pct > 0 ? `${instrument} ${pct}%` : instrument,
+          rencanaBulan: Array.from(new Set(planned)),
+          sourceInstrument: instrument,
+          sourceNeedLabel: label,
+          sourcePercentage: pct,
+          createdByAi: true,
+        });
+      });
+    });
+
+    return items;
+  };
+
+  try {
+    const ai = getGeminiClient();
+    const assessmentLines = validAssessments
+      .map((na: any, idx: number) => {
+        const needsText = (na.topNeeds || [])
+          .filter((n: any) => String(n?.label || '').trim().length > 0)
+          .slice(0, 5)
+          .map((n: any) => `   - ${String(n.label).trim()} (${Math.max(0, Math.min(100, Number(n.percentage) || 0))}%)`)
+          .join('\n');
+        return `${idx + 1}. Instrumen: ${na.instrument} | Nama: ${na.name || na.instrument} | Platform: ${na.platform || '-'} | Kelas Sasaran: ${na.targetClasses || 'Semua Kelas'} | Responden: ${na.respondentCount || 0} siswa | Bidang Dominan: ${na.dominantBidang || 'Pribadi'}\n   Kebutuhan/Masalah Tertinggi:\n${needsText}`;
+      })
+      .join('\n\n');
+
+    const systemInstruction =
+      'Anda adalah konsultan Program Bimbingan dan Konseling (BK) SMP/MTs di Indonesia untuk aplikasi SIKAP-BK. ' +
+      'Susun daftar layanan BK tahunan yang realistis, praktis, dan fleksibel dari HASIL Need Asesmen eksternal. ' +
+      'Jangan membuat angket/pertanyaan siswa. Jangan mencantumkan tanggal spesifik—untuk rencanaBulan HANYA boleh nama bulan bahasa Indonesia (Juli–Juni).';
+
+    const inputPrompt = `Susun daftar layanan Program Tahunan (Prota) BK untuk ${schoolName} Tahun Ajaran ${tahunAjaran} berdasarkan hasil Need Asesmen eksternal berikut:
+
+${assessmentLines}
+
+ATURAN WAJIB:
+1. Untuk setiap kebutuhan/masalah tertinggi, buat 1 layanan BK yang konkret & aplikatif (total kira-kira 1 layanan per kebutuhan).
+2. "judul": Judul layanan yang jelas dan spesifik, misal "Manajemen Kecemasan Ujian".
+3. "bidang": Pilih salah satu dari "Pribadi", "Sosial", "Belajar", "Karir".
+4. "jenisLayanan": Pilih bentuk layanan BK yang sesuai (contoh: "Bimbingan Klasikal", "Bimbingan Kelompok", "Konseling Kelompok", "Konseling Perorangan (Individual)", "Layanan Informasi", "Layanan Penguasaan Konten", "Layanan Mediasi", "Layanan Konsultasi", "Perencanaan Karir & Studi Lanjut", "Kolaborasi Guru & Wali Kelas", "Kunjungan Rumah (Home Visit)").
+5. "kelasSasaran": Gunakan kelas sasaran dari asesmen terkait (contoh: "Kelas 9 (9A-9G)" atau "Semua Kelas").
+6. "dasarNeedAsesmen": Cantumkan instrumen dan persentasenya (contoh: "AKPD 68%").
+7. "rencanaBulan": Array berisi 1 atau 2 NAMA BULAN saja dari [${validMonths.join(', ')}] (contoh: ["September"] atau ["September", "Maret"]). Prioritas tinggi (>=60%) boleh 2 bulan (1x Ganjil & 1x Genap). DILARANG memakai tanggal/angka hari.
+8. "sourceInstrument", "sourceNeedLabel", "sourcePercentage": Isi sesuai kebutuhan asal.
+9. Semua rencana bulan hanya sebagai panduan administrasi yang fleksibel di lapangan (tidak mengunci jadwal).`;
+
+    const responseSchema = {
+      type: 'object',
+      properties: {
+        items: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              judul: { type: 'string' },
+              bidang: { type: 'string', enum: validBidang },
+              jenisLayanan: { type: 'string' },
+              kelasSasaran: { type: 'string' },
+              dasarNeedAsesmen: { type: 'string' },
+              rencanaBulan: {
+                type: 'array',
+                items: { type: 'string', enum: validMonths },
+              },
+              sourceInstrument: { type: 'string' },
+              sourceNeedLabel: { type: 'string' },
+              sourcePercentage: { type: 'number' },
+            },
+            required: [
+              'judul',
+              'bidang',
+              'jenisLayanan',
+              'kelasSasaran',
+              'dasarNeedAsesmen',
+              'rencanaBulan',
+            ],
+          },
+        },
+      },
+      required: ['items'],
+    };
+
+    const interaction = await Promise.race([
+      ai.interactions.create({
+        model: 'gemini-helium',
+        input: inputPrompt,
+        system_instruction: systemInstruction,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: responseSchema,
+        },
+        store: false,
+      }),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('Timeout AI Prota')), 16000)
+      ),
+    ]);
+
+    const textOutput = (interaction as any)?.outputs?.find((o: any) => o?.type === 'text');
+    const rawJsonText = String(textOutput?.text || '').trim();
+    if (!rawJsonText) {
+      throw new Error('Output AI kosong');
+    }
+
+    const parsed = JSON.parse(rawJsonText);
+    const rawItems = Array.isArray(parsed?.items) ? parsed.items : [];
+    if (rawItems.length === 0) {
+      throw new Error('Daftar layanan AI kosong');
+    }
+
+    const normalized = rawItems.map((it: any, idx: number) => {
+      const cleanedMonths = Array.from(
+        new Set(
+          (Array.isArray(it?.rencanaBulan) ? it.rencanaBulan : [])
+            .map((m: any) => String(m || '').trim())
+            .filter((m: string) => validMonths.includes(m))
+        )
+      );
+      return {
+        id: `prota-srv-${Date.now()}-${idx + 1}-${Math.floor(Math.random() * 1000)}`,
+        judul: String(it?.judul || '').trim() || 'Layanan BK Terjadwal',
+        bidang: validBidang.includes(it?.bidang) ? it.bidang : 'Pribadi',
+        jenisLayanan: String(it?.jenisLayanan || 'Bimbingan Klasikal').trim(),
+        kelasSasaran: String(it?.kelasSasaran || 'Semua Kelas').trim(),
+        dasarNeedAsesmen: String(it?.dasarNeedAsesmen || 'Need Asesmen').trim(),
+        rencanaBulan: cleanedMonths.length > 0 ? cleanedMonths : ['September'],
+        sourceInstrument: String(it?.sourceInstrument || '').trim() || undefined,
+        sourceNeedLabel: String(it?.sourceNeedLabel || '').trim() || undefined,
+        sourcePercentage: typeof it?.sourcePercentage === 'number' ? it.sourcePercentage : undefined,
+        createdByAi: true,
+      };
+    });
+
+    return res.json({
+      success: true,
+      source: 'gemini',
+      items: normalized,
+    });
+  } catch (error: any) {
+    console.warn('[Gemini API] Fallback lokal untuk /api/gemini/prota-generate-services:', error?.message || error);
+    return res.json({
+      success: true,
+      source: 'fallback',
+      items: buildLocalFallbackItems(),
+    });
+  }
+});
+
 // 9. Endpoint: Google Apps Script (GAS) Proxy to bypass browser CORS / fetch restrictions
 app.post('/api/gas/proxy', async (req, res) => {
   try {

@@ -508,7 +508,7 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
       }
     } catch (e) {
       console.error(e);
-      alert('Gagal membuat RPL AI. Menggunakan Draf Template Standar.');
+      showToast('Gagal membuat RPL AI. Menggunakan draf template standar.', 'warning');
     } finally {
       setIsGeneratingRpl(false);
     }
@@ -2806,7 +2806,7 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
                 <button
                   onClick={() => {
                     handleSpreadClass(selectedClass);
-                    alert('Tautan form AKPD Kelas ' + selectedClass + ' berhasil disalin!');
+                    showToast('Tautan form AKPD Kelas ' + selectedClass + ' berhasil disalin!', 'success');
                   }}
                   className="px-3 py-1.5 bg-[#00685f] text-white font-bold rounded-xl text-[11px] shrink-0 cursor-pointer flex items-center gap-1"
                 >
@@ -2970,7 +2970,7 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
               <button
                 onClick={() => {
                   if (!entryStudentName.trim()) {
-                    alert('Mohon masukkan nama peserta didik!');
+                    showToast('Mohon masukkan nama peserta didik!', 'warning');
                     return;
                   }
                   handleSaveStudentEntry(entryStudentName, entrySelectedItems);

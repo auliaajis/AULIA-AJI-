@@ -45,6 +45,7 @@ import {
   EvaluasiProgramAiDraft,
   EvaluasiProgramSaranRow,
   ProgramEvaluation,
+  ProtaKetercapaianNarrative,
   Student,
 } from '../types';
 import {
@@ -63,6 +64,16 @@ import {
   mapServiceToEvaluationBidang,
   resolveEvaluasiPeriode,
 } from '../utils/evaluationHelpers';
+import {
+  buildCarryOverDraftsFromReport,
+  buildEmptyProtaDinamisData,
+  buildProtaDinamisDocId,
+  computeProtaKetercapaianReport,
+  findProtaDocForTahunAjaran,
+  generateProtaKetercapaianNarrative,
+  getNextTahunAjaran,
+} from '../utils/protaHelpers';
+import EvaluasiProtaSection from './EvaluasiProtaSection';
 import { downloadOfficialEvaluasiProgramPDF } from '../utils/evaluationPdfGenerator';
 import { getActiveSchoolId, getKopSuratSchoolName, getSchoolConfig } from '../utils/schoolConfig';
 import { showToast } from '../utils/toast';
@@ -77,6 +88,7 @@ interface EvaluasiProgramViewProps {
   onDeleteEvaluation: (id: string) => void;
   onSaveServiceEvaluation?: (evaluation: ProgramEvaluation) => void;
   onDeleteServiceEvaluation?: (id: string) => void;
+  onEvaluateService?: (service: CounselingService) => void;
   onBack?: () => void;
 }
 
@@ -108,6 +120,7 @@ export default function EvaluasiProgramView({
   onSaveEvaluation,
   onSaveServiceEvaluation,
   onDeleteServiceEvaluation,
+  onEvaluateService,
   onBack,
 }: EvaluasiProgramViewProps) {
   const currentDefaults = useMemo(() => getCurrentPeriodDefaults(), []);
@@ -125,8 +138,8 @@ export default function EvaluasiProgramView({
     return Array.from(set).sort((a, b) => b.localeCompare(a));
   }, [services, currentDefaults.tahunAjaran]);
 
-  // Step 1: Period Selector State (WAJIB pilih periode dulu!)
-  const [periodConfirmed, setPeriodConfirmed] = useState<boolean>(false);
+  // Open directly on Evaluasi Layanan + Evaluasi Program tabs; user can click "Ganti Periode" anytime
+  const [periodConfirmed, setPeriodConfirmed] = useState<boolean>(true);
   const [periodeJenis, setPeriodeJenis] = useState<EvaluasiPeriodeJenis>('semester');
   const [selectedTahunAjaran, setSelectedTahunAjaran] = useState<string>(currentDefaults.tahunAjaran);
   const [selectedSemester, setSelectedSemester] = useState<'Ganjil' | 'Genap'>(currentDefaults.semester);
@@ -168,7 +181,8 @@ export default function EvaluasiProgramView({
         ev.serviceId &&
         ev.evaluationScope !== 'program' &&
         ev.evaluationScope !== 'kebutuhan-awal' &&
-        ev.evaluationScope !== 'rencana-tahunan'
+        ev.evaluationScope !== 'rencana-tahunan' &&
+        ev.evaluationScope !== 'prota-dinamis'
       ) {
         map.set(ev.id, ev);
       }
@@ -195,15 +209,32 @@ export default function EvaluasiProgramView({
     [resolvedPeriode, services, mergedServiceEvaluations, evaluations, activeCounselor, activeSchoolId]
   );
 
+  // Auto-pull Prota ketercapaian report for the selected Tahun Ajaran
+  const protaDocForTa = useMemo(
+    () => findProtaDocForTahunAjaran(evaluations, activeSchoolId, selectedTahunAjaran),
+    [evaluations, activeSchoolId, selectedTahunAjaran]
+  );
+
+  const protaReport = useMemo(
+    () =>
+      computeProtaKetercapaianReport({
+        tahunAjaran: selectedTahunAjaran,
+        protaData: protaDocForTa?.protaDinamis || null,
+        services,
+        serviceEvaluations: mergedServiceEvaluations,
+      }),
+    [selectedTahunAjaran, protaDocForTa, services, mergedServiceEvaluations]
+  );
+
   // Active tab inside Evaluasi BK (Tab 1: Evaluasi Layanan | Tab 2: Evaluasi Program)
   const [activeTab, setActiveTab] = useState<'layanan' | 'program'>('layanan');
 
-  // If evaluated count drops to 0 while on Tab 2, force back to Tab 1
+  // If neither evaluated services nor Prota data exist while on Tab 2, force back to Tab 1
   useEffect(() => {
-    if (aggregation.sudahDievaluasi === 0 && activeTab === 'program') {
+    if (aggregation.sudahDievaluasi === 0 && !protaReport.hasProtaData && activeTab === 'program') {
       setActiveTab('layanan');
     }
-  }, [aggregation.sudahDievaluasi, activeTab]);
+  }, [aggregation.sudahDievaluasi, protaReport.hasProtaData, activeTab]);
 
   // Tab 1 Filters
   const [serviceSearch, setServiceSearch] = useState('');
@@ -234,6 +265,10 @@ export default function EvaluasiProgramView({
   const [formKendala, setFormKendala] = useState('');
 
   const openServiceEvalModal = (row: EvaluasiServiceRow) => {
+    if (onEvaluateService) {
+      onEvaluateService(row.service);
+      return;
+    }
     setModalRow(row);
     setFormNamaLayanan(row.namaLayanan);
     setFormTanggal(row.tanggal || new Date().toISOString().slice(0, 10));
@@ -318,7 +353,7 @@ export default function EvaluasiProgramView({
           !ev.isDeleted &&
           ev.evaluationScope === 'program' &&
           (ev.id === targetId || ev.periodeKey === resolvedPeriode.key) &&
-          ev.evaluasiProgramAiDraft
+          (ev.evaluasiProgramAiDraft || ev.protaKetercapaian)
       ) || null
     );
   }, [evaluations, activeSchoolId, resolvedPeriode.key]);
@@ -327,8 +362,18 @@ export default function EvaluasiProgramView({
   const [isGeneratingAi, setIsGeneratingAi] = useState(false);
   const [aiErrorMsg, setAiErrorMsg] = useState<string | null>(null);
   const [draftDirty, setDraftDirty] = useState(false);
+  const [sentToNextYear, setSentToNextYear] = useState(false);
 
-  // Sync AI draft when period changes or saved doc loads from Firestore
+  const [protaNarrative, setProtaNarrative] = useState<ProtaKetercapaianNarrative>(() => {
+    const auto = generateProtaKetercapaianNarrative(protaReport, {});
+    return {
+      ...auto,
+      reasonsByProtaItemId: {},
+      updatedAt: new Date().toISOString(),
+    };
+  });
+
+  // Sync AI draft & Prota ketercapaian narrative when period changes or saved doc loads
   useEffect(() => {
     if (savedPeriodProgramDoc?.evaluasiProgramAiDraft) {
       setAiDraft(savedPeriodProgramDoc.evaluasiProgramAiDraft);
@@ -337,8 +382,102 @@ export default function EvaluasiProgramView({
       setAiDraft(null);
       setDraftDirty(false);
     }
+
+    if (savedPeriodProgramDoc?.protaKetercapaian) {
+      setProtaNarrative(savedPeriodProgramDoc.protaKetercapaian);
+    } else {
+      const auto = generateProtaKetercapaianNarrative(protaReport, {});
+      setProtaNarrative({
+        ...auto,
+        reasonsByProtaItemId: {},
+        updatedAt: new Date().toISOString(),
+      });
+    }
+    setSentToNextYear(false);
     setAiErrorMsg(null);
-  }, [resolvedPeriode.key, savedPeriodProgramDoc]);
+  }, [resolvedPeriode.key, savedPeriodProgramDoc, protaReport.total, protaReport.terlaksanaCount]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleRegenerateProtaNarrative = () => {
+    const auto = generateProtaKetercapaianNarrative(
+      protaReport,
+      protaNarrative.reasonsByProtaItemId || {}
+    );
+    setProtaNarrative({
+      ...auto,
+      reasonsByProtaItemId: protaNarrative.reasonsByProtaItemId || {},
+      updatedAt: new Date().toISOString(),
+    });
+    setDraftDirty(true);
+    showToast('Naskah sub-bab Ketercapaian Prota diperbarui dari data & alasan terbaru.', 'success');
+  };
+
+  const handleSendToNextYearProta = () => {
+    const nextTa = getNextTahunAjaran(selectedTahunAjaran);
+    const nextDocId = buildProtaDinamisDocId(activeSchoolId, nextTa);
+    const existingNextDoc = findProtaDocForTahunAjaran(evaluations, activeSchoolId, nextTa);
+    const existingData = existingNextDoc?.protaDinamis || buildEmptyProtaDinamisData(nextTa);
+
+    const newCarryOvers = buildCarryOverDraftsFromReport(
+      protaReport,
+      protaNarrative.reasonsByProtaItemId || {}
+    );
+
+    if (newCarryOvers.length === 0) {
+      showToast('Semua layanan Prota sudah terlaksana dengan baik — tidak ada draf tertunda untuk tahun depan.', 'success');
+      return;
+    }
+
+    // Merge by id, preserving dismissed/added state only if same id? Better refresh recommendation while keeping non-matching existing drafts
+    const newIdSet = new Set(newCarryOvers.map((c) => c.id));
+    const keptOld = (existingData.carryOverInputs || []).filter((c) => !newIdSet.has(c.id));
+    const mergedCarryOvers = [...newCarryOvers, ...keptOld];
+    const nowIso = new Date().toISOString();
+
+    const nextProtaDoc: ProgramEvaluation = {
+      ...(existingNextDoc || ({} as ProgramEvaluation)),
+      id: nextDocId,
+      serviceId: nextDocId,
+      bidang: 'Dukungan Sistem',
+      namaProgram: `Prota Dinamis TA ${nextTa}`,
+      kelas: 'Semua Kelas',
+      target: existingData.layananItems.length,
+      realisasi: existingNextDoc?.realisasi || 0,
+      kondisiAwal: `${mergedCarryOvers.length} draf masukan dari evaluasi tahun sebelumnya`,
+      kondisiSetelah: existingNextDoc?.kondisiSetelah || 'Menunggu penyusunan Prota',
+      hasil: `${mergedCarryOvers.length} draf masukan dari evaluasi TA ${selectedTahunAjaran}`,
+      kendala: '-',
+      tindakLanjut: 'Tinjau draf masukan bersama hasil need asesmen baru.',
+      tanggalTindakLanjut: '',
+      statusTindakLanjut: 'Sedang Berjalan',
+      nilai: 0,
+      feedbackSiswaNilai: 0,
+      feedbackSiswaKomentar: '-',
+      feedbackWaliNama: '-',
+      feedbackWaliKomentar: '-',
+      buktiFoto: [],
+      tanggal: nowIso.slice(0, 10),
+      createdBy: activeCounselor.name || 'Guru BK',
+      guruBk: activeCounselor.name || 'Guru BK',
+      evaluationScope: 'prota-dinamis',
+      tahunAjaran: nextTa,
+      schoolId: activeSchoolId,
+      schoolName: schoolConfig.schoolName || 'SMP N 2 Susukan',
+      counselorId: activeCounselor.uid || activeCounselor.id || '',
+      protaDinamis: {
+        ...existingData,
+        tahunAjaran: nextTa,
+        carryOverInputs: mergedCarryOvers,
+        updatedAt: nowIso,
+      },
+      createdAt: existingNextDoc?.createdAt || nowIso,
+      updatedAt: nowIso,
+      isDeleted: false,
+    };
+
+    onSaveEvaluation(nextProtaDoc);
+    setSentToNextYear(true);
+    showToast(`${newCarryOvers.length} masukan berhasil dikirim ke draf Prota TA ${nextTa}.`, 'success');
+  };
 
   const handleGenerateAiSaran = async () => {
     if (aggregation.sudahDievaluasi === 0) {
@@ -388,16 +527,15 @@ export default function EvaluasiProgramView({
   };
 
   const handleSaveProgramDraft = () => {
-    if (!aiDraft || aggregation.sudahDievaluasi === 0) {
+    if (!aiDraft && !protaReport.hasProtaData) {
       showToast('Generate Saran AI terlebih dahulu sebelum menyimpan draf.', 'warning');
       return;
     }
     const nowIso = new Date().toISOString();
     const docId = buildProgramDraftDocId(activeSchoolId, aggregation.periode.key);
-    const updatedDraft: EvaluasiProgramAiDraft = {
-      ...aiDraft,
-      updatedAt: nowIso,
-    };
+    const updatedDraft: EvaluasiProgramAiDraft | undefined = aiDraft
+      ? { ...aiDraft, updatedAt: nowIso }
+      : undefined;
 
     const programDoc: ProgramEvaluation = {
       ...(savedPeriodProgramDoc || {}),
@@ -406,13 +544,13 @@ export default function EvaluasiProgramView({
       bidang: 'Semua 4 Bidang BK',
       namaProgram: `Evaluasi Program BK - ${aggregation.periode.label}`,
       kelas: aggregation.sasaranKelasList.join(', ') || 'Semua Kelas',
-      target: aggregation.totalLayanan,
-      realisasi: aggregation.sudahDievaluasi,
+      target: aggregation.totalLayanan || protaReport.total,
+      realisasi: aggregation.sudahDievaluasi || protaReport.terlaksanaCount,
       kondisiAwal: `Total ${aggregation.totalLayanan} layanan pada ${aggregation.periode.label}`,
       kondisiSetelah: `Rata-rata skor ${aggregation.rataRataSkorKeseluruhan}/100, ketercapaian ${aggregation.persenKetercapaian}%`,
-      hasil: updatedDraft.ringkasanEksekutif,
+      hasil: updatedDraft?.ringkasanEksekutif || protaNarrative.pembahasan,
       kendala: aggregation.top3Kendala.map((k) => `${k.kendala} (${k.count}x)`).join('; '),
-      tindakLanjut: updatedDraft.rekomendasiPeriodeBerikutnya,
+      tindakLanjut: updatedDraft?.rekomendasiPeriodeBerikutnya || protaNarrative.masukanTahunDepan,
       tanggalTindakLanjut: aggregation.periode.endDate,
       statusTindakLanjut: aggregation.belumDievaluasi === 0 ? 'Selesai' : 'Sedang Berjalan',
       nilai: Math.max(1, Math.min(5, Math.round(aggregation.rataRataSkorKeseluruhan / 20))),
@@ -429,6 +567,10 @@ export default function EvaluasiProgramView({
       periodeLabel: aggregation.periode.label,
       periodeSelection: aggregation.periode,
       evaluasiProgramAiDraft: updatedDraft,
+      protaKetercapaian: {
+        ...protaNarrative,
+        updatedAt: nowIso,
+      },
       guruBk: activeCounselor.name || 'Guru BK',
       semester: aggregation.periode.semester || getSemesterFromDate(aggregation.periode.startDate),
       tahunAjaran: aggregation.periode.tahunAjaran,
@@ -439,25 +581,32 @@ export default function EvaluasiProgramView({
       updatedAt: nowIso,
     };
 
-    setAiDraft(updatedDraft);
+    if (updatedDraft) setAiDraft(updatedDraft);
     setDraftDirty(false);
     onSaveEvaluation(programDoc);
     showToast('Draf Evaluasi Program BK berhasil disimpan ke Cloud!', 'success');
   };
 
   const handlePrintOfficialPdf = () => {
-    if (aggregation.sudahDievaluasi === 0) {
-      showToast('Belum ada layanan yang dievaluasi di periode ini. Isi Evaluasi Layanan dulu.', 'warning');
-      return;
-    }
-    if (!aiDraft) {
+    if (!aiDraft && !protaReport.hasProtaData) {
       showToast('Klik "Generate Saran AI" terlebih dahulu sebelum mencetak Laporan Evaluasi Program.', 'warning');
       return;
     }
+    const effectiveAiDraft: EvaluasiProgramAiDraft = aiDraft || {
+      ringkasanEksekutif: protaNarrative.pembahasan,
+      analisisKekuatan: '-',
+      analisisKelemahan: '-',
+      analisisKendalaUtama: '-',
+      saranTindakLanjut: [],
+      rekomendasiPeriodeBerikutnya: protaNarrative.masukanTahunDepan,
+      generatedAt: new Date().toISOString(),
+    };
     downloadOfficialEvaluasiProgramPDF({
       aggregation,
-      aiDraft,
+      aiDraft: effectiveAiDraft,
       activeCounselor,
+      protaReport,
+      protaNarrative,
     });
   };
 
@@ -519,8 +668,8 @@ export default function EvaluasiProgramView({
     [aggregation.tercapaiCount, aggregation.sebagianCount, aggregation.belumCount]
   );
 
-  const canOpenProgramTab = aggregation.sudahDievaluasi > 0;
-  const canPrintPdf = aggregation.sudahDievaluasi > 0 && Boolean(aiDraft);
+  const canOpenProgramTab = aggregation.sudahDievaluasi > 0 || protaReport.hasProtaData;
+  const canPrintPdf = (aggregation.sudahDievaluasi > 0 && Boolean(aiDraft)) || protaReport.hasProtaData;
 
   // ===========================================================================
   // RENDER STEP 1: HALAMAN PILIH PERIODE (WAJIB PERTAMA KALI DIBUKA)
@@ -541,39 +690,40 @@ export default function EvaluasiProgramView({
           </div>
         )}
 
-        <div className="liquid-glass rounded-3xl p-5 sm:p-7 space-y-6">
+        <div className="neo-card p-4 space-y-4">
           {/* Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#bcc9c6]/35">
-            <div className="flex items-start gap-3">
-              <div className="w-11 h-11 rounded-2xl liquid-glass-primary text-white flex items-center justify-center shrink-0">
-                <ClipboardCheck className="w-5 h-5" />
-              </div>
-              <div>
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#00685f] bg-teal-500/10 px-2.5 py-0.5 rounded-md border border-teal-500/20">
-                  Langkah 1 • Pilih Periode Terlebih Dahulu
-                </span>
-                <h1 className="text-xl sm:text-2xl font-black text-[#0b1c30] mt-1 tracking-tight">
-                  Evaluasi BK — {schoolNameOfficial}
-                </h1>
-                <p className="text-xs sm:text-sm text-[#3d4947] mt-0.5">
-                  Pilih periode evaluasi untuk merekap layanan yang sudah &amp; belum dievaluasi serta menyusun Evaluasi Program BK.
-                </p>
-              </div>
+          <div className="flex items-start gap-3 pb-3 border-b-[1.5px] border-[#141418]/15">
+            <div className="w-11 h-11 rounded-[14px] bg-[#FF3B9A] text-white border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center shrink-0">
+              <ClipboardCheck className="w-5 h-5 stroke-[2.2]" />
+            </div>
+            <div className="min-w-0">
+              <span className="inline-block font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#9E1053] bg-[#FFE6F2] border-[1.4px] border-[#141418] px-2 py-0.5 rounded-full">
+                Langkah 1 • Pilih Periode
+              </span>
+              <h1
+                className="text-[19px] font-extrabold text-[#141418] mt-1.5 leading-tight tracking-[-0.02em]"
+                style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+              >
+                Evaluasi Program BK
+              </h1>
+              <p className="text-[11.5px] font-medium text-[#52525B] mt-0.5">
+                {schoolNameOfficial} • Pilih periode untuk merekap evaluasi &amp; cetak PDF.
+              </p>
             </div>
           </div>
 
           {/* 5 Period Mode Tabs */}
           <div className="space-y-2">
-            <label className="block text-xs font-black uppercase tracking-wider text-[#0b1c30]">
+            <label className="block font-mono text-[10.5px] font-bold uppercase tracking-wider text-[#141418]">
               1. Jenis Periode Evaluasi
             </label>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            <div className="grid grid-cols-2 gap-2">
               {[
                 { id: 'semester', label: 'Per Semester', sub: 'Ganjil / Genap' },
                 { id: 'triwulan', label: 'Per Triwulan', sub: 'Triwulan 1, 2, 3' },
                 { id: 'bulanan', label: 'Per Bulanan', sub: 'Juli – Juni' },
-                { id: 'tahun-ajaran', label: 'Per Tahun Ajaran', sub: 'Full 1 Tahun' },
-                { id: 'custom', label: 'Custom', sub: 'Pilih Tanggal' },
+                { id: 'tahun-ajaran', label: '1 Tahun Ajaran', sub: 'Full 1 Tahun' },
+                { id: 'custom', label: 'Custom Tanggal', sub: 'Pilih Rentang' },
               ].map((opt) => {
                 const active = periodeJenis === opt.id;
                 return (
@@ -581,14 +731,14 @@ export default function EvaluasiProgramView({
                     key={opt.id}
                     type="button"
                     onClick={() => setPeriodeJenis(opt.id as EvaluasiPeriodeJenis)}
-                    className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                    className={`p-3 rounded-[12px] border-[1.8px] border-[#141418] text-left transition-all cursor-pointer active:translate-y-[1.5px] active:shadow-none ${
                       active
-                        ? 'bg-[#00685f] text-white border-[#00685f] shadow-sm'
-                        : 'bg-white/70 hover:bg-white text-[#0b1c30] border-[#bcc9c6]/50'
-                    }`}
+                        ? 'bg-[#FFC224] text-[#141418] shadow-[2px_2px_0px_#141418]'
+                        : 'bg-[#FAF9F5] hover:bg-white text-[#141418]'
+                    } ${opt.id === 'custom' ? 'col-span-2' : ''}`}
                   >
-                    <p className="text-xs font-black leading-tight">{opt.label}</p>
-                    <p className={`text-[10px] mt-0.5 ${active ? 'text-teal-100' : 'text-[#3d4947]'}`}>
+                    <p className="text-[12.5px] font-extrabold leading-tight">{opt.label}</p>
+                    <p className="text-[10.5px] mt-0.5 text-[#52525B] font-medium">
                       {opt.sub}
                     </p>
                   </button>
@@ -778,17 +928,17 @@ export default function EvaluasiProgramView({
           </div>
 
           {/* Confirm Period CTA */}
-          <div className="flex items-center justify-end gap-3 pt-1">
+          <div className="pt-1">
             <button
               type="button"
               onClick={() => {
                 setPeriodConfirmed(true);
                 setActiveTab('layanan');
               }}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl liquid-glass-primary text-white text-sm font-black shadow-sm cursor-pointer active:scale-98"
+              className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-[14px] bg-[#00C875] text-[#141418] border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] text-[13.5px] font-extrabold cursor-pointer active:translate-y-[2px] active:shadow-none transition-all"
             >
               <span>Buka Evaluasi Periode Ini</span>
-              <ArrowRight className="w-4 h-4" />
+              <ArrowRight className="w-4 h-4 stroke-[2.5]" />
             </button>
           </div>
         </div>
@@ -824,105 +974,120 @@ export default function EvaluasiProgramView({
         </button>
       </div>
 
-      {/* Period Summary Header Card */}
-      <div className="liquid-glass rounded-3xl p-4 sm:p-6 space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div>
-            <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#00685f] bg-teal-500/10 px-2.5 py-0.5 rounded-md border border-teal-500/20">
-              Evaluasi BK • {aggregation.periode.label}
+      {/* Period Summary Header Card (Neo-Swiss Dark Card + Marigold Progress Bar) */}
+      <div className="neo-card-dark p-4 space-y-3.5">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <span className="inline-flex items-center gap-1.5 font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#FFC224]">
+              <span className="w-2 h-2 rounded-full bg-[#FFC224]" />
+              {aggregation.periode.label}
             </span>
-            <h1 className="text-xl sm:text-2xl font-black text-[#0b1c30] mt-1 tracking-tight">
-              Ringkasan Periode Evaluasi BK
-            </h1>
-            <p className="text-xs text-[#3d4947] mt-0.5 tabular-nums">
-              Rentang Tanggal: {formatTanggalIndonesia(aggregation.periode.startDate)} s.d.{' '}
-              {formatTanggalIndonesia(aggregation.periode.endDate)} &bull; {schoolNameOfficial}
-            </p>
-          </div>
-
-          <div className="grid grid-cols-3 gap-2 sm:gap-3 shrink-0 tabular-nums">
-            <div className="px-3.5 py-2.5 rounded-2xl bg-white/80 border border-[#bcc9c6]/45 text-center">
-              <span className="text-[10px] font-bold text-[#3d4947] uppercase block">Total Layanan</span>
-              <span className="text-lg sm:text-xl font-black text-[#0b1c30]">{aggregation.totalLayanan}</span>
-            </div>
-            <div className="px-3.5 py-2.5 rounded-2xl bg-emerald-50/85 border border-emerald-200 text-center">
-              <span className="text-[10px] font-bold text-emerald-800 uppercase block">Sudah Dievaluasi</span>
-              <span className="text-lg sm:text-xl font-black text-emerald-700">{aggregation.sudahDievaluasi}</span>
-            </div>
-            <div className="px-3.5 py-2.5 rounded-2xl bg-amber-50/85 border border-amber-200 text-center">
-              <span className="text-[10px] font-bold text-amber-800 uppercase block">Belum Dievaluasi</span>
-              <span className="text-lg sm:text-xl font-black text-amber-700">{aggregation.belumDievaluasi}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Exact Validation Banners per Spec 3 */}
-        {aggregation.sudahDievaluasi === 0 ? (
-          <div className="p-3.5 rounded-2xl bg-rose-50/90 border border-rose-300 flex items-start gap-2.5 text-xs">
-            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-            <p className="font-extrabold text-rose-900">
-              Belum ada layanan yang dievaluasi di periode ini. Isi Evaluasi Layanan dulu.
-            </p>
-          </div>
-        ) : aggregation.belumDievaluasi > 0 ? (
-          <div className="p-3.5 rounded-2xl bg-amber-50/90 border border-amber-300 flex items-start gap-2.5 text-xs">
-            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-            <p className="font-extrabold text-amber-950">
-              Masih ada {aggregation.belumDievaluasi} layanan belum dievaluasi. Evaluasi Program belum final.
-            </p>
-          </div>
-        ) : (
-          <div className="p-3 rounded-2xl bg-emerald-50/85 border border-emerald-200 flex items-center gap-2 text-xs">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            <p className="font-bold text-emerald-900">
-              Seluruh {aggregation.totalLayanan} layanan di periode ini sudah dievaluasi. Data siap untuk Evaluasi Program &amp; Cetak PDF.
-            </p>
-          </div>
-        )}
-
-        {/* 2 Tabs Switcher */}
-        <div className="flex items-center gap-1.5 p-1.5 bg-gray-100/90 rounded-2xl border border-[#bcc9c6]/40 w-full sm:w-fit">
-          <button
-            type="button"
-            onClick={() => setActiveTab('layanan')}
-            className={`flex-1 sm:flex-initial px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all cursor-pointer flex items-center justify-center gap-2 ${
-              activeTab === 'layanan'
-                ? 'bg-[#00685f] text-white shadow-xs'
-                : 'text-[#3d4947] hover:text-[#0b1c30]'
-            }`}
-          >
-            <Layers className="w-4 h-4" />
-            <span>Tab 1: Evaluasi Layanan</span>
-            <span
-              className={`px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums ${
-                activeTab === 'layanan' ? 'bg-white/20 text-white' : 'bg-gray-200 text-[#0b1c30]'
-              }`}
+            <h1
+              className="text-[19px] font-extrabold text-white mt-1 leading-tight tracking-[-0.02em]"
+              style={{ fontFamily: '"Bricolage Grotesque", sans-serif', color: '#FFFFFF' }}
             >
-              {aggregation.totalLayanan}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            disabled={!canOpenProgramTab}
-            onClick={() => canOpenProgramTab && setActiveTab('program')}
-            title={
-              !canOpenProgramTab
-                ? 'Belum ada layanan yang dievaluasi di periode ini. Isi Evaluasi Layanan dulu.'
-                : 'Buka ringkasan agregasi otomatis, grafik, Saran AI, & Cetak PDF'
-            }
-            className={`flex-1 sm:flex-initial px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all flex items-center justify-center gap-2 ${
-              !canOpenProgramTab
-                ? 'opacity-45 cursor-not-allowed text-gray-500'
-                : activeTab === 'program'
-                  ? 'bg-[#00685f] text-white shadow-xs cursor-pointer'
-                  : 'text-[#3d4947] hover:text-[#0b1c30] cursor-pointer'
-            }`}
-          >
-            <BarChart3 className="w-4 h-4" />
-            <span>Tab 2: Evaluasi Program</span>
-          </button>
+              Ringkasan Evaluasi BK
+            </h1>
+            <p className="text-[11px] text-white/75 mt-0.5 tabular-nums">
+              {formatTanggalIndonesia(aggregation.periode.startDate)} – {formatTanggalIndonesia(aggregation.periode.endDate)}
+            </p>
+          </div>
+          <span className="font-mono text-[13px] font-bold text-[#FFC224] tabular-nums shrink-0">
+            {aggregation.totalLayanan > 0
+              ? `${Math.round((aggregation.sudahDievaluasi / aggregation.totalLayanan) * 100)}%`
+              : '0%'}
+          </span>
         </div>
+
+        {/* Marigold Progress Bar */}
+        <div className="h-2.5 w-full rounded-full bg-white/15 border border-white/25 overflow-hidden">
+          <div
+            className="h-full bg-[#FFC224] transition-all duration-300"
+            style={{
+              width: `${
+                aggregation.totalLayanan > 0
+                  ? Math.min(100, Math.round((aggregation.sudahDievaluasi / aggregation.totalLayanan) * 100))
+                  : 0
+              }%`,
+            }}
+          />
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 tabular-nums">
+          <div className="px-2.5 py-2 rounded-[10px] bg-white/10 border border-white/20 text-center">
+            <span className="font-mono text-[9px] font-bold text-white/75 uppercase block">Total</span>
+            <span className="text-[18px] font-extrabold text-white">{aggregation.totalLayanan}</span>
+          </div>
+          <div className="px-2.5 py-2 rounded-[10px] bg-[#00C875]/20 border border-[#00C875]/50 text-center">
+            <span className="font-mono text-[9px] font-bold text-[#7CF0BE] uppercase block">Selesai</span>
+            <span className="text-[18px] font-extrabold text-[#7CF0BE]">{aggregation.sudahDievaluasi}</span>
+          </div>
+          <div className="px-2.5 py-2 rounded-[10px] bg-[#FFC224]/20 border border-[#FFC224]/50 text-center">
+            <span className="font-mono text-[9px] font-bold text-[#FFE08A] uppercase block">Belum</span>
+            <span className="text-[18px] font-extrabold text-[#FFE08A]">{aggregation.belumDievaluasi}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Exact Validation Banners */}
+      {aggregation.sudahDievaluasi === 0 ? (
+        <div className="p-3 rounded-[14px] bg-[#FFE5E0] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-start gap-2 text-xs">
+          <AlertTriangle className="w-4 h-4 text-[#B42318] shrink-0 mt-0.5" />
+          <p className="font-extrabold text-[#B42318]">
+            Belum ada layanan yang dievaluasi di periode ini. Isi Evaluasi Layanan dulu.
+          </p>
+        </div>
+      ) : aggregation.belumDievaluasi > 0 ? (
+        <div className="p-3 rounded-[14px] bg-[#FFF3CC] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-start gap-2 text-xs">
+          <AlertTriangle className="w-4 h-4 text-[#7A5300] shrink-0 mt-0.5" />
+          <p className="font-extrabold text-[#7A5300]">
+            Masih ada {aggregation.belumDievaluasi} layanan belum dievaluasi. Evaluasi Program belum final.
+          </p>
+        </div>
+      ) : (
+        <div className="p-3 rounded-[14px] bg-[#E7FBF0] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center gap-2 text-xs">
+          <CheckCircle2 className="w-4 h-4 text-[#05603A] shrink-0" />
+          <p className="font-extrabold text-[#05603A]">
+            Semua {aggregation.totalLayanan} layanan sudah dievaluasi &amp; siap cetak PDF.
+          </p>
+        </div>
+      )}
+
+      {/* 2 Tabs Switcher */}
+      <div className="grid grid-cols-2 gap-1.5 p-1.5 bg-[#ECEAE2] rounded-[14px] border-[1.8px] border-[#141418]">
+        <button
+          type="button"
+          onClick={() => setActiveTab('layanan')}
+          className={`min-h-[42px] px-2.5 py-2 rounded-[10px] text-[12px] font-extrabold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+            activeTab === 'layanan'
+              ? 'bg-[#FFC224] text-[#141418] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418]'
+              : 'text-[#52525B] border-[1.6px] border-transparent hover:text-[#141418]'
+          }`}
+        >
+          <Layers className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Eval. Layanan ({aggregation.totalLayanan})</span>
+        </button>
+
+        <button
+          type="button"
+          disabled={!canOpenProgramTab}
+          onClick={() => canOpenProgramTab && setActiveTab('program')}
+          title={
+            !canOpenProgramTab
+              ? 'Belum ada layanan yang dievaluasi di periode ini. Isi Evaluasi Layanan dulu.'
+              : 'Buka ringkasan agregasi otomatis, grafik, Saran AI, & Cetak PDF'
+          }
+          className={`min-h-[42px] px-2.5 py-2 rounded-[10px] text-[12px] font-extrabold transition-all flex items-center justify-center gap-1.5 ${
+            !canOpenProgramTab
+              ? 'opacity-45 cursor-not-allowed text-[#52525B] border-[1.6px] border-transparent'
+              : activeTab === 'program'
+                ? 'bg-[#FFC224] text-[#141418] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] cursor-pointer'
+                : 'text-[#52525B] border-[1.6px] border-transparent hover:text-[#141418] cursor-pointer'
+          }`}
+        >
+          <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Program &amp; PDF</span>
+        </button>
       </div>
 
       {/* =================================================================== */}
@@ -932,11 +1097,11 @@ export default function EvaluasiProgramView({
         <div className="liquid-glass rounded-3xl p-4 sm:p-6 space-y-4">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div>
-              <h2 className="text-base sm:text-lg font-black text-[#0b1c30]">
-                Daftar Layanan pada Periode {aggregation.periode.label}
+              <h2 className="text-base sm:text-lg font-black text-[#141418]">
+                Evaluasi Tiap Layanan &bull; {aggregation.periode.label}
               </h2>
-              <p className="text-xs text-[#3d4947]">
-                Isi evaluasi (Bidang, Skor 1–100, Status Tercapai/Sebagian/Belum, &amp; Catatan Kendala) pada tiap layanan.
+              <p className="text-[11.5px] font-medium text-[#52525B] mt-0.5">
+                Klik <strong>Isi Evaluasi</strong> untuk membuka form evaluasi layanan lengkap (skor, baseline, kendala &amp; AI). Data otomatis direkap ke tab <strong>Program &amp; PDF</strong>.
               </p>
             </div>
 
@@ -978,63 +1143,73 @@ export default function EvaluasiProgramView({
           </div>
 
           {filteredServiceRows.length === 0 ? (
-            <div className="p-8 rounded-2xl bg-white/70 border border-dashed border-[#bcc9c6] text-center space-y-2">
-              <FileText className="w-8 h-8 text-[#00685f]/50 mx-auto" />
-              <p className="text-sm font-bold text-[#0b1c30]">
+            <div className="p-6 rounded-[14px] bg-[#FAF9F5] border-[1.8px] border-dashed border-[#141418]/40 text-center space-y-2.5">
+              <FileText className="w-8 h-8 text-[#52525B] mx-auto" />
+              <p className="text-[13px] font-extrabold text-[#141418]">
                 {aggregation.totalLayanan === 0
-                  ? 'Belum ada catatan layanan BK pada periode yang dipilih.'
+                  ? 'Belum ada catatan layanan BK pada periode ini.'
                   : 'Tidak ada layanan yang cocok dengan filter pencarian.'}
               </p>
-              <p className="text-xs text-[#3d4947]">
+              <p className="text-[11.5px] font-medium text-[#52525B]">
                 {aggregation.totalLayanan === 0
                   ? 'Silakan pilih periode lain atau catat layanan terlebih dahulu di menu Layanan BK.'
                   : 'Ubah kata kunci atau reset filter status/bidang.'}
               </p>
+              {aggregation.totalLayanan === 0 && (
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setPeriodConfirmed(false)}
+                    className="neo-btn-sm inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#FFC224] text-[#141418] text-xs font-extrabold"
+                  >
+                    <Calendar className="w-3.5 h-3.5" />
+                    <span>Ganti Periode</span>
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <div className="space-y-2.5">
               {filteredServiceRows.map((row) => (
                 <div
                   key={row.service.id}
-                  className={`p-4 rounded-2xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                    row.isEvaluated
-                      ? 'bg-white/85 border-emerald-200/90'
-                      : 'bg-amber-50/45 border-amber-200/90'
+                  className={`p-3.5 rounded-[14px] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] space-y-2.5 ${
+                    row.isEvaluated ? 'bg-white' : 'bg-[#FFF8E1]'
                   }`}
                 >
-                  <div className="min-w-0 space-y-1">
+                  <div className="min-w-0 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold ${
+                        className={`px-2 py-0.5 rounded-full border font-mono text-[9.5px] font-bold ${
                           row.isEvaluated
-                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                            : 'bg-amber-100 text-amber-900 border border-amber-300'
+                            ? 'bg-[#E7FBF0] text-[#05603A] border-[#00C875]'
+                            : 'bg-[#FFF3CC] text-[#7A5300] border-[#FFC224]'
                         }`}
                       >
-                        {row.isEvaluated ? 'Sudah Dievaluasi' : 'Belum Dievaluasi'}
+                        {row.isEvaluated ? 'Sudah' : 'Belum'}
                       </span>
 
                       <span
-                        className="px-2 py-0.5 rounded-md text-[10px] font-extrabold text-white"
+                        className="px-2 py-0.5 rounded-full text-[9.5px] font-extrabold text-white border border-[#141418]"
                         style={{ backgroundColor: EVALUASI_BIDANG_4_COLORS[row.bidang] }}
                       >
                         {row.bidang}
                       </span>
 
                       {row.isEvaluated && row.skor100 !== null && (
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-[#0b1c30] text-white tabular-nums">
-                          Skor: {row.skor100}/100
+                        <span className="px-2 py-0.5 rounded-full font-mono text-[9.5px] font-bold bg-[#141418] text-[#FFC224] tabular-nums">
+                          {row.skor100}/100
                         </span>
                       )}
 
                       {row.isEvaluated && row.status && (
                         <span
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold border ${
+                          className={`px-2 py-0.5 rounded-full font-mono text-[9.5px] font-bold border ${
                             row.status === 'Tercapai'
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              ? 'bg-[#E7FBF0] text-[#05603A] border-[#00C875]'
                               : row.status === 'Sebagian'
-                                ? 'bg-amber-50 text-amber-800 border-amber-200'
-                                : 'bg-rose-50 text-rose-700 border-rose-200'
+                                ? 'bg-[#FFF3CC] text-[#7A5300] border-[#FFC224]'
+                                : 'bg-[#FFE5E0] text-[#B42318] border-[#FF5C35]'
                           }`}
                         >
                           {row.status}
@@ -1042,30 +1217,30 @@ export default function EvaluasiProgramView({
                       )}
                     </div>
 
-                    <h3 className="text-sm font-black text-[#0b1c30] leading-snug">
+                    <h3 className="text-[13.5px] font-extrabold text-[#141418] leading-snug">
                       {row.namaLayanan}
                     </h3>
 
-                    <p className="text-xs text-[#3d4947] tabular-nums">
+                    <p className="text-[11px] font-medium text-[#52525B] tabular-nums">
                       {formatTanggalIndonesia(row.tanggal)} &bull; {row.service.serviceType} &bull;{' '}
-                      <strong>{row.siswaLabel}</strong> ({row.kelasLabel})
+                      <strong className="text-[#141418]">{row.siswaLabel}</strong> ({row.kelasLabel})
                     </p>
 
                     {row.isEvaluated && row.catatanKendala && (
-                      <p className="text-[11px] text-amber-900 bg-amber-50/75 px-2.5 py-1 rounded-lg border border-amber-200/70 inline-block">
+                      <p className="text-[11px] text-[#7A5300] bg-[#FFF3CC] px-2.5 py-1 rounded-[8px] border border-[#FFC224]">
                         <strong>Kendala:</strong> {row.catatanKendala}
                       </p>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
+                  <div className="flex items-center gap-2 pt-1.5 border-t border-[#141418]/10">
                     <button
                       type="button"
                       onClick={() => openServiceEvalModal(row)}
-                      className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold cursor-pointer transition-all ${
+                      className={`flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-[10px] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] text-[12px] font-extrabold cursor-pointer active:translate-y-[1px] active:shadow-none transition-all ${
                         row.isEvaluated
-                          ? 'bg-[#e6f4f1] hover:bg-[#d4ede8] text-[#00685f] border border-[#00685f]/30'
-                          : 'bg-[#00685f] hover:bg-[#005049] text-white shadow-xs'
+                          ? 'bg-[#E7FBF0] text-[#05603A]'
+                          : 'bg-[#00C875] text-[#141418]'
                       }`}
                     >
                       {row.isEvaluated ? <Edit3 className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
@@ -1076,7 +1251,7 @@ export default function EvaluasiProgramView({
                       <button
                         type="button"
                         onClick={() => onDeleteServiceEvaluation(row.evaluation!.id)}
-                        className="p-2 rounded-xl text-rose-600 hover:bg-rose-50 border border-rose-200/70 cursor-pointer"
+                        className="w-10 h-10 flex items-center justify-center rounded-[10px] bg-[#FFE5E0] text-[#B42318] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] cursor-pointer active:translate-y-[1px] active:shadow-none"
                         title="Hapus Evaluasi Layanan Ini"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -1108,8 +1283,21 @@ export default function EvaluasiProgramView({
       {/* =================================================================== */}
       {activeTab === 'program' && canOpenProgramTab && (
         <div className="space-y-5">
+          {/* 0. Ketercapaian Prota Berdasarkan Need Asesmen (Auto-pulled) */}
+          <EvaluasiProtaSection
+            report={protaReport}
+            narrative={protaNarrative}
+            onChangeNarrative={(next) => {
+              setProtaNarrative(next);
+              setDraftDirty(true);
+            }}
+            onRegenerateNarrative={handleRegenerateProtaNarrative}
+            onSendToNextYearProta={handleSendToNextYearProta}
+            sentToNextYear={sentToNextYear}
+          />
+
           {/* 1. KPI Cards (Total Dievaluasi, Rata-rata Skor, % Ketercapaian, Terkuat vs Terlemah) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 tabular-nums">
+          <div className="grid grid-cols-2 gap-2.5 tabular-nums">
             <div className="liquid-glass rounded-2xl p-4 space-y-1">
               <span className="text-[11px] font-bold uppercase text-[#3d4947]">
                 Total Layanan Dievaluasi
@@ -1364,19 +1552,31 @@ export default function EvaluasiProgramView({
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 {!aiDraft ? (
-                  <button
-                    type="button"
-                    disabled={isGeneratingAi || aggregation.sudahDievaluasi === 0}
-                    onClick={handleGenerateAiSaran}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs sm:text-sm font-extrabold cursor-pointer disabled:opacity-50"
-                  >
-                    {isGeneratingAi ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Sparkles className="w-4 h-4" />
+                  <>
+                    <button
+                      type="button"
+                      disabled={isGeneratingAi || aggregation.sudahDievaluasi === 0}
+                      onClick={handleGenerateAiSaran}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs sm:text-sm font-extrabold cursor-pointer disabled:opacity-50"
+                    >
+                      {isGeneratingAi ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-4 h-4" />
+                      )}
+                      <span>{isGeneratingAi ? 'Menyusun Naskah Dinas AI...' : 'Generate Saran AI'}</span>
+                    </button>
+                    {protaReport.hasProtaData && (
+                      <button
+                        type="button"
+                        onClick={handleSaveProgramDraft}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#00685f] hover:bg-[#005049] text-white text-xs font-extrabold cursor-pointer"
+                      >
+                        <Save className="w-3.5 h-3.5" />
+                        <span>{draftDirty ? 'Simpan Draf *' : 'Simpan Draf'}</span>
+                      </button>
                     )}
-                    <span>{isGeneratingAi ? 'Menyusun Naskah Dinas AI...' : 'Generate Saran AI'}</span>
-                  </button>
+                  </>
                 ) : (
                   <>
                     <button

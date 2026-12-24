@@ -49,6 +49,7 @@ import {
   pushDataDirect
 } from '../utils/googleSheetsDirect';
 import { showToast } from '../utils/toast';
+import { showNeoAlert, showNeoConfirm } from '../utils/neoDialog';
 
 // DINONAKTIFKAN: Dilarang tarik dari Sheet, Firestore adalah sumber kebenaran
 
@@ -271,7 +272,11 @@ export default function GoogleIntegrationView({ activeCounselor }: GoogleIntegra
         errMsg.includes('auth/popup-blocked') ||
         errMsg.includes('cancelled-popup-request')
       ) {
-        if (confirm('Jendela Pop-up ditutup atau diblokir oleh browser / HP Anda.\n\nIngin beralih ke mode "Login Redirect (Halaman Penuh)" yang pasti berhasil di semua perangkat?')) {
+        const switchRedirect = await showNeoConfirm(
+          'Jendela Pop-up ditutup atau diblokir oleh browser / HP Anda.\n\nIngin beralih ke mode "Login Redirect (Halaman Penuh)" yang pasti berhasil di semua perangkat?',
+          { title: 'Pop-up Diblokir', tone: 'warning', confirmLabel: 'Pakai Redirect', cancelLabel: 'Batal' }
+        );
+        if (switchRedirect) {
           await handleGoogleRedirectLogin();
           return;
         }
@@ -310,7 +315,11 @@ export default function GoogleIntegrationView({ activeCounselor }: GoogleIntegra
   };
 
   const handleGoogleLogout = async () => {
-    if (confirm('Apakah Anda yakin ingin mematikan sinkronisasi dan keluar dari akun Google?')) {
+    const ok = await showNeoConfirm(
+      'Apakah Anda yakin ingin mematikan sinkronisasi dan keluar dari akun Google?',
+      { title: 'Keluar Akun Google', tone: 'danger', confirmLabel: 'Ya, Keluar', cancelLabel: 'Batal' }
+    );
+    if (ok) {
       await logout();
       setUser(null);
       setAccessToken(null);
@@ -344,9 +353,15 @@ export default function GoogleIntegrationView({ activeCounselor }: GoogleIntegra
       
       // Deteksi apakah file HTML yang diunduh masih versi mentah/belum dikompilasi
       if (htmlText.includes('/src/main.tsx') || htmlText.includes('@vite/client')) {
-        alert("PERINGATAN SISTEM:\n\nFile yang terunduh terdeteksi masih versi pengembangan (belum dikompilasi).\n\nSilakan tunggu sekitar 5 detik lalu coba klik 'Unduh File Aplikasi' lagi agar sistem dapat melakukan build produksi otomatis terlebih dahulu.");
+        showNeoAlert(
+          "File yang terunduh terdeteksi masih versi pengembangan (belum dikompilasi).\n\nSilakan tunggu sekitar 5 detik lalu klik 'Unduh File Aplikasi' lagi agar build produksi selesai.",
+          { title: 'Peringatan Sistem', tone: 'warning' }
+        );
       } else {
-        alert("BERHASIL:\n\nFile tunggal 'Index.html' yang terkompilasi penuh siap diunduh! Silakan unggah file ini ke Google Apps Script Anda sebagai file HTML bernama 'Index'.");
+        showNeoAlert(
+          "File tunggal 'Index.html' yang terkompilasi penuh siap diunduh! Silakan unggah file ini ke Google Apps Script Anda sebagai file HTML bernama 'Index'.",
+          { title: 'Siap Diunduh', tone: 'success' }
+        );
       }
       
       const blob = new Blob([htmlText], { type: 'text/html' });
@@ -359,7 +374,7 @@ export default function GoogleIntegrationView({ activeCounselor }: GoogleIntegra
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     } catch (err: any) {
-      alert(`Gagal mengunduh file: ${err.message}`);
+      showToast(`Gagal mengunduh file: ${err.message}`, 'error');
     } finally {
       setDownloadingHtml(false);
     }
@@ -462,7 +477,7 @@ export default function GoogleIntegrationView({ activeCounselor }: GoogleIntegra
 
   const handleTestConnection = async () => {
     if (!scriptUrl.trim()) {
-      alert('Silakan masukkan URL Apps Script terlebih dahulu.');
+      showToast('Silakan masukkan URL Apps Script terlebih dahulu.', 'warning');
       return;
     }
     setConnectionStatus('testing');
@@ -481,7 +496,7 @@ export default function GoogleIntegrationView({ activeCounselor }: GoogleIntegra
   const handleCheckConnection = async () => {
     const url = scriptUrl.trim();
     if (!url) {
-      alert('Silakan masukkan URL Apps Script terlebih dahulu.');
+      showToast('Silakan masukkan URL Apps Script terlebih dahulu.', 'warning');
       return;
     }
 
@@ -1348,7 +1363,11 @@ function readTab(ss, tabName, headers) {
                             const tok = accessToken || await getAccessToken();
                             const currentScript = scriptUrl || getSavedScriptUrl();
                             if (!tok && !currentScript) {
-                              if (confirm('Belum terhubung ke Akun Google atau Google Apps Script.\n\nApakah Anda ingin menghubungkan akun Google sekarang?')) {
+                              const wantLogin = await showNeoConfirm(
+                                'Belum terhubung ke Akun Google atau Google Apps Script.\n\nApakah Anda ingin menghubungkan akun Google sekarang?',
+                                { title: 'Hubungkan Google Drive', tone: 'info', confirmLabel: 'Hubungkan', cancelLabel: 'Nanti' }
+                              );
+                              if (wantLogin) {
                                 await handleGoogleLogin();
                               }
                               return;
@@ -1356,24 +1375,35 @@ function readTab(ss, tabName, headers) {
                             const res = await ensureDriveFolderStructure(tok || undefined, true);
                             if (res.success) {
                               setFoldersVerifiedTime(new Date().toISOString());
-                              alert(`✅ Struktur folder Google Drive berhasil diverifikasi & siap!\n\nFolder Induk: ${res.rootFolderName || 'SIKAP-BK'}\n\nSubfolder Aktif:\n• SIKAP-BK/Laporan_Layanan (Layanan & Konseling)\n• SIKAP-BK/Pelanggaran (Catatan & Bukti Pelanggaran Siswa)\n• SIKAP-BK/Jurnal (Jurnal Harian & Bukti Foto)\n• SIKAP-BK/Panggilan_Ortu (Surat Panggilan & Berita Acara)\n• SIKAP-BK/Home_Visit (Laporan Kunjungan Rumah)\n• SIKAP-BK/Perjanjian_Kontrak (Kontrak Perilaku & RTL)\n• SIKAP-BK/Rekap_Analitik (Rekapitulasi Bulanan)\n\nSemua ekspor PDF akan otomatis tersimpan ke folder ini secara terorganisir tanpa risiko data hilang!`);
+                              showNeoAlert(
+                                `Struktur folder Google Drive siap!\n\nFolder Induk: ${res.rootFolderName || 'SIKAP-BK'}\n\nSubfolder Aktif:\n• SIKAP-BK/Laporan_Layanan\n• SIKAP-BK/Pelanggaran\n• SIKAP-BK/Jurnal\n• SIKAP-BK/Panggilan_Ortu\n• SIKAP-BK/Home_Visit\n• SIKAP-BK/Perjanjian_Kontrak\n• SIKAP-BK/Rekap_Analitik\n\nSemua ekspor PDF otomatis tersimpan rapi.`,
+                                { title: 'Folder Drive Terverifikasi', tone: 'success' }
+                              );
                             } else {
                               if (res.error?.includes('UNAUTHENTICATED') || res.error?.includes('401') || res.error?.includes('kedaluwarsa')) {
-                                if (confirm('Sesi login Google Drive Anda telah kedaluwarsa demi keamanan (otomatis 1 jam).\n\nKlik OK untuk menyegarkan sesi Google secara instan.')) {
+                                const refreshOk = await showNeoConfirm(
+                                  'Sesi login Google Drive Anda telah kedaluwarsa (otomatis 1 jam).\n\nSegarkan sesi Google sekarang?',
+                                  { title: 'Sesi Berakhir', tone: 'warning', confirmLabel: 'Segarkan Sesi', cancelLabel: 'Batal' }
+                                );
+                                if (refreshOk) {
                                   await handleGoogleLogin();
                                 }
                               } else {
-                                alert(`Pemberitahuan: ${res.error || 'Gagal menyiapkan folder'}`);
+                                showToast(res.error || 'Gagal menyiapkan folder Drive.', 'error');
                               }
                             }
                           } catch (err: any) {
                             const msg = err?.message || String(err);
                             if (msg.includes('UNAUTHENTICATED') || msg.includes('401') || msg.includes('kedaluwarsa')) {
-                              if (confirm('Sesi login Google Drive Anda telah kedaluwarsa demi keamanan (otomatis 1 jam).\n\nKlik OK untuk menyegarkan sesi Google secara instan.')) {
+                              const refreshOk = await showNeoConfirm(
+                                'Sesi login Google Drive Anda telah kedaluwarsa (otomatis 1 jam).\n\nSegarkan sesi Google sekarang?',
+                                { title: 'Sesi Berakhir', tone: 'warning', confirmLabel: 'Segarkan Sesi', cancelLabel: 'Batal' }
+                              );
+                              if (refreshOk) {
                                 await handleGoogleLogin();
                               }
                             } else {
-                              alert(`Pemberitahuan: ${msg}`);
+                              showToast(msg, 'error');
                             }
                           } finally {
                             setIsVerifyingFolders(false);

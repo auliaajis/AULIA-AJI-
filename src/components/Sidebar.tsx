@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { showToast } from '../utils/toast';
 import {
   LayoutDashboard,
   Users,
@@ -213,7 +214,7 @@ export default function Sidebar({
 
   const handleSaveProfile = () => {
     if (!name.trim()) {
-      alert('Nama tidak boleh kosong.');
+      showToast('Nama tidak boleh kosong.', 'warning');
       return;
     }
     
@@ -236,7 +237,7 @@ export default function Sidebar({
         allowedClasses: parsedClasses
       });
       setIsProfileModalOpen(false);
-      alert('Profil dan kelas binaan Anda berhasil diperbarui!');
+      showToast('Profil dan kelas binaan Anda berhasil diperbarui!', 'success');
     }
   };
 
