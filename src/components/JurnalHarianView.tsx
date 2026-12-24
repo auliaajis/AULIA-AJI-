@@ -36,9 +36,11 @@ import {
   saveToFirestore,
 } from '../utils/firestoreSync';
 import {
+  fetchAllSchoolStudentsSnapshot,
   subscribeSchoolAttendances,
   mergeAttendancesToClassRecords,
   getAbsensiShareUrl,
+  resolveAttendanceTargetSchoolId,
 } from '../utils/attendanceSync';
 import { showToast } from '../utils/toast';
 import { isValidDeleteId, safeFilterSingleDelete } from '../utils/safeDelete';
@@ -47,9 +49,11 @@ import {
   getAssignedRombelList,
   isClassAllowed,
   normalizeRombelCode,
+  resolveImmutableCounselorSchoolId,
   shouldFilterByAssignedClasses,
 } from '../utils/accessControl';
-import { compareClassNames } from '../utils/classNormalizer';
+import { compareClassNames, normalizeCanonicalClassName } from '../utils/classNormalizer';
+import { getActiveSchoolId, isValidSchoolId } from '../utils/schoolConfig';
 import PageHeaderBanner from './PageHeaderBanner';
 import JurnalWizardModal, { JurnalWizardPresetData } from './JurnalWizardModal';
 import RombelScopeToggle from './RombelScopeToggle';
@@ -341,13 +345,54 @@ export default function JurnalHarianView({
   // Reactive auxiliary collections for auto-activities summary
   const [cloudTick, setCloudTick] = useState(0);
 
+  // Direct school students snapshot so Jurnal + Absensi always have full roster even if App.tsx is paginated
+  const resolvedSchoolId = useMemo(() => {
+    const raw = resolveImmutableCounselorSchoolId(activeCounselor as any) || activeCounselor?.schoolId || getActiveSchoolId();
+    return resolveAttendanceTargetSchoolId(raw);
+  }, [activeCounselor]);
+  const [rosterStudents, setRosterStudents] = useState<Student[]>([]);
+
+  useEffect(() => {
+    if (!isValidSchoolId(resolvedSchoolId)) return;
+    let active = true;
+    fetchAllSchoolStudentsSnapshot(resolvedSchoolId)
+      .then((res) => {
+        if (active && Array.isArray(res.students)) {
+          setRosterStudents(res.students);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [resolvedSchoolId, cloudTick]);
+
+  const effectiveStudents = useMemo(() => {
+    const byId = new Map<string, Student>();
+    const deletedSet = new Set(getDeletedIds());
+    const pushSt = (st: Student) => {
+      if (!st || !st.id || (st as any).isDeleted === true || deletedSet.has(String(st.id))) return;
+      const canonicalCls = normalizeCanonicalClassName(st.class || (st as any).kelas || (st as any).className || '');
+      const normalizedSt: Student = {
+        ...st,
+        class: canonicalCls ? `Kelas ${canonicalCls}` : st.class,
+      };
+      if (!byId.has(normalizedSt.id)) {
+        byId.set(normalizedSt.id, normalizedSt);
+      }
+    };
+    rosterStudents.forEach(pushSt);
+    (students || []).forEach(pushSt);
+    return Array.from(byId.values());
+  }, [rosterStudents, students]);
+
   const mergedAttendanceHistory = useMemo(() => {
     const legacy = readCloudArray('bk_attendance_history');
-    const merged = mergeAttendancesToClassRecords(cloudAttendances, legacy, students || []);
+    const merged = mergeAttendancesToClassRecords(cloudAttendances, legacy, effectiveStudents);
     return filterAttendanceHistory(merged, activeCounselor, activeRole, {
       showAllSchoolStudents,
     });
-  }, [cloudAttendances, cloudTick, students, activeCounselor, activeRole, showAllSchoolStudents]);
+  }, [cloudAttendances, cloudTick, effectiveStudents, activeCounselor, activeRole, showAllSchoolStudents]);
 
   // Wizard Modal State
   const [isWizardOpen, setIsWizardOpen] = useState(false);
@@ -358,8 +403,8 @@ export default function JurnalHarianView({
 
   // List of classes for quick selection helper
   const classList = React.useMemo(() => {
-    if (students && students.length > 0) {
-      return Array.from(new Set(students.map(s => s.class))).filter(Boolean).sort(compareClassNames);
+    if (effectiveStudents.length > 0) {
+      return Array.from(new Set(effectiveStudents.map(s => s.class))).filter(Boolean).sort(compareClassNames);
     }
     if (isAmpuFilterActive && assignedRombels.length > 0) {
       return assignedRombels
@@ -371,7 +416,7 @@ export default function JurnalHarianView({
       'Kelas 8A', 'Kelas 8B', 'Kelas 8C', 'Kelas 8D', 'Kelas 8E', 'Kelas 8F', 'Kelas 8G',
       'Kelas 9A', 'Kelas 9B', 'Kelas 9C', 'Kelas 9D', 'Kelas 9E', 'Kelas 9F', 'Kelas 9G'
     ];
-  }, [students, isAmpuFilterActive, assignedRombels]);
+  }, [effectiveStudents, isAmpuFilterActive, assignedRombels]);
 
   // AI Jurnal Analyzer States
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -1873,7 +1918,7 @@ export default function JurnalHarianView({
     isOpen={isWizardOpen}
     onClose={handleCloseWizard}
     activeCounselor={activeCounselor}
-    students={students || []}
+    students={effectiveStudents}
     classList={classList}
     initialDate={selectedDate}
     daySchedules={[]}

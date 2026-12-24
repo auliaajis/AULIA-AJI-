@@ -10,9 +10,11 @@ import {
 import { auth, db, waitForAnonymousAuth } from '../firebase';
 import {
   ATTENDANCE_ROLE_OPTIONS,
+  fetchAllSchoolStudentsSnapshot,
   formatClassLabelDisplay,
   normalizeAttendanceClassKey,
   normalizeAttendanceDateStr,
+  resolveAttendanceTargetSchoolId,
   saveClassAttendancesToCloud,
   subscribeSchoolAttendances,
   toAttendanceCode,
@@ -518,62 +520,30 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
     };
   }, [teachersRetryKey, schoolInfo.schoolId]);
 
-  // 2B. Load daftar siswa sekolah ini
+  // 2B. Load daftar siswa sekolah ini (terpadu via fetchAllSchoolStudentsSnapshot agar mencakup sch_20320123 -> sch_20320262 & semua variasi)
   useEffect(() => {
     let active = true;
-    const sId = schoolInfo.schoolId;
+    const sId = resolveAttendanceTargetSchoolId(schoolInfo.schoolId);
 
     const loadStudents = async () => {
       setStudentsLoading(true);
       setStudentsError(null);
       try {
-        await waitForAnonymousAuth(2000).catch(() => null);
-        const collected = new Map<string, ShareStudentOption>();
+        const res = await fetchAllSchoolStudentsSnapshot(sId);
+        const mapped: ShareStudentOption[] = res.students
+          .filter((st) => st.name && st.class && st.class !== 'Kelas -')
+          .map((st) => ({
+            id: st.id,
+            name: st.name,
+            className: formatClassLabelDisplay(st.class),
+            nis: String(st.nisn || st.nis || '').trim(),
+            schoolId: sId,
+          }))
+          .sort((a, b) => compareStudentNamesAZ(a, b));
 
-        const ingest = (snap: any, strictMatch: boolean) => {
-          snap.forEach((d: any) => {
-            const data = d.data() || {};
-            if (data.isDeleted === true) return;
-            const recSchool = String(data.schoolId || data.sekolahId || '').trim();
-            if (strictMatch && recSchool && sanitizeSchoolId(recSchool) !== sId) return;
-
-            const name = String(data.name || data.nama || '').trim();
-            const rawClass = String(data.class || data.kelas || '').trim();
-            if (!name || !rawClass) return;
-
-            collected.set(d.id, {
-              id: d.id,
-              name,
-              className: formatClassLabelDisplay(rawClass),
-              nis: String(data.nisn || data.nis || '').trim(),
-              schoolId: recSchool ? sanitizeSchoolId(recSchool) : sId,
-            });
-          });
-        };
-
-        if (sId) {
-          try {
-            const qRoot = query(collection(db, 'students'), where('schoolId', '==', sId));
-            ingest(await getDocs(qRoot), true);
-          } catch {}
-
-          try {
-            const qSub = collection(db, 'schools', sId, 'students');
-            ingest(await getDocs(qSub), false);
-          } catch {}
-        }
-
-        if (collected.size === 0) {
-          try {
-            const allRoot = await getDocs(collection(db, 'students'));
-            ingest(allRoot, true);
-          } catch {}
-        }
-
-        const sorted = Array.from(collected.values()).sort((a, b) => compareStudentNamesAZ(a, b));
         if (active) {
-          setStudents(sorted);
-          if (sorted.length === 0) {
+          setStudents(mapped);
+          if (mapped.length === 0) {
             setStudentsError('Data siswa untuk sekolah ini belum tersedia.');
           }
         }

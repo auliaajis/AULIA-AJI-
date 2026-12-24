@@ -17,15 +17,25 @@ import {
 } from '../types';
 import {
   ATTENDANCE_ROLE_OPTIONS,
+  fetchAllSchoolStudentsSnapshot,
+  formatClassLabelDisplay,
   normalizeAttendanceClassKey,
   normalizeAttendanceDateStr,
+  resolveAttendanceTargetSchoolId,
   saveClassAttendancesToCloud,
   subscribeSchoolAttendances,
   toAttendanceCode,
 } from '../utils/attendanceSync';
-import { getValidatedSchoolIdentity } from '../utils/schoolConfig';
+import { getValidatedSchoolIdentity, isValidSchoolId } from '../utils/schoolConfig';
 import { saveToFirestore, setCloudCollectionData, getCloudCollectionData } from '../utils/firestoreSync';
-import { compareClassNames, compareStudentNamesAZ } from '../utils/classNormalizer';
+import {
+  CANONICAL_CLASS_LABELS,
+  compareClassNames,
+  compareStudentNamesAZ,
+  normalizeCanonicalClassName,
+} from '../utils/classNormalizer';
+import { resolveImmutableCounselorSchoolId } from '../utils/accessControl';
+import { getDeletedIds } from '../utils/deletionTracker';
 import { generateUniqueId } from '../utils/safeDelete';
 import { showToast } from '../utils/toast';
 import { formatIndonesianDate } from '../utils/pdfGenerator';
@@ -276,13 +286,28 @@ export default function JurnalWizardModal({
   onSaved,
 }: JurnalWizardModalProps) {
   const schoolValidation = useMemo(() => getValidatedSchoolIdentity(activeCounselor), [activeCounselor]);
-  const schoolId = schoolValidation.schoolId || activeCounselor?.schoolId || 'sch_20320262';
+  const schoolId = useMemo(
+    () =>
+      resolveAttendanceTargetSchoolId(
+        resolveImmutableCounselorSchoolId(activeCounselor as any) ||
+          schoolValidation.schoolId ||
+          activeCounselor?.schoolId ||
+          'sch_20320262'
+      ),
+    [activeCounselor, schoolValidation.schoolId]
+  );
   const schoolName = schoolValidation.schoolName || activeCounselor?.schoolName || 'SMP N 2 Susukan';
 
   // Wizard Step
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  // Student Directory (fetched directly from Firestore so Step 3 never renders 0 siswa when App.tsx is paginated)
+  const [rosterStudents, setRosterStudents] = useState<Student[]>([]);
+  const [studentsLoading, setStudentsLoading] = useState(false);
+  const [studentsError, setStudentsError] = useState<string | null>(null);
+  const [studentsRetryKey, setStudentsRetryKey] = useState(0);
 
   // Teacher Directory (same source & filtering as PiketPage / AbsensiSharePage)
   const [teachers, setTeachers] = useState<WizardTeacherOption[]>([]);
@@ -335,14 +360,96 @@ export default function JurnalWizardModal({
   // Submit State
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Sorted classes
-  const sortedClasses = useMemo(() => {
-    const set = new Set<string>(classList);
-    students.forEach((s) => {
-      if (s.class) set.add(s.class);
+  // Load Firestore school students whenever modal opens (merges sch_20320123 -> sch_20320262 cleanly)
+  useEffect(() => {
+    if (!isOpen || !isValidSchoolId(schoolId)) return;
+    let active = true;
+    setStudentsLoading(true);
+    setStudentsError(null);
+    fetchAllSchoolStudentsSnapshot(schoolId)
+      .then((res) => {
+        if (!active) return;
+        setRosterStudents(res.students);
+        setStudentsError(null);
+      })
+      .catch((err: any) => {
+        if (!active) return;
+        console.warn('[JurnalWizardModal] gagal memuat siswa:', err);
+        setStudentsError(err?.message || 'Gagal memuat data siswa sekolah.');
+      })
+      .finally(() => {
+        if (active) setStudentsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, schoolId, studentsRetryKey]);
+
+  // Merged deduplicated students (Firestore snapshot + props.students)
+  const effectiveStudents = useMemo(() => {
+    const byId = new Map<string, Student>();
+    const seenKeyToId = new Map<string, string>();
+    const deletedSet = new Set(getDeletedIds());
+
+    const pushSt = (st: Student) => {
+      if (!st || !st.id || (st as any).isDeleted === true || deletedSet.has(String(st.id))) return;
+      const canonicalCls = normalizeCanonicalClassName(st.class || (st as any).kelas || (st as any).className || '');
+      const normalizedSt: Student = {
+        ...st,
+        schoolId,
+        class: canonicalCls ? `Kelas ${canonicalCls}` : st.class || 'Kelas -',
+      };
+      const cleanNisn = String(normalizedSt.nisn || normalizedSt.nis || '').trim().replace(/^'+/, '');
+      const nisnKey = cleanNisn && cleanNisn !== '-' && cleanNisn.length >= 4 ? `nisn:${cleanNisn}` : '';
+      const normName = String(normalizedSt.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      const normCls = normalizeAttendanceClassKey(normalizedSt.class);
+      const nameClsKey = normName ? `nc:${normName}::${normCls}` : '';
+
+      const existingId =
+        (byId.has(normalizedSt.id) ? normalizedSt.id : '') ||
+        (nisnKey && seenKeyToId.get(nisnKey)) ||
+        (nameClsKey && seenKeyToId.get(nameClsKey)) ||
+        '';
+      if (existingId) return;
+
+      byId.set(normalizedSt.id, normalizedSt);
+      if (nisnKey) seenKeyToId.set(nisnKey, normalizedSt.id);
+      if (nameClsKey) seenKeyToId.set(nameClsKey, normalizedSt.id);
+    };
+
+    rosterStudents.forEach(pushSt);
+    (students || []).forEach(pushSt);
+    return Array.from(byId.values()).sort(compareStudentNamesAZ);
+  }, [rosterStudents, students, schoolId]);
+
+  const classStudentCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    effectiveStudents.forEach((s) => {
+      const k = normalizeAttendanceClassKey(s.class);
+      if (k) counts.set(k, (counts.get(k) || 0) + 1);
     });
-    return Array.from(set).filter(Boolean).sort(compareClassNames);
-  }, [classList, students]);
+    return counts;
+  }, [effectiveStudents]);
+
+  // Sorted classes (deduplicated & normalized to "Kelas 7A".."Kelas 9G")
+  const sortedClasses = useMemo(() => {
+    const byKey = new Map<string, string>();
+    const addCls = (raw: string) => {
+      const canonical = normalizeCanonicalClassName(raw);
+      const key = normalizeAttendanceClassKey(canonical || raw);
+      if (!key) return;
+      if (/^(10|11|12|X|XI|XII)/i.test(canonical || raw)) return;
+      if (!byKey.has(key)) {
+        byKey.set(key, canonical ? `Kelas ${canonical}` : formatClassLabelDisplay(raw));
+      }
+    };
+    CANONICAL_CLASS_LABELS.forEach(addCls);
+    classList.forEach(addCls);
+    effectiveStudents.forEach((s) => {
+      if (s.class) addCls(s.class);
+    });
+    return Array.from(byKey.values()).sort(compareClassNames);
+  }, [classList, effectiveStudents]);
 
   // Reset & hydrate whenever wizard opens
   useEffect(() => {
@@ -615,13 +722,18 @@ export default function JurnalWizardModal({
     return sortedClasses[0] || '';
   }, [selectedClass, attendanceClassOverride, sortedClasses]);
 
+  const effectiveAttendanceClassDisplay = useMemo(
+    () => (effectiveAttendanceClass ? formatClassLabelDisplay(effectiveAttendanceClass) : 'Kelas'),
+    [effectiveAttendanceClass]
+  );
+
   const attendanceStudentsInClass = useMemo(() => {
     if (!effectiveAttendanceClass) return [];
     const targetKey = normalizeAttendanceClassKey(effectiveAttendanceClass);
-    return students
+    return effectiveStudents
       .filter((s) => normalizeAttendanceClassKey(s.class) === targetKey && s.isDeleted !== true)
       .sort(compareStudentNamesAZ);
-  }, [students, effectiveAttendanceClass]);
+  }, [effectiveStudents, effectiveAttendanceClass]);
 
   const filteredAttendanceStudents = useMemo(() => {
     const q = studentSearch.trim().toLowerCase();
@@ -631,35 +743,52 @@ export default function JurnalWizardModal({
     );
   }, [attendanceStudentsInClass, studentSearch]);
 
-  const cloudByStudentId = useMemo(() => {
+  const cloudAttendanceLookup = useMemo(() => {
     const targetDate = normalizeAttendanceDateStr(activityDate);
     const targetClassKey = normalizeAttendanceClassKey(effectiveAttendanceClass);
-    const map = new Map<string, AttendanceDoc>();
+    const byId = new Map<string, AttendanceDoc>();
+    const byNisn = new Map<string, AttendanceDoc>();
     cloudAttendances
       .filter(
         (d) =>
+          !d.isDeleted &&
           normalizeAttendanceDateStr(d.date) === targetDate &&
           normalizeAttendanceClassKey(d.className || d.classId) === targetClassKey
       )
       .sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt))
       .forEach((docItem) => {
-        if (!map.has(docItem.studentId)) {
-          map.set(docItem.studentId, docItem);
+        if (docItem.studentId && !byId.has(docItem.studentId)) {
+          byId.set(docItem.studentId, docItem);
+        }
+        const docNisn = String(docItem.nis || (docItem as any).nisn || '').trim();
+        if (docNisn && docNisn !== '-' && !byNisn.has(docNisn)) {
+          byNisn.set(docNisn, docItem);
         }
       });
-    return map;
+    return { byId, byNisn };
   }, [cloudAttendances, activityDate, effectiveAttendanceClass]);
+
+  const findCloudAttendanceForStudent = (stId: string): AttendanceDoc | undefined => {
+    const direct = cloudAttendanceLookup.byId.get(stId);
+    if (direct) return direct;
+    const stu = attendanceStudentsInClass.find((s) => s.id === stId);
+    const stNisn = String(stu?.nisn || stu?.nis || '').trim();
+    if (stNisn && stNisn !== '-') {
+      return cloudAttendanceLookup.byNisn.get(stNisn);
+    }
+    return undefined;
+  };
 
   const getStudentEffectiveStatus = (studentId: string): AttendanceStatusLabel => {
     if (draftStatuses[studentId]) return draftStatuses[studentId];
-    const cloudDoc = cloudByStudentId.get(studentId);
+    const cloudDoc = findCloudAttendanceForStudent(studentId);
     if (cloudDoc) return cloudDoc.status;
     return 'Hadir';
   };
 
   const getStudentEffectiveNote = (studentId: string): string => {
     if (studentId in draftNotes) return draftNotes[studentId];
-    return cloudByStudentId.get(studentId)?.note || '';
+    return findCloudAttendanceForStudent(studentId)?.note || '';
   };
 
   const attendanceSummary = useMemo(() => {
@@ -684,7 +813,7 @@ export default function JurnalWizardModal({
       A,
       T,
     };
-  }, [attendanceStudentsInClass, draftStatuses, cloudByStudentId]);
+  }, [attendanceStudentsInClass, draftStatuses, cloudAttendanceLookup]);
 
   const handleSelectTeacher = (teacher: WizardTeacherOption) => {
     setSelectedTeacherName(teacher.name);
@@ -1905,11 +2034,14 @@ export default function JurnalWizardModal({
                           onChange={(e) => setAttendanceClassOverride(e.target.value)}
                           className="w-full min-h-[44px] px-3 py-2 bg-gray-50 border border-[#bcc9c6]/60 rounded-xl text-sm font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
                         >
-                          {sortedClasses.map((cls) => (
-                            <option key={cls} value={cls}>
-                              {cls}
-                            </option>
-                          ))}
+                          {sortedClasses.map((cls) => {
+                            const cnt = classStudentCounts.get(normalizeAttendanceClassKey(cls)) || 0;
+                            return (
+                              <option key={cls} value={cls}>
+                                {formatClassLabelDisplay(cls)}{effectiveStudents.length > 0 ? ` (${cnt} siswa)` : ''}
+                              </option>
+                            );
+                          })}
                         </select>
                       </div>
                     )}
@@ -1917,9 +2049,9 @@ export default function JurnalWizardModal({
                     {/* Summary & Tandai Hadir Semua */}
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-[#f8faf9] p-3 rounded-xl border border-[#bcc9c6]/40">
                       <div className="text-xs font-bold text-[#0b1c30] tabular-nums">
-                        <span>{effectiveAttendanceClass || 'Kelas'}</span>
+                        <span>{effectiveAttendanceClassDisplay}</span>
                         <span aria-hidden="true"> · </span>
-                        <span>{attendanceSummary.total} siswa</span>
+                        <span>{studentsLoading && attendanceStudentsInClass.length === 0 ? 'Memuat...' : `${attendanceSummary.total} siswa`}</span>
                         <span aria-hidden="true"> · </span>
                         <span className="text-emerald-700">H {attendanceSummary.H}</span>
                         <span aria-hidden="true"> / </span>
@@ -1934,7 +2066,8 @@ export default function JurnalWizardModal({
                       <button
                         type="button"
                         onClick={handleMarkAllPresent}
-                        className="px-3 py-1.5 bg-[#e6f4f1] hover:bg-emerald-100 text-[#00685f] rounded-xl text-xs font-extrabold transition-colors cursor-pointer shrink-0"
+                        disabled={attendanceStudentsInClass.length === 0}
+                        className="px-3 py-1.5 bg-[#e6f4f1] hover:bg-emerald-100 disabled:opacity-50 text-[#00685f] rounded-xl text-xs font-extrabold transition-colors cursor-pointer shrink-0"
                       >
                         Tandai Hadir Semua
                       </button>
@@ -1947,15 +2080,36 @@ export default function JurnalWizardModal({
                         type="text"
                         value={studentSearch}
                         onChange={(e) => setStudentSearch(e.target.value)}
-                        placeholder="Cari nama siswa..."
+                        placeholder="Cari nama atau NISN siswa..."
                         className="w-full min-h-[40px] pl-9 pr-3 py-2 bg-gray-50 border border-[#bcc9c6]/60 rounded-xl text-xs font-semibold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
                       />
                     </div>
 
                     {/* Student Roster */}
-                    {filteredAttendanceStudents.length === 0 ? (
+                    {studentsLoading && attendanceStudentsInClass.length === 0 ? (
+                      <div className="py-6 text-center space-y-2">
+                        <RefreshCw className="w-5 h-5 mx-auto text-[#00685f] animate-spin" />
+                        <p className="text-xs font-bold text-[#3d4947]">
+                          Memuat data siswa {effectiveAttendanceClassDisplay}...
+                        </p>
+                      </div>
+                    ) : studentsError && effectiveStudents.length === 0 ? (
+                      <div className="py-5 text-center space-y-2 bg-rose-50/70 rounded-xl border border-rose-200 px-3">
+                        <p className="text-xs font-bold text-rose-800">{studentsError}</p>
+                        <button
+                          type="button"
+                          onClick={() => setStudentsRetryKey((k) => k + 1)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-rose-600 text-white rounded-lg text-xs font-bold cursor-pointer"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          <span>Muat Ulang Siswa</span>
+                        </button>
+                      </div>
+                    ) : filteredAttendanceStudents.length === 0 ? (
                       <p className="text-xs text-gray-500 font-semibold py-4 text-center">
-                        Tidak ada siswa di kelas {effectiveAttendanceClass || 'terpilih'}.
+                        {studentSearch.trim()
+                          ? `Tidak ada siswa bernama "${studentSearch.trim()}" di ${effectiveAttendanceClassDisplay}.`
+                          : `Belum ada data siswa di ${effectiveAttendanceClassDisplay}.`}
                       </p>
                     ) : (
                       <div className="divide-y divide-white/50 border border-white/60 bg-white/45 backdrop-blur-sm rounded-2xl overflow-hidden max-h-72 overflow-y-auto">
@@ -2169,7 +2323,7 @@ export default function JurnalWizardModal({
                     {includeAttendance && effectiveAttendanceClass ? (
                       <div className="bg-[#e6f4f1] border border-[#00685f]/20 p-3 rounded-xl text-xs font-bold text-[#0b1c30] tabular-nums">
                         <p>
-                          {effectiveAttendanceClass}: {attendanceSummary.total} siswa — Hadir{' '}
+                          {effectiveAttendanceClassDisplay}: {attendanceSummary.total} siswa — Hadir{' '}
                           {attendanceSummary.H}, Sakit {attendanceSummary.S}, Izin{' '}
                           {attendanceSummary.I}, Alpa {attendanceSummary.A}, Telat{' '}
                           {attendanceSummary.T}

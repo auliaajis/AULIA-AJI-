@@ -441,7 +441,8 @@ export async function fetchAllSchoolStudentsSnapshot(schoolIdInput?: string): Pr
     });
   };
 
-  // Query paralel: root `students` + subcollection `schools/{sid}/students` + duplikat lama `sch_20320123` (bila Susukan)
+  // Query paralel: root `students` + subcollection `schools/{sid}/students` + variasi `schoolId`/`npsn`/`siswa` + duplikat lama `sch_20320123` (bila Susukan)
+  const rawNpsn = sid.replace(/^sch_/i, '').trim();
   const queries: Promise<void>[] = [
     getDocs(query(collection(db, 'students'), where('schoolId', '==', sid)))
       .then((snap) => ingestDocs(snap.docs, 'root'))
@@ -449,11 +450,28 @@ export async function fetchAllSchoolStudentsSnapshot(schoolIdInput?: string): Pr
     getDocs(collection(db, 'schools', sid, 'students'))
       .then((snap) => ingestDocs(snap.docs, 'sub_target'))
       .catch(() => {}),
+    getDocs(query(collection(db, 'siswa'), where('schoolId', '==', sid)))
+      .then((snap) => ingestDocs(snap.docs, 'siswa'))
+      .catch(() => {}),
   ];
+
+  if (rawNpsn && rawNpsn !== sid) {
+    queries.push(
+      getDocs(query(collection(db, 'students'), where('schoolId', '==', rawNpsn)))
+        .then((snap) => ingestDocs(snap.docs, 'root'))
+        .catch(() => {}),
+      getDocs(query(collection(db, 'students'), where('npsn', '==', rawNpsn)))
+        .then((snap) => ingestDocs(snap.docs, 'root'))
+        .catch(() => {}),
+      getDocs(query(collection(db, 'students'), where('schoolNpsn', '==', rawNpsn)))
+        .then((snap) => ingestDocs(snap.docs, 'root'))
+        .catch(() => {})
+    );
+  }
 
   if (sid === CANONICAL_SUSUKAN_ID) {
     queries.push(
-      getDocs(query(collection(db, 'students'), where('schoolId', '==', LEGACY_SUSUKAN_ID)))
+      getDocs(query(collection(db, 'students'), where('schoolId', 'in', [LEGACY_SUSUKAN_ID, '20320123'])))
         .then((snap) => ingestDocs(snap.docs, 'root'))
         .catch(() => {}),
       getDocs(collection(db, 'schools', LEGACY_SUSUKAN_ID, 'students'))
