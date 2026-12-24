@@ -36,7 +36,7 @@ export interface SchoolConfig {
 export const DEFAULT_SCHOOL_CONFIG: SchoolConfig = {
   schoolId: 'sch_20320262',
   schoolCode: 'SMPN2SUSUKAN',
-  schoolName: 'SMP N 2 Susukan',
+  schoolName: 'SMP Negeri 2 Susukan',
   namaSekolah: 'SMP Negeri 2 Susukan',
   kecamatan: 'Susukan',
   schoolAddress: 'Jl. Kyai Hasan Anwar No. 16, Susukan, Kec. Susukan, Kab. Semarang, Jawa Tengah 50777',
@@ -97,7 +97,31 @@ export function isSmpSchool(schoolId?: string): boolean {
 
 export const CANONICAL_SCHOOL_ID = 'sch_20320262';
 export const CANONICAL_NPSN = '20320262';
-export const CANONICAL_SCHOOL_NAME = 'SMP N 2 Susukan';
+export const CANONICAL_SCHOOL_NAME = 'SMP Negeri 2 Susukan';
+export const DEPRECATED_SUSUKAN_NPSNS = new Set(['20320123']);
+
+export function isDeprecatedSusukanEntry(school?: Partial<SchoolConfig> | null): boolean {
+  if (!school) return false;
+  const cleanNpsn = String(school.npsn || (school as any).schoolNpsn || '').replace(/[^0-9a-zA-Z]/g, '').trim();
+  const cleanId = String(school.schoolId || '').trim().toLowerCase();
+  return DEPRECATED_SUSUKAN_NPSNS.has(cleanNpsn) || cleanId === 'sch_20320123' || cleanId === '20320123';
+}
+
+export function normalizeSchoolNameKey(name?: string | null): string {
+  return String(name || '')
+    .toLowerCase()
+    .replace(/\buptd\s+spf\b/g, '')
+    .replace(/\bsmp\s*n\b/g, 'smp negeri')
+    .replace(/\bsmpn\b/g, 'smp negeri')
+    .replace(/\bsd\s*n\b/g, 'sd negeri')
+    .replace(/\bsdn\b/g, 'sd negeri')
+    .replace(/\bsma\s*n\b/g, 'sma negeri')
+    .replace(/\bsman\b/g, 'sma negeri')
+    .replace(/\bsmk\s*n\b/g, 'smk negeri')
+    .replace(/\bsmkn\b/g, 'smk negeri')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
 
 export function deriveSchoolIdFromNpsn(npsn?: string | null): string {
   const clean = String(npsn || '').replace(/[^0-9a-zA-Z]/g, '').trim();
@@ -581,6 +605,7 @@ export function saveSchoolData<T>(baseKey: string, data: T, schoolId?: string): 
 
 export function isBlockedTestSchool(school?: Partial<SchoolConfig> | null): boolean {
   if (!school) return false;
+  if (isDeprecatedSusukanEntry(school)) return true;
   const cleanNpsn = String(school.npsn || '').replace(/[^0-9a-zA-Z]/g, '').toLowerCase();
   const cleanId = String(school.schoolId || '').trim().toLowerCase();
   const cleanName = String(school.schoolName || school.namaSekolah || '').trim().toLowerCase();
@@ -599,7 +624,7 @@ export function removeSchoolFromLocalStorage(schoolId: string): void {
       if (Array.isArray(parsed)) {
         const filtered = parsed.filter((s: any) => {
           const sid = sanitizeSchoolId(s?.schoolId || s?.npsn || s?.schoolName || '');
-          return sid !== cleanId && !isBlockedTestSchool(s);
+          return sid !== cleanId && !isBlockedTestSchool(s) && !isDeprecatedSusukanEntry(s);
         });
         safeSetItem('bk_registered_schools', JSON.stringify(filtered));
       }
@@ -608,12 +633,13 @@ export function removeSchoolFromLocalStorage(schoolId: string): void {
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
       if (!k) continue;
-      if (k.includes(cleanId) || k.includes('sch_1234')) {
+      if (k.includes(cleanId) || k.includes('sch_1234') || k.includes('sch_20320123') || k.includes('20320123')) {
         keysToRemove.push(k);
       }
     }
     keysToRemove.forEach((k) => safeRemoveItem(k));
-    if (localStorage.getItem('bk_active_school_id') === cleanId) {
+    const activeId = localStorage.getItem('bk_active_school_id');
+    if (activeId === cleanId || activeId === 'sch_20320123') {
       safeSetItem('bk_active_school_id', 'sch_20320262');
     }
   } catch {}
@@ -629,38 +655,44 @@ export function getRegisteredSchools(): SchoolConfig[] {
     } catch (e) {}
   }
 
-  // Deduplicate and filter out redundant duplicate partitions for SMP N 2 Susukan
+  // Deduplicate and filter out redundant duplicate partitions for SMP Negeri 2 Susukan
   const seenIds = new Set<string>();
   const seenNpsn = new Set<string>();
+  const seenNames = new Set<string>();
   const deduplicated: SchoolConfig[] = [];
 
-  // Always ensure canonical SMP N 2 Susukan is present first
+  // Always ensure canonical SMP Negeri 2 Susukan is present first
   const hasCanonical = list.find(s => s.schoolId === 'sch_20320262' || (s.npsn && s.npsn.replace(/[^0-9]/g, '') === '20320262'));
   const canonicalSchool: SchoolConfig = {
     ...DEFAULT_SCHOOL_CONFIG,
     ...(hasCanonical || {}),
     schoolId: 'sch_20320262',
-    npsn: '20320262'
+    npsn: '20320262',
+    schoolName: 'SMP Negeri 2 Susukan',
+    namaSekolah: 'SMP Negeri 2 Susukan',
   };
   deduplicated.push(canonicalSchool);
   seenIds.add('sch_20320262');
   seenNpsn.add('20320262');
+  seenNames.add(normalizeSchoolNameKey('SMP Negeri 2 Susukan'));
 
   list.forEach(s => {
     if (!s || !s.schoolName) return;
-    if (isBlockedTestSchool(s)) return;
+    if (isBlockedTestSchool(s) || isDeprecatedSusukanEntry(s)) return;
     const cleanNpsn = (s.npsn || '').replace(/[^0-9]/g, '');
     const cleanId = sanitizeSchoolId(s.schoolId || s.npsn || s.schoolName);
+    const normName = normalizeSchoolNameKey(s.schoolName || s.namaSekolah);
 
-    // Ignore duplicate entries for SMP N 2 Susukan
-    if (cleanNpsn === '20320262' || cleanId === 'sch_20320262' || cleanId === 'sch_uptd_spf_smp_negeri_2_susuka') {
+    // Ignore duplicate entries for SMP Negeri 2 Susukan
+    if (cleanNpsn === '20320262' || cleanNpsn === '20320123' || cleanId === 'sch_20320262' || cleanId === 'sch_20320123' || cleanId === 'sch_uptd_spf_smp_negeri_2_susuka') {
       return;
     }
-    if (seenIds.has(cleanId) || (cleanNpsn && seenNpsn.has(cleanNpsn))) {
+    if (seenIds.has(cleanId) || (cleanNpsn && seenNpsn.has(cleanNpsn)) || (normName && seenNames.has(normName))) {
       return;
     }
     seenIds.add(cleanId);
     if (cleanNpsn) seenNpsn.add(cleanNpsn);
+    if (normName) seenNames.add(normName);
     deduplicated.push({ ...s, schoolId: cleanId });
   });
 
@@ -670,15 +702,20 @@ export function getRegisteredSchools(): SchoolConfig[] {
 export function saveRegisteredSchools(list: SchoolConfig[]): void {
   if (typeof localStorage !== 'undefined') {
     const seenIds = new Set<string>();
+    const seenNpsns = new Set<string>();
+    const seenNames = new Set<string>();
     const cleanList: SchoolConfig[] = [];
     list.forEach(s => {
-      if (!s || isBlockedTestSchool(s)) return;
+      if (!s || isBlockedTestSchool(s) || isDeprecatedSusukanEntry(s)) return;
       const cleanId = sanitizeSchoolId(s.schoolId || s.npsn || s.schoolName);
-      if (s.schoolId === 'sch_uptd_spf_smp_negeri_2_susuka') return;
-      if (!seenIds.has(cleanId)) {
-        seenIds.add(cleanId);
-        cleanList.push({ ...s, schoolId: cleanId });
-      }
+      const cleanNpsn = String(s.npsn || '').replace(/[^0-9]/g, '');
+      const normName = normalizeSchoolNameKey(s.schoolName || s.namaSekolah);
+      if (s.schoolId === 'sch_uptd_spf_smp_negeri_2_susuka' || cleanId === 'sch_20320123') return;
+      if (seenIds.has(cleanId) || (cleanNpsn && seenNpsns.has(cleanNpsn)) || (normName && seenNames.has(normName))) return;
+      seenIds.add(cleanId);
+      if (cleanNpsn) seenNpsns.add(cleanNpsn);
+      if (normName) seenNames.add(normName);
+      cleanList.push({ ...s, schoolId: cleanId });
     });
     safeSetItem('bk_registered_schools', JSON.stringify(cleanList));
   }
@@ -1091,13 +1128,14 @@ export function enforceCanonicalSchoolCacheRepair(): void {
       safeSetItem('bk_school_config', JSON.stringify(DEFAULT_SCHOOL_CONFIG));
     }
 
-    // 3. Clean blocked test entries from bk_registered_schools without dropping valid multi-tenant schools
+    // 3. Clean blocked test & deprecated 20320123 entries from bk_registered_schools without dropping valid multi-tenant schools
+    removeSchoolFromLocalStorage('sch_20320123');
     const regRaw = localStorage.getItem('bk_registered_schools');
     if (regRaw) {
       try {
         const parsedReg = JSON.parse(regRaw);
         if (Array.isArray(parsedReg)) {
-          const cleaned = parsedReg.filter((s: any) => s && !isBlockedTestSchool(s));
+          const cleaned = parsedReg.filter((s: any) => s && !isBlockedTestSchool(s) && !isDeprecatedSusukanEntry(s));
           saveRegisteredSchools(cleaned);
         }
       } catch {}

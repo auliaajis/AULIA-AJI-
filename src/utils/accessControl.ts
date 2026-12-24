@@ -375,8 +375,21 @@ export function canAccessLayananBK(
   return Boolean(counselor.schoolId);
 }
 
-export function resolveImmutableCounselorSchoolId(_counselor?: Partial<Counselor> | null): string {
-  return 'sch_20320262';
+export function resolveImmutableCounselorSchoolId(counselor?: Partial<Counselor> | null): string {
+  if (!counselor) return getActiveSchoolId();
+  const explicitId = (counselor as any).schoolId || (counselor as any).sekolahId || '';
+  if (explicitId && String(explicitId).trim()) {
+    const cleaned = sanitizeSchoolId(String(explicitId));
+    if (cleaned === 'sch_20320123') return 'sch_20320262';
+    return cleaned;
+  }
+  const rawNpsn = String((counselor as any).schoolNpsn || (counselor as any).npsn || '').replace(/[^0-9]/g, '').trim();
+  if (rawNpsn === '20320123') return 'sch_20320262';
+  if (rawNpsn.length >= 4) return `sch_${rawNpsn}`;
+  if (counselor.schoolName && String(counselor.schoolName).trim()) {
+    return sanitizeSchoolId(counselor.schoolName);
+  }
+  return getActiveSchoolId();
 }
 
 /**

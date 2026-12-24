@@ -54,6 +54,8 @@ import {
   sanitizeSchoolId,
   resolveImmutableSchoolId,
   recordSchoolLoginHistory,
+  DEPRECATED_SUSUKAN_NPSNS,
+  normalizeSchoolNameKey,
   SchoolConfig
 } from '../utils/schoolConfig';
 import { isSuperAdminIdentity, SUPER_ADMIN_EMAILS, getEffectiveCounselorId } from '../utils/superAdminConfig';
@@ -153,7 +155,7 @@ function buildCounselorFromUserDoc(uid: string, userDoc: UserAccountDoc, fallbac
       isBlocked: false,
       schoolId: resolvedSchoolId,
       schoolNpsn: cleanNpsn || resolvedSchoolCfg.npsn || (resolvedSchoolId === 'sch_20320262' ? '20320262' : ''),
-      schoolName: userDoc.schoolName || resolvedSchoolCfg.schoolName || 'SMP N 2 Susukan'
+      schoolName: userDoc.schoolName || resolvedSchoolCfg.schoolName || 'SMP Negeri 2 Susukan'
     };
   }
 
@@ -247,7 +249,7 @@ export default function LoginView({
   // Form registrasi akun guru / sekolah baru (kosong saat dibuka)
   const [regSchoolId, setRegSchoolId] = useState<string>(() => currentSchool.schoolId || 'sch_20320262');
   const [regSchoolNpsn, setRegSchoolNpsn] = useState<string>(() => currentSchool.npsn || '20320262');
-  const [regSchoolName, setRegSchoolName] = useState<string>(() => currentSchool.schoolName || 'SMP N 2 Susukan');
+  const [regSchoolName, setRegSchoolName] = useState<string>(() => currentSchool.schoolName || 'SMP Negeri 2 Susukan');
   const [newSchoolNameInput, setNewSchoolNameInput] = useState('');
   const [newSchoolNpsnInput, setNewSchoolNpsnInput] = useState('');
   const [newSchoolAddressInput, setNewSchoolAddressInput] = useState('');
@@ -348,7 +350,7 @@ export default function LoginView({
     setNewPrincipalNameInput('');
     setRegSchoolId(currentSchool.schoolId || 'sch_20320262');
     setRegSchoolNpsn(currentSchool.npsn || '20320262');
-    setRegSchoolName(currentSchool.schoolName || 'SMP N 2 Susukan');
+    setRegSchoolName(currentSchool.schoolName || 'SMP Negeri 2 Susukan');
     setShowSchoolModal(false);
     setShowRegisterModal(true);
   };
@@ -365,7 +367,7 @@ export default function LoginView({
     const counselor = buildCounselorFromUserDoc(uid, finalUserDoc, userEmail, displayName);
     const sid = repaired.schoolId;
     const canonicalNpsn = repaired.npsn || counselor.schoolNpsn || (sid === 'sch_20320262' ? '20320262' : getSchoolConfig(sid).npsn || '');
-    const resolvedName = counselor.schoolName || repaired.namaSekolah || getSchoolConfig(sid).schoolName || 'SMP N 2 Susukan';
+    const resolvedName = counselor.schoolName || repaired.namaSekolah || getSchoolConfig(sid).schoolName || 'SMP Negeri 2 Susukan';
 
     if (sid) {
       const targetCfg = getSchoolConfig(sid);
@@ -655,15 +657,36 @@ export default function LoginView({
       }
 
       if (regMode === 'new_school') {
+        const cleanNewSchoolName = newSchoolNameInput.trim();
         const cleanNewNpsn = newSchoolNpsnInput.trim().replace(/[^0-9]/g, '');
-        if (!newSchoolNameInput.trim() || cleanNewNpsn.length < 6) {
+        if (!cleanNewSchoolName || cleanNewNpsn.length < 6) {
           showToast('Nama Sekolah dan NPSN (minimal 6 digit angka) wajib diisi.', 'error');
           return;
         }
 
+        if (DEPRECATED_SUSUKAN_NPSNS.has(cleanNewNpsn)) {
+          const canonicalSusukan = registeredSchools.find((s) => s.schoolId === 'sch_20320262' || s.npsn === '20320262');
+          setRegMode('existing');
+          setRegSchoolId('sch_20320262');
+          setRegSchoolNpsn('20320262');
+          setRegSchoolName(canonicalSusukan?.schoolName || 'SMP Negeri 2 Susukan');
+          setRegJabatan('Guru Pembimbing BK');
+          showToast(
+            'NPSN 20320123 sudah digabung ke NPSN resmi 20320262 (SMP Negeri 2 Susukan). Dialihkan ke tab Sekolah Sudah Ada.',
+            'error'
+          );
+          return;
+        }
+
+        const newNameKey = normalizeSchoolNameKey(cleanNewSchoolName);
         const dupSchool = registeredSchools.find((s) => {
           const sNpsn = String(s.npsn || '').replace(/[^0-9]/g, '');
-          return sNpsn === cleanNewNpsn || s.schoolId === `sch_${cleanNewNpsn}`;
+          const sNameKey = normalizeSchoolNameKey(s.schoolName || s.namaSekolah);
+          return (
+            sNpsn === cleanNewNpsn ||
+            s.schoolId === `sch_${cleanNewNpsn}` ||
+            (Boolean(newNameKey) && sNameKey === newNameKey)
+          );
         });
         if (dupSchool) {
           setRegMode('existing');
@@ -672,7 +695,7 @@ export default function LoginView({
           setRegSchoolName(dupSchool.schoolName);
           setRegJabatan('Guru Pembimbing BK');
           showToast(
-            `NPSN ${cleanNewNpsn} sudah terdaftar (${dupSchool.schoolName}). Dialihkan ke tab Sekolah Sudah Ada untuk bergabung.`,
+            `Sekolah "${dupSchool.schoolName}" (NPSN ${dupSchool.npsn || cleanNewNpsn}) sudah terdaftar. Dialihkan ke tab Sekolah Sudah Ada untuk bergabung.`,
             'error'
           );
           return;

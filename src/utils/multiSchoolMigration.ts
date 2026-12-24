@@ -26,7 +26,7 @@ import { deduplicateAndPurgeAllData, isDummyStudent } from './purgeDummyData';
 import { registerDeletedId, getDeletedIds } from './deletionTracker';
 
 export const CANONICAL_SCHOOL_ID = 'sch_20320262';
-export const CANONICAL_SCHOOL_NAME = 'SMP N 2 Susukan';
+export const CANONICAL_SCHOOL_NAME = 'SMP Negeri 2 Susukan';
 
 /**
  * Ensures the `schools/{schoolId}` document exists in the `schools` collection in Firestore.
@@ -37,7 +37,8 @@ export async function ensureSchoolDocumentExists(
   counselor?: Counselor,
   customConfig?: Partial<SchoolConfig>
 ): Promise<SchoolDocument> {
-  const schoolId = sanitizeSchoolId(schoolIdInput || counselor?.schoolId || getActiveSchoolId());
+  let schoolId = sanitizeSchoolId(schoolIdInput || counselor?.schoolId || getActiveSchoolId());
+  if (schoolId === 'sch_20320123') schoolId = CANONICAL_SCHOOL_ID;
   const config = getSchoolConfig(schoolId);
   const now = new Date().toISOString();
 
@@ -84,14 +85,18 @@ export async function ensureSchoolDocumentExists(
     } else {
       const existingData = existingSnap.data() as any;
       const resolvedExistingCode = existingData?.schoolCode || schoolCode;
-      // Ensure required fields schoolId, schoolCode, and schoolName are always present
+      const preservedName = isCanonical
+        ? CANONICAL_SCHOOL_NAME
+        : (existingData?.schoolName || schoolName);
+      // Ensure required fields schoolId, schoolCode, and schoolName are always present without overwriting valid names
       await setDoc(schoolDocRef, {
         schoolId,
         schoolCode: resolvedExistingCode,
-        schoolName,
+        schoolName: preservedName,
         updatedAt: now,
       }, { merge: true });
       schoolDocData.schoolCode = resolvedExistingCode;
+      schoolDocData.schoolName = preservedName;
     }
 
     // Mirror to schools_registry for lookup

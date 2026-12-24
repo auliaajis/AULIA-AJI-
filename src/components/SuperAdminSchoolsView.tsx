@@ -19,13 +19,15 @@ import {
   GraduationCap,
   Lock,
   Pencil,
-  Wrench
+  Wrench,
+  ArrowRightLeft
 } from 'lucide-react';
 import { deleteDoc, doc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { Counselor, SchoolRequestDoc } from '../types';
-import { isSuperAdmin } from '../utils/superAdminConfig';
+import { isSuperAdmin, isSuperAdminIdentity } from '../utils/superAdminConfig';
 import { getNormalizedRole, getRoleDisplayLabel } from '../utils/accessControl';
+import { normalizeUsername } from '../utils/passwordAuth';
 import {
   approveSchoolRequest,
   deleteSchoolPermanently,
@@ -38,12 +40,13 @@ import {
   purgeTestHihuuData,
   rejectSchoolRequest,
   replaceSchoolAdmin,
-  superAdminRepairSusukanSuruhSplit,
+  superAdminMergeSusukanAndFixAdmins,
+  superAdminMoveSchoolUser,
   superAdminUpdateSchoolIdentity,
   toggleSchoolUserActive,
   UserAccountDoc
 } from '../utils/firestoreSync';
-import { SchoolConfig, sanitizeSchoolId } from '../utils/schoolConfig';
+import { SchoolConfig, sanitizeSchoolId, isDeprecatedSusukanEntry } from '../utils/schoolConfig';
 import { showToast } from '../utils/toast';
 
 interface SuperAdminSchoolsViewProps {
@@ -102,10 +105,15 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
   const [editSchoolConfirmStep, setEditSchoolConfirmStep] = useState<1 | 2>(1);
   const [isSavingSchoolEdit, setIsSavingSchoolEdit] = useState(false);
 
-  // Modal Pemulihan Data Susukan (sch_20320262) & Suruh (sch_20320280)
-  const [showRepairModal, setShowRepairModal] = useState(false);
-  const [selectedSuruhUids, setSelectedSuruhUids] = useState<string[]>([]);
-  const [isRunningRepair, setIsRunningRepair] = useState(false);
+  // Modal Peleburan Sekolah Duplikat Susukan & Perbaikan Admin (aulia & tejoasmara)
+  const [showMergeModal, setShowMergeModal] = useState(false);
+  const [isRunningMerge, setIsRunningMerge] = useState(false);
+
+  // Modal Pindah Sekolah Akun (Admin Sekolah / Guru BK -> 1 schoolId)
+  const [moveUserTarget, setMoveUserTarget] = useState<UserAccountDoc | null>(null);
+  const [moveTargetSchoolId, setMoveTargetSchoolId] = useState('');
+  const [moveTargetRole, setMoveTargetRole] = useState<'ADMIN_SEKOLAH' | 'GURU_BK'>('GURU_BK');
+  const [isMovingUser, setIsMovingUser] = useState(false);
 
   useEffect(() => {
     if (!canAccess) return;
@@ -172,16 +180,57 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
       if (!sid) return;
       if (!map[sid]) map[sid] = { admins: [], teachers: [], all: [] };
       const st = String(u.status || u.approvalStatus || '').toLowerCase();
-      if (st === 'rejected') return;
+      if (st === 'rejected' || u.isDeleted === true) return;
 
-      map[sid].all.push(u);
       const norm = getNormalizedRole(u as any);
-      if (norm === 'ADMIN_SEKOLAH') {
+      const isPrimarySuperAdminUser = isSuperAdminIdentity({
+        uid: u.uid || u.id,
+        email: u.email,
+        authEmail: u.authEmail,
+        username: u.username,
+        role: u.role,
+      });
+
+      if (norm === 'ADMIN_SEKOLAH' || (norm === 'SUPER_ADMIN' && Boolean(sid)) || isPrimarySuperAdminUser) {
+        // Hindari duplikasi tampilan jika akun aulia & auliasasongko12 sama-sama tercatat di sekolah yang sama
+        const existingSaIdx = map[sid].admins.findIndex((existingAdm) =>
+          isSuperAdminIdentity({
+            uid: existingAdm.uid || existingAdm.id,
+            email: existingAdm.email,
+            authEmail: existingAdm.authEmail,
+            username: existingAdm.username,
+            role: existingAdm.role,
+          })
+        );
+        if (isPrimarySuperAdminUser && existingSaIdx >= 0) {
+          const currentUsername = normalizeUsername(u.username || '');
+          const existingUsername = normalizeUsername(map[sid].admins[existingSaIdx]?.username || '');
+          if (currentUsername === 'aulia' && existingUsername !== 'aulia') {
+            map[sid].admins[existingSaIdx] = u;
+          }
+          return;
+        }
         map[sid].admins.push(u);
+        map[sid].all.push(u);
       } else if (u.isApproved === true && st !== 'pending') {
         map[sid].teachers.push(u);
+        map[sid].all.push(u);
       }
     });
+
+    // Urutkan admin: utamakan admin non-pending, username 'aulia', atau nama alfabetis
+    Object.values(map).forEach((group) => {
+      group.admins.sort((a, b) => {
+        const aIsAulia = normalizeUsername(a.username || '') === 'aulia' ? 0 : 1;
+        const bIsAulia = normalizeUsername(b.username || '') === 'aulia' ? 0 : 1;
+        if (aIsAulia !== bIsAulia) return aIsAulia - bIsAulia;
+        const aSa = isSuperAdminIdentity(a as any) ? 1 : 0;
+        const bSa = isSuperAdminIdentity(b as any) ? 1 : 0;
+        if (aSa !== bSa) return aSa - bSa;
+        return String(a.name || a.username || '').localeCompare(String(b.name || b.username || ''));
+      });
+    });
+
     return map;
   }, [globalUsers]);
 
@@ -192,15 +241,29 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
   );
 
   const totalGuruBkGlobal = useMemo(() => {
+    let seenPrimarySuperAdmin = false;
     return globalUsers.filter((u) => {
       const st = String(u.status || u.approvalStatus || '').toLowerCase();
-      return (
+      const isOk =
+        u.isDeleted !== true &&
         u.isApproved === true &&
         u.isActive !== false &&
         u.isBlocked !== true &&
         st !== 'pending' &&
-        st !== 'rejected'
-      );
+        st !== 'rejected';
+      if (!isOk) return false;
+      const isPrimarySa = isSuperAdminIdentity({
+        uid: u.uid || u.id,
+        email: u.email,
+        authEmail: u.authEmail,
+        username: u.username,
+        role: u.role,
+      });
+      if (isPrimarySa) {
+        if (seenPrimarySuperAdmin) return false;
+        seenPrimarySuperAdmin = true;
+      }
+      return true;
     }).length;
   }, [globalUsers]);
 
@@ -456,9 +519,19 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
     }
   };
 
-  // Deteksi apakah record sch_20320262 tertimpa oleh sekolah lain (mis. SMP Negeri 3 Suruh / 20320280)
+  // Deteksi apakah ada sekolah duplikat 20320123 / sch_20320123, data tertimpa, atau admin sekolah belum sesuai
   const susukanRecord = useMemo(
     () => activeSchools.find((s) => sanitizeSchoolId(s.schoolId) === 'sch_20320262'),
+    [activeSchools]
+  );
+  const oldSusukanRecord = useMemo(
+    () =>
+      activeSchools.find(
+        (s) =>
+          sanitizeSchoolId(s.schoolId) === 'sch_20320123' ||
+          String(s.npsn || '').replace(/[^0-9]/g, '') === '20320123' ||
+          isDeprecatedSusukanEntry(s)
+      ),
     [activeSchools]
   );
   const suruhRecord = useMemo(
@@ -471,67 +544,104 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
     const name = String(susukanRecord.schoolName || '').toLowerCase();
     return npsn !== '20320262' || name.includes('suruh') || !name.includes('susukan');
   }, [susukanRecord]);
-  const needsSusukanSuruhSplit = isSusukanOverwritten || !suruhRecord;
 
-  const openRepairModal = () => {
-    // Auto-select teachers clearly associated with Suruh / 20320280
-    const suruhReqUids = new Set<string>();
-    schoolRequests.forEach((r) => {
-      const rNpsn = String(r.npsn || '').replace(/[^0-9]/g, '').trim();
-      const rName = String(r.schoolName || '').toLowerCase();
-      if ((rNpsn === '20320280' || rName.includes('suruh')) && r.requesterUid) {
-        suruhReqUids.add(r.requesterUid);
-      }
-    });
-    const autoSelected = globalUsers
-      .filter((u) => {
-        const uid = u.uid || u.id || '';
-        const uNpsn = String((u as any).schoolNpsn || (u as any).npsn || '').replace(/[^0-9]/g, '').trim();
-        const uName = String(u.schoolName || '').toLowerCase();
-        const uSchoolId = String(u.schoolId || '').toLowerCase();
-        return (
-          suruhReqUids.has(uid) ||
-          uSchoolId === 'sch_20320280' ||
-          uNpsn === '20320280' ||
-          uName.includes('suruh')
-        );
-      })
-      .map((u) => u.uid || u.id || '')
-      .filter(Boolean);
+  const tejoUser = useMemo(
+    () =>
+      globalUsers.find((u) => {
+        const uNorm = normalizeUsername(u.username || '');
+        const nLow = String(u.name || u.displayName || '').toLowerCase();
+        return uNorm === 'tejoasmara' || nLow.includes('tejo asmara');
+      }),
+    [globalUsers]
+  );
 
-    setSelectedSuruhUids(autoSelected);
-    setShowRepairModal(true);
-  };
+  const tejoOnWrongSchool = useMemo(() => {
+    if (!tejoUser) return false;
+    const sid = sanitizeSchoolId(tejoUser.schoolId || '');
+    const roleNorm = getNormalizedRole(tejoUser as any);
+    return sid !== 'sch_20320280' || roleNorm !== 'ADMIN_SEKOLAH';
+  }, [tejoUser]);
 
-  const toggleSuruhTeacherUid = (uid: string) => {
-    setSelectedSuruhUids((prev) =>
-      prev.includes(uid) ? prev.filter((id) => id !== uid) : [...prev, uid]
-    );
-  };
+  const susukanMissingAdmin = useMemo(() => {
+    const admins = usersBySchool['sch_20320262']?.admins || [];
+    const coord = String(susukanRecord?.koordinatorBkName || '').toLowerCase();
+    return admins.length === 0 || coord.includes('belum ada');
+  }, [usersBySchool, susukanRecord]);
 
-  const handleConfirmRepairSplit = async () => {
-    setIsRunningRepair(true);
+  const suruhMissingAdmin = useMemo(() => {
+    if (!tejoUser) return false;
+    const admins = usersBySchool['sch_20320280']?.admins || [];
+    const coord = String(suruhRecord?.koordinatorBkName || '').toLowerCase();
+    return admins.length === 0 || coord.includes('belum ada');
+  }, [usersBySchool, suruhRecord, tejoUser]);
+
+  const hasDuplicateSusukan = Boolean(oldSusukanRecord);
+  const needsMergeOrAdminFix =
+    hasDuplicateSusukan ||
+    isSusukanOverwritten ||
+    !suruhRecord ||
+    tejoOnWrongSchool ||
+    susukanMissingAdmin ||
+    suruhMissingAdmin;
+
+  const handleConfirmMergeAndFixAdmins = async () => {
+    setIsRunningMerge(true);
     try {
-      const res = await superAdminRepairSusukanSuruhSplit({
-        suruhTeacherUids: selectedSuruhUids,
-        actorUid: activeCounselor.uid || activeCounselor.id
+      const res = await superAdminMergeSusukanAndFixAdmins({
+        actorUid: activeCounselor.uid || activeCounselor.id,
       });
-      setShowRepairModal(false);
-      // Force refresh aggregate student counts for both schools
-      const counts = await fetchSchoolStudentCounts([
-        ...activeSchools.map((s) => sanitizeSchoolId(s.schoolId || s.npsn || s.schoolName)),
-        'sch_20320262',
-        'sch_20320280'
-      ]);
+      setShowMergeModal(false);
+      const counts = await fetchSchoolStudentCounts(['sch_20320262', 'sch_20320280']);
       setStudentCounts(counts);
       showToast(
-        `Pemulihan selesai! Susukan (sch_20320262) & Suruh (sch_20320280) terpisah. Guru Suruh: ${res.movedTeachers}, Guru Susukan: ${res.keptSusukanTeachers}. Semua data siswa tetap aman.`,
+        `Berhasil! SMP Negeri 2 Susukan (${res.survivingStudentsCount} siswa, ${res.dedupedRemovedCount} duplikat dilebur, Admin: aulia) & SMP Negeri 3 Suruh (${counts['sch_20320280'] ?? 0} siswa, Admin: ${res.movedTejoToSuruh ? '@tejoasmara' : 'terpisah'}).`,
         'success'
       );
     } catch (err: any) {
-      showToast('Gagal memulihkan data sekolah: ' + (err?.message || err), 'error');
+      showToast('Gagal melebur data sekolah: ' + (err?.message || err), 'error');
     } finally {
-      setIsRunningRepair(false);
+      setIsRunningMerge(false);
+    }
+  };
+
+  const openMoveUserModal = (userDoc: UserAccountDoc, currentSid: string) => {
+    const otherSchool = activeSchools.find(
+      (s) => sanitizeSchoolId(s.schoolId || s.npsn) !== currentSid && sanitizeSchoolId(s.schoolId || s.npsn) !== 'sch_20320123'
+    );
+    const defaultTarget = otherSchool
+      ? sanitizeSchoolId(otherSchool.schoolId || otherSchool.npsn)
+      : (currentSid === 'sch_20320262' ? 'sch_20320280' : 'sch_20320262');
+    const norm = getNormalizedRole(userDoc as any);
+    setMoveUserTarget(userDoc);
+    setMoveTargetSchoolId(defaultTarget);
+    setMoveTargetRole(norm === 'ADMIN_SEKOLAH' ? 'ADMIN_SEKOLAH' : 'GURU_BK');
+  };
+
+  const handleConfirmMoveUser = async () => {
+    if (!moveUserTarget || !moveTargetSchoolId) return;
+    const uid = moveUserTarget.uid || moveUserTarget.id || '';
+    if (!uid) return;
+    setIsMovingUser(true);
+    try {
+      await superAdminMoveSchoolUser({
+        uid,
+        targetSchoolId: moveTargetSchoolId,
+        newRole: moveTargetRole,
+        actorUid: activeCounselor.uid || activeCounselor.id,
+      });
+      const counts = await fetchSchoolStudentCounts(
+        activeSchools.map((s) => sanitizeSchoolId(s.schoolId || s.npsn || s.schoolName))
+      );
+      setStudentCounts(counts);
+      showToast(
+        `Akun ${moveUserTarget.name || moveUserTarget.username} dipindahkan ke ${moveTargetSchoolId} (${moveTargetRole === 'ADMIN_SEKOLAH' ? 'Admin Sekolah' : 'Guru BK'}).`,
+        'success'
+      );
+      setMoveUserTarget(null);
+    } catch (err: any) {
+      showToast('Gagal memindahkan akun: ' + (err?.message || err), 'error');
+    } finally {
+      setIsMovingUser(false);
     }
   };
 
@@ -662,11 +772,11 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
         </button>
       </div>
 
-      {/* Peringatan Otomatis & Tombol Pemulihan Data Sekolah Tertimpa */}
-      {needsSusukanSuruhSplit && (
+      {/* Peringatan Otomatis & Tombol Peleburan Sekolah Duplikat / Perbaikan Admin */}
+      {needsMergeOrAdminFix && (
         <div
           className={`rounded-2xl border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-            isSusukanOverwritten ? 'bg-[#FFF0EB]' : 'bg-[#FFFBEB]'
+            hasDuplicateSusukan || isSusukanOverwritten || tejoOnWrongSchool ? 'bg-[#FFF0EB]' : 'bg-[#FFFBEB]'
           }`}
         >
           <div className="flex items-start gap-3 min-w-0">
@@ -675,24 +785,24 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
             </div>
             <div className="min-w-0">
               <h3 className="text-sm font-extrabold text-[#141418]">
-                {isSusukanOverwritten
-                  ? 'Terdeteksi Data Sekolah Tertimpa pada sch_20320262'
-                  : 'Pemisahan Record SMP Negeri 3 Suruh (sch_20320280)'}
+                {hasDuplicateSusukan
+                  ? 'Terdeteksi Sekolah Duplikat Susukan (NPSN 20320123)'
+                  : tejoOnWrongSchool || susukanMissingAdmin || suruhMissingAdmin
+                    ? 'Penugasan Admin Sekolah Belum Sesuai'
+                    : 'Sinkronisasi Data SMP Negeri 2 Susukan & SMP Negeri 3 Suruh'}
               </h3>
               <p className="text-xs text-[#3d4947] mt-0.5 leading-relaxed">
-                {isSusukanOverwritten
-                  ? `Record sch_20320262 saat ini tercatat sebagai "${susukanRecord?.schoolName}" (NPSN ${susukanRecord?.npsn || '-'}). Pulihkan ke SMP NEGERI 2 SUSUKAN (20320262) dan buat record terpisah SMP NEGERI 3 SURUH (sch_20320280) tanpa menghapus atau memindahkan 194 siswa.`
-                  : 'Buat / sinkronkan record terpisah untuk SMP NEGERI 3 SURUH (sch_20320280) dan pisahkan akun Guru BK masing-masing sekolah secara aman.'}
+                Lebur <strong className="font-mono">sch_20320123</strong> ke <strong className="font-mono">sch_20320262</strong> (tetap 194 siswa, 0 data hilang), tetapkan <strong>@aulia</strong> sebagai Admin Susukan (<strong className="font-mono">20320262</strong>), dan pindahkan <strong>Tejo Asmara (@tejoasmara)</strong> sebagai Admin SMP Negeri 3 Suruh (<strong className="font-mono">20320280</strong>, 0 siswa).
               </p>
             </div>
           </div>
           <button
             type="button"
-            onClick={openRepairModal}
+            onClick={() => setShowMergeModal(true)}
             className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#FFC224] hover:bg-[#f5b614] text-[#141418] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] rounded-xl text-xs font-extrabold cursor-pointer whitespace-nowrap shrink-0 active:translate-y-[1px] active:shadow-none"
           >
             <Wrench className="w-3.5 h-3.5" />
-            <span>Pulihkan Susukan &amp; Pisahkan Suruh</span>
+            <span>Lebur Data &amp; Betulkan Admin</span>
           </button>
         </div>
       )}
@@ -1103,6 +1213,13 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
                             const admUid = adm.uid || adm.id || '';
                             const isAdmActive = adm.isActive !== false && adm.isBlocked !== true;
                             const isRowBusy = busyId === admUid;
+                            const isProtectedSa = isSuperAdminIdentity({
+                              uid: admUid,
+                              email: adm.email,
+                              authEmail: adm.authEmail,
+                              username: adm.username,
+                              role: adm.role,
+                            });
                             return (
                               <div
                                 key={admUid}
@@ -1110,24 +1227,45 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
                               >
                                 <div className="min-w-0">
                                   <p className="text-xs font-bold text-[#0b1c30] truncate">
-                                    {adm.name || adm.displayName || adm.username}
+                                    {String(adm.name || adm.displayName || adm.username || '')
+                                      .replace(/\s*\(Super Admin\)/gi, '')
+                                      .trim()}
                                   </p>
                                   <p className="text-[11px] text-[#3d4947] font-mono truncate">
                                     @{adm.username || '-'} · ADMIN SEKOLAH · {isAdmActive ? 'Aktif' : 'Nonaktif'}
                                   </p>
                                 </div>
-                                <button
-                                  type="button"
-                                  disabled={isRowBusy}
-                                  onClick={() => handleToggleAdminStatus(adm, sid)}
-                                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50 ${
-                                    isAdmActive
-                                      ? 'bg-white hover:bg-rose-50 text-rose-700 border-rose-200'
-                                      : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
-                                  }`}
-                                >
-                                  {isAdmActive ? 'Nonaktifkan' : 'Aktifkan'}
-                                </button>
+                                {isProtectedSa ? (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#e6f4f1] text-[#00685f] border border-[#00685f]/20 text-[11px] font-bold whitespace-nowrap shrink-0">
+                                    <Lock className="w-3 h-3" />
+                                    <span>Utama</span>
+                                  </span>
+                                ) : (
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <button
+                                      type="button"
+                                      disabled={isRowBusy}
+                                      onClick={() => openMoveUserModal(adm, sid)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border border-[#bcc9c6] bg-white hover:bg-amber-50 text-[#0b1c30] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
+                                      title="Pindah ke Sekolah Lain"
+                                    >
+                                      <ArrowRightLeft className="w-3 h-3" />
+                                      <span>Pindah</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isRowBusy}
+                                      onClick={() => handleToggleAdminStatus(adm, sid)}
+                                      className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 ${
+                                        isAdmActive
+                                          ? 'bg-white hover:bg-rose-50 text-rose-700 border-rose-200'
+                                          : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                                      }`}
+                                    >
+                                      {isAdmActive ? 'Nonaktifkan' : 'Aktifkan'}
+                                    </button>
+                                  </div>
+                                )}
                               </div>
                             );
                           })}
@@ -1156,9 +1294,18 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
                                   {t.name || t.displayName}{' '}
                                   <span className="text-[#3d4947] font-mono text-[11px]">(@{t.username || '-'})</span>
                                 </span>
-                                <span className={`text-[11px] font-semibold shrink-0 ${isTActive ? 'text-emerald-700' : 'text-rose-600'}`}>
-                                  {isTActive ? 'GURU BK' : 'Nonaktif'}
-                                </span>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => openMoveUserModal(t, sid)}
+                                    className="text-[11px] font-bold text-[#00685f] hover:underline cursor-pointer"
+                                  >
+                                    Pindah
+                                  </button>
+                                  <span className={`text-[11px] font-semibold ${isTActive ? 'text-emerald-700' : 'text-rose-600'}`}>
+                                    {isTActive ? 'GURU BK' : 'Nonaktif'}
+                                  </span>
+                                </div>
                               </div>
                             );
                           })}
@@ -1571,8 +1718,8 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
         </div>
       )}
 
-      {/* Modal Pemulihan Data Susukan (sch_20320262) & Suruh (sch_20320280) */}
-      {showRepairModal && (
+      {/* Modal Peleburan Sekolah Duplikat Susukan (sch_20320123 -> sch_20320262) & Perbaikan Admin */}
+      {showMergeModal && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-2xs z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 border-[1.8px] border-[#141418] shadow-[4px_4px_0px_#141418] space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
@@ -1582,113 +1729,155 @@ export default function SuperAdminSchoolsView({ activeCounselor }: SuperAdminSch
                 </div>
                 <div>
                   <h3 className="font-extrabold text-sm text-[#0b1c30]">
-                    Pulihkan Susukan &amp; Pisahkan Suruh
+                    Lebur Data Susukan &amp; Betulkan Admin
                   </h3>
                   <p className="text-[11px] text-[#3d4947]">
-                    Tanpa menghapus siswa, guru, layanan, Prota, atau need asesmen
+                    Tanpa menghapus 194 siswa, layanan, Prota, need asesmen, jurnal, atau kasus
                   </p>
                 </div>
               </div>
               <button
                 type="button"
-                disabled={isRunningRepair}
-                onClick={() => setShowRepairModal(false)}
+                disabled={isRunningMerge}
+                onClick={() => setShowMergeModal(false)}
                 className="text-gray-400 hover:text-gray-600 p-1 rounded-lg cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-              <div className="p-3 rounded-xl bg-[#e6f4f1] border border-[#00685f]/30 space-y-1">
-                <p className="font-mono text-[10px] font-bold text-[#00685f]">sch_20320262</p>
-                <p className="font-extrabold text-[#0b1c30]">SMP NEGERI 2 SUSUKAN</p>
-                <p className="text-[11px] text-[#3d4947] font-mono">NPSN: 20320262 · Aktif</p>
-                <p className="text-[11px] text-emerald-800 font-semibold">
-                  Semua siswa ({(studentCounts['sch_20320262'] ?? 0).toLocaleString('id-ID')}) tetap aman di sini.
+            <div className="space-y-2.5 text-xs">
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 space-y-1">
+                <p className="font-extrabold text-rose-800">1. Lebur Duplikat sch_20320123 → sch_20320262</p>
+                <p className="text-[11px] text-rose-900 leading-snug">
+                  Seluruh data siswa (dide-duplikasi agar tetap 194, bukan 388), layanan, Prota &amp; need asesmen, jurnal, kasus, dan evaluasi dari <code className="font-mono">sch_20320123</code> digabung ke <code className="font-mono">sch_20320262</code>, lalu NPSN salah <code className="font-mono">20320123</code> dihapus permanen.
                 </p>
               </div>
-              <div className="p-3 rounded-xl bg-[#FFFBEB] border border-amber-300 space-y-1">
-                <p className="font-mono text-[10px] font-bold text-amber-800">sch_20320280</p>
-                <p className="font-extrabold text-[#0b1c30]">SMP NEGERI 3 SURUH</p>
-                <p className="text-[11px] text-[#3d4947] font-mono">NPSN: 20320280 · Aktif</p>
-                <p className="text-[11px] text-amber-900 font-semibold">
-                  Record terpisah · 0 siswa disalin.
-                </p>
-              </div>
-            </div>
 
-            <div className="space-y-2">
-              <p className="text-xs font-bold text-[#0b1c30]">
-                Pilih akun Guru BK yang berasal dari SMP NEGERI 3 SURUH:
-              </p>
-              <p className="text-[11px] text-[#3d4947] leading-snug">
-                Akun yang dicentang akan dipindahkan ke <code className="font-mono">sch_20320280</code>. Akun lainnya tetap berada di <code className="font-mono">sch_20320262</code> (Susukan).
-              </p>
-              <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
-                {globalUsers.length === 0 ? (
-                  <p className="text-xs text-gray-500 p-3 bg-gray-50 rounded-xl">
-                    Tidak ada akun Guru BK ditemukan.
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="p-3 rounded-xl bg-[#e6f4f1] border border-[#00685f]/30 space-y-1">
+                  <p className="font-mono text-[10px] font-bold text-[#00685f]">sch_20320262 · Aktif</p>
+                  <p className="font-extrabold text-[#0b1c30]">SMP Negeri 2 Susukan</p>
+                  <p className="text-[11px] text-[#3d4947] font-mono">NPSN: 20320262</p>
+                  <p className="text-[11px] text-emerald-800 font-semibold">
+                    Admin Sekolah: <strong>@aulia</strong> (tetap 194 siswa, sandi tidak diubah)
                   </p>
-                ) : (
-                  globalUsers.map((u) => {
-                    const uid = u.uid || u.id || '';
-                    if (!uid) return null;
-                    const checked = selectedSuruhUids.includes(uid);
-                    return (
-                      <label
-                        key={uid}
-                        className={`flex items-start gap-2.5 p-2.5 rounded-xl border cursor-pointer transition-colors ${
-                          checked
-                            ? 'bg-amber-50 border-amber-400'
-                            : 'bg-[#f8faf9] border-[#bcc9c6]/60 hover:bg-white'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleSuruhTeacherUid(uid)}
-                          className="mt-0.5 accent-[#00685f]"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <p className="text-xs font-bold text-[#0b1c30] truncate">
-                            {u.name || u.displayName || u.username}
-                          </p>
-                          <p className="text-[11px] font-mono text-[#3d4947] truncate">
-                            @{u.username || '-'} · {u.email || '-'}
-                          </p>
-                          <p className="text-[10px] font-semibold text-[#00685f]">
-                            Tercatat: {u.schoolName || '-'} ({u.schoolId || '-'})
-                          </p>
-                        </div>
-                      </label>
-                    );
-                  })
-                )}
+                </div>
+
+                <div className="p-3 rounded-xl bg-[#FFFBEB] border border-amber-300 space-y-1">
+                  <p className="font-mono text-[10px] font-bold text-amber-800">sch_20320280 · Aktif</p>
+                  <p className="font-extrabold text-[#0b1c30]">SMP Negeri 3 Suruh</p>
+                  <p className="text-[11px] text-[#3d4947] font-mono">NPSN: 20320280</p>
+                  <p className="text-[11px] text-amber-900 font-semibold">
+                    Admin Sekolah: <strong>Tejo Asmara (@tejoasmara)</strong> · 0 siswa Susukan
+                  </p>
+                </div>
               </div>
-              <p className="text-[11px] font-semibold text-[#3d4947]">
-                Pembagian: <strong className="text-amber-800">{selectedSuruhUids.length} Guru Suruh</strong> ·{' '}
-                <strong className="text-[#00685f]">{Math.max(0, globalUsers.length - selectedSuruhUids.length)} Guru Susukan</strong>
-              </p>
             </div>
 
             <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
               <button
                 type="button"
-                disabled={isRunningRepair}
-                onClick={() => setShowRepairModal(false)}
+                disabled={isRunningMerge}
+                onClick={() => setShowMergeModal(false)}
                 className="px-4 py-2 border border-gray-200 text-gray-600 hover:bg-gray-50 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
               >
                 Batal
               </button>
               <button
                 type="button"
-                disabled={isRunningRepair}
-                onClick={handleConfirmRepairSplit}
+                disabled={isRunningMerge}
+                onClick={handleConfirmMergeAndFixAdmins}
                 className="px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
               >
-                {isRunningRepair ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                <span>{isRunningRepair ? 'Memulihkan...' : 'Pulihkan & Pisahkan Sekarang'}</span>
+                {isRunningMerge ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                <span>{isRunningMerge ? 'Melebur Data...' : 'Jalankan Peleburan & Perbaikan'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Pindah Sekolah Akun (Khusus Super Admin) */}
+      {moveUserTarget && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-2xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 border-[1.8px] border-[#141418] shadow-[4px_4px_0px_#141418] space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+              <div className="flex items-center gap-2">
+                <div className="p-1.5 bg-[#e6f4f1] text-[#00685f] rounded-xl">
+                  <ArrowRightLeft className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-sm text-[#0b1c30]">Pindahkan Sekolah Akun</h3>
+                  <p className="text-[11px] text-[#3d4947]">
+                    {moveUserTarget.name || moveUserTarget.displayName} (@{moveUserTarget.username || '-'})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isMovingUser}
+                onClick={() => setMoveUserTarget(null)}
+                className="text-gray-400 hover:text-gray-600 p-1 rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div className="space-y-1">
+                <label className="font-bold text-[#0b1c30] block">Sekolah Tujuan (1 Akun = 1 Sekolah)</label>
+                <select
+                  value={moveTargetSchoolId}
+                  onChange={(e) => setMoveTargetSchoolId(e.target.value)}
+                  className="w-full p-2.5 bg-[#f8faf9] border border-[#bcc9c6] rounded-xl font-semibold text-[#0b1c30] focus:outline-none focus:border-[#00685f]"
+                >
+                  {activeSchools
+                    .filter((s) => sanitizeSchoolId(s.schoolId || s.npsn) !== 'sch_20320123')
+                    .map((s) => {
+                      const targetId = sanitizeSchoolId(s.schoolId || s.npsn || s.schoolName);
+                      return (
+                        <option key={targetId} value={targetId}>
+                          {s.schoolName} (NPSN {s.npsn || '-'})
+                        </option>
+                      );
+                    })}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-bold text-[#0b1c30] block">Peran di Sekolah Tujuan</label>
+                <select
+                  value={moveTargetRole}
+                  onChange={(e) => setMoveTargetRole(e.target.value as 'ADMIN_SEKOLAH' | 'GURU_BK')}
+                  className="w-full p-2.5 bg-[#f8faf9] border border-[#bcc9c6] rounded-xl font-semibold text-[#0b1c30] focus:outline-none focus:border-[#00685f]"
+                >
+                  <option value="ADMIN_SEKOLAH">ADMIN SEKOLAH (Koordinator BK)</option>
+                  <option value="GURU_BK">GURU BK</option>
+                </select>
+              </div>
+
+              <p className="text-[11px] text-[#3d4947] bg-amber-50 border border-amber-200 rounded-xl p-2.5 leading-snug">
+                Setelah dipindahkan, akun ini hanya dapat mengakses data siswa &amp; layanan di sekolah tujuan dan tidak bisa lagi melihat data sekolah sebelumnya.
+              </p>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
+              <button
+                type="button"
+                disabled={isMovingUser}
+                onClick={() => setMoveUserTarget(null)}
+                className="px-4 py-2 border border-gray-200 text-gray-600 hover:bg-gray-50 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={isMovingUser || !moveTargetSchoolId}
+                onClick={handleConfirmMoveUser}
+                className="px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {isMovingUser ? 'Memindahkan...' : 'Simpan Pemindahan'}
               </button>
             </div>
           </div>

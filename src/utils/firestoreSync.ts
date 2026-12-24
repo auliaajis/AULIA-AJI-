@@ -62,6 +62,9 @@ import {
   extractRecordSchoolId,
   deriveSchoolCode,
   isBlockedTestSchool,
+  isDeprecatedSusukanEntry,
+  normalizeSchoolNameKey,
+  DEPRECATED_SUSUKAN_NPSNS,
   removeSchoolFromLocalStorage,
   recordSchoolLoginHistory,
   getPreviousSchoolEntry,
@@ -1561,6 +1564,9 @@ export async function registerSchoolToCloud(config: SchoolConfig, targetSchoolId
     const schoolId = targetSchoolId
       ? sanitizeSchoolId(targetSchoolId)
       : (cleanNpsn.length >= 4 ? `sch_${cleanNpsn}` : (config.schoolId ? sanitizeSchoolId(config.schoolId) : getActiveSchoolId()));
+    if (DEPRECATED_SUSUKAN_NPSNS.has(cleanNpsn) || schoolId === 'sch_20320123' || isDeprecatedSusukanEntry(config)) {
+      return;
+    }
     const nowIso = new Date().toISOString();
     const nowMs = Date.now();
 
@@ -4657,6 +4663,7 @@ export interface UserAccountDoc {
   isApproved?: boolean;
   isActive?: boolean;
   isBlocked?: boolean;
+  isDeleted?: boolean;
   status?: 'pending' | 'active' | 'rejected';
   approvalStatus?: 'pending' | 'approved' | 'rejected';
   pendingSchoolRequestId?: string;
@@ -5103,6 +5110,8 @@ export async function updateUserDocInFirestore(
  */
 export async function fetchSchoolsCollection(): Promise<SchoolConfig[]> {
   const map = new Map<string, SchoolConfig>();
+  const seenNpsns = new Set<string>();
+  const seenNames = new Set<string>();
 
   const normalizeFetchedSchool = (d: any): SchoolConfig | null => {
     const data = d.data() as any;
@@ -5112,6 +5121,7 @@ export async function fetchSchoolsCollection(): Promise<SchoolConfig[]> {
     const sId = rawDocId ? sanitizeSchoolId(rawDocId) : (rawNpsn.length >= 4 ? `sch_${rawNpsn}` : '');
     if (!sId) return null;
     if (isBlockedTestSchool({ schoolId: sId, schoolName: data.schoolName, npsn: data.npsn })) return null;
+    if (isDeprecatedSusukanEntry({ schoolId: sId, schoolName: data.schoolName, npsn: rawNpsn })) return null;
     const resolvedName = String(data.schoolName || data.namaSekolah || '').trim();
     if (!resolvedName) return null;
     const isCanonical = sId === CANONICAL_SCHOOL_ID;
@@ -5136,15 +5146,22 @@ export async function fetchSchoolsCollection(): Promise<SchoolConfig[]> {
     };
   };
 
+  const addUniqueSchool = (entry: SchoolConfig | null) => {
+    if (!entry || !entry.schoolId) return;
+    const cleanNpsn = String(entry.npsn || '').replace(/[^0-9]/g, '').trim();
+    const normName = normalizeSchoolNameKey(entry.schoolName || entry.namaSekolah);
+    if (map.has(entry.schoolId)) return;
+    if (cleanNpsn && seenNpsns.has(cleanNpsn)) return;
+    if (normName && seenNames.has(normName)) return;
+    map.set(entry.schoolId, entry);
+    if (cleanNpsn) seenNpsns.add(cleanNpsn);
+    if (normName) seenNames.add(normName);
+  };
+
   try {
     const schoolsCol = collection(db, 'schools');
     const snap = await getDocs(schoolsCol);
-    snap.forEach((d) => {
-      const entry = normalizeFetchedSchool(d);
-      if (entry && entry.schoolId) {
-        map.set(entry.schoolId, entry);
-      }
-    });
+    snap.forEach((d) => addUniqueSchool(normalizeFetchedSchool(d)));
   } catch (err) {
     console.warn('Could not read collection "schools":', err);
   }
@@ -5152,15 +5169,10 @@ export async function fetchSchoolsCollection(): Promise<SchoolConfig[]> {
   try {
     const regCol = collection(db, 'schools_registry');
     const snap = await getDocs(regCol);
-    snap.forEach((d) => {
-      const entry = normalizeFetchedSchool(d);
-      if (entry && entry.schoolId && !map.has(entry.schoolId)) {
-        map.set(entry.schoolId, entry);
-      }
-    });
+    snap.forEach((d) => addUniqueSchool(normalizeFetchedSchool(d)));
   } catch {}
 
-  // Ensure canonical SMP N 2 Susukan (NPSN 20320262) is present as fallback ONLY if missing completely
+  // Ensure canonical SMP Negeri 2 Susukan (NPSN 20320262) is present as fallback ONLY if missing completely
   if (!map.has(CANONICAL_SCHOOL_ID)) {
     map.set(CANONICAL_SCHOOL_ID, {
       ...DEFAULT_SCHOOL_CONFIG,
@@ -5292,14 +5304,19 @@ export async function submitNewSchoolRegistrationInFirestore(payload: {
     throw new Error('Nama pendaftar, username (min. 3 karakter), dan kata sandi (min. 6 karakter) wajib diisi.');
   }
 
+  if (DEPRECATED_SUSUKAN_NPSNS.has(cleanNpsn)) {
+    throw new Error('NPSN 20320123 merupakan data lama SMP Negeri 2 Susukan yang sudah digabung ke NPSN 20320262. Silakan pilih tab "Sekolah Sudah Ada" -> SMP Negeri 2 Susukan.');
+  }
+
   // Strictly derive schoolId from the registrant's OWN NPSN (e.g. 20320280 -> sch_20320280)
   const schoolId = deriveSchoolIdFromNpsn(cleanNpsn);
   if (!schoolId) {
     throw new Error('Format NPSN tidak valid. Gunakan angka NPSN resmi sekolah Anda.');
   }
   const schoolCode = deriveSchoolCode({ schoolName: cleanSchoolName, npsn: cleanNpsn, schoolId }, schoolId);
+  const incomingNameKey = normalizeSchoolNameKey(cleanSchoolName);
 
-  // Guard 1: Check direct document & NPSN query in `schools` and `schools_registry`
+  // Guard 1: Check direct document & NPSN + normalized school name query in `schools` and `schools_registry`
   const directSchoolSnap = await getDoc(doc(db, 'schools', schoolId)).catch(() => null);
   if (directSchoolSnap?.exists()) {
     const existingData = directSchoolSnap.data() as any;
@@ -5312,10 +5329,15 @@ export async function submitNewSchoolRegistrationInFirestore(payload: {
   const existingSchools = await fetchSchoolsCollection();
   const duplicateSchool = existingSchools.find((s) => {
     const sNpsn = String(s.npsn || '').replace(/[^0-9]/g, '');
-    return s.schoolId === schoolId || (cleanNpsn && sNpsn === cleanNpsn);
+    const sNameKey = normalizeSchoolNameKey(s.schoolName || s.namaSekolah);
+    return (
+      s.schoolId === schoolId ||
+      (cleanNpsn && sNpsn === cleanNpsn) ||
+      (incomingNameKey && sNameKey && sNameKey === incomingNameKey)
+    );
   });
   if (duplicateSchool) {
-    throw new Error(`NPSN ${cleanNpsn} sudah terdaftar atas nama ${duplicateSchool.schoolName}. Silakan pilih tab "Sekolah Sudah Ada" untuk bergabung.`);
+    throw new Error(`Sekolah "${duplicateSchool.schoolName}" (NPSN ${duplicateSchool.npsn || cleanNpsn}) sudah terdaftar. Silakan pilih tab "Sekolah Sudah Ada" untuk bergabung.`);
   }
 
   try {
@@ -5324,11 +5346,12 @@ export async function submitNewSchoolRegistrationInFirestore(payload: {
       const rd = docSnap.data() as any;
       const rdNpsn = String(rd.npsn || '').replace(/[^0-9]/g, '');
       const rdId = rd.schoolId ? sanitizeSchoolId(rd.schoolId) : (rdNpsn ? `sch_${rdNpsn}` : '');
+      const rdNameKey = normalizeSchoolNameKey(rd.schoolName);
       if (
         (rd.status === 'pending_school' || rd.status === 'pending') &&
-        (rdId === schoolId || (rdNpsn && rdNpsn === cleanNpsn))
+        (rdId === schoolId || (rdNpsn && rdNpsn === cleanNpsn) || (incomingNameKey && rdNameKey && rdNameKey === incomingNameKey))
       ) {
-        throw new Error(`Pengajuan sekolah dengan NPSN ${cleanNpsn} sudah masuk antrian verifikasi Admin Utama.`);
+        throw new Error(`Pengajuan sekolah "${rd.schoolName || cleanSchoolName}" (NPSN ${rdNpsn || cleanNpsn}) sudah masuk antrian verifikasi Admin Utama.`);
       }
     });
   } catch (checkErr: any) {
@@ -5463,29 +5486,32 @@ export async function approveSchoolRequest(
     throw new Error('Nama sekolah pada pengajuan tidak boleh kosong.');
   }
 
+  if (DEPRECATED_SUSUKAN_NPSNS.has(cleanNpsn)) {
+    throw new Error('NPSN 20320123 adalah duplikat lama SMP Negeri 2 Susukan dan tidak boleh diaktifkan lagi.');
+  }
+
   // Strictly derive schoolId from the request's OWN NPSN — never fallback to sch_20320262
   const schoolId = deriveSchoolIdFromNpsn(cleanNpsn);
   const schoolCode = req.schoolCode || deriveSchoolCode({ schoolName: cleanSchoolName, npsn: cleanNpsn, schoolId }, schoolId);
   const nowIso = new Date().toISOString();
+  const reqNameKey = normalizeSchoolNameKey(cleanSchoolName);
 
-  // Safety guard: refuse to overwrite an existing school document with a different NPSN or name
-  const existingSchoolSnap = await getDoc(doc(db, 'schools', schoolId));
-  if (existingSchoolSnap.exists()) {
-    const existingData = existingSchoolSnap.data() as any;
-    if (existingData.isDeleted !== true && existingData.status !== 'rejected') {
-      const existingNpsn = String(existingData.npsn || '').replace(/[^0-9]/g, '').trim();
-      const existingNameNorm = String(existingData.schoolName || existingData.namaSekolah || '').toLowerCase().replace(/\s+/g, ' ').trim();
-      const reqNameNorm = cleanSchoolName.toLowerCase().replace(/\s+/g, ' ').trim();
-      if ((existingNpsn && existingNpsn !== cleanNpsn) || (existingNameNorm && existingNameNorm !== reqNameNorm)) {
-        throw new Error(
-          `NPSN ${cleanNpsn} / ID ${schoolId} sudah terdaftar atas nama "${existingData.schoolName}" (NPSN ${existingNpsn || '-'}). Persetujuan dibatalkan agar tidak menimpa data sekolah lain.`
-        );
-      }
+  // Safety guard: refuse to overwrite or duplicate ANY existing school by ID, NPSN, or normalized name
+  const allSchoolsSnap = await getDocs(collection(db, 'schools'));
+  allSchoolsSnap.forEach((docSnap) => {
+    const existingData = docSnap.data() as any;
+    if (existingData.isDeleted === true || existingData.status === 'rejected') return;
+    const existingNpsn = String(existingData.npsn || existingData.schoolNpsn || '').replace(/[^0-9]/g, '').trim();
+    const existingNameKey = normalizeSchoolNameKey(existingData.schoolName || existingData.namaSekolah);
+    const matchesId = docSnap.id === schoolId;
+    const matchesNpsn = Boolean(existingNpsn && existingNpsn === cleanNpsn);
+    const matchesName = Boolean(reqNameKey && existingNameKey && existingNameKey === reqNameKey);
+    if (matchesId || matchesNpsn || matchesName) {
       throw new Error(
-        `NPSN ${cleanNpsn} sudah terdaftar aktif atas nama "${existingData.schoolName}". Arahkan guru untuk bergabung ke sekolah tersebut.`
+        `Sekolah "${existingData.schoolName || docSnap.id}" (NPSN ${existingNpsn || '-'}) sudah terdaftar aktif. Persetujuan dibatalkan agar tidak terjadi data dobel.`
       );
     }
-  }
+  });
 
   const activeSchoolDoc: SchoolConfig = {
     schoolId,
@@ -6555,12 +6581,7 @@ export function listenToAllUsersGlobal(callback: (users: UserAccountDoc[]) => vo
       const list: UserAccountDoc[] = [];
       snapshot.forEach((docSnap) => {
         const d = docSnap.data() as any;
-        if (isSuperAdminIdentity({ uid: docSnap.id, email: d.email, authEmail: d.authEmail, username: d.username, role: d.role })) {
-          return;
-        }
-        if (String(d.role || '').toUpperCase() === 'SUPER_ADMIN') {
-          return;
-        }
+        if (d.isDeleted === true) return;
         list.push({ id: docSnap.id, uid: docSnap.id, ...d } as UserAccountDoc);
       });
       callback(list);
@@ -6583,54 +6604,153 @@ export function listenToAllUsersGlobal(callback: (users: UserAccountDoc[]) => vo
   };
 }
 
+function normalizeStudentDedupKey(raw: any, fallbackId: string): {
+  docIdKey: string;
+  nisnKey: string;
+  nameClassKey: string;
+} {
+  const name = String(raw?.name || raw?.nama || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const cls = String(raw?.class || raw?.className || raw?.kelas || raw?.rombel || '')
+    .toUpperCase()
+    .replace(/^KELAS\s+/i, '')
+    .replace(/\s+/g, '');
+  const cleanNisn = String(raw?.nisn || '').replace(/[^0-9]/g, '');
+  const validNisn = cleanNisn.length >= 4 && !/^0+$/.test(cleanNisn) ? cleanNisn : '';
+  return {
+    docIdKey: String(raw?.id || fallbackId || '').trim(),
+    nisnKey: validNisn ? `nisn:${validNisn}` : '',
+    nameClassKey: name ? `nc:${name}|${cls}` : '',
+  };
+}
+
 /**
- * Hitung jumlah siswa per sekolah menggunakan Aggregate Count (`getCountFromServer`)
- * tanpa pernah membaca dokumen detail atau catatan konseling siswa.
+ * Hitung jumlah siswa UNIK per schoolId tanpa pernah menghitung ganda siswa yang sama
+ * (baik antar koleksi root/subkoleksi maupun lintas 2 sekolah).
  */
 export async function fetchSchoolStudentCounts(schoolIds: string[]): Promise<Record<string, number>> {
   const counts: Record<string, number> = {};
   const uniqueIds = Array.from(new Set(schoolIds.map((id) => sanitizeSchoolId(id)).filter(Boolean)));
+  // Prioritize canonical school IDs first so sch_20320262 always takes precedence over any legacy duplicate
+  const orderedIds = [...uniqueIds].sort((a, b) => {
+    if (a === CANONICAL_SCHOOL_ID) return -1;
+    if (b === CANONICAL_SCHOOL_ID) return 1;
+    if (a === 'sch_20320123') return 1;
+    if (b === 'sch_20320123') return -1;
+    return a.localeCompare(b);
+  });
 
-  await Promise.all(
-    uniqueIds.map(async (sid) => {
-      try {
-        const rootQuery = query(
-          collection(db, 'students'),
-          where('schoolId', '==', sid),
-          where('isDeleted', '==', false)
-        );
-        const subQuery = query(
-          collection(db, 'schools', sid, 'students'),
-          where('isDeleted', '==', false)
-        );
-        const [rootAgg, subAgg] = await Promise.all([
-          getCountFromServer(rootQuery).catch(() => null),
-          getCountFromServer(subQuery).catch(() => null)
-        ]);
-        const rootCount = rootAgg ? rootAgg.data().count : 0;
-        const subCount = subAgg ? subAgg.data().count : 0;
-        if (rootCount === 0 && subCount === 0) {
-          // Fallback check for records written without explicit isDeleted field
-          const fallbackRoot = await getCountFromServer(
-            query(collection(db, 'students'), where('schoolId', '==', sid))
-          ).catch(() => null);
-          const fallbackSub = await getCountFromServer(
-            collection(db, 'schools', sid, 'students')
-          ).catch(() => null);
-          counts[sid] = Math.max(
-            fallbackRoot ? fallbackRoot.data().count : 0,
-            fallbackSub ? fallbackSub.data().count : 0
-          );
-        } else {
-          counts[sid] = Math.max(rootCount, subCount);
+  orderedIds.forEach((sid) => {
+    counts[sid] = 0;
+  });
+
+  try {
+    const [rootStudentsSnap, rootSiswaSnap, ...subSnaps] = await Promise.all([
+      getDocs(collection(db, 'students')).catch(() => null),
+      getDocs(collection(db, 'siswa')).catch(() => null),
+      ...orderedIds.map((sid) =>
+        getDocs(collection(db, 'schools', sid, 'students')).catch(() => null)
+      ),
+    ]);
+
+    const perSchoolDocs: Record<string, Array<{ id: string; data: any }>> = {};
+    orderedIds.forEach((sid) => {
+      perSchoolDocs[sid] = [];
+    });
+
+    const appendIfMatched = (snap: any, forcedSid?: string) => {
+      if (!snap) return;
+      snap.forEach((d: any) => {
+        const data = d.data() as any;
+        if (!data || data.isDeleted === true) return;
+        const targetSid = forcedSid
+          ? forcedSid
+          : (() => {
+              const rawSid = data.schoolId || data.sekolahId || '';
+              if (rawSid && String(rawSid).trim()) return sanitizeSchoolId(String(rawSid));
+              const rawNpsn = String(data.npsn || data.schoolNpsn || '').replace(/[^0-9]/g, '').trim();
+              if (rawNpsn.length >= 4) return `sch_${rawNpsn}`;
+              return CANONICAL_SCHOOL_ID;
+            })();
+        if (perSchoolDocs[targetSid]) {
+          perSchoolDocs[targetSid].push({ id: d.id, data });
         }
-      } catch {
-        counts[sid] = 0;
-      }
-    })
-  );
+      });
+    };
 
-  return counts;
+    // Subcollections first, then root collections
+    orderedIds.forEach((sid, idx) => {
+      appendIfMatched(subSnaps[idx], sid);
+    });
+    appendIfMatched(rootStudentsSnap);
+    appendIfMatched(rootSiswaSnap);
+
+    const globalSeenDocIds = new Set<string>();
+    const globalSeenNisns = new Set<string>();
+
+    for (const sid of orderedIds) {
+      const localSeenDocIds = new Set<string>();
+      const localSeenNisns = new Set<string>();
+      const localSeenNameClass = new Set<string>();
+      let uniqueCount = 0;
+
+      for (const entry of perSchoolDocs[sid]) {
+        const keys = normalizeStudentDedupKey(entry.data, entry.id);
+        if (keys.docIdKey && (localSeenDocIds.has(keys.docIdKey) || globalSeenDocIds.has(keys.docIdKey))) {
+          continue;
+        }
+        if (keys.nisnKey && (localSeenNisns.has(keys.nisnKey) || globalSeenNisns.has(keys.nisnKey))) {
+          continue;
+        }
+        if (keys.nameClassKey && localSeenNameClass.has(keys.nameClassKey)) {
+          continue;
+        }
+
+        if (keys.docIdKey) {
+          localSeenDocIds.add(keys.docIdKey);
+          globalSeenDocIds.add(keys.docIdKey);
+        }
+        if (keys.nisnKey) {
+          localSeenNisns.add(keys.nisnKey);
+          globalSeenNisns.add(keys.nisnKey);
+        }
+        if (keys.nameClassKey) {
+          localSeenNameClass.add(keys.nameClassKey);
+        }
+        uniqueCount += 1;
+      }
+
+      counts[sid] = uniqueCount;
+    }
+
+    return counts;
+  } catch {
+    // Fallback to aggregate server count if list query fails
+    await Promise.all(
+      orderedIds.map(async (sid) => {
+        try {
+          const rootQuery = query(
+            collection(db, 'students'),
+            where('schoolId', '==', sid),
+            where('isDeleted', '==', false)
+          );
+          const subQuery = query(
+            collection(db, 'schools', sid, 'students'),
+            where('isDeleted', '==', false)
+          );
+          const [rootAgg, subAgg] = await Promise.all([
+            getCountFromServer(rootQuery).catch(() => null),
+            getCountFromServer(subQuery).catch(() => null)
+          ]);
+          const rootCount = rootAgg ? rootAgg.data().count : 0;
+          const subCount = subAgg ? subAgg.data().count : 0;
+          counts[sid] = Math.max(rootCount, subCount);
+        } catch {
+          counts[sid] = 0;
+        }
+      })
+    );
+    return counts;
+  }
 }
 
 /**
@@ -6725,6 +6845,142 @@ export async function replaceSchoolAdmin(params: {
 }
 
 /**
+ * Super Admin ONLY: memindahkan akun Admin Sekolah / Guru BK ke 1 sekolah target.
+ * Menjamin 1 user / 1 Admin Sekolah hanya terikat ke 1 `schoolId` dan menghapus mirror dari sekolah lama.
+ */
+export async function superAdminMoveSchoolUser(params: {
+  uid: string;
+  targetSchoolId: string;
+  newRole?: 'ADMIN_SEKOLAH' | 'GURU_BK';
+  actorUid?: string;
+}): Promise<void> {
+  await ensureFirebaseAuth();
+  const uid = String(params.uid || '').trim();
+  const targetSid = sanitizeSchoolId(params.targetSchoolId);
+  if (!uid || !targetSid || targetSid === 'sch_20320123') {
+    throw new Error('Akun pengguna dan sekolah tujuan yang valid wajib dipilih.');
+  }
+
+  const userSnap = await getDoc(doc(db, 'users', uid));
+  if (!userSnap.exists()) {
+    throw new Error('Dokumen akun pengguna tidak ditemukan.');
+  }
+  const userData = userSnap.data() as any;
+  if (isSuperAdminIdentity({ uid, email: userData.email, authEmail: userData.authEmail, username: userData.username, role: userData.role })) {
+    throw new Error('Akun Super Admin utama tidak dapat dipindahkan dari sekolah induk.');
+  }
+
+  const targetSchoolSnap = await getDoc(doc(db, 'schools', targetSid));
+  if (!targetSchoolSnap.exists()) {
+    throw new Error(`Sekolah tujuan (${targetSid}) tidak ditemukan.`);
+  }
+  const targetSchool = targetSchoolSnap.data() as any;
+  const targetName = String(targetSchool.schoolName || targetSchool.namaSekolah || targetSid).trim();
+  const targetNpsn = String(targetSchool.npsn || targetSchool.schoolNpsn || targetSid.replace(/^sch_/, '')).replace(/[^0-9]/g, '').trim();
+
+  const resolvedRole: 'ADMIN_SEKOLAH' | 'GURU_BK' =
+    params.newRole ||
+    (String(userData.role || '').toLowerCase().includes('admin') ? 'ADMIN_SEKOLAH' : 'GURU_BK');
+
+  const ops: Promise<any>[] = [];
+
+  // Enforce 1 Admin Sekolah = 1 school: demote existing non-superadmin admin on target school if promoting
+  const allSchoolsSnap = await getDocs(collection(db, 'schools')).catch(() => null);
+  const allSchoolIds = new Set<string>([targetSid, 'sch_20320262', 'sch_20320280', 'sch_20320123']);
+  allSchoolsSnap?.forEach((sDoc) => allSchoolIds.add(sDoc.id));
+  if (userData.schoolId) allSchoolIds.add(sanitizeSchoolId(userData.schoolId));
+
+  if (resolvedRole === 'ADMIN_SEKOLAH') {
+    const allUsersSnap = await getDocs(collection(db, 'users'));
+    allUsersSnap.forEach((otherSnap) => {
+      if (otherSnap.id === uid) return;
+      const od = otherSnap.data() as any;
+      const oSid = od.schoolId ? sanitizeSchoolId(od.schoolId) : '';
+      if (oSid !== targetSid) return;
+      if (isSuperAdminIdentity({ uid: otherSnap.id, email: od.email, authEmail: od.authEmail, username: od.username, role: od.role })) return;
+      const oRole = String(od.role || '').toLowerCase();
+      if (oRole === 'admin_sekolah' || oRole === 'admin' || oRole === 'koordinator_bk') {
+        const demotePatch = {
+          role: 'GURU_BK',
+          jabatan: 'Guru Pembimbing BK',
+          updatedAt: serverTimestamp(),
+        };
+        ops.push(setDoc(doc(db, 'users', otherSnap.id), demotePatch, { merge: true }));
+        ops.push(setDoc(doc(db, 'counselors', otherSnap.id), demotePatch, { merge: true }).catch(() => {}));
+        ops.push(setDoc(doc(db, 'schools', targetSid, 'counselors', otherSnap.id), demotePatch, { merge: true }).catch(() => {}));
+      }
+    });
+
+    ops.push(
+      setDoc(
+        doc(db, 'schools', targetSid),
+        {
+          koordinatorBkName: String(userData.name || userData.displayName || userData.username || 'Admin Sekolah').trim(),
+          koordinatorBkNip: String(userData.nip || '-').trim(),
+          updatedAt: new Date().toISOString(),
+        },
+        { merge: true }
+      ).catch(() => {})
+    );
+  }
+
+  const userPatch = {
+    schoolId: targetSid,
+    sekolahId: targetSid,
+    schoolName: targetName,
+    namaSekolah: targetName,
+    npsn: targetNpsn,
+    schoolNpsn: targetNpsn,
+    role: resolvedRole,
+    jabatan: resolvedRole === 'ADMIN_SEKOLAH' ? 'Admin Sekolah & Koordinator BK' : 'Guru Pembimbing BK',
+    isApproved: true,
+    isActive: true,
+    isBlocked: false,
+    status: 'active',
+    approvalStatus: 'approved',
+    updatedAt: serverTimestamp(),
+    movedBy: params.actorUid || 'SUPER_ADMIN',
+  };
+
+  const counselorMirror = {
+    id: uid,
+    uid,
+    name: userData.name || userData.displayName || userData.username || 'Guru BK',
+    username: userData.username || '',
+    email: userData.email || '',
+    nip: userData.nip || '-',
+    jabatan: userPatch.jabatan,
+    role: resolvedRole,
+    isApproved: true,
+    isActive: true,
+    isBlocked: false,
+    status: 'active',
+    approvalStatus: 'approved',
+    allowedClasses: Array.isArray(userData.allowedClasses) ? userData.allowedClasses : [],
+    schoolId: targetSid,
+    schoolName: targetName,
+    namaSekolah: targetName,
+    npsn: targetNpsn,
+    schoolNpsn: targetNpsn,
+  };
+
+  ops.push(setDoc(doc(db, 'users', uid), userPatch, { merge: true }));
+  ops.push(setDoc(doc(db, 'counselors', uid), counselorMirror, { merge: true }).catch(() => {}));
+  ops.push(setDoc(doc(db, 'schools', targetSid, 'counselors', uid), counselorMirror, { merge: true }).catch(() => {}));
+
+  // Remove mirror from all OTHER schools so the user is strictly bound to 1 schoolId
+  allSchoolIds.forEach((otherSid) => {
+    if (otherSid && otherSid !== targetSid) {
+      ops.push(deleteDoc(doc(db, 'schools', otherSid, 'counselors', uid)).catch(() => {}));
+    }
+  });
+
+  await Promise.all(ops);
+  window.dispatchEvent(new CustomEvent('bk_account_requests_updated'));
+  window.dispatchEvent(new CustomEvent('bk_school_config_updated'));
+}
+
+/**
  * Super Admin mengaktifkan atau menonaktifkan akun Admin Sekolah / Guru BK.
  */
 export async function toggleSchoolUserActive(params: {
@@ -6753,7 +7009,7 @@ export async function toggleSchoolUserActive(params: {
 }
 
 /**
- * Super Admin ONLY: update a school's official name and/or NPSN after checking no duplicate NPSN exists.
+ * Super Admin ONLY: update a school's official name and/or NPSN after checking no duplicate NPSN or school name exists.
  */
 export async function superAdminUpdateSchoolIdentity(params: {
   schoolId: string;
@@ -6768,16 +7024,25 @@ export async function superAdminUpdateSchoolIdentity(params: {
   if (!sid || !cleanName || cleanNpsn.length < 6) {
     throw new Error('Nama sekolah dan NPSN (minimal 6 digit angka) wajib diisi.');
   }
+  if (DEPRECATED_SUSUKAN_NPSNS.has(cleanNpsn) || sid === 'sch_20320123') {
+    throw new Error('NPSN 20320123 adalah duplikat lama yang dilarang digunakan.');
+  }
 
-  // Ensure NPSN is not already assigned to another school
+  const targetNameKey = normalizeSchoolNameKey(cleanName);
+
+  // Ensure NPSN and normalized school name are not already assigned to another school
   const schoolsSnap = await getDocs(collection(db, 'schools'));
   schoolsSnap.forEach((d) => {
     if (d.id === sid) return;
     const data = d.data() as any;
     if (data.isDeleted === true || data.status === 'rejected') return;
     const otherNpsn = String(data.npsn || '').replace(/[^0-9]/g, '').trim();
+    const otherNameKey = normalizeSchoolNameKey(data.schoolName || data.namaSekolah);
     if (otherNpsn && otherNpsn === cleanNpsn) {
       throw new Error(`NPSN ${cleanNpsn} sudah digunakan oleh sekolah lain (${data.schoolName || d.id}).`);
+    }
+    if (targetNameKey && otherNameKey && otherNameKey === targetNameKey) {
+      throw new Error(`Nama sekolah "${cleanName}" sudah digunakan oleh sekolah lain (${data.schoolName || d.id}).`);
     }
   });
 
@@ -7052,6 +7317,738 @@ export async function superAdminRepairSusukanSuruhSplit(params: {
     movedTeachers,
     keptSusukanTeachers,
     repairedRequests,
+  };
+}
+
+export interface MergeSusukanAndFixAdminsResult {
+  survivingStudentsCount: number;
+  dedupedRemovedCount: number;
+  migratedRootDocs: number;
+  migratedSubDocs: number;
+  movedTejoToSuruh: boolean;
+  linkedAuliaToSusukan: boolean;
+  deletedDuplicateSchoolDocs: number;
+}
+
+/**
+ * Super Admin ONLY:
+ * 1. Melebur sekolah duplikat salah NPSN `sch_20320123` ke induk `sch_20320262` (SMP Negeri 2 Susukan)
+ *    beserta seluruh data siswa (dide-duplikasi agar tetap 194, bukan 388), layanan, Prota & need asesmen,
+ *    jurnal, kasus, evaluasi, dll — lalu menghapus `sch_20320123` & NPSN `20320123`.
+ * 2. Memastikan `sch_20320280` (SMP Negeri 3 Suruh) terpisah dengan 0 siswa Susukan.
+ * 3. Memindahkan `Tejo Asmara` (`@tejoasmara`) menjadi ADMIN_SEKOLAH `sch_20320280` dan menghapus mirror-nya dari `sch_20320262`.
+ * 4. Menetapkan akun `aulia` yang sudah ada (tanpa mengubah password atau membuat akun dobel) sebagai Admin `sch_20320262`.
+ */
+export async function superAdminMergeSusukanAndFixAdmins(params?: {
+  actorUid?: string;
+}): Promise<MergeSusukanAndFixAdminsResult> {
+  await ensureFirebaseAuth();
+  const nowIso = new Date().toISOString();
+
+  const OLD_SUSUKAN_ID = 'sch_20320123';
+  const OLD_SUSUKAN_NPSN = '20320123';
+  const SUSUKAN_ID = 'sch_20320262';
+  const SUSUKAN_NPSN = '20320262';
+  const SUSUKAN_NAME = 'SMP Negeri 2 Susukan';
+  const SURUH_ID = 'sch_20320280';
+  const SURUH_NPSN = '20320280';
+  const SURUH_NAME = 'SMP Negeri 3 Suruh';
+
+  const isOldSusukanDoc = (d: any, docId?: string): boolean => {
+    const sId = sanitizeSchoolId(d?.schoolId || d?.sekolahId || '');
+    const npsn = String(d?.npsn || d?.schoolNpsn || '').replace(/[^0-9]/g, '').trim();
+    const idLow = String(docId || d?.id || '').toLowerCase();
+    return (
+      d?.schoolId === OLD_SUSUKAN_ID ||
+      d?.sekolahId === OLD_SUSUKAN_ID ||
+      sId === OLD_SUSUKAN_ID ||
+      npsn === OLD_SUSUKAN_NPSN ||
+      idLow === OLD_SUSUKAN_ID
+    );
+  };
+
+  const isSusukanAnyDoc = (d: any): boolean => {
+    if (isOldSusukanDoc(d)) return true;
+    const rawSid = String(d?.schoolId || d?.sekolahId || '').trim();
+    const npsn = String(d?.npsn || d?.schoolNpsn || '').replace(/[^0-9]/g, '').trim();
+    if (!rawSid && !npsn) return true;
+    if (rawSid && sanitizeSchoolId(rawSid) === SUSUKAN_ID) return true;
+    if (npsn === SUSUKAN_NPSN) return true;
+    return false;
+  };
+
+  // 1. Ensure canonical Susukan (sch_20320262) and separate Suruh (sch_20320280)
+  const susukanPatch: Record<string, any> = {
+    id: SUSUKAN_ID,
+    schoolId: SUSUKAN_ID,
+    schoolCode: 'SMPN2SUSUKAN',
+    schoolName: SUSUKAN_NAME,
+    namaSekolah: SUSUKAN_NAME,
+    npsn: SUSUKAN_NPSN,
+    schoolNpsn: SUSUKAN_NPSN,
+    schoolAddress: DEFAULT_SCHOOL_CONFIG.schoolAddress,
+    principalName: DEFAULT_SCHOOL_CONFIG.principalName,
+    principalNip: DEFAULT_SCHOOL_CONFIG.principalNip,
+    governmentName: DEFAULT_SCHOOL_CONFIG.governmentName,
+    departmentName: DEFAULT_SCHOOL_CONFIG.departmentName,
+    status: 'active',
+    isActive: true,
+    updatedAt: nowIso,
+  };
+
+  const existingSuruhSnap = await getDoc(doc(db, 'schools', SURUH_ID)).catch(() => null);
+  const existingSuruh = existingSuruhSnap?.exists() ? (existingSuruhSnap.data() as any) : null;
+  const suruhPayload: Record<string, any> = {
+    id: SURUH_ID,
+    schoolId: SURUH_ID,
+    schoolCode: 'SMPN3SURUH',
+    schoolName: SURUH_NAME,
+    namaSekolah: SURUH_NAME,
+    npsn: SURUH_NPSN,
+    schoolNpsn: SURUH_NPSN,
+    schoolAddress: existingSuruh?.schoolAddress || 'Suruh, Kab. Semarang',
+    principalName: existingSuruh?.principalName || 'Kepala Sekolah',
+    principalNip: existingSuruh?.principalNip || '-',
+    governmentName: existingSuruh?.governmentName || 'PEMERINTAH KABUPATEN SEMARANG',
+    departmentName: existingSuruh?.departmentName || 'DINAS PENDIDIKAN, KEBUDAYAAN, KEPEMUDAAN DAN OLAHRAGA',
+    status: 'active',
+    isActive: true,
+    approvedBy: params?.actorUid || existingSuruh?.approvedBy || 'SUPER_ADMIN',
+    approvedAt: existingSuruh?.approvedAt || serverTimestamp(),
+    createdAt: existingSuruh?.createdAt || serverTimestamp(),
+    updatedAt: nowIso,
+  };
+
+  await Promise.all([
+    setDoc(doc(db, 'schools', SUSUKAN_ID), susukanPatch, { merge: true }),
+    setDoc(doc(db, 'schools_registry', SUSUKAN_ID), susukanPatch, { merge: true }),
+    setDoc(doc(db, 'pengaturan', SUSUKAN_ID), susukanPatch, { merge: true }),
+    setDoc(doc(db, 'schools', SURUH_ID), suruhPayload, { merge: true }),
+    setDoc(doc(db, 'schools_registry', SURUH_ID), suruhPayload, { merge: true }),
+    setDoc(doc(db, 'pengaturan', SURUH_ID), suruhPayload, { merge: true }),
+  ]);
+
+  // 2. Load & Deduplicate ALL Students from sch_20320123 and sch_20320262 (keep 194, NEVER 388)
+  interface CollectedStudentDoc {
+    colPath: 'students' | 'siswa' | 'sub_old' | 'sub_new';
+    docId: string;
+    data: Record<string, any>;
+    isNewSchool: boolean;
+  }
+  const collectedStudents: CollectedStudentDoc[] = [];
+
+  const [rootStudentsSnap, rootSiswaSnap, subOldSnap, subNewSnap] = await Promise.all([
+    getDocs(collection(db, 'students')).catch(() => null),
+    getDocs(collection(db, 'siswa')).catch(() => null),
+    getDocs(collection(db, 'schools', OLD_SUSUKAN_ID, 'students')).catch(() => null),
+    getDocs(collection(db, 'schools', SUSUKAN_ID, 'students')).catch(() => null),
+  ]);
+
+  rootStudentsSnap?.forEach((d) => {
+    const data = d.data() as any;
+    if (!data || data.isDeleted === true) return;
+    if (isSusukanAnyDoc(data)) {
+      collectedStudents.push({ colPath: 'students', docId: d.id, data, isNewSchool: !isOldSusukanDoc(data) });
+    }
+  });
+  rootSiswaSnap?.forEach((d) => {
+    const data = d.data() as any;
+    if (!data || data.isDeleted === true) return;
+    if (isSusukanAnyDoc(data)) {
+      collectedStudents.push({ colPath: 'siswa', docId: d.id, data, isNewSchool: !isOldSusukanDoc(data) });
+    }
+  });
+  subOldSnap?.forEach((d) => {
+    const data = d.data() as any;
+    if (!data || data.isDeleted === true) return;
+    collectedStudents.push({ colPath: 'sub_old', docId: d.id, data, isNewSchool: false });
+  });
+  subNewSnap?.forEach((d) => {
+    const data = d.data() as any;
+    if (!data || data.isDeleted === true) return;
+    collectedStudents.push({ colPath: 'sub_new', docId: d.id, data, isNewSchool: true });
+  });
+
+  // Union-Find grouping by docId, NISN, NIS, and normalized name+class
+  const parentIdx = collectedStudents.map((_, i) => i);
+  const findRoot = (i: number): number => {
+    while (parentIdx[i] !== i) {
+      parentIdx[i] = parentIdx[parentIdx[i]];
+      i = parentIdx[i];
+    }
+    return i;
+  };
+  const unionIdx = (a: number, b: number) => {
+    const ra = findRoot(a);
+    const rb = findRoot(b);
+    if (ra !== rb) parentIdx[rb] = ra;
+  };
+
+  const byKeyMap = new Map<string, number>();
+  const registerMatchKey = (key: string, idx: number) => {
+    if (!key) return;
+    const prev = byKeyMap.get(key);
+    if (prev !== undefined) {
+      unionIdx(prev, idx);
+    } else {
+      byKeyMap.set(key, idx);
+    }
+  };
+
+  collectedStudents.forEach((entry, idx) => {
+    const keys = normalizeStudentDedupKey(entry.data, entry.docId);
+    const cleanNis = String(entry.data?.nis || '').trim();
+    const validNis = cleanNis && cleanNis !== '-' && cleanNis.length >= 3 ? `nis:${cleanNis.toLowerCase()}` : '';
+    if (keys.docIdKey) registerMatchKey(`id:${keys.docIdKey}`, idx);
+    if (keys.nisnKey) registerMatchKey(keys.nisnKey, idx);
+    if (keys.nameClassKey) registerMatchKey(keys.nameClassKey, idx);
+    if (validNis) registerMatchKey(validNis, idx);
+  });
+
+  const groups = new Map<number, CollectedStudentDoc[]>();
+  collectedStudents.forEach((entry, idx) => {
+    const root = findRoot(idx);
+    const arr = groups.get(root) || [];
+    arr.push(entry);
+    groups.set(root, arr);
+  });
+
+  const scoreCompleteness = (entry: CollectedStudentDoc): number => {
+    let score = entry.isNewSchool ? 2 : 0;
+    if (entry.colPath === 'students' || entry.colPath === 'sub_new') score += 1;
+    Object.entries(entry.data || {}).forEach(([k, v]) => {
+      if (['schoolId', 'sekolahId', 'npsn', 'schoolNpsn', 'schoolName', 'namaSekolah', 'updatedAt', '_updatedAt'].includes(k)) {
+        return;
+      }
+      if (v !== null && v !== undefined && String(v).trim() !== '' && String(v).trim() !== '-') {
+        score += 1;
+      }
+    });
+    return score;
+  };
+
+  const idRemap = new Map<string, string>();
+  const survivingStudents: Array<{ id: string; payload: Record<string, any> }> = [];
+  const rootStudentsToDelete = new Set<string>();
+  const rootSiswaToDelete = new Set<string>();
+  const subNewToDelete = new Set<string>();
+  const subOldToDelete = new Set<string>();
+
+  groups.forEach((members) => {
+    const sorted = [...members].sort((a, b) => scoreCompleteness(b) - scoreCompleteness(a));
+    const best = sorted[0];
+    const preferredNew = sorted.find((m) => m.isNewSchool && (m.colPath === 'students' || m.colPath === 'sub_new'));
+    const survivingId = String(preferredNew?.docId || best.docId).trim();
+
+    const mergedData: Record<string, any> = {};
+    // Apply from lowest completeness to highest so most complete fields win while missing fields are backfilled
+    [...sorted].reverse().forEach((m) => {
+      Object.entries(m.data || {}).forEach(([k, v]) => {
+        const str = v !== null && v !== undefined ? String(v).trim() : '';
+        if (v !== null && v !== undefined && str !== '' && str !== '-') {
+          mergedData[k] = v;
+        } else if (mergedData[k] === undefined) {
+          mergedData[k] = v;
+        }
+      });
+    });
+
+    mergedData.id = survivingId;
+    mergedData.schoolId = SUSUKAN_ID;
+    mergedData.sekolahId = SUSUKAN_ID;
+    mergedData.schoolName = SUSUKAN_NAME;
+    mergedData.namaSekolah = SUSUKAN_NAME;
+    mergedData.npsn = SUSUKAN_NPSN;
+    mergedData.schoolNpsn = SUSUKAN_NPSN;
+    mergedData.isDeleted = false;
+    mergedData.updatedAt = nowIso;
+    if (mergedData.canonicalSchoolId) mergedData.canonicalSchoolId = SUSUKAN_ID;
+
+    survivingStudents.push({ id: survivingId, payload: mergedData });
+
+    members.forEach((m) => {
+      if (m.docId !== survivingId) {
+        idRemap.set(m.docId, survivingId);
+      }
+      if (m.colPath === 'sub_old') {
+        subOldToDelete.add(m.docId);
+      } else if (m.colPath === 'siswa') {
+        rootSiswaToDelete.add(m.docId);
+      } else if (m.colPath === 'students' && m.docId !== survivingId) {
+        rootStudentsToDelete.add(m.docId);
+      } else if (m.colPath === 'sub_new' && m.docId !== survivingId) {
+        subNewToDelete.add(m.docId);
+      }
+    });
+  });
+
+  // Write surviving students in batches (both root students & schools/sch_20320262/students)
+  const BATCH_LIMIT = 150;
+  for (let i = 0; i < survivingStudents.length; i += BATCH_LIMIT) {
+    const chunk = survivingStudents.slice(i, i + BATCH_LIMIT);
+    const batch = writeBatch(db);
+    chunk.forEach((item) => {
+      batch.set(doc(db, 'students', item.id), item.payload, { merge: true });
+      batch.set(doc(db, 'schools', SUSUKAN_ID, 'students', item.id), item.payload, { merge: true });
+    });
+    await batch.commit();
+  }
+
+  // Delete duplicate / old student docs
+  const deleteInBatches = async (refs: Array<ReturnType<typeof doc>>) => {
+    for (let i = 0; i < refs.length; i += BATCH_LIMIT) {
+      const batch = writeBatch(db);
+      refs.slice(i, i + BATCH_LIMIT).forEach((r) => batch.delete(r));
+      await batch.commit().catch(() => {});
+    }
+  };
+
+  const studentDeleteRefs: Array<ReturnType<typeof doc>> = [
+    ...Array.from(rootStudentsToDelete).map((id) => doc(db, 'students', id)),
+    ...Array.from(rootSiswaToDelete).map((id) => doc(db, 'siswa', id)),
+    ...Array.from(subNewToDelete).map((id) => doc(db, 'schools', SUSUKAN_ID, 'students', id)),
+    ...Array.from(subOldToDelete).map((id) => doc(db, 'schools', OLD_SUSUKAN_ID, 'students', id)),
+  ];
+  await deleteInBatches(studentDeleteRefs);
+
+  const dedupedRemovedCount = rootStudentsToDelete.size + rootSiswaToDelete.size + subNewToDelete.size + subOldToDelete.size;
+
+  // Helper to remap studentId references if an old duplicate student ID was folded into survivingId
+  const remapStudentRefs = (data: Record<string, any>): Record<string, any> => {
+    const next: Record<string, any> = {
+      ...data,
+      schoolId: SUSUKAN_ID,
+      sekolahId: SUSUKAN_ID,
+      npsn: SUSUKAN_NPSN,
+      schoolNpsn: SUSUKAN_NPSN,
+      schoolName: SUSUKAN_NAME,
+      namaSekolah: SUSUKAN_NAME,
+      updatedAt: nowIso,
+    };
+    if (next.studentId && idRemap.has(String(next.studentId))) {
+      next.studentId = idRemap.get(String(next.studentId));
+    }
+    if (next.siswaId && idRemap.has(String(next.siswaId))) {
+      next.siswaId = idRemap.get(String(next.siswaId));
+    }
+    if (Array.isArray(next.students)) {
+      next.students = next.students.map((st: any) => {
+        if (!st || typeof st !== 'object') return st;
+        const sidVal = String(st.id || st.studentId || '').trim();
+        if (sidVal && idRemap.has(sidVal)) {
+          const mapped = idRemap.get(sidVal)!;
+          return { ...st, id: mapped, ...(st.studentId ? { studentId: mapped } : {}) };
+        }
+        return st;
+      });
+    }
+    return next;
+  };
+
+  // Helper to merge Prota Dinamis & Need Assessments safely without dropping items from either record
+  const mergeProgramEvalDocs = (target: Record<string, any> | null, source: Record<string, any>): Record<string, any> => {
+    const remappedSource = remapStudentRefs(source);
+    if (!target) return remappedSource;
+
+    const merged = { ...remappedSource, ...target, ...remapStudentRefs(target) };
+    const tProta = target.protaDinamis;
+    const sProta = remappedSource.protaDinamis;
+    if (tProta || sProta) {
+      const mergeById = (arrA: any[], arrB: any[]) => {
+        const m = new Map<string, any>();
+        [...(Array.isArray(arrB) ? arrB : []), ...(Array.isArray(arrA) ? arrA : [])].forEach((item) => {
+          if (item && typeof item === 'object') {
+            const key = String(item.id || JSON.stringify(item));
+            m.set(key, { ...(m.get(key) || {}), ...item });
+          }
+        });
+        return Array.from(m.values());
+      };
+      merged.protaDinamis = {
+        ...(sProta || {}),
+        ...(tProta || {}),
+        selectedInstruments: Array.from(
+          new Set([
+            ...(Array.isArray(tProta?.selectedInstruments) ? tProta.selectedInstruments : []),
+            ...(Array.isArray(sProta?.selectedInstruments) ? sProta.selectedInstruments : []),
+          ])
+        ),
+        needAssessments: mergeById(tProta?.needAssessments, sProta?.needAssessments),
+        layananItems: mergeById(tProta?.layananItems, sProta?.layananItems),
+      };
+    }
+    return merged;
+  };
+
+  // 3. Migrate ALL non-student root collections from sch_20320123 -> sch_20320262
+  const rootCollectionsToMigrate = [
+    'services', 'counseling', 'layanan_bk', 'catatan_layanan', 'layanan',
+    'violations', 'cases',
+    'program_evaluations', 'service_evaluations', 'evaluations', 'evaluasi_layanan',
+    'daily_journals', 'journals', 'jurnal_kegiatan',
+    'home_visits', 'parent_summons', 'attendance_history', 'attendances',
+    'achievements', 'student_achievements',
+    'surat_perjanjian_list', 'kontrak_perilaku_list', 'jurnal_pembinaan_disiplin_list',
+    'komitmen_rtl_list', 'follow_ups', 'tindak_lanjut',
+    'walikelas_config', 'classes', 'rombel', 'akpd_class_sessions',
+    'violation_rules', 'parent_summon_templates', 'teaching_schedule',
+    'class_teaching_progress', 'sticky_notes', 'activity_logs', 'hapusLog',
+    'teachers', 'counselors', 'account_requests'
+  ];
+
+  let migratedRootDocs = 0;
+  for (const colName of rootCollectionsToMigrate) {
+    try {
+      const snap = await getDocs(collection(db, colName));
+      const ops: Promise<any>[] = [];
+      snap.forEach((docSnap) => {
+        const d = docSnap.data() as any;
+        if (!isOldSusukanDoc(d, docSnap.id)) return;
+        migratedRootDocs += 1;
+        const patched = remapStudentRefs(d);
+        ops.push(setDoc(doc(db, colName, docSnap.id), patched, { merge: true }).catch(() => {}));
+      });
+      await Promise.all(ops);
+    } catch {}
+  }
+
+  // 4. Migrate ALL subcollections under schools/sch_20320123/* -> schools/sch_20320262/*, then delete source
+  const subCollectionsToMigrate = [
+    'services', 'violations', 'program_evaluations', 'service_evaluations',
+    'daily_journals', 'home_visits', 'parent_summons', 'attendance_history',
+    'achievements', 'surat_perjanjian_list', 'kontrak_perilaku_list',
+    'jurnal_pembinaan_disiplin_list', 'komitmen_rtl_list', 'walikelas_config',
+    'akpd_class_sessions', 'violation_rules', 'parent_summon_templates',
+    'teaching_schedule', 'class_teaching_progress', 'sticky_notes',
+    'logs', 'hapusLog', 'counselors', 'settings'
+  ];
+
+  let migratedSubDocs = 0;
+  for (const subCol of subCollectionsToMigrate) {
+    try {
+      const oldSnap = await getDocs(collection(db, 'schools', OLD_SUSUKAN_ID, subCol));
+      if (oldSnap.empty) continue;
+      for (const oldDoc of oldSnap.docs) {
+        const srcData = oldDoc.data() as any;
+        const targetRef = doc(db, 'schools', SUSUKAN_ID, subCol, oldDoc.id);
+        const targetSnap = await getDoc(targetRef).catch(() => null);
+        const targetData = targetSnap?.exists() ? (targetSnap.data() as any) : null;
+
+        if (subCol === 'program_evaluations') {
+          const mergedProg = mergeProgramEvalDocs(targetData, srcData);
+          await setDoc(targetRef, mergedProg, { merge: true }).catch(() => {});
+          await setDoc(doc(db, 'program_evaluations', oldDoc.id), mergedProg, { merge: true }).catch(() => {});
+        } else if (subCol === 'settings') {
+          const { schoolId: _s, sekolahId: _sk, npsn: _n, schoolNpsn: _sn, schoolName: _nm, namaSekolah: _nnm, ...restSrc } = srcData;
+          if (!targetData) {
+            await setDoc(targetRef, { ...restSrc, schoolId: SUSUKAN_ID, npsn: SUSUKAN_NPSN, schoolName: SUSUKAN_NAME }, { merge: true }).catch(() => {});
+          } else {
+            const backfilled: Record<string, any> = {};
+            Object.entries(restSrc).forEach(([k, v]) => {
+              if (targetData[k] === undefined || targetData[k] === null || targetData[k] === '') {
+                backfilled[k] = v;
+              }
+            });
+            if (Object.keys(backfilled).length > 0) {
+              await setDoc(targetRef, backfilled, { merge: true }).catch(() => {});
+            }
+          }
+        } else if (!targetData) {
+          await setDoc(targetRef, remapStudentRefs(srcData), { merge: true }).catch(() => {});
+        }
+        await deleteDoc(doc(db, 'schools', OLD_SUSUKAN_ID, subCol, oldDoc.id)).catch(() => {});
+        migratedSubDocs += 1;
+      }
+    } catch {}
+  }
+
+  // 5. Fix Admin Sekolah assignments WITHOUT touching aulia's password or creating duplicate user docs
+  let movedTejoToSuruh = false;
+  let linkedAuliaToSusukan = false;
+  let auliaDisplayName = 'Aulia Aji Sasongko';
+  let auliaDisplayNip = '-';
+  let tejoDisplayName = 'Tejo Asmara';
+  let tejoDisplayNip = '-';
+
+  const usersSnap = await getDocs(collection(db, 'users'));
+  const adminOps: Promise<any>[] = [];
+
+  // Identify Tejo Asmara & Aulia docs from existing users
+  const auliaCandidates: Array<{ uid: string; data: any }> = [];
+
+  usersSnap.forEach((docSnap) => {
+    const uid = docSnap.id;
+    const d = docSnap.data() as any;
+    if (d.isDeleted === true) return;
+    const uNorm = normalizeUsername(d.username || '');
+    const nameLow = String(d.name || d.displayName || '').toLowerCase();
+    const emailLow = String(d.email || '').toLowerCase();
+
+    const isTejo =
+      uNorm === 'tejoasmara' ||
+      nameLow.includes('tejo asmara') ||
+      emailLow.includes('tejoasmara');
+
+    if (isTejo) {
+      movedTejoToSuruh = true;
+      tejoDisplayName = String(d.name || d.displayName || 'Tejo Asmara').trim();
+      tejoDisplayNip = String(d.nip || '-').trim();
+
+      const tejoUserPatch = {
+        schoolId: SURUH_ID,
+        sekolahId: SURUH_ID,
+        schoolName: SURUH_NAME,
+        namaSekolah: SURUH_NAME,
+        npsn: SURUH_NPSN,
+        schoolNpsn: SURUH_NPSN,
+        role: 'ADMIN_SEKOLAH',
+        jabatan: 'Admin Sekolah & Koordinator BK',
+        isApproved: true,
+        isActive: true,
+        isBlocked: false,
+        status: 'active',
+        approvalStatus: 'approved',
+        updatedAt: serverTimestamp(),
+      };
+      const tejoMirror = {
+        id: uid,
+        uid,
+        name: tejoDisplayName,
+        username: d.username || 'tejoasmara',
+        email: d.email || '',
+        nip: tejoDisplayNip,
+        jabatan: 'Admin Sekolah & Koordinator BK',
+        role: 'ADMIN_SEKOLAH',
+        isApproved: true,
+        isActive: true,
+        isBlocked: false,
+        status: 'active',
+        approvalStatus: 'approved',
+        allowedClasses: Array.isArray(d.allowedClasses) ? d.allowedClasses : [],
+        schoolId: SURUH_ID,
+        schoolName: SURUH_NAME,
+        namaSekolah: SURUH_NAME,
+        npsn: SURUH_NPSN,
+        schoolNpsn: SURUH_NPSN,
+      };
+      adminOps.push(setDoc(doc(db, 'users', uid), tejoUserPatch, { merge: true }));
+      adminOps.push(setDoc(doc(db, 'counselors', uid), tejoMirror, { merge: true }).catch(() => {}));
+      adminOps.push(setDoc(doc(db, 'schools', SURUH_ID, 'counselors', uid), tejoMirror, { merge: true }).catch(() => {}));
+      adminOps.push(deleteDoc(doc(db, 'schools', SUSUKAN_ID, 'counselors', uid)).catch(() => {}));
+      adminOps.push(deleteDoc(doc(db, 'schools', OLD_SUSUKAN_ID, 'counselors', uid)).catch(() => {}));
+      return;
+    }
+
+    const isAulia =
+      uNorm === 'aulia' ||
+      isSuperAdminIdentity({ uid, email: d.email, authEmail: d.authEmail, username: d.username, role: d.role });
+
+    if (isAulia) {
+      auliaCandidates.push({ uid, data: d });
+      linkedAuliaToSusukan = true;
+      const roleStr = String(d.role || '').trim();
+      const preserveRole =
+        roleStr && roleStr.toLowerCase() !== 'guru_bk' && roleStr.toLowerCase() !== 'guru'
+          ? roleStr
+          : 'ADMIN_SEKOLAH';
+      // NEVER touch passwordHash, passwordSalt, or username!
+      const auliaPatch: Record<string, any> = {
+        schoolId: SUSUKAN_ID,
+        sekolahId: SUSUKAN_ID,
+        schoolName: SUSUKAN_NAME,
+        namaSekolah: SUSUKAN_NAME,
+        npsn: SUSUKAN_NPSN,
+        schoolNpsn: SUSUKAN_NPSN,
+        role: preserveRole,
+        jabatan: d.jabatan || 'Admin Sekolah & Koordinator BK',
+        isSuperAdmin: true,
+        isApproved: true,
+        isActive: true,
+        isBlocked: false,
+        status: 'active',
+        approvalStatus: 'approved',
+        updatedAt: serverTimestamp(),
+      };
+      const auliaMirror = {
+        id: uid,
+        uid,
+        name: String(d.name || d.displayName || 'Aulia Aji Sasongko').replace(/\s*\(Super Admin\)/gi, '').trim(),
+        username: d.username || 'aulia',
+        email: d.email || '',
+        nip: d.nip || '-',
+        jabatan: d.jabatan || 'Admin Sekolah & Koordinator BK',
+        role: preserveRole,
+        isSuperAdmin: true,
+        isApproved: true,
+        isActive: true,
+        isBlocked: false,
+        status: 'active',
+        approvalStatus: 'approved',
+        allowedClasses: Array.isArray(d.allowedClasses) ? d.allowedClasses : [],
+        schoolId: SUSUKAN_ID,
+        schoolName: SUSUKAN_NAME,
+        namaSekolah: SUSUKAN_NAME,
+        npsn: SUSUKAN_NPSN,
+        schoolNpsn: SUSUKAN_NPSN,
+      };
+      adminOps.push(setDoc(doc(db, 'users', uid), auliaPatch, { merge: true }));
+      adminOps.push(setDoc(doc(db, 'counselors', uid), auliaMirror, { merge: true }).catch(() => {}));
+      adminOps.push(setDoc(doc(db, 'schools', SUSUKAN_ID, 'counselors', uid), auliaMirror, { merge: true }).catch(() => {}));
+      return;
+    }
+
+    // Reassign any remaining non-Tejo users stuck on sch_20320123 -> sch_20320262
+    if (isOldSusukanDoc(d, uid)) {
+      const fixPatch = {
+        schoolId: SUSUKAN_ID,
+        sekolahId: SUSUKAN_ID,
+        schoolName: SUSUKAN_NAME,
+        namaSekolah: SUSUKAN_NAME,
+        npsn: SUSUKAN_NPSN,
+        schoolNpsn: SUSUKAN_NPSN,
+        updatedAt: serverTimestamp(),
+      };
+      adminOps.push(setDoc(doc(db, 'users', uid), fixPatch, { merge: true }));
+      adminOps.push(setDoc(doc(db, 'counselors', uid), fixPatch, { merge: true }).catch(() => {}));
+      adminOps.push(setDoc(doc(db, 'schools', SUSUKAN_ID, 'counselors', uid), fixPatch, { merge: true }).catch(() => {}));
+    }
+  });
+
+  // Prefer the exact `username === 'aulia'` doc if present for Susukan Koordinator display
+  const primaryAulia =
+    auliaCandidates.find((c) => normalizeUsername(c.data?.username || '') === 'aulia') ||
+    auliaCandidates[0];
+  if (primaryAulia) {
+    auliaDisplayName = String(primaryAulia.data?.name || primaryAulia.data?.displayName || 'Aulia Aji Sasongko')
+      .replace(/\s*\(Super Admin\)/gi, '')
+      .trim() || 'Aulia Aji Sasongko';
+    auliaDisplayNip = String(primaryAulia.data?.nip || '-').trim();
+  }
+
+  adminOps.push(
+    setDoc(
+      doc(db, 'schools', SUSUKAN_ID),
+      {
+        koordinatorBkName: auliaDisplayName,
+        koordinatorBkNip: auliaDisplayNip,
+        updatedAt: nowIso,
+      },
+      { merge: true }
+    ).catch(() => {})
+  );
+
+  if (movedTejoToSuruh) {
+    adminOps.push(
+      setDoc(
+        doc(db, 'schools', SURUH_ID),
+        {
+          koordinatorBkName: tejoDisplayName,
+          koordinatorBkNip: tejoDisplayNip,
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      ).catch(() => {})
+    );
+  }
+
+  // Clean stray Tejo mirror from schools/sch_20320262/counselors if stored under another docId
+  try {
+    const susukanCounselorsSnap = await getDocs(collection(db, 'schools', SUSUKAN_ID, 'counselors'));
+    susukanCounselorsSnap.forEach((cDoc) => {
+      const cd = cDoc.data() as any;
+      const cu = normalizeUsername(cd.username || '');
+      const cn = String(cd.name || '').toLowerCase();
+      if (cu === 'tejoasmara' || cn.includes('tejo asmara')) {
+        adminOps.push(deleteDoc(doc(db, 'schools', SUSUKAN_ID, 'counselors', cDoc.id)).catch(() => {}));
+      }
+    });
+  } catch {}
+
+  await Promise.all(adminOps);
+
+  // 6. Delete duplicate school sch_20320123 and any 20320123 school_requests
+  let deletedDuplicateSchoolDocs = 0;
+  const delCounted = async (ref: ReturnType<typeof doc>) => {
+    try {
+      await deleteDoc(ref);
+      deletedDuplicateSchoolDocs += 1;
+    } catch {}
+  };
+
+  await Promise.all([
+    delCounted(doc(db, 'schools', OLD_SUSUKAN_ID)),
+    delCounted(doc(db, 'schools_registry', OLD_SUSUKAN_ID)),
+    delCounted(doc(db, 'pengaturan', OLD_SUSUKAN_ID)),
+    delCounted(doc(db, 'meta', OLD_SUSUKAN_ID)),
+    delCounted(doc(db, 'school_requests', OLD_SUSUKAN_ID)),
+  ]);
+
+  try {
+    const reqSnap = await getDocs(collection(db, 'school_requests'));
+    const reqOps: Promise<any>[] = [];
+    reqSnap.forEach((docSnap) => {
+      const rd = docSnap.data() as any;
+      const rdNpsn = String(rd.npsn || '').replace(/[^0-9]/g, '').trim();
+      const rdSid = rd.schoolId ? sanitizeSchoolId(rd.schoolId) : '';
+      const rdName = String(rd.schoolName || '').toLowerCase();
+      if (rdNpsn === OLD_SUSUKAN_NPSN || rdSid === OLD_SUSUKAN_ID) {
+        reqOps.push(delCounted(doc(db, 'school_requests', docSnap.id)));
+      } else if (rdNpsn === SURUH_NPSN || rdName.includes('suruh')) {
+        reqOps.push(
+          setDoc(
+            doc(db, 'school_requests', docSnap.id),
+            { schoolId: SURUH_ID, npsn: SURUH_NPSN, schoolName: SURUH_NAME, status: 'approved' },
+            { merge: true }
+          ).catch(() => {})
+        );
+      }
+    });
+    await Promise.all(reqOps);
+  } catch {}
+
+  // 7. Clean localStorage of 20320123 / sch_20320123 & refresh local school configs
+  removeSchoolFromLocalStorage(OLD_SUSUKAN_ID);
+  registerSchoolConfigWithoutActivating({
+    ...susukanPatch,
+    schoolId: SUSUKAN_ID,
+    schoolName: SUSUKAN_NAME,
+    npsn: SUSUKAN_NPSN,
+    koordinatorBkName: auliaDisplayName,
+    koordinatorBkNip: auliaDisplayNip,
+  } as SchoolConfig);
+  registerSchoolConfigWithoutActivating({
+    ...suruhPayload,
+    schoolId: SURUH_ID,
+    schoolName: SURUH_NAME,
+    npsn: SURUH_NPSN,
+    ...(movedTejoToSuruh ? { koordinatorBkName: tejoDisplayName, koordinatorBkNip: tejoDisplayNip } : {}),
+  } as SchoolConfig);
+
+  try {
+    localStorage.setItem(`bk_school_config_${SUSUKAN_ID}`, JSON.stringify({
+      ...susukanPatch,
+      koordinatorBkName: auliaDisplayName,
+      koordinatorBkNip: auliaDisplayNip,
+    }));
+    localStorage.setItem(`bk_school_config_${SURUH_ID}`, JSON.stringify({
+      ...suruhPayload,
+      ...(movedTejoToSuruh ? { koordinatorBkName: tejoDisplayName, koordinatorBkNip: tejoDisplayNip } : {}),
+    }));
+  } catch {}
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('bk_school_config_updated'));
+    window.dispatchEvent(new CustomEvent('bk_account_requests_updated'));
+  }
+
+  return {
+    survivingStudentsCount: survivingStudents.length,
+    dedupedRemovedCount,
+    migratedRootDocs,
+    migratedSubDocs,
+    movedTejoToSuruh,
+    linkedAuliaToSusukan,
+    deletedDuplicateSchoolDocs,
   };
 }
 
