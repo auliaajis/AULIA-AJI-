@@ -309,11 +309,18 @@ export const PRESET_KURIKULUM_MERDEKA_PPKSP: ViolationCategory[] = [
     description: 'Bentuk kekerasan berulang atau tekanan psikologis menurut Permendikbudristek No. 46/2023. Perlu pembinaan restitutif dan perlindungan korban.',
     color: 'rose',
     options: [
-      { id: 'km_bul_1', label: 'Perundungan verbal (mengejek fisik, mengancam, memanggil dengan nama tidak pantas)', points: 25, description: 'Siswa diarahkan mengidentifikasi empati dan keyakinan kelas tentang saling menghormati.' },
-      { id: 'km_bul_2', label: 'Pengucilan terencana / intimidasi sosial dalam kelompok kelas', points: 30, description: 'Pembinaan dinamika kelompok dan mediasi teman sebaya.' },
-      { id: 'km_bul_3', label: 'Cyberbullying di media sosial / grup WhatsApp kelas', points: 35, description: 'Klarifikasi jejak digital dan komitmen penghapusan konten secara bertanggung jawab.' },
-      { id: 'km_bul_4', label: 'Mengambil foto/video teman atau guru diam-diam untuk dijadikan cemoohan publik', points: 35, description: 'Edukasi literasi digital dan perlindungan privasi diri sesama warga sekolah.' },
-      { id: 'km_bul_5', label: 'Pemerasan uang jajan atau barang milik teman (pemalakan)', points: 40, description: 'Restitusi ganti rugi barang dan penelusuran kebutuhan dasar anak.' }
+      { id: 'km_bul_1', label: 'Mengejek nama, fisik, atau penampilan teman', points: 15, description: 'Siswa diarahkan mengenali dampak ucapan terhadap perasaan teman dan kesepakatan kelas.' },
+      { id: 'km_bul_2', label: 'Memanggil teman dengan julukan yang tidak disukai', points: 15, description: 'Refleksi penghargaan terhadap identitas teman dan perbaikan komunikasi.' },
+      { id: 'km_bul_3', label: 'Menertawakan atau mempermalukan teman di depan kelas', points: 20, description: 'Pembinaan empati dan pemulihan suasana belajar yang aman bagi semua.' },
+      { id: 'km_bul_4', label: 'Menyembunyikan atau mengambil barang teman tanpa izin', points: 20, description: 'Restitusi pengembalian barang dan kesepakatan menghargai milik orang lain.' },
+      { id: 'km_bul_5', label: 'Mengucilkan atau mengajak teman lain menjauhi seseorang', points: 25, description: 'Pembinaan dinamika kelompok dan mediasi teman sebaya secara inklusif.' },
+      { id: 'km_bul_6', label: 'Menyebarkan gosip atau cerita tidak benar tentang teman', points: 25, description: 'Klarifikasi fakta dan pemulihan nama baik pihak yang dirugikan.' },
+      { id: 'km_bul_7', label: 'Mengirim pesan bernada ejekan atau sindiran di grup chat', points: 30, description: 'Edukasi etika komunikasi digital dan tanggung jawab bermedia sosial.' },
+      { id: 'km_bul_8', label: 'Merekam atau memotret teman diam-diam untuk bahan olokan', points: 35, description: 'Edukasi literasi digital dan perlindungan privasi sesama warga sekolah.' },
+      { id: 'km_bul_9', label: 'Mengunggah foto, video, atau aib teman ke media sosial', points: 40, description: 'Penghapusan konten secara bertanggung jawab serta pendampingan orang tua.' },
+      { id: 'km_bul_10', label: 'Mengancam teman secara verbal maupun lewat pesan', points: 40, description: 'Pengamanan rasa aman korban dan konseling pengendalian emosi.' },
+      { id: 'km_bul_11', label: 'Memaksa teman mengerjakan tugas atau menuruti perintahnya', points: 40, description: 'Pembinaan relasi setara dan penghapusan dominasi antar peserta didik.' },
+      { id: 'km_bul_12', label: 'Meminta uang jajan atau barang milik teman secara paksa', points: 45, description: 'Restitusi ganti rugi dan penelusuran kebutuhan dasar peserta didik.' }
     ]
   },
   {
@@ -322,10 +329,18 @@ export const PRESET_KURIKULUM_MERDEKA_PPKSP: ViolationCategory[] = [
     description: 'Tindakan yang mencederai fisik atau berisiko membahayakan keselamatan raga peserta didik.',
     color: 'red',
     options: [
-      { id: 'km_fis_1', label: 'Perkelahian perorangan atau pemukulan di lingkungan sekolah', points: 50, description: 'Pengamanan korban, mediasi dengan pendekatan restitusi, dan kesepakatan damai tertulis.' },
-      { id: 'km_fis_2', label: 'Pengeroyokan / kekerasan fisik berkelompok', points: 75, description: 'Konferensi kasus melibatkan orang tua, wali kelas, dan Tim TPPK satuan pendidikan.' },
-      { id: 'km_fis_3', label: 'Terlibat tawuran antar sekolah / perkelahian massal', points: 100, description: 'Penanganan komprehensif bersama aparat, dinas pendidikan, dan pendampingan rehabilitatif.' },
-      { id: 'km_fis_4', label: 'Membawa senjata tajam atau benda berbahaya ke sekolah', points: 100, description: 'Penyitaan benda berbahaya, pemanggilan orang tua segera, dan kontrak perilaku ketat.' }
+      { id: 'km_fis_1', label: 'Mendorong atau menyenggol teman dengan sengaja hingga terjatuh', points: 20, description: 'Pengingat batas aman interaksi fisik dan pemulihan hubungan antarteman.' },
+      { id: 'km_fis_2', label: 'Menarik kerah baju, rambut, atau tas teman dengan kasar', points: 25, description: 'Klarifikasi pemicu konflik dan pelatihan respons asertif tanpa kontak fisik.' },
+      { id: 'km_fis_3', label: 'Menjegal kaki teman saat berjalan atau berlari', points: 25, description: 'Refleksi risiko keselamatan diri dan orang lain di lingkungan sekolah.' },
+      { id: 'km_fis_4', label: 'Melempar benda ke arah tubuh atau kepala teman', points: 30, description: 'Pembinaan pengelolaan impuls dan tanggung jawab atas keselamatan sekitar.' },
+      { id: 'km_fis_5', label: 'Mencubit, mencakar, atau menjewer teman', points: 30, description: 'Mediasi sebaya dan kesepakatan menyelesaikan ketidaksepakatan tanpa menyakiti.' },
+      { id: 'km_fis_6', label: 'Menampar, meninju, atau menendang teman', points: 45, description: 'Pengamanan korban, mediasi restitutif, dan pemberitahuan kepada orang tua.' },
+      { id: 'km_fis_7', label: 'Terlibat perkelahian satu lawan satu di area sekolah', points: 50, description: 'Pendampingan konseling individual, mediasi damai, dan pemantauan berkala.' },
+      { id: 'km_fis_8', label: 'Memukul atau melukai teman menggunakan alat atau benda tumpul', points: 65, description: 'Penanganan luka korban, pemanggilan orang tua, dan pembinaan intensif.' },
+      { id: 'km_fis_9', label: 'Terlibat pengeroyokan atau pemukulan secara berkelompok', points: 75, description: 'Konferensi kasus melibatkan orang tua, wali kelas, dan Tim TPPK sekolah.' },
+      { id: 'km_fis_10', label: 'Menyebabkan teman mengalami luka fisik yang memerlukan penanganan medis', points: 85, description: 'Koordinasi layanan kesehatan, pendampingan keluarga, dan tindak lanjut TPPK.' },
+      { id: 'km_fis_11', label: 'Terlibat perkelahian massal atau tawuran antar kelas maupun antar sekolah', points: 100, description: 'Penanganan komprehensif bersama pihak terkait dan pendampingan rehabilitatif.' },
+      { id: 'km_fis_12', label: 'Membawa atau mengacungkan benda tajam maupun benda berbahaya', points: 100, description: 'Pengamanan benda berbahaya, pemanggilan orang tua segera, dan kontrak perilaku.' }
     ]
   },
   {
@@ -334,9 +349,16 @@ export const PRESET_KURIKULUM_MERDEKA_PPKSP: ViolationCategory[] = [
     description: 'Pelanggaran kehormatan tubuh dan asusila sesuai amanat perlindungan anak dan Permendikbudristek No. 46/2023.',
     color: 'purple',
     options: [
-      { id: 'km_sek_1', label: 'Catcalling / lelucon verbal bernuansa seksual atau tidak senonoh', points: 25, description: 'Edukasi batasan tubuh, etika kesopanan, dan kesadaran gender.' },
-      { id: 'km_sek_2', label: 'Menyimpan, menonton, atau menyebarkan konten pornografi', points: 50, description: 'Konseling individual intensif, penelusuran adiksi gawai, dan pendampingan psikologis.' },
-      { id: 'km_sek_3', label: 'Pelecehan seksual fisik atau perbuatan asusila', points: 100, description: 'Penanganan khusus berkoordinasi dengan TPPK, UPTD PPA, dan perlindungan penuh bagi korban.' }
+      { id: 'km_sek_1', label: 'Melontarkan siulan, godaan, atau komentar bernuansa seksual', points: 25, description: 'Edukasi batasan tubuh, etika kesopanan, dan kesadaran saling menghormati.' },
+      { id: 'km_sek_2', label: 'Membuat lelucon atau gurauan yang mengarah pada bagian tubuh', points: 25, description: 'Pembinaan komunikasi sehat dan penghormatan privasi diri teman.' },
+      { id: 'km_sek_3', label: 'Menarik atau menyingkap pakaian maupun jilbab teman', points: 35, description: 'Perlindungan kenyamanan korban dan edukasi batasan ruang pribadi.' },
+      { id: 'km_sek_4', label: 'Mengintip teman di kamar mandi, toilet, atau ruang ganti', points: 45, description: 'Penanganan cepat untuk menjamin rasa aman privasi area sekolah dan konseling.' },
+      { id: 'km_sek_5', label: 'Menonton, menyimpan, atau menunjukkan konten pornografi di sekolah', points: 50, description: 'Konseling individual, penelusuran penggunaan gawai, dan sinergi orang tua.' },
+      { id: 'km_sek_6', label: 'Menyebarkan foto, stiker, atau tautan bermuatan pornografi di chat', points: 60, description: 'Penanganan literasi digital dan pendampingan psikologis berkelanjutan.' },
+      { id: 'km_sek_7', label: 'Mengirim pesan atau meminta foto pribadi bernuansa seksual', points: 65, description: 'Perlindungan korban, keterlibatan orang tua, dan asesmen risiko TPPK.' },
+      { id: 'km_sek_8', label: 'Menyentuh bagian tubuh sensitif teman tanpa persetujuan', points: 80, description: 'Penanganan terpadu Tim TPPK, pemulihan korban, dan pendampingan keluarga.' },
+      { id: 'km_sek_9', label: 'Memotret atau merekam bagian tubuh teman secara diam-diam', points: 85, description: 'Pengamanan bukti secara rahasia dan koordinasi segera dengan Tim TPPK.' },
+      { id: 'km_sek_10', label: 'Melakukan paksaan atau tindakan asusila terhadap orang lain', points: 100, description: 'Penanganan khusus bersama TPPK, UPTD PPA, dan perlindungan penuh bagi korban.' }
     ]
   },
   {
@@ -345,9 +367,16 @@ export const PRESET_KURIKULUM_MERDEKA_PPKSP: ViolationCategory[] = [
     description: 'Tindakan merendahkan atau memperlakukan berbeda berdasarkan suku, agama, ras, dan kondisi fisik/inklusi.',
     color: 'amber',
     options: [
-      { id: 'km_dis_1', label: 'Mengejek latar belakang suku, agama, ras, atau status sosial teman', points: 25, description: 'Penguatan Profil Pelajar Pancasila dimensi Berkebinekaan Global.' },
-      { id: 'km_dis_2', label: 'Melakukan diskriminasi terhadap peserta didik berkebutuhan khusus (PDBK/Inklusi)', points: 30, description: 'Edukasi sekolah ramah anak dan budaya inklusif.' },
-      { id: 'km_dis_3', label: 'Mengganggu atau menolak kegiatan ibadah agama lain di sekolah', points: 40, description: 'Bimbingan nilai toleransi dan dialog lintas agama bersama guru PAI/Agama.' }
+      { id: 'km_dis_1', label: 'Mengejek logat bicara, dialek, atau asal daerah teman', points: 20, description: 'Penguatan Profil Pelajar Pancasila dimensi Berkebinekaan Global.' },
+      { id: 'km_dis_2', label: 'Menolak berkelompok atau duduk dengan teman karena alasan tertentu', points: 20, description: 'Pembinaan kolaborasi kelas yang terbuka dan saling menerima.' },
+      { id: 'km_dis_3', label: 'Mengolok-olok kondisi ekonomi atau pekerjaan orang tua teman', points: 25, description: 'Penumbuhan empati sosial dan penghargaan terhadap martabat keluarga.' },
+      { id: 'km_dis_4', label: 'Membeda-bedakan teman berdasarkan latar belakang suku atau ras', points: 25, description: 'Edukasi persatuan dan kesetaraan hak belajar di lingkungan sekolah.' },
+      { id: 'km_dis_5', label: 'Menghina keyakinan atau kebiasaan ibadah teman', points: 30, description: 'Pembinaan sikap saling menghargai antarumat beragama.' },
+      { id: 'km_dis_6', label: 'Meniru atau mengejek keterbatasan fisik maupun kebutuhan khusus teman', points: 30, description: 'Edukasi sekolah ramah anak dan budaya saling mendukung.' },
+      { id: 'km_dis_7', label: 'Membuat julukan bernada rasis atau menyinggung SARA', points: 35, description: 'Refleksi dampak sosial ucapan dan pemulihan keharmonisan kelas.' },
+      { id: 'km_dis_8', label: 'Mengucilkan siswa berkebutuhan khusus dari aktivitas kelas', points: 35, description: 'Pendampingan interaksi inklusif bersama wali kelas dan Guru BK.' },
+      { id: 'km_dis_9', label: 'Mengganggu teman yang sedang melaksanakan kegiatan ibadah', points: 40, description: 'Bimbingan nilai toleransi bersama guru agama dan Tim TPPK.' },
+      { id: 'km_dis_10', label: 'Menghasut teman lain untuk membenci atau menjauhi kelompok tertentu', points: 50, description: 'Intervensi kelompok terarah dan mediasi pemulihan iklim kelas.' }
     ]
   },
   {
@@ -356,25 +385,37 @@ export const PRESET_KURIKULUM_MERDEKA_PPKSP: ViolationCategory[] = [
     description: 'Ketertiban kehadiran dan komitmen belajar sehari-hari. Dibina melalui kesepakatan kelas dan posisi kontrol Manajer.',
     color: 'emerald',
     options: [
-      { id: 'km_dis_kls_1', label: 'Terlambat hadir di sekolah / kelas', points: 5, description: 'Menstabilkan identitas: murid menyusun rencana manajemen waktu pagi.' },
-      { id: 'km_dis_kls_2', label: 'Meninggalkan kelas saat jam pelajaran tanpa izin (membolos pelajaran)', points: 15, description: 'Eksplorasi alasan ketidaktertarikan belajar dan solusi bersama guru mata pelajaran.' },
-      { id: 'km_dis_kls_3', label: 'Tidak masuk sekolah tanpa keterangan (Alpa)', points: 20, description: 'Komunikasi sinergis dengan orang tua dan kunjungan rumah bila berulang.' },
-      { id: 'km_dis_kls_4', label: 'Menggunakan gawai / smartphone di luar izin belajar guru', points: 10, description: 'Penyimpanan mandiri gawai dan refleksi komitmen fokus belajar.' },
-      { id: 'km_dis_kls_5', label: 'Pakaian seragam tidak rapi atau atribut tidak lengkap', points: 5, description: 'Pengingat positif untuk kerapian diri sebagai cermin kedewasaan.' },
-      { id: 'km_dis_kls_6', label: 'Mengabaikan tugas piket kebersihan kelas bersama', points: 5, description: 'Restitusi merapikan lingkungan belajar secara sukarela.' }
+      { id: 'km_dis_kls_1', label: 'Terlambat masuk gerbang sekolah atau masuk kelas', points: 5, description: 'Menstabilkan identitas: murid menyusun rencana manajemen waktu pagi.' },
+      { id: 'km_dis_kls_2', label: 'Seragam, sepatu, atau atribut sekolah tidak sesuai ketentuan', points: 5, description: 'Pengingat positif untuk kerapian diri sebagai bagian kesepakatan sekolah.' },
+      { id: 'km_dis_kls_3', label: 'Tidak membawa buku atau perlengkapan belajar sesuai jadwal', points: 5, description: 'Bimbingan kemandirian menyiapkan jadwal pelajaran sejak malam sebelumnya.' },
+      { id: 'km_dis_kls_4', label: 'Mengabaikan jadwal piket kebersihan atau ketertiban kelas', points: 5, description: 'Restitusi merapikan lingkungan belajar bersama secara bertanggung jawab.' },
+      { id: 'km_dis_kls_5', label: 'Menggunakan gawai di kelas tanpa izin guru pengajar', points: 10, description: 'Penyimpanan mandiri gawai dan refleksi komitmen fokus belajar.' },
+      { id: 'km_dis_kls_6', label: 'Tidak mengikuti upacara bendera atau kegiatan wajib sekolah', points: 10, description: 'Konfirmasi alasan ketidakhadiran dan penguatan komitmen kedisiplinan.' },
+      { id: 'km_dis_kls_7', label: 'Meninggalkan kelas saat jam pelajaran berlangsung tanpa izin', points: 15, description: 'Eksplorasi alasan ketidaktertarikan belajar dan solusi bersama guru mapel.' },
+      { id: 'km_dis_kls_8', label: 'Keluar dari lingkungan sekolah sebelum jam pulang tanpa izin', points: 20, description: 'Koordinasi keamanan sekolah dan komunikasi dengan orang tua.' },
+      { id: 'km_dis_kls_9', label: 'Tidak hadir di sekolah tanpa keterangan resmi (Alpa)', points: 20, description: 'Komunikasi sinergis dengan orang tua dan kunjungan rumah bila berulang.' },
+      { id: 'km_dis_kls_10', label: 'Mencoret-coret atau merusak sarana prasarana sekolah', points: 30, description: 'Restitusi memperbaiki atau merapikan kembali fasilitas yang terdampak.' },
+      { id: 'km_dis_kls_11', label: 'Membawa, menyimpan, atau menggunakan rokok dan rokok elektrik', points: 50, description: 'Pemeriksaan kesehatan, konseling berhenti merokok, dan pendampingan orang tua.' },
+      { id: 'km_dis_kls_12', label: 'Membawa atau mengonsumsi minuman keras maupun zat terlarang', points: 100, description: 'Alih tangan kasus (referral) ke layanan kesehatan/rehabilitasi dan keluarga.' }
     ]
   },
   {
     id: 'integritas_karakter',
     name: 'Integritas Akademik & Karakter Pelajar Pancasila',
-    description: 'Kejujuran budi pekerti, pencegahan zat adiktif, dan pemeliharaan fasilitas sekolah.',
+    description: 'Kejujuran akademik, tanggung jawab tugas belajar, dan keabsahan dokumen sekolah.',
     color: 'blue',
     options: [
-      { id: 'km_int_1', label: 'Menyontek saat ujian atau melakukan plagiasi tugas utuh', points: 20, description: 'Validasi kebutuhan prestasi vs integritas: bimbingan cara belajar mandiri.' },
-      { id: 'km_int_2', label: 'Memalsukan tanda tangan orang tua, guru, atau memalsukan surat izin', points: 30, description: 'Dialog terbuka mengenai alasan ketakutan berterus terang.' },
-      { id: 'km_int_3', label: 'Merusak sarana prasarana sekolah secara sengaja (vandalisme)', points: 30, description: 'Restitusi memperbaiki atau merapikan kembali fasilitas yang dirusak.' },
-      { id: 'km_int_4', label: 'Membawa, menyimpan, atau merokok / vape di lingkungan sekolah', points: 50, description: 'Pemeriksaan kesehatan, konseling berhenti merokok, dan pendampingan orang tua.' },
-      { id: 'km_int_5', label: 'Membawa atau mengonsumsi minuman keras, narkoba, atau zat terlarang', points: 100, description: 'Alih tangan kasus (referral) ke BNN/rehabilitasi medis dan pendampingan keluarga.' }
+      { id: 'km_int_1', label: 'Menyalin pekerjaan rumah (PR) atau tugas milik teman', points: 10, description: 'Bimbingan manajemen waktu belajar dan penghargaan atas usaha sendiri.' },
+      { id: 'km_int_2', label: 'Tidak mengerjakan tugas mandiri atau mengandalkan pekerjaan teman', points: 10, description: 'Identifikasi hambatan belajar dan pendampingan tanggung jawab pribadi.' },
+      { id: 'km_int_3', label: 'Menyalin materi dari internet (copy-paste) tanpa mencantumkan sumber', points: 10, description: 'Edukasi cara merangkum gagasan dengan bahasa sendiri dan sitasi sederhana.' },
+      { id: 'km_int_4', label: 'Meminta teman menuliskan nama pada tugas kelompok tanpa berkontribusi', points: 10, description: 'Refleksi peran kerja tim dan pembagian tugas yang adil.' },
+      { id: 'km_int_5', label: 'Memberikan keterangan tidak sesuai fakta kepada guru terkait tugas atau izin', points: 15, description: 'Dialog terbuka mengenai alasan kekhawatiran berterus terang.' },
+      { id: 'km_int_6', label: 'Menitipkan presensi kehadiran kepada teman saat tidak berada di kelas', points: 15, description: 'Penegasan nilai kejujuran dalam pencatatan kehadiran belajar.' },
+      { id: 'km_int_7', label: 'Menggunakan hasil AI secara utuh sebagai karya sendiri tanpa proses belajar', points: 20, description: 'Pembinaan pemanfaatan teknologi secara bijak sebagai alat bantu belajar.' },
+      { id: 'km_int_8', label: 'Menggunakan gawai atau catatan tersembunyi saat ulangan berlangsung', points: 25, description: 'Validasi kebutuhan berprestasi vs kejujuran serta bimbingan persiapan ujian.' },
+      { id: 'km_int_9', label: 'Saling bertukar jawaban atau bekerja sama saat ujian individu', points: 25, description: 'Refleksi kepercayaan diri atas kemampuan belajar masing-masing.' },
+      { id: 'km_int_10', label: 'Memalsukan tanda tangan orang tua, wali, atau guru pada dokumen sekolah', points: 35, description: 'Dialog klarifikasi bersama orang tua mengenai kejujuran dan tanggung jawab.' },
+      { id: 'km_int_11', label: 'Mengubah nilai, lembar jawaban, atau dokumen evaluasi belajar secara tidak sah', points: 50, description: 'Pendampingan intensif bersama wali kelas, guru mapel, dan orang tua.' }
     ]
   }
 ];
@@ -529,5 +570,132 @@ export function importViolationRulesJSON(jsonStr: string): ViolationCategory[] |
   } catch (err) {
     console.error('Failed to parse imported violation rules JSON:', err);
     return null;
+  }
+}
+
+const LOCAL_BEHAVIOR_USAGE_KEY = 'sikap_bk_local_behavior_usage_v1';
+const CLOUD_BEHAVIOR_USAGE_KEY = 'sikap_bk_cloud_behavior_usage_v1';
+const CUSTOM_BEHAVIORS_KEY = 'sikap_bk_custom_behaviors_v1';
+
+function normalizeBehaviorKey(label: string): string {
+  return String(label || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function readScopedBehaviorStore(storageKey: string): Record<string, Record<string, number>> {
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function recordBehaviorUsage(
+  schoolId: string,
+  categoryId: string,
+  labels: string[],
+  customLabels: string[] = []
+): void {
+  if (typeof window === 'undefined' || !schoolId || !Array.isArray(labels) || labels.length === 0) return;
+  try {
+    const store = readScopedBehaviorStore(LOCAL_BEHAVIOR_USAGE_KEY);
+    const schoolMap = { ...(store[schoolId] || {}) };
+    labels.forEach((rawLabel) => {
+      const norm = normalizeBehaviorKey(rawLabel);
+      if (!norm) return;
+      schoolMap[norm] = (schoolMap[norm] || 0) + 1;
+      if (categoryId) {
+        const scopedKey = `${categoryId}::${norm}`;
+        schoolMap[scopedKey] = (schoolMap[scopedKey] || 0) + 1;
+      }
+    });
+    store[schoolId] = schoolMap;
+    localStorage.setItem(LOCAL_BEHAVIOR_USAGE_KEY, JSON.stringify(store));
+
+    if (categoryId && customLabels.length > 0) {
+      const rawCustom = localStorage.getItem(CUSTOM_BEHAVIORS_KEY);
+      const customStore: Record<string, Record<string, string[]>> = rawCustom ? JSON.parse(rawCustom) : {};
+      const schoolCustom = { ...(customStore[schoolId] || {}) };
+      const existingList = Array.isArray(schoolCustom[categoryId]) ? schoolCustom[categoryId] : [];
+      const seen = new Set(existingList.map((item) => normalizeBehaviorKey(item)));
+      const nextList = [...existingList];
+      customLabels.forEach((lbl) => {
+        const clean = String(lbl || '').trim();
+        const norm = normalizeBehaviorKey(clean);
+        if (clean && norm && !seen.has(norm)) {
+          seen.add(norm);
+          nextList.unshift(clean);
+        }
+      });
+      schoolCustom[categoryId] = nextList.slice(0, 30);
+      customStore[schoolId] = schoolCustom;
+      localStorage.setItem(CUSTOM_BEHAVIORS_KEY, JSON.stringify(customStore));
+    }
+  } catch {}
+}
+
+export function syncCloudBehaviorUsageFromViolations(schoolId: string, violations: any[]): void {
+  if (typeof window === 'undefined' || !schoolId || !Array.isArray(violations)) return;
+  try {
+    const counts: Record<string, number> = {};
+    violations.forEach((v) => {
+      if (!v || v.isDeleted === true) return;
+      const raw = v.specificBehaviors ?? v.perilakuSpesifik ?? v.behaviorChips ?? v.selectedBehaviors;
+      const extracted: string[] = [];
+      if (Array.isArray(raw)) {
+        raw.forEach((item) => {
+          const clean = String(item || '').trim();
+          if (clean) extracted.push(clean);
+        });
+      } else if (typeof raw === 'string' && raw.trim()) {
+        raw.split(/[,;|]/).forEach((s) => {
+          const clean = s.trim();
+          if (clean) extracted.push(clean);
+        });
+      } else if (typeof v.category === 'string' && v.category.includes(':')) {
+        const afterColon = v.category.slice(v.category.indexOf(':') + 1).trim();
+        if (afterColon) extracted.push(afterColon);
+      }
+
+      extracted.forEach((label) => {
+        const norm = normalizeBehaviorKey(label);
+        if (norm) counts[norm] = (counts[norm] || 0) + 1;
+      });
+    });
+
+    const store = readScopedBehaviorStore(CLOUD_BEHAVIOR_USAGE_KEY);
+    store[schoolId] = counts;
+    localStorage.setItem(CLOUD_BEHAVIOR_USAGE_KEY, JSON.stringify(store));
+  } catch {}
+}
+
+export function getBehaviorUsageCount(schoolId: string, categoryId: string, label: string): number {
+  if (typeof window === 'undefined' || !label) return 0;
+  const norm = normalizeBehaviorKey(label);
+  if (!norm) return 0;
+  const localStore = readScopedBehaviorStore(LOCAL_BEHAVIOR_USAGE_KEY);
+  const cloudStore = readScopedBehaviorStore(CLOUD_BEHAVIOR_USAGE_KEY);
+  const localSchool = localStore[schoolId] || {};
+  const cloudSchool = cloudStore[schoolId] || {};
+  const localCount = Math.max(
+    Number(localSchool[`${categoryId}::${norm}`] || 0),
+    Number(localSchool[norm] || 0)
+  );
+  const cloudCount = Number(cloudSchool[norm] || 0);
+  return Math.max(localCount, cloudCount);
+}
+
+export function getCustomBehaviorsForCategory(schoolId: string, categoryId: string): string[] {
+  if (typeof window === 'undefined' || !schoolId || !categoryId) return [];
+  try {
+    const raw = localStorage.getItem(CUSTOM_BEHAVIORS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    const list = parsed?.[schoolId]?.[categoryId];
+    return Array.isArray(list) ? list.filter((s: any) => typeof s === 'string' && s.trim()) : [];
+  } catch {
+    return [];
   }
 }

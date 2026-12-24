@@ -6,7 +6,13 @@ import {
   setDoc,
 } from 'firebase/firestore';
 import { auth, db, waitForAnonymousAuth } from '../firebase';
-import { PRESET_KURIKULUM_MERDEKA_PPKSP, ViolationCategory } from '../utils/violationRulesConfig';
+import {
+  PRESET_KURIKULUM_MERDEKA_PPKSP,
+  ViolationCategory,
+  getBehaviorUsageCount,
+  getCustomBehaviorsForCategory,
+  recordBehaviorUsage,
+} from '../utils/violationRulesConfig';
 import {
   AlertTriangle,
   Camera,
@@ -305,6 +311,11 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
   const categories: ViolationCategory[] = PRESET_KURIKULUM_MERDEKA_PPKSP;
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
   const [selectedBehaviors, setSelectedBehaviors] = useState<string[]>([]);
+  const [behaviorSearchQuery, setBehaviorSearchQuery] = useState<string>('');
+  const [showCustomBehaviorInput, setShowCustomBehaviorInput] = useState<boolean>(false);
+  const [customBehaviorInput, setCustomBehaviorInput] = useState<string>('');
+  const [sessionCustomBehaviors, setSessionCustomBehaviors] = useState<Record<string, string[]>>({});
+  const [behaviorUsageVersion, setBehaviorUsageVersion] = useState<number>(0);
   const [urgentSexualConfirmed, setUrgentSexualConfirmed] = useState(false);
 
   // Lokasi, waktu otomatis, catatan, foto (tertutup default)
@@ -507,6 +518,72 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
 
   const isSexualCategory = selectedCategory?.id === 'ppksp_seksual';
 
+  const tingkat2Behaviors = useMemo(() => {
+    if (!selectedCategory) return [];
+    const customFromStorage = getCustomBehaviorsForCategory(school.id, selectedCategory.id);
+    const customFromSession = sessionCustomBehaviors[selectedCategory.id] || [];
+
+    const combined: Array<{
+      id: string;
+      label: string;
+      points: number;
+      isCustom: boolean;
+      orderIdx: number;
+      usageCount: number;
+    }> = [];
+    const seen = new Set<string>();
+
+    selectedCategory.options.forEach((opt, idx) => {
+      const norm = opt.label.trim().toLowerCase().replace(/\s+/g, ' ');
+      if (!norm || seen.has(norm)) return;
+      seen.add(norm);
+      combined.push({
+        id: opt.id,
+        label: opt.label,
+        points: opt.points,
+        isCustom: false,
+        orderIdx: idx,
+        usageCount: getBehaviorUsageCount(school.id, selectedCategory.id, opt.label),
+      });
+    });
+
+    [...customFromSession, ...customFromStorage].forEach((rawLabel, idx) => {
+      const clean = String(rawLabel || '').trim();
+      const norm = clean.toLowerCase().replace(/\s+/g, ' ');
+      if (!clean || !norm || seen.has(norm)) return;
+      seen.add(norm);
+      combined.push({
+        id: `custom_${selectedCategory.id}_${idx}`,
+        label: clean,
+        points: isSexualCategory ? 50 : 15,
+        isCustom: true,
+        orderIdx: 1000 + idx,
+        usageCount: getBehaviorUsageCount(school.id, selectedCategory.id, clean),
+      });
+    });
+
+    combined.sort((a, b) => {
+      const aUsed = a.usageCount >= 1 ? 1 : 0;
+      const bUsed = b.usageCount >= 1 ? 1 : 0;
+      if (aUsed !== bUsed) return bUsed - aUsed;
+      if (aUsed === 1 && a.usageCount !== b.usageCount) {
+        return b.usageCount - a.usageCount;
+      }
+      return a.orderIdx - b.orderIdx;
+    });
+
+    const q = behaviorSearchQuery.trim().toLowerCase();
+    if (!q) return combined;
+    return combined.filter((item) => item.label.toLowerCase().includes(q));
+  }, [
+    selectedCategory,
+    school.id,
+    sessionCustomBehaviors,
+    behaviorSearchQuery,
+    behaviorUsageVersion,
+    isSexualCategory,
+  ]);
+
   const activeReporterName = useMemo(() => {
     if (useCustomTeacher) return customTeacherName.trim();
     return selectedTeacherName.trim();
@@ -632,8 +709,13 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
   }, [studentQuery, searchableStudents, selectedStudents, school.id, isAmpuFilterActive, assignedRombels]);
 
   const handleSelectCategory = (catId: string) => {
+    if (catId !== selectedCategoryId) {
+      setSelectedBehaviors([]);
+      setBehaviorSearchQuery('');
+      setShowCustomBehaviorInput(false);
+      setCustomBehaviorInput('');
+    }
     setSelectedCategoryId(catId);
-    setSelectedBehaviors([]);
     setUrgentSexualConfirmed(false);
     setSubmitError(null);
   };
@@ -642,6 +724,43 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
     setSelectedBehaviors((prev) =>
       prev.includes(label) ? prev.filter((item) => item !== label) : [...prev, label]
     );
+    setSubmitError(null);
+  };
+
+  const handleAddCustomBehavior = () => {
+    if (!selectedCategory) return;
+    const clean = customBehaviorInput.trim();
+    if (!clean) {
+      showToast('Ketik perilaku spesifik terlebih dahulu.', 'warning');
+      return;
+    }
+    const norm = clean.toLowerCase().replace(/\s+/g, ' ');
+    const matchedTemplate = selectedCategory.options.find(
+      (o) => o.label.trim().toLowerCase().replace(/\s+/g, ' ') === norm
+    );
+    const finalLabel = matchedTemplate ? matchedTemplate.label : clean;
+
+    if (!matchedTemplate) {
+      setSessionCustomBehaviors((prev) => {
+        const current = prev[selectedCategory.id] || [];
+        if (current.some((x) => x.trim().toLowerCase().replace(/\s+/g, ' ') === norm)) {
+          return prev;
+        }
+        return {
+          ...prev,
+          [selectedCategory.id]: [finalLabel, ...current],
+        };
+      });
+    }
+
+    setSelectedBehaviors((prev) =>
+      prev.some((x) => x.trim().toLowerCase().replace(/\s+/g, ' ') === norm)
+        ? prev
+        : [...prev, finalLabel]
+    );
+    setCustomBehaviorInput('');
+    setShowCustomBehaviorInput(false);
+    setBehaviorSearchQuery('');
     setSubmitError(null);
   };
 
@@ -695,11 +814,20 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
       return;
     }
 
-    const behaviorsToSubmit = isSexualCategory
-      ? ['Laporan Segera ke BK (PPKSP - Penanganan Khusus)']
+    const pendingManual =
+      showCustomBehaviorInput && customBehaviorInput.trim()
+        ? customBehaviorInput.trim()
+        : '';
+    const mergedSelectedBehaviors = pendingManual
+      ? Array.from(new Set([...selectedBehaviors, pendingManual]))
       : selectedBehaviors;
 
-    if (!isSexualCategory && behaviorsToSubmit.length === 0) {
+    const behaviorsToSubmit =
+      forceUrgentSexual && isSexualCategory && mergedSelectedBehaviors.length === 0
+        ? ['Laporan Segera ke BK (PPKSP - Penanganan Khusus)']
+        : mergedSelectedBehaviors;
+
+    if (behaviorsToSubmit.length === 0) {
       setSubmitError('Pilih minimal 1 perilaku spesifik pada Tingkat 2.');
       showToast('Pilih minimal 1 perilaku spesifik.', 'warning');
       return;
@@ -727,13 +855,21 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
     const categoryShort =
       CATEGORY_SHORT_LABEL_MAP[selectedCategory.id] || selectedCategory.name;
 
+    const templateNormSet = new Set(
+      selectedCategory.options.map((o) => o.label.trim().toLowerCase().replace(/\s+/g, ' '))
+    );
+    const customBehaviorsUsed = behaviorsToSubmit.filter(
+      (lbl) => !templateNormSet.has(lbl.trim().toLowerCase().replace(/\s+/g, ' '))
+    );
+
     // Hitung poin referensi tanpa membebani UI piket
-    const pointsSum = isSexualCategory
-      ? 100
-      : behaviorsToSubmit.reduce((acc, label) => {
-          const matched = selectedCategory.options.find((o) => o.label === label);
-          return acc + (matched?.points || 10);
-        }, 0);
+    const pointsSum =
+      forceUrgentSexual && isSexualCategory && mergedSelectedBehaviors.length === 0
+        ? 100
+        : behaviorsToSubmit.reduce((acc, label) => {
+            const matched = selectedCategory.options.find((o) => o.label === label);
+            return acc + (matched?.points || (isSexualCategory ? 50 : 15));
+          }, 0);
     const boundedPoints = Math.min(Math.max(pointsSum, 0), 100);
 
     const nowMs = Date.now();
@@ -808,6 +944,29 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
         }
       }
 
+      recordBehaviorUsage(
+        school.id,
+        selectedCategory.id,
+        behaviorsToSubmit,
+        customBehaviorsUsed
+      );
+      if (pendingManual) {
+        const pendingNorm = pendingManual.toLowerCase().replace(/\s+/g, ' ');
+        if (!templateNormSet.has(pendingNorm)) {
+          setSessionCustomBehaviors((prev) => {
+            const current = prev[selectedCategory.id] || [];
+            if (current.some((x) => x.trim().toLowerCase().replace(/\s+/g, ' ') === pendingNorm)) {
+              return prev;
+            }
+            return { ...prev, [selectedCategory.id]: [pendingManual, ...current] };
+          });
+        }
+        setSelectedBehaviors(mergedSelectedBehaviors);
+        setCustomBehaviorInput('');
+        setShowCustomBehaviorInput(false);
+      }
+      setBehaviorUsageVersion((v) => v + 1);
+
       setSubmittedSummary({
         reporterName: activeReporterName,
         studentNames: selectedStudents.map((s) => `${s.name} (${s.className})`),
@@ -839,6 +998,9 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
     setSubmittedSummary(null);
     setSelectedCategoryId('');
     setSelectedBehaviors([]);
+    setBehaviorSearchQuery('');
+    setShowCustomBehaviorInput(false);
+    setCustomBehaviorInput('');
     setUrgentSexualConfirmed(false);
     setSelectedStudents([]);
     setStudentQuery('');
@@ -1145,17 +1307,17 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
 
               {/* Tingkat 2 */}
               {selectedCategory && (
-                <div className="pt-2 border-t border-gray-100 space-y-2.5">
-                  {isSexualCategory ? (
-                    <div className="bg-purple-50 border border-purple-200 rounded-2xl p-4 space-y-3">
+                <div className="pt-3 border-t-[1.6px] border-[#141418]/20 space-y-3">
+                  {isSexualCategory && (
+                    <div className="bg-purple-50 border-[1.6px] border-[#141418] rounded-2xl p-3.5 space-y-2.5 shadow-[2px_2px_0px_#141418]">
                       <div className="flex items-start gap-2.5">
-                        <ShieldAlert className="w-5 h-5 text-purple-700 shrink-0 mt-0.5" />
-                        <div className="space-y-1">
-                          <p className="text-xs sm:text-sm font-extrabold text-purple-900">
-                            Penanganan Khusus & Rahasia (PPKSP)
+                        <ShieldAlert className="w-4 h-4 text-purple-800 shrink-0 mt-0.5" />
+                        <div className="space-y-0.5">
+                          <p className="text-xs font-extrabold text-purple-950">
+                            Penanganan Khusus &amp; Rahasia (PPKSP)
                           </p>
-                          <p className="text-xs text-purple-800 leading-relaxed">
-                            Demi kerahasiaan dan perlindungan peserta didik, detail perilaku tidak ditampilkan di formulir umum. Segera teruskan langsung ke Guru BK / Tim TPPK.
+                          <p className="text-[11px] text-purple-900 leading-relaxed">
+                            Laporan diteruskan secara rahasia ke Guru BK / Tim TPPK. Anda dapat memilih perilaku spesifik di bawah atau langsung mengirim laporan segera.
                           </p>
                         </div>
                       </div>
@@ -1163,47 +1325,159 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
                         type="button"
                         disabled={isSubmitting}
                         onClick={handleUrgentSexualClick}
-                        className={`w-full py-3 px-4 rounded-xl font-extrabold text-sm transition-all cursor-pointer flex items-center justify-center gap-2 ${
+                        className={`w-full py-2 px-3.5 rounded-xl border-[1.6px] border-[#141418] font-extrabold text-xs transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                           urgentSexualConfirmed
-                            ? 'bg-purple-800 text-white ring-2 ring-purple-300'
-                            : 'bg-purple-700 hover:bg-purple-800 text-white'
+                            ? 'bg-purple-800 text-white shadow-[2px_2px_0px_#141418]'
+                            : 'bg-purple-700 hover:bg-purple-800 text-white shadow-[2px_2px_0px_#141418]'
                         }`}
                       >
-                        <ShieldAlert className="w-4 h-4" />
+                        <ShieldAlert className="w-3.5 h-3.5" />
                         <span>
                           {urgentSexualConfirmed
                             ? 'Laporkan ke BK Segera (Siap Dikirim)'
-                            : 'Laporkan ke BK Segera'}
+                            : 'Laporkan ke BK Segera Tanpa Pilih Detail'}
                         </span>
                       </button>
                     </div>
-                  ) : (
-                    <>
-                      <h3 className="text-sm font-extrabold text-[#0b1c30]">
-                        Tingkat 2 — Pilih Perilaku Spesifik (boleh lebih dari 1)
-                      </h3>
-                      <div className="flex flex-wrap gap-2">
-                        {selectedCategory.options.map((opt) => {
-                          const selected = selectedBehaviors.includes(opt.label);
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() => handleToggleBehavior(opt.label)}
-                              className={`px-3 py-2 rounded-xl border text-xs font-bold text-left transition-all cursor-pointer flex items-center gap-1.5 ${
-                                selected
-                                  ? 'bg-[#00685f] text-white border-[#00685f] shadow-2xs'
-                                  : 'bg-white/60 backdrop-blur-sm text-[#0b1c30] border-[#bcc9c6]/70 hover:border-[#00685f] hover:bg-white/85'
-                              }`}
-                            >
-                              {selected && <Check className="w-3.5 h-3.5 shrink-0" />}
-                              <span>{opt.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </>
                   )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-extrabold text-[#141418]">
+                      Tingkat 2 — Pilih Perilaku Spesifik (boleh lebih dari 1)
+                    </h3>
+                    {selectedBehaviors.length > 0 && (
+                      <span className="px-2.5 py-0.5 rounded-lg bg-[#E7FBF0] border-[1.4px] border-[#141418] text-[#141418] text-[11px] font-extrabold">
+                        {selectedBehaviors.length} dipilih
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Pencarian kecil di Tingkat 2 */}
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-[#141418] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={behaviorSearchQuery}
+                      onChange={(e) => setBehaviorSearchQuery(e.target.value)}
+                      placeholder="Cari perilaku..."
+                      className="w-full bg-white border-[1.6px] border-[#141418] rounded-xl pl-8 pr-8 py-2 text-xs font-semibold text-[#141418] placeholder:text-[#52525B] focus:outline-none focus:ring-2 focus:ring-[#141418]/15"
+                    />
+                    {behaviorSearchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setBehaviorSearchQuery('')}
+                        aria-label="Hapus pencarian perilaku"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#52525B] hover:text-[#141418] cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Daftar Perilaku Spesifik (10-12 per kategori, tanpa label ringan/berat) */}
+                  <div className="flex flex-col gap-1.5">
+                    {tingkat2Behaviors.length > 0 ? (
+                      tingkat2Behaviors.map((opt) => {
+                        const selected = selectedBehaviors.includes(opt.label);
+                        const isFrequentlyUsed = opt.usageCount >= 1;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => handleToggleBehavior(opt.label)}
+                            className={`w-full px-3.5 py-2.5 rounded-xl border-[1.6px] text-xs font-bold text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                              selected
+                                ? 'bg-[#141418] text-white border-[#141418] shadow-[2px_2px_0px_#00C875]'
+                                : 'bg-white text-[#141418] border-[#141418] hover:bg-[#FAF9F5] shadow-[1.5px_1.5px_0px_#141418]'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2 min-w-0">
+                              <span
+                                className={`w-4 h-4 rounded-md border-[1.5px] flex items-center justify-center shrink-0 ${
+                                  selected
+                                    ? 'bg-[#00C875] border-[#00C875] text-[#141418]'
+                                    : 'bg-[#FAF9F5] border-[#141418]'
+                                }`}
+                              >
+                                {selected && <Check className="w-3 h-3 stroke-[3]" />}
+                              </span>
+                              <span className="leading-snug">{opt.label}</span>
+                            </span>
+                            {isFrequentlyUsed && (
+                              <span
+                                className={`shrink-0 px-2 py-0.5 rounded-md text-[10px] font-extrabold tracking-tight border ${
+                                  selected
+                                    ? 'bg-[#FFC224] text-[#141418] border-[#FFC224]'
+                                    : 'bg-[#FFF4CC] text-[#141418] border-[#141418]/40'
+                                }`}
+                              >
+                                Sering dipakai
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })
+                    ) : (
+                      <div className="p-3 rounded-xl border-[1.5px] border-dashed border-[#141418]/40 bg-[#FAF9F5] text-xs font-semibold text-[#52525B]">
+                        Tidak ada perilaku yang cocok dengan pencarian &ldquo;{behaviorSearchQuery}&rdquo;. Gunakan tombol [+ Perilaku Lainnya] di bawah.
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Tombol [+ Perilaku Lainnya] di bawah setiap kategori */}
+                  <div className="pt-1 space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextOpen = !showCustomBehaviorInput;
+                        setShowCustomBehaviorInput(nextOpen);
+                        if (nextOpen && behaviorSearchQuery.trim() && !customBehaviorInput.trim()) {
+                          setCustomBehaviorInput(behaviorSearchQuery.trim());
+                        }
+                      }}
+                      className="w-full py-2.5 px-3.5 rounded-xl border-[1.6px] border-dashed border-[#141418] bg-[#FAF9F5] hover:bg-[#FFF4CC] text-[#141418] text-xs font-extrabold transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Perilaku Lainnya</span>
+                    </button>
+
+                    {showCustomBehaviorInput && (
+                      <div className="bg-[#FAF9F5] border-[1.6px] border-[#141418] rounded-xl p-3 space-y-2 shadow-[2px_2px_0px_#141418]">
+                        <input
+                          type="text"
+                          value={customBehaviorInput}
+                          onChange={(e) => setCustomBehaviorInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleAddCustomBehavior();
+                            }
+                          }}
+                          placeholder="Ketik perilaku spesifik lainnya..."
+                          className="w-full bg-white border-[1.6px] border-[#141418] rounded-xl px-3 py-2 text-xs font-bold text-[#141418] placeholder:text-[#52525B] focus:outline-none"
+                        />
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowCustomBehaviorInput(false);
+                              setCustomBehaviorInput('');
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-white border-[1.5px] border-[#141418] text-xs font-bold text-[#141418] cursor-pointer"
+                          >
+                            Batal
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleAddCustomBehavior}
+                            className="px-3.5 py-1.5 rounded-lg bg-[#141418] hover:bg-[#27272A] text-white border-[1.5px] border-[#141418] text-xs font-extrabold cursor-pointer shadow-[2px_2px_0px_#00C875]"
+                          >
+                            Tambahkan
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
             </section>

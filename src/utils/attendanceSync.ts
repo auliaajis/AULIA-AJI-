@@ -87,13 +87,21 @@ export function normalizeAttendanceDateStr(raw?: string | null): string {
   return String(raw || '').trim().slice(0, 10);
 }
 
+export function resolveAttendanceTargetSchoolId(rawSchoolId?: string | null): string {
+  const cleaned = sanitizeSchoolId(rawSchoolId || getActiveSchoolId());
+  if (cleaned === 'sch_20320123' || cleaned === '20320123') {
+    return 'sch_20320262';
+  }
+  return cleaned;
+}
+
 export function buildAttendanceDocId(
   schoolId: string,
   date: string,
   classId: string,
   studentId: string
 ): string {
-  const sId = sanitizeSchoolId(schoolId || getActiveSchoolId());
+  const sId = resolveAttendanceTargetSchoolId(schoolId);
   const dStr = normalizeAttendanceDateStr(date).replace(/[^0-9-]/g, '');
   const cKey = normalizeAttendanceClassKey(classId) || 'kelas';
   const stKey = String(studentId || 'siswa').replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -173,26 +181,102 @@ function getStudentInitials(name: string): string {
 function normalizeStudentDocForAttendance(id: string, raw: Record<string, any>, schoolId: string): Student {
   const rawName = String(raw.name || raw.nama || raw.fullName || raw.namaLengkap || '').trim();
   const rawClass = String(raw.class || raw.kelas || raw.className || raw.rombel || '').trim();
-  const formattedClass = rawClass
-    ? /^kelas\s+/i.test(rawClass)
-      ? rawClass.replace(/^kelas\s+/i, 'Kelas ')
-      : `Kelas ${rawClass.toUpperCase()}`
-    : 'Kelas -';
+  const canonicalCls = normalizeCanonicalClassName(rawClass);
+  const formattedClass = canonicalCls
+    ? `Kelas ${canonicalCls}`
+    : rawClass
+      ? /^kelas\s+/i.test(rawClass)
+        ? rawClass.replace(/^kelas\s+/i, 'Kelas ')
+        : `Kelas ${rawClass.toUpperCase()}`
+      : 'Kelas -';
   const rawNisn = String(raw.nisn ?? '').trim();
   const rawNis = String(raw.nis ?? raw.studentNis ?? '').trim();
   const cleanNisn = rawNisn && rawNisn !== '-' ? rawNisn : (rawNis && rawNis !== '-' ? rawNis : '');
+  const targetSid = resolveAttendanceTargetSchoolId(raw.schoolId || schoolId);
 
   return {
     ...(raw as any),
     id,
-    schoolId: sanitizeSchoolId(raw.schoolId || schoolId),
+    schoolId: targetSid,
     name: rawName || 'Tanpa Nama',
     class: formattedClass,
     nisn: cleanNisn,
     nis: rawNis && rawNis !== '-' ? rawNis : cleanNisn,
     initials: raw.initials || getStudentInitials(rawName),
-    gender: raw.gender === 'P' || String(raw.jenisKelamin || '').toUpperCase().startsWith('P') ? 'P' : 'L',
+    gender: raw.gender === 'P' || String(raw.jenisKelamin || raw.jenis_kelamin || '').toUpperCase().startsWith('P') ? 'P' : 'L',
   } as Student;
+}
+
+const LEGACY_SUSUKAN_ID = 'sch_20320123';
+const CANONICAL_SUSUKAN_ID = 'sch_20320262';
+let _migratedSusukanStudentDocKeys = new Set<string>();
+
+function isLegacySusukanStudentRaw(raw: Record<string, any>, sourceCol?: string): boolean {
+  if (sourceCol === 'sub_legacy') return true;
+  const rawSid = String(raw.schoolId || raw.sekolahId || '').trim().toLowerCase();
+  const rawNpsn = String(raw.npsn || raw.schoolNpsn || '').replace(/[^0-9]/g, '').trim();
+  return rawSid === LEGACY_SUSUKAN_ID || rawSid === '20320123' || rawNpsn === '20320123';
+}
+
+function isStudentMatchingTargetSchool(raw: Record<string, any>, targetSid: string, sourceCol?: string): boolean {
+  if (sourceCol === 'sub_target') return true;
+  if (targetSid === CANONICAL_SUSUKAN_ID && sourceCol === 'sub_legacy') return true;
+
+  const rawSid = String(raw.schoolId || raw.sekolahId || '').trim();
+  const rawNpsn = String(raw.npsn || raw.schoolNpsn || '').replace(/[^0-9]/g, '').trim();
+
+  if (targetSid === CANONICAL_SUSUKAN_ID) {
+    if (isLegacySusukanStudentRaw(raw, sourceCol)) return true;
+    if (!rawSid && !rawNpsn) return true;
+  }
+
+  if (rawSid && resolveAttendanceTargetSchoolId(rawSid) === targetSid) return true;
+  if (rawNpsn && resolveAttendanceTargetSchoolId(`sch_${rawNpsn}`) === targetSid) return true;
+  return matchesSchoolOrLegacy(raw, targetSid);
+}
+
+async function migrateLegacySusukanStudentDocsInBackground(
+  legacyEntries: Array<{ id: string; raw: Record<string, any>; sourceCol: 'root' | 'sub_legacy' | 'siswa' }>
+): Promise<void> {
+  const pending = legacyEntries.filter((entry) => !_migratedSusukanStudentDocKeys.has(`${entry.sourceCol}:${entry.id}`));
+  if (pending.length === 0) return;
+
+  pending.forEach((e) => _migratedSusukanStudentDocKeys.add(`${e.sourceCol}:${e.id}`));
+  const nowIso = new Date().toISOString();
+
+  try {
+    for (let i = 0; i < pending.length; i += 150) {
+      const chunk = pending.slice(i, i + 150);
+      const batch = writeBatch(db);
+      chunk.forEach((entry) => {
+        const canonicalPayload: Record<string, any> = {
+          ...entry.raw,
+          id: entry.id,
+          schoolId: CANONICAL_SUSUKAN_ID,
+          sekolahId: CANONICAL_SUSUKAN_ID,
+          npsn: '20320262',
+          schoolNpsn: '20320262',
+          schoolName: 'SMP Negeri 2 Susukan',
+          namaSekolah: 'SMP Negeri 2 Susukan',
+          migratedFromSchoolId: LEGACY_SUSUKAN_ID,
+          isDeleted: false,
+          updatedAt: nowIso,
+        };
+        batch.set(doc(db, 'students', entry.id), canonicalPayload, { merge: true });
+        batch.set(doc(db, 'schools', CANONICAL_SUSUKAN_ID, 'students', entry.id), canonicalPayload, { merge: true });
+        if (entry.sourceCol === 'sub_legacy') {
+          batch.delete(doc(db, 'schools', LEGACY_SUSUKAN_ID, 'students', entry.id));
+        }
+      });
+      await batch.commit();
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('bk_students_migrated', { detail: { schoolId: CANONICAL_SUSUKAN_ID, count: pending.length } }));
+    }
+  } catch (err) {
+    console.warn('[attendanceSync] Background migration sch_20320123 -> sch_20320262 gagal:', err);
+    pending.forEach((e) => _migratedSusukanStudentDocKeys.delete(`${e.sourceCol}:${e.id}`));
+  }
 }
 
 export interface FetchAttendanceStudentsResult {
@@ -211,93 +295,27 @@ export interface FetchAttendanceStudentsResult {
  * - Diurutkan nama ASC (`compareStudentNamesAZ`).
  */
 export async function fetchAllStudentsForAttendance(params: {
+  schoolId?: string;
   classFilter?: string;
   pageSize?: number;
   cursorDoc?: QueryDocumentSnapshot<DocumentData> | null;
   loadAll?: boolean;
 }): Promise<FetchAttendanceStudentsResult> {
-  const sid = getActiveSchoolId();
+  const sid = resolveAttendanceTargetSchoolId(params.schoolId);
   if (!isValidSchoolId(sid)) {
     throw new Error('schoolId aktif belum valid. Muat ulang aplikasi atau periksa profil sekolah.');
   }
 
-  await waitForAnonymousAuth(2500).catch(() => null);
-
-  const pageSize = params.pageSize && params.pageSize > 0 ? params.pageSize : 50;
   const rawClass = String(params.classFilter || '').trim();
   const isAllClasses = !rawClass || rawClass.toUpperCase() === 'ALL' || rawClass.toLowerCase() === 'semua kelas';
-  const deletedSet = new Set(getDeletedIds());
 
-  const parseDocsToMap = (docs: Array<{ id: string; data: () => Record<string, any> }>, map: Map<string, Student>) => {
-    docs.forEach((d) => {
-      const data = d.data() || {};
-      if (!d.id || data.isDeleted === true || deletedSet.has(String(d.id))) return;
-      if (isDummyRecord({ id: d.id, ...data }, 'bk_students')) return;
-      const docSid = data.schoolId ? sanitizeSchoolId(String(data.schoolId)) : '';
-      if (docSid && docSid !== sid) return;
-      map.set(d.id, normalizeStudentDocForAttendance(d.id, data, sid));
-    });
-  };
+  // Ambil snapshot terpadu seluruh siswa sekolah aktif (termasuk sch_20320123 jika sch_20320262 + auto-migrasi)
+  const snapshot = await fetchAllSchoolStudentsSnapshot(sid);
 
-  // Mode 1: Kelas spesifik dipilih -> AMBIL SEMUA siswa di kelas itu (TANPA limit!)
   if (!isAllClasses) {
     const targetNorm = normalizeAttendanceClassKey(rawClass);
-    const variants = buildClassQueryVariants(rawClass);
-    const byId = new Map<string, Student>();
-
-    // Query utama: where schoolId == sid AND class in variants (tanpa limit)
-    if (variants.length > 0) {
-      try {
-        const qClass = query(
-          collection(db, 'students'),
-          where('schoolId', '==', sid),
-          where('class', 'in', variants)
-        );
-        const snap = await getDocs(qClass);
-        parseDocsToMap(snap.docs, byId);
-      } catch {
-        // Fallback jika index atau format field berbeda
-      }
-      // Cek juga jika ada dokumen impor lama yang memakai field `kelas`
-      try {
-        const qKelas = query(
-          collection(db, 'students'),
-          where('schoolId', '==', sid),
-          where('kelas', 'in', variants)
-        );
-        const snapKelas = await getDocs(qKelas);
-        parseDocsToMap(snapKelas.docs, byId);
-      } catch {}
-    }
-
-    // Jika hasil kosong atau kemungkinan sebagian memakai field `kelas`, ambil semua siswa sekolah dan filter normalisasi kelas
-    if (byId.size === 0) {
-      const qAll = query(collection(db, 'students'), where('schoolId', '==', sid));
-      const snapAll = await getDocs(qAll);
-      const tempMap = new Map<string, Student>();
-      parseDocsToMap(snapAll.docs, tempMap);
-      tempMap.forEach((st, id) => {
-        if (normalizeAttendanceClassKey(st.class) === targetNorm) {
-          byId.set(id, st);
-        }
-      });
-
-      // Fallback subcollection jika root kosong
-      if (byId.size === 0 && snapAll.empty) {
-        try {
-          const subSnap = await getDocs(collection(db, 'schools', sid, 'students'));
-          const subTemp = new Map<string, Student>();
-          parseDocsToMap(subSnap.docs, subTemp);
-          subTemp.forEach((st, id) => {
-            if (normalizeAttendanceClassKey(st.class) === targetNorm) {
-              byId.set(id, st);
-            }
-          });
-        } catch {}
-      }
-    }
-
-    const sorted = Array.from(byId.values()).sort(compareStudentNamesAZ);
+    const filtered = snapshot.students.filter((st) => normalizeAttendanceClassKey(st.class) === targetNorm);
+    const sorted = [...filtered].sort(compareStudentNamesAZ);
     return {
       items: sorted,
       totalCount: sorted.length,
@@ -307,99 +325,36 @@ export async function fetchAllStudentsForAttendance(params: {
     };
   }
 
-  // Mode 2: "Semua Kelas" -> hitung total server (mis. 595), pagination 50 per halaman, atau loadAll
-  let totalCount = 0;
-  try {
-    const cntSnap = await getCountFromServer(query(collection(db, 'students'), where('schoolId', '==', sid)));
-    totalCount = cntSnap.data().count;
-  } catch {
-    totalCount = 0;
-  }
-
-  const byId = new Map<string, Student>();
-
+  const pageSize = params.pageSize && params.pageSize > 0 ? params.pageSize : 50;
+  const sorted = [...snapshot.students].sort(compareStudentNamesAZ);
   if (params.loadAll) {
-    const qAll = query(collection(db, 'students'), where('schoolId', '==', sid));
-    const snap = await getDocs(qAll);
-    parseDocsToMap(snap.docs, byId);
-
-    if (byId.size === 0) {
-      try {
-        const subSnap = await getDocs(collection(db, 'schools', sid, 'students'));
-        parseDocsToMap(subSnap.docs, byId);
-      } catch {}
-    }
-
-    const sorted = Array.from(byId.values()).sort(compareStudentNamesAZ);
     return {
       items: sorted,
-      totalCount: Math.max(totalCount, sorted.length),
+      totalCount: sorted.length,
       hasMore: false,
       lastDoc: null,
       schoolId: sid,
     };
   }
 
-  // Paginated 50 per halaman
-  try {
-    const qArgs: any[] = [where('schoolId', '==', sid), orderBy('name', 'asc')];
-    if (params.cursorDoc) qArgs.push(startAfter(params.cursorDoc));
-    qArgs.push(limit(pageSize + 1));
-    const snap = await getDocs(query(collection(db, 'students'), ...qArgs));
-    const hasMore = snap.docs.length > pageSize;
-    const sliced = hasMore ? snap.docs.slice(0, pageSize) : snap.docs;
-    parseDocsToMap(sliced, byId);
-
-    if (byId.size === 0 && !params.cursorDoc) {
-      try {
-        const subSnap = await getDocs(query(collection(db, 'schools', sid, 'students'), limit(pageSize + 1)));
-        const subHasMore = subSnap.docs.length > pageSize;
-        const subSliced = subHasMore ? subSnap.docs.slice(0, pageSize) : subSnap.docs;
-        parseDocsToMap(subSliced, byId);
-        const sortedSub = Array.from(byId.values()).sort(compareStudentNamesAZ);
-        return {
-          items: sortedSub,
-          totalCount: Math.max(totalCount, sortedSub.length),
-          hasMore: subHasMore,
-          lastDoc: subSliced.length > 0 ? subSliced[subSliced.length - 1] : null,
-          schoolId: sid,
-        };
-      } catch {}
-    }
-
-    const sorted = Array.from(byId.values()).sort(compareStudentNamesAZ);
-    return {
-      items: sorted,
-      totalCount: Math.max(totalCount, sorted.length),
-      hasMore,
-      lastDoc: sliced.length > 0 ? sliced[sliced.length - 1] : null,
-      schoolId: sid,
-    };
-  } catch {
-    // Fallback tanpa orderBy('name') jika composite index belum tersedia
-    const qAll = query(collection(db, 'students'), where('schoolId', '==', sid));
-    const snap = await getDocs(qAll);
-    parseDocsToMap(snap.docs, byId);
-    const sorted = Array.from(byId.values()).sort(compareStudentNamesAZ);
-    const startIdx = params.cursorDoc
-      ? sorted.findIndex((s) => s.id === params.cursorDoc?.id) + 1
-      : 0;
-    const pageSlice = sorted.slice(Math.max(0, startIdx), Math.max(0, startIdx) + pageSize);
-    return {
-      items: pageSlice,
-      totalCount: sorted.length,
-      hasMore: Math.max(0, startIdx) + pageSlice.length < sorted.length,
-      lastDoc: null,
-      schoolId: sid,
-    };
-  }
+  const startIdx = params.cursorDoc
+    ? sorted.findIndex((s) => s.id === params.cursorDoc?.id) + 1
+    : 0;
+  const pageSlice = sorted.slice(Math.max(0, startIdx), Math.max(0, startIdx) + pageSize);
+  return {
+    items: pageSlice,
+    totalCount: sorted.length,
+    hasMore: Math.max(0, startIdx) + pageSlice.length < sorted.length,
+    lastDoc: null,
+    schoolId: sid,
+  };
 }
 
 /**
  * Hitung jumlah siswa di kelas tertentu dari server (untuk mendeteksi jika X < Y).
  */
-export async function fetchClassStudentCount(classFilter?: string): Promise<number> {
-  const sid = getActiveSchoolId();
+export async function fetchClassStudentCount(classFilter?: string, schoolIdInput?: string): Promise<number> {
+  const sid = resolveAttendanceTargetSchoolId(schoolIdInput);
   if (!isValidSchoolId(sid)) return 0;
   const rawClass = String(classFilter || '').trim();
   const isAllClasses = !rawClass || rawClass.toUpperCase() === 'ALL' || rawClass.toLowerCase() === 'semua kelas';
@@ -420,47 +375,160 @@ export async function fetchClassStudentCount(classFilter?: string): Promise<numb
 }
 
 /**
- * Ambil SEMUA siswa sekolah aktif (`getActiveSchoolId()`) sekali via `getDocs` (tanpa limit, tanpa onSnapshot, tanpa filter Rombel Ampu).
- * Dipakai untuk menghitung jumlah siswa per kotak kelas (7A -> 9G) + L/P secara akurat dan pencarian global instan.
+ * Ambil SEMUA siswa sekolah aktif (`schoolIdInput` / `getActiveSchoolId()`) sekali via `getDocs`.
+ * Untuk `sch_20320262`, otomatis ikut menampilkan & memigrasikan siswa `sch_20320123` (duplikat lama) tanpa duplikasi.
  */
-export async function fetchAllSchoolStudentsSnapshot(): Promise<{
+export async function fetchAllSchoolStudentsSnapshot(schoolIdInput?: string): Promise<{
   students: Student[];
   totalStudents: number;
   schoolId: string;
 }> {
-  const sid = getActiveSchoolId();
+  const sid = resolveAttendanceTargetSchoolId(schoolIdInput);
   if (!isValidSchoolId(sid)) {
     throw new Error('schoolId aktif belum valid. Muat ulang aplikasi atau periksa profil sekolah.');
   }
   await waitForAnonymousAuth(2500).catch(() => null);
   const deletedSet = new Set(getDeletedIds());
-  const byId = new Map<string, Student>();
 
-  const parseSnap = (docs: Array<{ id: string; data: () => Record<string, any> }>) => {
+  interface CollectedEntry {
+    id: string;
+    student: Student;
+    isCanonicalSource: boolean;
+    completeness: number;
+  }
+
+  const collected: CollectedEntry[] = [];
+  const legacyToMigrate: Array<{ id: string; raw: Record<string, any>; sourceCol: 'root' | 'sub_legacy' | 'siswa' }> = [];
+
+  const scoreStudentCompleteness = (st: Student, raw: Record<string, any>, isCanonicalSource: boolean): number => {
+    let score = isCanonicalSource ? 5 : 0;
+    if (st.nisn && st.nisn !== '-') score += 3;
+    if (st.class && st.class !== 'Kelas -') score += 2;
+    Object.entries(raw || {}).forEach(([k, v]) => {
+      if (['schoolId', 'sekolahId', 'npsn', 'schoolNpsn', 'schoolName', 'updatedAt'].includes(k)) return;
+      if (v !== null && v !== undefined && String(v).trim() !== '' && String(v).trim() !== '-') {
+        score += 1;
+      }
+    });
+    return score;
+  };
+
+  const ingestDocs = (
+    docs: Array<{ id: string; data: () => Record<string, any> }>,
+    sourceCol: 'root' | 'sub_target' | 'sub_legacy' | 'siswa'
+  ) => {
     docs.forEach((d) => {
       const data = d.data() || {};
       if (!d.id || data.isDeleted === true || deletedSet.has(String(d.id))) return;
       if (isDummyRecord({ id: d.id, ...data }, 'bk_students')) return;
-      const docSid = data.schoolId ? sanitizeSchoolId(String(data.schoolId)) : '';
-      if (docSid && docSid !== sid) return;
+      if (!isStudentMatchingTargetSchool(data, sid, sourceCol)) return;
+
+      const isLegacy = sid === CANONICAL_SUSUKAN_ID && isLegacySusukanStudentRaw(data, sourceCol);
+      if (isLegacy && (sourceCol === 'root' || sourceCol === 'sub_legacy' || sourceCol === 'siswa')) {
+        legacyToMigrate.push({ id: d.id, raw: data, sourceCol });
+      }
+
       const st = normalizeStudentDocForAttendance(d.id, data, sid);
       const canonicalCls = normalizeCanonicalClassName(st.class);
       if (canonicalCls) st.class = canonicalCls;
-      byId.set(d.id, st);
+
+      collected.push({
+        id: d.id,
+        student: st,
+        isCanonicalSource: !isLegacy && (sourceCol === 'root' || sourceCol === 'sub_target'),
+        completeness: scoreStudentCompleteness(st, data, !isLegacy),
+      });
     });
   };
 
-  const snap = await getDocs(query(collection(db, 'students'), where('schoolId', '==', sid)));
-  parseSnap(snap.docs);
+  // Query paralel: root `students` + subcollection `schools/{sid}/students` + duplikat lama `sch_20320123` (bila Susukan)
+  const queries: Promise<void>[] = [
+    getDocs(query(collection(db, 'students'), where('schoolId', '==', sid)))
+      .then((snap) => ingestDocs(snap.docs, 'root'))
+      .catch(() => {}),
+    getDocs(collection(db, 'schools', sid, 'students'))
+      .then((snap) => ingestDocs(snap.docs, 'sub_target'))
+      .catch(() => {}),
+  ];
 
-  if (byId.size === 0) {
-    try {
-      const subSnap = await getDocs(collection(db, 'schools', sid, 'students'));
-      parseSnap(subSnap.docs);
-    } catch {}
+  if (sid === CANONICAL_SUSUKAN_ID) {
+    queries.push(
+      getDocs(query(collection(db, 'students'), where('schoolId', '==', LEGACY_SUSUKAN_ID)))
+        .then((snap) => ingestDocs(snap.docs, 'root'))
+        .catch(() => {}),
+      getDocs(collection(db, 'schools', LEGACY_SUSUKAN_ID, 'students'))
+        .then((snap) => ingestDocs(snap.docs, 'sub_legacy'))
+        .catch(() => {}),
+      getDocs(query(collection(db, 'students'), where('npsn', 'in', ['20320262', '20320123'])))
+        .then((snap) => ingestDocs(snap.docs, 'root'))
+        .catch(() => {}),
+      getDocs(query(collection(db, 'students'), where('schoolNpsn', 'in', ['20320262', '20320123'])))
+        .then((snap) => ingestDocs(snap.docs, 'root'))
+        .catch(() => {}),
+      getDocs(query(collection(db, 'students'), where('sekolahId', 'in', [CANONICAL_SUSUKAN_ID, LEGACY_SUSUKAN_ID])))
+        .then((snap) => ingestDocs(snap.docs, 'root'))
+        .catch(() => {})
+    );
   }
 
-  const list = Array.from(byId.values()).sort(compareStudentNamesAZ);
+  await Promise.all(queries);
+
+  // Fallback luas jika query bertarget masih kosong (mis. field `schoolId` belum tertulis di doc lama / koleksi `siswa`)
+  if (collected.length === 0) {
+    const [allStudentsSnap, allSiswaSnap] = await Promise.all([
+      getDocs(collection(db, 'students')).catch(() => null),
+      getDocs(collection(db, 'siswa')).catch(() => null),
+    ]);
+    if (allStudentsSnap) ingestDocs(allStudentsSnap.docs, 'root');
+    if (allSiswaSnap) ingestDocs(allSiswaSnap.docs, 'siswa');
+  }
+
+  // Deduplikasi pintar berdasarkan id, nisn, dan nama+kelas agar tidak dobel antara sch_20320123 & sch_20320262
+  const sortedEntries = [...collected].sort((a, b) => b.completeness - a.completeness);
+  const byUniqueId = new Map<string, Student>();
+  const seenKeyToId = new Map<string, string>();
+
+  sortedEntries.forEach((entry) => {
+    const st = entry.student;
+    const cleanNisn = String(st.nisn || '').trim().replace(/^'+/, '');
+    const validNisnKey = cleanNisn && cleanNisn !== '-' && cleanNisn.length >= 4 ? `nisn:${cleanNisn}` : '';
+    const normName = String(st.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const normCls = normalizeAttendanceClassKey(st.class);
+    const nameClsKey = normName && normName !== 'tanpa nama' ? `nc:${normName}::${normCls}` : '';
+
+    const existingId =
+      (byUniqueId.has(st.id) ? st.id : '') ||
+      (validNisnKey && seenKeyToId.get(validNisnKey)) ||
+      (nameClsKey && seenKeyToId.get(nameClsKey)) ||
+      '';
+
+    if (existingId) {
+      // Lengkapi field yang masih kosong pada record yang dipertahankan
+      const current = byUniqueId.get(existingId);
+      if (current) {
+        byUniqueId.set(existingId, {
+          ...st,
+          ...current,
+          nisn: current.nisn || st.nisn,
+          nis: current.nis || st.nis,
+          class: current.class && current.class !== 'Kelas -' ? current.class : st.class,
+          schoolId: sid,
+        });
+      }
+      return;
+    }
+
+    byUniqueId.set(st.id, { ...st, schoolId: sid });
+    if (validNisnKey) seenKeyToId.set(validNisnKey, st.id);
+    if (nameClsKey) seenKeyToId.set(nameClsKey, st.id);
+  });
+
+  // Migrasikan siswa sch_20320123 -> sch_20320262 di latar belakang tanpa memblokir tampilan
+  if (sid === CANONICAL_SUSUKAN_ID && legacyToMigrate.length > 0) {
+    void migrateLegacySusukanStudentDocsInBackground(legacyToMigrate);
+  }
+
+  const list = Array.from(byUniqueId.values()).sort(compareStudentNamesAZ);
   return {
     students: list,
     totalStudents: list.length,
@@ -469,12 +537,12 @@ export async function fetchAllSchoolStudentsSnapshot(): Promise<{
 }
 
 /**
- * Ambil daftar kelas unik yang tersedia di sekolah aktif (`getActiveSchoolId()`),
+ * Ambil daftar kelas unik yang tersedia di sekolah aktif,
  * ternormalisasi ke format pendek tanpa duplikat (`7A`, `7B`, ..., `9G`).
  */
-export async function fetchAvailableClassesForAttendance(): Promise<{ classes: string[]; totalStudents: number }> {
+export async function fetchAvailableClassesForAttendance(schoolIdInput?: string): Promise<{ classes: string[]; totalStudents: number }> {
   try {
-    const res = await fetchAllSchoolStudentsSnapshot();
+    const res = await fetchAllSchoolStudentsSnapshot(schoolIdInput);
     const classSet = new Set<string>();
     res.students.forEach((st) => {
       const label = normalizeCanonicalClassName(st.class);
@@ -540,15 +608,27 @@ export function subscribeSchoolAttendances(
 }
 
 export async function fetchSchoolAttendances(schoolId?: string): Promise<AttendanceDoc[]> {
-  const resolvedSchoolId = sanitizeSchoolId(schoolId || getActiveSchoolId());
+  const resolvedSchoolId = resolveAttendanceTargetSchoolId(schoolId);
   if (!isValidSchoolId(resolvedSchoolId)) return [];
   await waitForAnonymousAuth(2000).catch(() => null);
   try {
-    const q = query(collection(db, 'attendances'), where('schoolId', '==', resolvedSchoolId));
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => mapSnapshotDoc(d.id, d.data() || {}))
-      .filter((d) => !d.isDeleted && d.date && d.studentId);
+    const snaps = await Promise.allSettled([
+      getDocs(query(collection(db, 'attendances'), where('schoolId', '==', resolvedSchoolId))),
+      ...(resolvedSchoolId === CANONICAL_SUSUKAN_ID
+        ? [getDocs(query(collection(db, 'attendances'), where('schoolId', '==', LEGACY_SUSUKAN_ID)))]
+        : []),
+    ]);
+    const byId = new Map<string, AttendanceDoc>();
+    snaps.forEach((res) => {
+      if (res.status !== 'fulfilled') return;
+      res.value.docs.forEach((d) => {
+        const mapped = mapSnapshotDoc(d.id, d.data() || {});
+        if (!mapped.isDeleted && mapped.date && mapped.studentId) {
+          byId.set(d.id, { ...mapped, schoolId: resolvedSchoolId });
+        }
+      });
+    });
+    return Array.from(byId.values());
   } catch {
     const snap = await getDocs(collection(db, 'attendances'));
     return snap.docs
@@ -577,7 +657,7 @@ export interface SaveSingleAttendanceInput {
 export async function saveSingleAttendanceToCloud(input: SaveSingleAttendanceInput): Promise<AttendanceDoc> {
   await waitForAnonymousAuth(2000).catch(() => null);
 
-  const sId = getActiveSchoolId();
+  const sId = resolveAttendanceTargetSchoolId(input.schoolId);
   if (!isValidSchoolId(sId)) {
     throw new Error('schoolId aktif belum valid.');
   }
@@ -632,7 +712,7 @@ export async function saveClassAttendancesToCloud(params: {
 }): Promise<AttendanceDoc[]> {
   await waitForAnonymousAuth(2000).catch(() => null);
 
-  const sId = getActiveSchoolId();
+  const sId = resolveAttendanceTargetSchoolId(params.schoolId);
   if (!isValidSchoolId(sId)) {
     throw new Error('schoolId aktif belum valid.');
   }

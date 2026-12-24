@@ -23,10 +23,14 @@ import {
   fetchSchoolAttendances,
   getAbsensiShareUrl,
   mergeAttendancesToClassRecords,
+  normalizeAttendanceClassKey,
+  normalizeAttendanceDateStr,
+  resolveAttendanceTargetSchoolId,
   saveClassAttendancesToCloud,
   softDeleteClassAttendancesInCloud,
+  toAttendanceCode,
 } from '../utils/attendanceSync';
-import { getSchoolConfig, getActiveSchoolId, isValidSchoolId, buildSchoolStamp } from '../utils/schoolConfig';
+import { getSchoolConfig, getActiveSchoolId, isValidSchoolId, buildSchoolStamp, matchesSchoolOrLegacy, sanitizeSchoolId } from '../utils/schoolConfig';
 import { getDeletedIds, registerDeletedId } from '../utils/deletionTracker';
 import { showToast } from '../utils/toast';
 import { isValidDeleteId, safeFilterSingleDelete } from '../utils/safeDelete';
@@ -62,7 +66,7 @@ import {
   compareStudentNamesAZ,
   normalizeCanonicalClassName,
 } from '../utils/classNormalizer';
-import { filterAttendanceHistory } from '../utils/accessControl';
+import { filterAttendanceHistory, resolveImmutableCounselorSchoolId } from '../utils/accessControl';
 
 interface AbsensiViewProps {
   students: Student[];
@@ -206,8 +210,16 @@ export default function AbsensiView({
   } | null>(null);
   const swipeTriggeredRef = useRef<boolean>(false);
 
-  // Single source of truth: getActiveSchoolId() (sch_20320262)
-  const resolvedSchoolId = getActiveSchoolId();
+  // Resolve schoolId berdasarkan akun yang login (aulia -> sch_20320262; sch_20320123 dilebur ke sch_20320262)
+  const resolvedSchoolId = useMemo(() => {
+    if (
+      activeCounselor &&
+      (activeCounselor.schoolId || (activeCounselor as any).schoolNpsn || (activeCounselor as any).npsn)
+    ) {
+      return resolveAttendanceTargetSchoolId(resolveImmutableCounselorSchoolId(activeCounselor as any));
+    }
+    return resolveAttendanceTargetSchoolId(getActiveSchoolId());
+  }, [activeCounselor]);
 
   // Roster penuh sekolah dari satu kali getDocs (tanpa limit, tanpa onSnapshot, tanpa filter Rombel Ampu)
   const [rosterStudents, setRosterStudents] = useState<Student[]>([]);
@@ -217,10 +229,72 @@ export default function AbsensiView({
   const [isFixingClass, setIsFixingClass] = useState<string | null>(null);
   const [studentsRefreshNonce, setStudentsRefreshNonce] = useState<number>(0);
 
+  // Gabungkan roster cloud dengan props.students (termasuk sch_20320123 jika sch_20320262) tanpa duplikasi
+  const effectiveRosterStudents = useMemo(() => {
+    const byId = new Map<string, Student>();
+    const seenKeyToId = new Map<string, string>();
+    const deletedSet = new Set(getDeletedIds());
+
+    const pushStudent = (st: Student) => {
+      if (!st || !st.id || (st as any).isDeleted === true || deletedSet.has(String(st.id))) return;
+      const stSid = sanitizeSchoolId((st as any).schoolId || (st as any).sekolahId || resolvedSchoolId);
+      const isSchoolMatch =
+        stSid === resolvedSchoolId ||
+        (resolvedSchoolId === 'sch_20320262' && stSid === 'sch_20320123') ||
+        matchesSchoolOrLegacy(st, resolvedSchoolId);
+      if (!isSchoolMatch) return;
+
+      const canonicalCls = normalizeCanonicalClassName(st.class || (st as any).kelas || (st as any).className || '');
+      const normalizedSt: Student = {
+        ...st,
+        schoolId: resolvedSchoolId,
+        class: canonicalCls || st.class || '-',
+      };
+
+      const cleanNisn = String(normalizedSt.nisn || normalizedSt.nis || '').trim().replace(/^'+/, '');
+      const nisnKey = cleanNisn && cleanNisn !== '-' && cleanNisn.length >= 4 ? `nisn:${cleanNisn}` : '';
+      const normName = String(normalizedSt.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      const normCls = normalizeAttendanceClassKey(normalizedSt.class);
+      const nameClsKey = normName ? `nc:${normName}::${normCls}` : '';
+
+      const existingId =
+        (byId.has(normalizedSt.id) ? normalizedSt.id : '') ||
+        (nisnKey && seenKeyToId.get(nisnKey)) ||
+        (nameClsKey && seenKeyToId.get(nameClsKey)) ||
+        '';
+
+      if (existingId) {
+        const prev = byId.get(existingId);
+        if (prev) {
+          byId.set(existingId, {
+            ...normalizedSt,
+            ...prev,
+            nisn: prev.nisn || normalizedSt.nisn,
+            nis: prev.nis || normalizedSt.nis,
+            class: prev.class && prev.class !== '-' ? prev.class : normalizedSt.class,
+            schoolId: resolvedSchoolId,
+          });
+        }
+        return;
+      }
+
+      byId.set(normalizedSt.id, normalizedSt);
+      if (nisnKey) seenKeyToId.set(nisnKey, normalizedSt.id);
+      if (nameClsKey) seenKeyToId.set(nameClsKey, normalizedSt.id);
+    };
+
+    rosterStudents.forEach(pushStudent);
+    (students || []).forEach(pushStudent);
+
+    return Array.from(byId.values()).sort(compareStudentNamesAZ);
+  }, [rosterStudents, students, resolvedSchoolId]);
+
+  const effectiveTotalStudents = Math.max(serverTotalStudents, effectiveRosterStudents.length);
+
   // Ringkasan Grid Kelas (7A..9G + jumlah siswa asli & L/P, sama persis dengan Daftar Siswa)
   const classGridSummaries = useMemo(() => {
-    return buildClassGridSummaries(rosterStudents);
-  }, [rosterStudents]);
+    return buildClassGridSummaries(effectiveRosterStudents);
+  }, [effectiveRosterStudents]);
 
   // Available Classes: label pendek terstandarisasi 7A..9G tanpa duplikat
   const availableClasses = useMemo(() => {
@@ -245,6 +319,7 @@ export default function AbsensiView({
   useEffect(() => {
     if (
       selectedClass &&
+      selectedClass !== ALL_CLASSES_OPTION &&
       availableClasses.length > 0 &&
       !availableClasses.includes(selectedClass)
     ) {
@@ -283,7 +358,7 @@ export default function AbsensiView({
     setIsLoadedAllStudents(true);
   }, [selectedClass, resolvedSchoolId]);
 
-  // Muat seluruh roster sekolah sekali dari Firestore untuk Grid Daftar Kelas (count asli, tanpa limit)
+  // Muat seluruh roster sekolah sekali dari Firestore untuk Grid Daftar Kelas (termasuk sch_20320123 jika sch_20320262)
   useEffect(() => {
     if (!isValidSchoolId(resolvedSchoolId)) {
       setRosterError('schoolId aktif belum valid. Muat ulang halaman atau periksa profil sekolah.');
@@ -293,7 +368,7 @@ export default function AbsensiView({
     let active = true;
     setIsLoadingRoster(true);
     setRosterError(null);
-    fetchAllSchoolStudentsSnapshot()
+    fetchAllSchoolStudentsSnapshot(resolvedSchoolId)
       .then((res) => {
         if (!active) return;
         setRosterStudents(res.students);
@@ -303,7 +378,11 @@ export default function AbsensiView({
       .catch((err: any) => {
         if (!active) return;
         console.error('[AbsensiView] Gagal memuat ringkasan kelas:', err);
-        setRosterError(err?.message || 'Gagal memuat daftar kelas dari Firestore.');
+        if ((students || []).length === 0) {
+          setRosterError(err?.message || 'Gagal memuat daftar kelas dari Firestore.');
+        } else {
+          setRosterError(null);
+        }
       })
       .finally(() => {
         if (active) setIsLoadingRoster(false);
@@ -314,7 +393,7 @@ export default function AbsensiView({
   const handleFixEmptyClass = async (clsLabel: string) => {
     setIsFixingClass(clsLabel);
     try {
-      const res = await fetchAllSchoolStudentsSnapshot();
+      const res = await fetchAllSchoolStudentsSnapshot(resolvedSchoolId);
       setRosterStudents(res.students);
       setServerTotalStudents(res.totalStudents);
       const summary = buildClassGridSummaries(res.students).find((c) => c.label === clsLabel);
@@ -353,6 +432,7 @@ export default function AbsensiView({
     setStudentsError(null);
 
     fetchAllStudentsForAttendance({
+      schoolId: resolvedSchoolId,
       classFilter: selectedClass,
       loadAll: true,
     })
@@ -366,7 +446,11 @@ export default function AbsensiView({
       .catch((err: any) => {
         if (!active) return;
         console.error('[AbsensiView] Gagal memuat siswa:', err);
-        setStudentsError(err?.message || 'Gagal memuat daftar siswa dari Firestore.');
+        if (effectiveRosterStudents.length === 0) {
+          setStudentsError(err?.message || 'Gagal memuat daftar siswa dari Firestore.');
+        } else {
+          setStudentsError(null);
+        }
       })
       .finally(() => {
         if (active) setIsLoadingStudents(false);
@@ -381,6 +465,7 @@ export default function AbsensiView({
     setStudentsError(null);
     try {
       const res = await fetchAllStudentsForAttendance({
+        schoolId: resolvedSchoolId,
         classFilter: selectedClass,
         loadAll: true,
       });
@@ -442,11 +527,11 @@ export default function AbsensiView({
   // Gabungan siswa unik untuk merge history & matrix
   const mergedRosterStudents = useMemo(() => {
     const map = new Map<string, Student>();
-    students.forEach((s) => { if (s?.id) map.set(s.id, s); });
+    effectiveRosterStudents.forEach((s) => { if (s?.id) map.set(s.id, s); });
     loadedStudents.forEach((s) => { if (s?.id) map.set(s.id, s); });
     matrixClassStudents.forEach((s) => { if (s?.id) map.set(s.id, s); });
     return Array.from(map.values());
-  }, [students, loadedStudents, matrixClassStudents]);
+  }, [effectiveRosterStudents, loadedStudents, matrixClassStudents]);
 
   const history = useMemo(() => {
     const merged = mergeAttendancesToClassRecords(cloudAttendances, legacyHistory, mergedRosterStudents);
@@ -576,7 +661,7 @@ export default function AbsensiView({
   useEffect(() => {
     if (activeTab !== 'matrix' || !matrixClass || !isValidSchoolId(resolvedSchoolId)) return;
     let active = true;
-    fetchAllStudentsForAttendance({ classFilter: matrixClass })
+    fetchAllStudentsForAttendance({ schoolId: resolvedSchoolId, classFilter: matrixClass })
       .then((res) => {
         if (active) setMatrixClassStudents(res.items);
       })
@@ -615,55 +700,96 @@ export default function AbsensiView({
     return findMatchingRecord(selectedClass, selectedDate);
   }, [history, selectedClass, selectedDate]);
 
-  // Class students sorted strictly A-Z (langsung dari hasil query Firestore `loadedStudents`)
+  // Class students sorted strictly A-Z (gabungan Firestore + effectiveRosterStudents agar tidak pernah kosong)
   const classStudentsSorted = useMemo(() => {
-    return [...loadedStudents].sort(compareStudentNamesAZ);
-  }, [loadedStudents]);
+    if (!selectedClass) return [];
+    const byId = new Map<string, Student>();
+    const isAll = selectedClass === ALL_CLASSES_OPTION;
+    const targetNorm = normalizeAttendanceClassKey(selectedClass);
 
-  // Load attendance record when selected class, date, or loadedStudents changes
+    loadedStudents.forEach((st) => {
+      if (st?.id) byId.set(st.id, st);
+    });
+    effectiveRosterStudents.forEach((st) => {
+      if (!st?.id) return;
+      if (isAll || normalizeAttendanceClassKey(st.class) === targetNorm) {
+        if (!byId.has(st.id)) byId.set(st.id, st);
+      }
+    });
+
+    return Array.from(byId.values()).sort(compareStudentNamesAZ);
+  }, [loadedStudents, effectiveRosterStudents, selectedClass]);
+
+  // Load attendance record when selected class, date, or classStudentsSorted changes
+  // Terhubung ketat ke studentId (siswaId) + tanggal sehingga muncul kembali saat tanggal yang sama dibuka lagi
   useEffect(() => {
     const isAll = selectedClass === ALL_CLASSES_OPTION;
     const existingRecord = isAll ? undefined : findMatchingRecord(selectedClass, selectedDate);
     const dateNorm = normalizeDateStr(selectedDate);
     const newRecords: Record<string, StudentAttendance> = {};
 
-    if (isAll) {
-      // Ambil status eksisting tiap siswa dari seluruh record tanggal terpilih
-      const byStudentOnDate = new Map<string, StudentAttendance>();
-      history
-        .filter((h: any) => normalizeDateStr(h.date) === dateNorm)
-        .forEach((h) => {
-          h.records.forEach((rec) => {
-            if (rec?.studentId) byStudentOnDate.set(rec.studentId, rec);
-          });
-        });
+    const byStudentIdOnDate = new Map<string, StudentAttendance>();
+    const byNisnOnDate = new Map<string, StudentAttendance>();
 
-      classStudentsSorted.forEach((student) => {
-        const existing = byStudentOnDate.get(student.id);
-        newRecords[student.id] = existing
-          ? {
-              ...existing,
-              nisn: existing.nisn || student.nisn || student.nis || '',
-              nis: existing.nis || student.nisn || student.nis || '',
-              class: student.class,
-            } as StudentAttendance
-          : ({
-              studentId: student.id,
-              studentName: student.name,
-              nisn: student.nisn || student.nis || '',
-              nis: student.nisn || student.nis || '',
-              class: student.class,
-              status: 'H',
-              notes: '',
-            } as StudentAttendance);
+    history
+      .filter((h: any) => normalizeDateStr(h.date) === dateNorm)
+      .forEach((h) => {
+        (h.records || []).forEach((rec) => {
+          if (rec?.studentId) byStudentIdOnDate.set(String(rec.studentId).trim(), rec);
+          const recNisn = String((rec as any).nisn || rec.nis || '').trim();
+          if (recNisn && recNisn !== '-') byNisnOnDate.set(recNisn, rec);
+        });
       });
-    } else if (existingRecord) {
+
+    // Overlay cloudAttendances langsung berdasarkan (studentId, date) untuk presisi penuh
+    cloudAttendances
+      .filter((docItem) => !docItem.isDeleted && normalizeAttendanceDateStr(docItem.date) === dateNorm)
+      .forEach((docItem) => {
+        const sid = String(docItem.studentId || '').trim();
+        if (!sid) return;
+        const mappedRec: StudentAttendance = {
+          studentId: sid,
+          studentName: docItem.studentName,
+          nisn: (docItem as any).nisn || docItem.nis || '',
+          nis: (docItem as any).nisn || docItem.nis || '',
+          status: toAttendanceCode(docItem.status),
+          notes: docItem.note || '',
+          inputBy: docItem.inputBy,
+          inputByRole: docItem.inputByRole,
+          updatedAt: docItem.updatedAt || docItem.createdAt,
+        };
+        byStudentIdOnDate.set(sid, mappedRec);
+        const docNisn = String(mappedRec.nisn || '').trim();
+        if (docNisn && docNisn !== '-') byNisnOnDate.set(docNisn, mappedRec);
+      });
+
+    if (existingRecord) {
       existingRecord.records.forEach((rec) => {
-        newRecords[rec.studentId] = rec;
+        if (rec?.studentId) {
+          byStudentIdOnDate.set(String(rec.studentId).trim(), {
+            ...rec,
+            ...(byStudentIdOnDate.get(String(rec.studentId).trim()) || {}),
+          });
+        }
       });
-      classStudentsSorted.forEach((student) => {
-        if (!newRecords[student.id]) {
-          newRecords[student.id] = {
+    }
+
+    classStudentsSorted.forEach((student) => {
+      const stNisn = String(student.nisn || student.nis || '').trim();
+      const existing =
+        byStudentIdOnDate.get(String(student.id).trim()) ||
+        (stNisn && stNisn !== '-' ? byNisnOnDate.get(stNisn) : undefined);
+
+      newRecords[student.id] = existing
+        ? {
+            ...existing,
+            studentId: student.id,
+            studentName: existing.studentName || student.name,
+            nisn: existing.nisn || student.nisn || student.nis || '',
+            nis: existing.nis || student.nisn || student.nis || '',
+            class: student.class,
+          } as StudentAttendance
+        : ({
             studentId: student.id,
             studentName: student.name,
             nisn: student.nisn || student.nis || '',
@@ -671,27 +797,13 @@ export default function AbsensiView({
             class: student.class,
             status: 'H',
             notes: '',
-          } as StudentAttendance;
-        }
-      });
-    } else {
-      classStudentsSorted.forEach((student) => {
-        newRecords[student.id] = {
-          studentId: student.id,
-          studentName: student.name,
-          nisn: student.nisn || student.nis || '',
-          nis: student.nisn || student.nis || '',
-          class: student.class,
-          status: 'H',
-          notes: '',
-        } as StudentAttendance;
-      });
-    }
+          } as StudentAttendance);
+    });
 
     setAttendanceRecords(newRecords);
     setUndoStack([]);
     setOpenDropdownStudentId(null);
-  }, [selectedClass, selectedDate, history, classStudentsSorted]);
+  }, [selectedClass, selectedDate, history, cloudAttendances, classStudentsSorted]);
 
   const absenNumberMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -868,7 +980,7 @@ export default function AbsensiView({
 
   // Confirmed Save/Submit attendance record -> write directly to canonical `attendances` + mirror
   const handleConfirmSaveAttendance = async () => {
-    const activeSid = getActiveSchoolId();
+    const activeSid = resolvedSchoolId;
     if (!isValidSchoolId(activeSid)) {
       showToast('Gagal: schoolId aktif belum valid', 'error');
       return;
@@ -1077,7 +1189,7 @@ export default function AbsensiView({
       recapClass,
       recapStartDate,
       recapEndDate,
-      students,
+      mergedRosterStudents,
       history
     );
   };
@@ -1091,10 +1203,10 @@ export default function AbsensiView({
     // Get sorted unique dates in this month
     const datesRecorded = Array.from(new Set(monthRecords.map((h) => h.date))).sort();
 
-    // Map by studentId -> date -> StudentAttendance (gunakan hasil query Firestore kelas matriks jika tersedia)
+    // Map by studentId -> date -> StudentAttendance (gunakan hasil query Firestore kelas matriks atau roster)
     const studentClassList = matrixClassStudents.length > 0
       ? [...matrixClassStudents].sort(compareStudentNamesAZ)
-      : students
+      : effectiveRosterStudents
           .filter((s) => normalizeClassStr(s.class) === normalizeClassStr(matrixClass))
           .sort(compareStudentNamesAZ);
 
@@ -1158,7 +1270,7 @@ export default function AbsensiView({
       totalDaysCount,
       alertStudents,
     };
-  }, [history, matrixClass, matrixMonth, students, matrixClassStudents]);
+  }, [history, matrixClass, matrixMonth, effectiveRosterStudents, matrixClassStudents]);
 
   return (
     <div className="space-y-4 pb-[110px]">
@@ -1259,16 +1371,26 @@ export default function AbsensiView({
                 <h2 className="text-base font-extrabold text-[#0b1c30]">Pilih Kelas untuk Absensi</h2>
                 <p className="text-xs text-[#3d4947] font-medium mt-0.5">
                   Klik salah satu kelas untuk mulai mengisi absensi tanggal {formatIndonesianDate(selectedDate)}
-                  {serverTotalStudents > 0 ? ` • Total ${serverTotalStudents} Siswa` : ''}
+                  {effectiveTotalStudents > 0 ? ` • Total ${effectiveTotalStudents} Siswa` : ''}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <input
                   type="date"
                   value={selectedDate}
                   onChange={(e) => setSelectedDate(e.target.value)}
                   className="text-xs bg-[#f8faf9] border border-[#bcc9c6]/50 rounded-xl py-2 px-3 font-extrabold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40 cursor-pointer"
                 />
+                {effectiveTotalStudents > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedClass(ALL_CLASSES_OPTION)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#FFF5D6] border-[1.5px] border-[#141418] rounded-xl text-xs font-extrabold text-[#141418] cursor-pointer"
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    <span>Semua ({effectiveTotalStudents})</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setStudentsRefreshNonce((n) => n + 1)}
@@ -1281,13 +1403,13 @@ export default function AbsensiView({
               </div>
             </div>
 
-            {isLoadingRoster ? (
+            {isLoadingRoster && effectiveRosterStudents.length === 0 ? (
               <div className="py-12 text-center text-[#3d4947] space-y-2">
                 <RefreshCw className="w-7 h-7 mx-auto text-[#00685f] animate-spin" />
                 <p className="text-sm font-extrabold text-[#0b1c30]">Memuat daftar kelas...</p>
                 <p className="text-xs">Menghitung jumlah siswa asli per kelas dari {resolvedSchoolId}.</p>
               </div>
-            ) : rosterError ? (
+            ) : rosterError && effectiveRosterStudents.length === 0 ? (
               <div className="p-8 text-center space-y-3 bg-rose-50/60 rounded-2xl border border-rose-200/70">
                 <AlertTriangle className="w-8 h-8 mx-auto text-rose-600" />
                 <p className="text-sm font-extrabold text-rose-900">Gagal memuat daftar kelas</p>
@@ -1397,7 +1519,7 @@ export default function AbsensiView({
               </button>
               <div>
                 <h2 className="text-base sm:text-lg font-black text-[#0b1c30] tracking-tight">
-                  Kelas {selectedClass} - {Math.max(loadedTotalCount, loadedStudents.length)} Siswa
+                  {selectedClass === ALL_CLASSES_OPTION ? 'Semua Kelas' : `Kelas ${selectedClass}`} - {classStudentsSorted.length} Siswa
                 </h2>
                 <p className="text-[11px] font-semibold text-[#3d4947]">
                   Tanggal {formatIndonesianDate(selectedDate)} &bull; Urutan A-Z &bull; Kunci NISN
@@ -1417,6 +1539,9 @@ export default function AbsensiView({
                 onChange={(e) => setSelectedClass(e.target.value)}
                 className="w-full text-xs bg-[#f8faf9] border border-[#bcc9c6]/50 rounded-xl py-2.5 px-3 font-extrabold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40 cursor-pointer"
               >
+                <option value={ALL_CLASSES_OPTION}>
+                  Semua Kelas ({effectiveTotalStudents} Siswa)
+                </option>
                 {classGridSummaries.map((cls) => (
                   <option key={cls.key} value={cls.label}>
                     Kelas {cls.label} ({cls.total} Siswa)
@@ -1617,9 +1742,9 @@ export default function AbsensiView({
 
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-[#3d4947] px-0.5">
               <span className="font-extrabold text-[#0b1c30]">
-                {isLoadingStudents
+                {isLoadingStudents && classStudentsSorted.length === 0
                   ? 'Memuat siswa...'
-                  : `Menampilkan ${filteredStudents.length} dari ${Math.max(loadedTotalCount, loadedStudents.length)} siswa - ${selectedClass}`}
+                  : `Menampilkan ${filteredStudents.length} dari ${classStudentsSorted.length} siswa - ${selectedClass}`}
               </span>
               <div className="flex items-center gap-2">
                 {!isLoadingStudents && !studentsError && loadedStudents.length < loadedTotalCount && (
@@ -1646,7 +1771,7 @@ export default function AbsensiView({
 
           {/* Daftar Siswa Absensi: Tiap nama langsung punya tombol Hadir / Sakit / Izin / Alpa / Telat di sampingnya */}
           <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-2xs overflow-hidden">
-            {isLoadingStudents ? (
+            {isLoadingStudents && classStudentsSorted.length === 0 ? (
               <div className="p-12 text-center text-[#3d4947] space-y-2">
                 <RefreshCw className="w-7 h-7 mx-auto text-[#00685f] animate-spin" />
                 <p className="text-sm font-extrabold text-[#0b1c30]">Memuat siswa...</p>
@@ -1654,7 +1779,7 @@ export default function AbsensiView({
                   Mengambil data {selectedClass} langsung dari Firestore ({resolvedSchoolId}).
                 </p>
               </div>
-            ) : studentsError ? (
+            ) : studentsError && classStudentsSorted.length === 0 ? (
               <div className="p-10 text-center space-y-3 bg-rose-50/60">
                 <AlertTriangle className="w-9 h-9 mx-auto text-rose-600" />
                 <p className="text-sm font-extrabold text-rose-900">Gagal memuat daftar siswa</p>

@@ -19,6 +19,8 @@ import {
   X,
 } from 'lucide-react';
 import {
+  AttendanceDoc,
+  ClassAttendanceRecord,
   CounselingService,
   Counselor,
   ProgramEvaluation,
@@ -28,6 +30,8 @@ import {
   ProtaNeedAssessmentResult,
   ProtaNeedInstrument,
   ProtaNextYearCarryOverItem,
+  Student,
+  ViolationRecord,
 } from '../types';
 import {
   PROTA_BIDANG_META,
@@ -50,10 +54,21 @@ import {
 } from '../utils/protaHelpers';
 import { showToast } from '../utils/toast';
 import { getTahunAjaranFromDate } from '../utils/evaluationHelpers';
+import {
+  fetchAllSchoolStudentsSnapshot,
+  fetchSchoolAttendances,
+  mergeAttendancesToClassRecords,
+  resolveAttendanceTargetSchoolId,
+  toAttendanceCode,
+} from '../utils/attendanceSync';
+import { getCloudCollectionData } from '../utils/firestoreSync';
+import { resolveImmutableCounselorSchoolId } from '../utils/accessControl';
 
 interface ProtaViewProps {
   evaluations: ProgramEvaluation[];
   services: CounselingService[];
+  violations?: ViolationRecord[];
+  students?: Student[];
   activeCounselor: Counselor | null;
   onSaveEvaluation: (ev: ProgramEvaluation) => void;
   onNavigateToTab: (tab: string) => void;
@@ -83,14 +98,107 @@ const createEmptyManualService = (): ProtaLayananItem => ({
 const ProtaView: React.FC<ProtaViewProps> = ({
   evaluations,
   services,
+  violations = [],
+  students = [],
   activeCounselor,
   onSaveEvaluation,
   onNavigateToTab,
   onBack,
 }) => {
-  const schoolId = String(activeCounselor?.schoolId || 'sch_20320262');
-  const schoolName = String(activeCounselor?.schoolName || 'SMP N 2 Susukan');
+  const schoolId = resolveAttendanceTargetSchoolId(
+    activeCounselor ? resolveImmutableCounselorSchoolId(activeCounselor) : undefined
+  );
+  const schoolName = String(activeCounselor?.schoolName || 'SMP Negeri 2 Susukan');
   const npsn = String(activeCounselor?.schoolNpsn || '20320262');
+
+  const [cloudAttendanceDocs, setCloudAttendanceDocs] = useState<AttendanceDoc[]>([]);
+  const [cloudStudentsCount, setCloudStudentsCount] = useState<number>(0);
+
+  useEffect(() => {
+    let active = true;
+    fetchSchoolAttendances(schoolId)
+      .then((docs) => {
+        if (active) setCloudAttendanceDocs(docs);
+      })
+      .catch(() => {});
+    fetchAllSchoolStudentsSnapshot(schoolId)
+      .then((res) => {
+        if (active) setCloudStudentsCount(res.totalStudents);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [schoolId]);
+
+  const attendanceViolationRecap = useMemo(() => {
+    const legacyAtt = getCloudCollectionData<ClassAttendanceRecord>('bk_attendance_history', schoolId);
+    const mergedRecords = mergeAttendancesToClassRecords(cloudAttendanceDocs, legacyAtt, students);
+    const uniqueDates = new Set<string>();
+    const alpaStudents = new Set<string>();
+    const terlambatStudents = new Set<string>();
+    const sakitIzinStudents = new Set<string>();
+    let alpaCount = 0;
+    let terlambatCount = 0;
+    let sakitCount = 0;
+    let izinCount = 0;
+
+    mergedRecords.forEach((rec) => {
+      if (rec?.date) uniqueDates.add(String(rec.date).slice(0, 10));
+      (rec.records || []).forEach((r) => {
+        const code = toAttendanceCode(r.status);
+        const stKey = String(r.studentId || r.studentName || '').trim();
+        if (code === 'A') {
+          alpaCount += 1;
+          if (stKey) alpaStudents.add(stKey);
+        } else if (code === 'T') {
+          terlambatCount += 1;
+          if (stKey) terlambatStudents.add(stKey);
+        } else if (code === 'S') {
+          sakitCount += 1;
+          if (stKey) sakitIzinStudents.add(stKey);
+        } else if (code === 'I') {
+          izinCount += 1;
+          if (stKey) sakitIzinStudents.add(stKey);
+        }
+      });
+    });
+
+    const activeViolations = (violations || []).filter((v) => v && (v as any).isDeleted !== true);
+    const violationStudentSet = new Set<string>();
+    const catCount = new Map<string, number>();
+    activeViolations.forEach((v) => {
+      const sKey = String(v.studentId || v.studentName || '').trim();
+      if (sKey) violationStudentSet.add(sKey);
+      const cat = String(v.category || 'Kedisiplinan').trim();
+      catCount.set(cat, (catCount.get(cat) || 0) + 1);
+    });
+    const topCategoryEntry = Array.from(catCount.entries()).sort((a, b) => b[1] - a[1])[0];
+
+    const totalStudents = Math.max(students.length, cloudStudentsCount, 1);
+    const toPct = (num: number) => Math.min(100, Math.max(1, Math.round((num / totalStudents) * 100)));
+
+    const alpaPct = alpaStudents.size > 0 ? toPct(alpaStudents.size) : 0;
+    const terlambatPct = terlambatStudents.size > 0 ? toPct(terlambatStudents.size) : 0;
+    const sakitIzinPct = sakitIzinStudents.size > 0 ? toPct(sakitIzinStudents.size) : 0;
+    const violationPct = violationStudentSet.size > 0 ? toPct(violationStudentSet.size) : 0;
+
+    return {
+      totalStudents: Math.max(students.length, cloudStudentsCount),
+      recordedDays: uniqueDates.size,
+      alpaCount,
+      terlambatCount,
+      sakitCount,
+      izinCount,
+      alpaStudentCount: alpaStudents.size,
+      terlambatStudentCount: terlambatStudents.size,
+      violationsCount: activeViolations.length,
+      violationStudentCount: violationStudentSet.size,
+      topViolationCategory: topCategoryEntry?.[0] || 'Kedisiplinan',
+      alpaPct,
+      terlambatPct,
+      sakitIzinPct,
+      violationPct,
+    };
+  }, [cloudAttendanceDocs, schoolId, students, cloudStudentsCount, violations]);
 
   const defaultTa = useMemo(() => {
     const today = new Date().toISOString().slice(0, 10);
@@ -1218,6 +1326,91 @@ const ProtaView: React.FC<ProtaViewProps> = ({
                       </button>
                     ))}
                   </div>
+
+                  {/* Data Pendukung Otomatis Khusus Instrumen Data Absensi & Pelanggaran */}
+                  {na.instrument === 'Data Absensi & Pelanggaran' && (
+                    <div className="bg-[#E7FBF0] border-2 border-[#141418] rounded-xl p-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-[#141418] text-[#00C875]">
+                          Rekap SIKAP-BK Tersedia
+                        </span>
+                        <span className="text-[10px] font-bold text-[#05603A]">
+                          {attendanceViolationRecap.recordedDays} hari absensi &bull; {attendanceViolationRecap.violationsCount} catatan disiplin
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5 text-center">
+                        <div className="bg-[#FFFFFF] border border-[#141418] rounded-lg p-1.5">
+                          <div className="text-xs font-extrabold text-[#B42318]">
+                            {attendanceViolationRecap.alpaCount}
+                          </div>
+                          <div className="text-[9px] font-bold text-[#52525B]">Alpa (A)</div>
+                        </div>
+                        <div className="bg-[#FFFFFF] border border-[#141418] rounded-lg p-1.5">
+                          <div className="text-xs font-extrabold text-[#9A5B00]">
+                            {attendanceViolationRecap.terlambatCount}
+                          </div>
+                          <div className="text-[9px] font-bold text-[#52525B]">Terlambat</div>
+                        </div>
+                        <div className="bg-[#FFFFFF] border border-[#141418] rounded-lg p-1.5">
+                          <div className="text-xs font-extrabold text-[#141418]">
+                            {attendanceViolationRecap.violationsCount}
+                          </div>
+                          <div className="text-[9px] font-bold text-[#52525B]">Pelanggaran</div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const r = attendanceViolationRecap;
+                          if (r.recordedDays === 0 && r.violationsCount === 0) {
+                            showToast('Belum ada data absensi atau catatan pelanggaran tersimpan untuk direkap.', 'info');
+                            return;
+                          }
+                          const pribadiRows = [];
+                          if (r.alpaPct > 0) {
+                            pribadiRows.push({
+                              ...createEmptyBidangItem('pribadi'),
+                              kebutuhan: `Ketidakhadiran Tanpa Keterangan / Alpa (${r.alpaStudentCount} siswa)`,
+                              persentase: r.alpaPct,
+                            });
+                          }
+                          if (r.terlambatPct > 0) {
+                            pribadiRows.push({
+                              ...createEmptyBidangItem('pribadi'),
+                              kebutuhan: `Keterlambatan Masuk Sekolah (${r.terlambatStudentCount} siswa)`,
+                              persentase: r.terlambatPct,
+                            });
+                          }
+                          if (r.violationPct > 0) {
+                            pribadiRows.push({
+                              ...createEmptyBidangItem('pribadi'),
+                              kebutuhan: `Pembinaan ${r.topViolationCategory} (${r.violationStudentCount} siswa)`,
+                              persentase: r.violationPct,
+                            });
+                          }
+                          const belajarRows = [];
+                          if (r.alpaPct > 0 || r.sakitIzinPct > 0) {
+                            belajarRows.push({
+                              ...createEmptyBidangItem('belajar'),
+                              kebutuhan: 'Pendampingan Keteraturan Belajar Siswa Sering Absen',
+                              persentase: Math.max(r.alpaPct, r.sakitIzinPct, 1),
+                            });
+                          }
+                          updateAssessment(na.id, {
+                            platform: 'Rekap Internal SIKAP-BK',
+                            targetClasses: 'Semua Kelas',
+                            respondentCount: r.totalStudents > 0 ? r.totalStudents : na.respondentCount,
+                            ...(pribadiRows.length > 0 ? { kebutuhanPribadi: pribadiRows.slice(0, 5) } : {}),
+                            ...(belajarRows.length > 0 ? { kebutuhanBelajar: belajarRows.slice(0, 5) } : {}),
+                          });
+                          showToast('Rekap absensi & kedisiplinan berhasil dimasukkan ke form Need Asesmen.', 'success');
+                        }}
+                        className="w-full py-1.5 px-2.5 rounded-lg bg-[#00C875] text-[#141418] text-[11px] font-extrabold border border-[#141418] shadow-[1.5px_1.5px_0_#141418] active:translate-y-0.5 active:shadow-none transition-all cursor-pointer"
+                      >
+                        Gunakan Data Rekap Absensi & Pelanggaran ke Form
+                      </button>
+                    </div>
+                  )}
 
                   {/* Legacy Data Preservation Notice (if migrated from old single-bidang record) */}
                   {na.isLegacySingleBidang && (

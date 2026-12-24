@@ -120,6 +120,7 @@ import { Student, ViolationRecord, CounselingService, BKComponentType, ActivityL
 import { HeartHandshake, Calendar, Clock, Plus, UserCheck, Download, Edit2, Trash2, CheckCircle2, Search, Filter, Home, Mail, Layers, Info, Sparkles, BookOpen, Target, ShieldAlert, Settings, FileText, Printer, ArrowLeft, AlertTriangle, RefreshCw } from 'lucide-react';
 import { filterStudents, filterViolations, filterServices, filterAchievements, filterHomeVisits, filterLogs, canAccessLayananBK, isAdministrator, getAssignedRombelList, shouldFilterByAssignedClasses } from './utils/accessControl';
 import { BK_COMPONENTS_DATA, getBKComponentForService, getComponentColorConfig, getPilarBadge, SIKLUS_LAYANAN_TERPADU } from './utils/bkKomprehensif';
+import { syncCloudBehaviorUsageFromViolations } from './utils/violationRulesConfig';
 
 function isPiketPublicPath(): boolean {
   if (typeof window === 'undefined') return false;
@@ -1526,6 +1527,13 @@ function AuthenticatedBkApp() {
 
     return () => clearTimeout(timer);
   }, [students, violations, services, achievements]);
+
+  useEffect(() => {
+    const targetSchoolId = activeCounselor?.schoolId || getActiveSchoolId();
+    if (targetSchoolId && Array.isArray(violations)) {
+      syncCloudBehaviorUsageFromViolations(targetSchoolId, violations);
+    }
+  }, [activeCounselor?.schoolId, violations]);
 
   const handleOpenSiBecik = () => {
     setIsSiBecikOpen(true);
@@ -4034,6 +4042,8 @@ function AuthenticatedBkApp() {
           <ProtaView
             evaluations={programEvaluations}
             services={filteredServices}
+            violations={filteredViolations}
+            students={filteredStudents}
             activeCounselor={activeCounselor}
             onSaveEvaluation={handleSaveEvaluation}
             onNavigateToTab={handleNavigateToTab}

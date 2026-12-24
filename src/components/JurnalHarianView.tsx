@@ -906,7 +906,7 @@ export default function JurnalHarianView({
   }, [allHistoryEntries, historySearch, historyActivityType, historySelectedMonth]);
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-300">
+    <div className="space-y-5 pb-[110px] min-w-0">
       
       {/* Header Banner */}
       <PageHeaderBanner
@@ -1028,11 +1028,11 @@ export default function JurnalHarianView({
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="flex flex-col gap-2">
                 <select
                   value={historyActivityType}
                   onChange={(e) => setHistoryActivityType(e.target.value)}
-                  className="neo-input px-2.5 py-2 text-[11.5px] font-bold"
+                  className="neo-input w-full min-w-0 px-2.5 py-2 text-[12px] font-bold"
                 >
                   <option value="Semua">Semua Kegiatan</option>
                   <option value="Bimbingan Klasikal">Bimbingan Klasikal</option>
@@ -1049,7 +1049,7 @@ export default function JurnalHarianView({
                 <select
                   value={historySelectedMonth}
                   onChange={(e) => setHistorySelectedMonth(e.target.value)}
-                  className="neo-input px-2.5 py-2 text-[11.5px] font-bold"
+                  className="neo-input w-full min-w-0 px-2.5 py-2 text-[12px] font-bold"
                 >
                   <option value="Semua">Semua Bulan</option>
                   <option value="2026-07">Juli 2026</option>
@@ -1064,7 +1064,7 @@ export default function JurnalHarianView({
 
               <button
                 onClick={handleDownloadRangePDF}
-                className="neo-btn-sm w-full px-3.5 py-2 bg-[#00C875] text-[#141418] text-xs font-extrabold flex items-center justify-center gap-1.5"
+                className="neo-btn-sm w-full px-3.5 py-2.5 bg-[#00C875] text-[#141418] text-xs font-extrabold flex items-center justify-center gap-1.5"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Cetak PDF Rentang</span>
@@ -1072,7 +1072,7 @@ export default function JurnalHarianView({
             </div>
 
             {/* Quick Metrics */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-gray-100 text-xs">
+            <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-gray-100 text-xs">
               <div className="p-3 bg-teal-50/60 rounded-xl border border-teal-100">
                 <span className="text-gray-500 text-[10px] font-bold block uppercase">Total Jurnal Tampil</span>
                 <span className="text-base font-black text-[#00685f]">{filteredHistoryEntries.length} Sesi</span>
@@ -1303,125 +1303,135 @@ export default function JurnalHarianView({
           )}
         </div>
       ) : (
-        /* DAILY MODE VIEW (Current View) */
-        <>
+        /* DAILY MODE VIEW (Single-column mobile-safe Tactile Neo-Swiss flow) */
+        <div className="space-y-5 min-w-0">
           {/* Date Control Bar */}
-          <div className="bg-white rounded-2xl p-4 border border-[#bcc9c6]/30 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="neo-card p-3.5 space-y-3">
             {/* Quick buttons */}
-            <div className="flex items-center gap-1.5 overflow-x-auto">
-          <button
-            onClick={() => handleSetRelativeDate(-1)}
-            className="px-3.5 py-2 bg-gray-100 hover:bg-gray-200 rounded-xl text-xs font-bold text-gray-700 transition-all"
-          >
-            Kemarin
-          </button>
-          <button
-            onClick={() => handleSetRelativeDate(0)}
-            className="px-3.5 py-2 bg-[#00685f]/10 hover:bg-[#00685f]/20 text-[#00685f] rounded-xl text-xs font-bold transition-all"
-          >
-            Hari Ini
-          </button>
-        </div>
-
-        {/* Formal picker */}
-        <div className="flex items-center gap-2.5">
-          <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">Tanggal Jurnal:</span>
-          <div className="relative">
-            <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
-              <Calendar className="w-4 h-4" />
-            </span>
-            <input
-              type="date"
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              className="pl-9 pr-4 py-2 bg-gray-50 border border-gray-300 rounded-xl text-sm font-bold text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#00685f] focus:border-transparent transition-all"
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* Main Grid: Form and Logs */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        
-        {/* Left Columns - Manual Logger Form & List */}
-        <div className="lg:col-span-2 space-y-6">
-          
-          {/* Batch Import Today's Activities Banner */}
-          {mappedAutoActivities.length > 0 && (
-            <div className="bg-gradient-to-r from-teal-50 to-emerald-50 border border-teal-200/80 rounded-2xl p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <span className="p-2 bg-[#00685f] text-white rounded-xl shrink-0">
-                  <Sparkles className="w-5 h-5" />
-                </span>
-                <div>
-                  <h4 className="text-xs font-black text-[#0b1c30]">
-                    Terdeteksi {mappedAutoActivities.length} Rekam Sesi Layanan & Pembinaan Hari Ini
-                  </h4>
-                  <p className="text-[11px] text-gray-600 font-semibold mt-0.5">
-                    Impor otomatis seluruh sesi konseling dan pembinaan karakter menjadi catatan jurnal permanen.
-                  </p>
-                </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleSetRelativeDate(-1)}
+                  className="neo-btn-sm px-3 py-1.5 bg-[#FAF9F5] text-[#141418] text-xs font-extrabold cursor-pointer"
+                >
+                  Kemarin
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSetRelativeDate(0)}
+                  className="neo-btn-sm px-3 py-1.5 bg-[#E7FBF0] text-[#05603A] text-xs font-extrabold cursor-pointer"
+                >
+                  Hari Ini
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={handleImportAllTodayAutoToManual}
-                className="px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-bold transition-all shadow-sm shrink-0 cursor-pointer flex items-center justify-center gap-1.5 active:scale-97"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Impor Semua (1-Klik)</span>
-              </button>
-            </div>
-          )}
-
-          {/* Trigger Button to Open 4-Step Wizard Modal */}
-          <button
-            type="button"
-            onClick={handleOpenNewWizard}
-            className="w-full flex items-center justify-center gap-2.5 py-4 px-6 bg-[#00685f]/5 border-2 border-dashed border-[#00685f]/30 hover:bg-[#00685f]/10 rounded-2xl text-[#00685f] font-bold transition-all hover:border-[#00685f]/60 active:scale-99 cursor-pointer"
-          >
-            <Plus className="w-5 h-5" />
-            <span>Input Catat Kegiatan Baru (Manual)</span>
-          </button>
-
-          {/* List of Manual entries for selected date */}
-          <div className="space-y-4">
-            <h3 className="font-extrabold text-[#0b1c30] text-base flex items-center justify-between">
-              <span>Kegiatan Manual ({filteredManualEntries.length})</span>
-              <span className="text-xs text-gray-500 font-bold bg-gray-100 px-2.5 py-1 rounded-full uppercase tracking-wider">
+              <span className="text-[11px] font-extrabold text-[#141418] bg-[#FFF5D6] border-[1.5px] border-[#141418] px-2.5 py-1 rounded-lg uppercase tracking-wide whitespace-nowrap">
                 {formatIndonesianDate(selectedDate)}
               </span>
-            </h3>
+            </div>
 
-            {filteredManualEntries.length === 0 ? (
-              <div className="bg-white rounded-2xl p-8 border border-[#bcc9c6]/20 shadow-xs text-center space-y-3">
-                <div className="w-12 h-12 bg-gray-50 rounded-full flex items-center justify-center mx-auto text-gray-400">
-                  <BookOpen className="w-6 h-6" />
-                </div>
-                <div>
-                  <p className="text-sm font-bold text-[#0b1c30]">Belum ada kegiatan manual untuk tanggal ini.</p>
-                  <p className="text-xs text-gray-500 font-semibold max-w-sm mx-auto mt-1 leading-relaxed">
-                    Catat aktivitas Anda secara manual atau gunakan log otomatis di panel kanan untuk mengisi jurnal harian dengan cepat.
-                  </p>
-                </div>
+            {/* Formal picker */}
+            <div className="space-y-1">
+              <label className="text-[10.5px] font-extrabold text-[#52525B] uppercase tracking-wider block">
+                Tanggal Jurnal
+              </label>
+              <div className="relative">
+                <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#52525B]">
+                  <Calendar className="w-4 h-4" />
+                </span>
+                <input
+                  type="date"
+                  value={selectedDate}
+                  onChange={(e) => setSelectedDate(e.target.value)}
+                  className="neo-input w-full min-w-0 pl-9 pr-3 py-2 text-[13px] font-extrabold text-[#141418]"
+                />
               </div>
-            ) : (
-              <div className="space-y-4">
-                {filteredManualEntries.map(entry => {
-                  let badgeColor = 'bg-[#00685f]/10 text-[#00685f]';
-                  if (entry.status === 'Perlu Tindak Lanjut') badgeColor = 'bg-[#ba1a1a]/10 text-[#ba1a1a]';
-                  else if (entry.status === 'Dalam Proses') badgeColor = 'bg-[#6b38d4]/10 text-[#6b38d4]';
+            </div>
+          </div>
 
-                  let categoryColor = 'bg-blue-50 text-blue-700';
-                  if (entry.activityType === 'Bimbingan Klasikal') categoryColor = 'bg-emerald-50 text-emerald-700';
-                  else if (entry.activityType === 'Kegiatan Mengajar Mata Pelajaran') categoryColor = 'bg-indigo-50 text-indigo-700';
-                  else if (entry.activityType === 'Konsultasi Orang Tua') categoryColor = 'bg-amber-50 text-amber-700';
-                  else if (entry.activityType === 'Kasus Mendesak') categoryColor = 'bg-rose-50 text-rose-700';
+          {/* Main Single-Column Stack: Form, Manual List, Rekap Rentang, Analyzer & Auto Logs */}
+          <div className="flex flex-col gap-5 min-w-0">
+            <div className="space-y-5 min-w-0">
+              {/* Batch Import Today's Activities Banner */}
+              {mappedAutoActivities.length > 0 && (
+                <div className="neo-card p-3.5 bg-[#E7FBF0] flex flex-col gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <span className="p-2 bg-[#141418] text-[#00C875] rounded-xl shrink-0">
+                      <Sparkles className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <h4 className="text-xs font-extrabold text-[#141418]">
+                        Terdeteksi {mappedAutoActivities.length} Rekam Sesi Layanan & Pembinaan Hari Ini
+                      </h4>
+                      <p className="text-[11px] text-[#3F3F48] font-semibold mt-0.5 leading-snug">
+                        Impor otomatis seluruh sesi konseling dan pembinaan karakter menjadi catatan jurnal permanen.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleImportAllTodayAutoToManual}
+                    className="neo-btn-sm w-full px-4 py-2 bg-[#00C875] text-[#141418] text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Impor Semua (1-Klik)</span>
+                  </button>
+                </div>
+              )}
 
-                  return (
-                    <div 
-                      key={entry.id} 
-                      className="bg-white rounded-2xl p-5 border border-[#bcc9c6]/30 shadow-xs hover:shadow-sm transition-all flex flex-col justify-between gap-4"
-                    >
+              {/* Trigger Button to Open 4-Step Wizard Modal */}
+              <button
+                type="button"
+                onClick={handleOpenNewWizard}
+                className="w-full flex items-center justify-center gap-2 py-3.5 px-4 bg-[#E7FBF0] border-2 border-dashed border-[#141418] rounded-2xl text-[#141418] text-xs font-extrabold shadow-[2px_2px_0px_#141418] active:translate-y-0.5 active:shadow-none transition-all cursor-pointer"
+              >
+                <Plus className="w-4.5 h-4.5" strokeWidth={2.6} />
+                <span>Input Catat Kegiatan Baru (Manual)</span>
+              </button>
+
+              {/* List of Manual entries for selected date */}
+              <div className="space-y-3 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-extrabold text-[#141418] text-[15px] leading-tight">
+                    Kegiatan Manual ({filteredManualEntries.length})
+                  </h3>
+                  <span className="text-[10.5px] text-[#141418] font-extrabold bg-[#FFF5D6] border-[1.5px] border-[#141418] px-2.5 py-1 rounded-lg uppercase tracking-wide whitespace-nowrap">
+                    {formatIndonesianDate(selectedDate)}
+                  </span>
+                </div>
+
+                {filteredManualEntries.length === 0 ? (
+                  <div className="neo-card p-5 text-center space-y-2.5">
+                    <div className="w-11 h-11 bg-[#FFF5D6] border-[1.6px] border-[#141418] rounded-xl flex items-center justify-center mx-auto text-[#141418]">
+                      <BookOpen className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <p className="text-[13px] font-extrabold text-[#141418]">
+                        Belum ada kegiatan manual untuk tanggal ini.
+                      </p>
+                      <p className="text-[11px] text-[#52525B] font-semibold max-w-sm mx-auto mt-1 leading-relaxed">
+                        Catat aktivitas Anda secara manual atau gunakan log otomatis di bagian bawah untuk mengisi jurnal harian dengan cepat.
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3.5">
+                    {filteredManualEntries.map(entry => {
+                      let badgeColor = 'bg-[#00685f]/10 text-[#00685f]';
+                      if (entry.status === 'Perlu Tindak Lanjut') badgeColor = 'bg-[#ba1a1a]/10 text-[#ba1a1a]';
+                      else if (entry.status === 'Dalam Proses') badgeColor = 'bg-[#6b38d4]/10 text-[#6b38d4]';
+
+                      let categoryColor = 'bg-blue-50 text-blue-700';
+                      if (entry.activityType === 'Bimbingan Klasikal') categoryColor = 'bg-emerald-50 text-emerald-700';
+                      else if (entry.activityType === 'Kegiatan Mengajar Mata Pelajaran') categoryColor = 'bg-indigo-50 text-indigo-700';
+                      else if (entry.activityType === 'Konsultasi Orang Tua') categoryColor = 'bg-amber-50 text-amber-700';
+                      else if (entry.activityType === 'Kasus Mendesak') categoryColor = 'bg-rose-50 text-rose-700';
+
+                      return (
+                        <div
+                          key={entry.id}
+                          className="neo-card p-4 flex flex-col justify-between gap-3 min-w-0 overflow-hidden"
+                        >
                       <div className="space-y-2">
                         {/* Meta Category Row */}
                         <div className="flex justify-between items-start flex-wrap gap-2">
@@ -1536,48 +1546,53 @@ export default function JurnalHarianView({
 
         </div>
 
-        {/* Right Column - Auto activities and logs */}
-        <div className="space-y-6">
+        {/* Secondary Stack - Rekap Rentang Tanggal, Analyzer & Auto Logs */}
+        <div className="space-y-5 min-w-0">
           
           {/* Unduh Rekap Jurnal Rentang Tanggal Card */}
-          <div className="bg-white rounded-2xl p-5 border border-[#bcc9c6]/30 shadow-xs space-y-4">
+          <div className="neo-card p-4 space-y-3.5 min-w-0">
             <div>
-              <h3 className="font-extrabold text-[#0b1c30] text-sm flex items-center gap-1.5">
-                <Calendar className="w-4.5 h-4.5 text-[#00685f]" />
+              <h3 className="font-extrabold text-[#141418] text-sm flex items-center gap-1.5">
+                <Calendar className="w-4 h-4 text-[#00A862] shrink-0" />
                 <span>Rekap Jurnal (Rentang Tanggal)</span>
               </h3>
-              <p className="text-[10px] text-[#3d4947]/70 font-semibold mt-0.5">
+              <p className="text-[11px] text-[#52525B] font-semibold mt-0.5 leading-snug">
                 Unduh rekapitulasi semua kegiatan Anda dalam rentang tanggal tertentu ke file PDF.
               </p>
             </div>
 
             <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1">
-                  <label className="text-[9px] font-bold text-gray-500 uppercase tracking-wider block">Mulai</label>
+              <div className="grid grid-cols-1 gap-2.5">
+                <div className="space-y-1 min-w-0">
+                  <label className="text-[10px] font-extrabold text-[#52525B] uppercase tracking-wider block">
+                    Mulai
+                  </label>
                   <input
                     type="date"
                     value={rangeStartDate}
                     onChange={(e) => setRangeStartDate(e.target.value)}
-                    className="w-full px-2.5 py-1.5 bg-gray-50 border border-gray-300 rounded-xl text-xs font-bold text-gray-800 focus:outline-none focus:ring-1 focus:ring-[#00685f]"
+                    className="neo-input w-full min-w-0 px-3 py-2 text-[13px] font-extrabold text-[#141418]"
                   />
                 </div>
-                <div className="space-y-1">
-                  <label className="text-[9px] font-bold text-gray-500 uppercase tracking-wider block">Selesai</label>
+                <div className="space-y-1 min-w-0">
+                  <label className="text-[10px] font-extrabold text-[#52525B] uppercase tracking-wider block">
+                    Selesai
+                  </label>
                   <input
                     type="date"
                     value={rangeEndDate}
                     onChange={(e) => setRangeEndDate(e.target.value)}
-                    className="w-full px-2.5 py-1.5 bg-gray-50 border border-gray-300 rounded-xl text-xs font-bold text-gray-800 focus:outline-none focus:ring-1 focus:ring-[#00685f]"
+                    className="neo-input w-full min-w-0 px-3 py-2 text-[13px] font-extrabold text-[#141418]"
                   />
                 </div>
               </div>
 
               <button
+                type="button"
                 onClick={handleDownloadRangePDF}
-                className="w-full flex items-center justify-center gap-2 py-2.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-extrabold transition-all shadow-sm cursor-pointer active:scale-97"
+                className="neo-btn w-full flex items-center justify-center gap-2 py-2.5 bg-[#141418] text-[#FFFFFF] text-xs font-extrabold cursor-pointer"
               >
-                <Printer className="w-4 h-4" />
+                <Printer className="w-4 h-4 text-[#FFC224]" />
                 <span>Unduh Rekap Jurnal</span>
               </button>
             </div>
@@ -1813,9 +1828,8 @@ export default function JurnalHarianView({
           </div>
 
         </div>
-
       </div>
-    </>
+    </div>
   )}
 
   {pendingDeleteJournalId && (() => {
