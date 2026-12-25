@@ -29,11 +29,11 @@ import {
 import { getValidatedSchoolIdentity, isValidSchoolId } from '../utils/schoolConfig';
 import { saveToFirestore, setCloudCollectionData, getCloudCollectionData } from '../utils/firestoreSync';
 import {
-  CANONICAL_CLASS_LABELS,
   compareClassNames,
   compareStudentNamesAZ,
   normalizeCanonicalClassName,
 } from '../utils/classNormalizer';
+import { useSchoolCustomClasses } from '../utils/schoolClasses';
 import { resolveImmutableCounselorSchoolId } from '../utils/accessControl';
 import { getDeletedIds } from '../utils/deletionTracker';
 import { generateUniqueId } from '../utils/safeDelete';
@@ -297,6 +297,7 @@ export default function JurnalWizardModal({
     [activeCounselor, schoolValidation.schoolId]
   );
   const schoolName = schoolValidation.schoolName || activeCounselor?.schoolName || 'SMP N 2 Susukan';
+  const { customClasses: schoolCustomClasses } = useSchoolCustomClasses(schoolId);
 
   // Wizard Step
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
@@ -431,7 +432,7 @@ export default function JurnalWizardModal({
     return counts;
   }, [effectiveStudents]);
 
-  // Sorted classes (deduplicated & normalized to "Kelas 7A".."Kelas 9G")
+  // Sorted classes strictly from this school's real students, classList prop, and admin-created classes
   const sortedClasses = useMemo(() => {
     const byKey = new Map<string, string>();
     const addCls = (raw: string) => {
@@ -443,13 +444,13 @@ export default function JurnalWizardModal({
         byKey.set(key, canonical ? `Kelas ${canonical}` : formatClassLabelDisplay(raw));
       }
     };
-    CANONICAL_CLASS_LABELS.forEach(addCls);
-    classList.forEach(addCls);
+    (schoolCustomClasses || []).forEach((c) => addCls(c.label));
+    (classList || []).forEach(addCls);
     effectiveStudents.forEach((s) => {
       if (s.class) addCls(s.class);
     });
     return Array.from(byKey.values()).sort(compareClassNames);
-  }, [classList, effectiveStudents]);
+  }, [schoolCustomClasses, classList, effectiveStudents]);
 
   // Reset & hydrate whenever wizard opens
   useEffect(() => {
@@ -2029,20 +2030,26 @@ export default function JurnalWizardModal({
                         <label className="text-xs font-bold text-[#0b1c30] block">
                           Pilih Kelas untuk Absensi
                         </label>
-                        <select
-                          value={effectiveAttendanceClass}
-                          onChange={(e) => setAttendanceClassOverride(e.target.value)}
-                          className="w-full min-h-[44px] px-3 py-2 bg-gray-50 border border-[#bcc9c6]/60 rounded-xl text-sm font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
-                        >
-                          {sortedClasses.map((cls) => {
-                            const cnt = classStudentCounts.get(normalizeAttendanceClassKey(cls)) || 0;
-                            return (
-                              <option key={cls} value={cls}>
-                                {formatClassLabelDisplay(cls)}{effectiveStudents.length > 0 ? ` (${cnt} siswa)` : ''}
-                              </option>
-                            );
-                          })}
-                        </select>
+                        {sortedClasses.length === 0 ? (
+                          <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5">
+                            Belum ada data kelas atau siswa di sekolah ini. Tambahkan siswa di menu Data Siswa atau buat kelas di Pengaturan Kelas.
+                          </p>
+                        ) : (
+                          <select
+                            value={effectiveAttendanceClass}
+                            onChange={(e) => setAttendanceClassOverride(e.target.value)}
+                            className="w-full min-h-[44px] px-3 py-2 bg-gray-50 border border-[#bcc9c6]/60 rounded-xl text-sm font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                          >
+                            {sortedClasses.map((cls) => {
+                              const cnt = classStudentCounts.get(normalizeAttendanceClassKey(cls)) || 0;
+                              return (
+                                <option key={cls} value={cls}>
+                                  {formatClassLabelDisplay(cls)}{effectiveStudents.length > 0 ? ` (${cnt} siswa)` : ''}
+                                </option>
+                              );
+                            })}
+                          </select>
+                        )}
                       </div>
                     )}
 

@@ -379,10 +379,7 @@ export default function DashboardStatsView({
     });
     violations.forEach((v) => { if (v.studentClass && !isDisallowed(v.studentClass)) classSet.add(v.studentClass); });
 
-    let classList = Array.from(classSet).filter(Boolean).sort();
-    if (classList.length === 0) {
-      classList = ['8A', '8B', '8C', '8D', '8E', '8F', '8G'];
-    }
+    const classList = Array.from(classSet).filter(Boolean).sort();
 
     const scopeServices = viewMode === 'month' ? servicesThisMonth : services;
     const scopeViolations = viewMode === 'month' ? violationsThisMonth : violations;
@@ -403,7 +400,7 @@ export default function DashboardStatsView({
         counseling: clsServices,
         violations: clsViolations,
         achievements: clsAchievements,
-        students: studentCount || 32,
+        students: studentCount,
         positivityRatio: clsViolations > 0 ? Number((clsAchievements / clsViolations).toFixed(1)) : clsAchievements > 0 ? 3.0 : 1.0
       };
     });
@@ -1565,7 +1562,7 @@ export default function DashboardStatsView({
                       <div>
                         <span className="text-[10px] font-bold text-[#00685f] uppercase tracking-wider block">Kelas Paling Terbuka Konseling</span>
                         <span className="text-base font-black text-[#0b1c30]">
-                          {classAnalytics.mostActiveCounselingClass?.className || 'Kelas 7A'}
+                          {classAnalytics.mostActiveCounselingClass?.className || '-'}
                         </span>
                         <span className="text-[11px] text-[#3d4947]/70 block mt-0.5">
                           {classAnalytics.mostActiveCounselingClass?.counseling || 0} sesi konseling terdata
@@ -1580,7 +1577,7 @@ export default function DashboardStatsView({
                       <div>
                         <span className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider block">Kelas Paling Tertib & Kondusif</span>
                         <span className="text-base font-black text-emerald-950">
-                          {classAnalytics.mostDisciplinedClass?.className || 'Kelas 9A'}
+                          {classAnalytics.mostDisciplinedClass?.className || '-'}
                         </span>
                         <span className="text-[11px] text-emerald-800/80 block mt-0.5">
                           Hanya {classAnalytics.mostDisciplinedClass?.violations || 0} catatan pelanggaran
@@ -1595,7 +1592,7 @@ export default function DashboardStatsView({
                       <div>
                         <span className="text-[10px] font-bold text-purple-700 uppercase tracking-wider block">Prestasi Terbanyak</span>
                         <span className="text-base font-black text-purple-950">
-                          {classAnalytics.highestAchievementClass?.className || 'Kelas 8A'}
+                          {classAnalytics.highestAchievementClass?.className || '-'}
                         </span>
                         <span className="text-[11px] text-purple-800/80 block mt-0.5">
                           {classAnalytics.highestAchievementClass?.achievements || 0} poin apresiasi karakter

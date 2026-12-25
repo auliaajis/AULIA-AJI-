@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Check, Save, AlertTriangle, CheckSquare, Square, Users, Layers } from 'lucide-react';
 import { Counselor, Student } from '../types';
 import { buildSchoolRombelOptions, getAssignedRombelList } from '../utils/accessControl';
+import { useSchoolCustomClasses } from '../utils/schoolClasses';
 
 interface RombelAmpuSettingCardProps {
   activeCounselor: Counselor;
@@ -20,7 +21,11 @@ export default function RombelAmpuSettingCard({
   subtitle = 'Centang rombel yang Anda ampu. Semua data siswa tetap tersimpan utuh di database sekolah — filter ini hanya mengatur tampilan kerja Guru BK.',
   compact = false,
 }: RombelAmpuSettingCardProps) {
-  const rombelOptions = useMemo(() => buildSchoolRombelOptions(students), [students]);
+  const { customClasses: schoolCustomClasses } = useSchoolCustomClasses(activeCounselor?.schoolId);
+  const rombelOptions = useMemo(
+    () => buildSchoolRombelOptions(students, schoolCustomClasses.map((c) => c.label)),
+    [students, schoolCustomClasses]
+  );
 
   const [selectedRombels, setSelectedRombels] = useState<string[]>(() =>
     getAssignedRombelList(activeCounselor)

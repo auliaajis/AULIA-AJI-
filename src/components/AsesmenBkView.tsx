@@ -3,6 +3,8 @@ import { showToast } from '../utils/toast';
 import { isValidDeleteId, safeGuardMassDrop, generateUniqueId } from '../utils/safeDelete';
 import { getCloudCollectionData, setCloudCollectionData, subscribeCloudCollection, saveToFirestore } from '../utils/firestoreSync';
 import { getActiveSchoolId } from '../utils/schoolConfig';
+import { compareClassNames } from '../utils/classNormalizer';
+import { useSchoolCustomClasses } from '../utils/schoolClasses';
 import {
   FileText,
   CheckCircle2,
@@ -87,7 +89,9 @@ interface AsesmenBkViewProps {
 
 export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkViewProps) {
   const [activeTab, setActiveTab] = useState<'akpd' | 'capaian' | 'atl' | 'modul' | 'ai-script' | 'juknis-bskap'>('akpd');
-  const [selectedClass, setSelectedClass] = useState<string>('7A');
+  const activeSchoolId = getActiveSchoolId();
+  const { customClasses: schoolCustomClasses } = useSchoolCustomClasses(activeSchoolId);
+  const [selectedClass, setSelectedClass] = useState<string>('');
   const [selectedFase, setSelectedFase] = useState<'Fase D' | 'Fase E' | 'Fase F'>('Fase D');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -212,11 +216,26 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
     });
   };
 
-  // Class list extracted from students or fallback standard
+  // Class list extracted strictly from this school's students & admin-created classes
   const availableClasses = useMemo(() => {
-    const classesFromStudents = Array.from(new Set(students.map((s) => s.class))).sort();
-    return classesFromStudents.length > 0 ? classesFromStudents : ['7A', '7B', '8A', '8B', '9A', '9B'];
-  }, [students]);
+    const set = new Set<string>();
+    students.forEach((s) => {
+      if (s.class && s.class !== 'Kelas -') set.add(s.class);
+    });
+    (schoolCustomClasses || []).forEach((cls) => {
+      const clean = String(cls || '').trim();
+      if (clean) set.add(clean);
+    });
+    return Array.from(set).sort(compareClassNames);
+  }, [students, schoolCustomClasses]);
+
+  useEffect(() => {
+    if (availableClasses.length > 0 && (!selectedClass || !availableClasses.includes(selectedClass))) {
+      setSelectedClass(availableClasses[0]);
+    } else if (availableClasses.length === 0 && selectedClass) {
+      setSelectedClass('');
+    }
+  }, [availableClasses, selectedClass]);
 
   // Current Class Session Data
   const currentClassSession = akpdSessions[selectedClass] || {
@@ -1187,46 +1206,53 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
                 Pilih Kelas Target AKPD:
               </span>
               <div className="flex flex-wrap gap-1.5">
-                {availableClasses.map((cls) => {
-                  const session = akpdSessions[cls];
-                  const respCount = session?.submissions?.length || 0;
-                  const isSpread = session?.status === 'spread' && respCount > 0;
+                {availableClasses.length === 0 ? (
+                  <span className="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                    Belum ada kelas/siswa di sekolah ini
+                  </span>
+                ) : (
+                  availableClasses.map((cls) => {
+                    const session = akpdSessions[cls];
+                    const respCount = session?.submissions?.length || 0;
+                    const isSpread = session?.status === 'spread' && respCount > 0;
 
-                  return (
-                    <button
-                      key={cls}
-                      onClick={() => {
-                        setSelectedClass(cls);
-                        setAkpdAiAnalysis(null);
-                      }}
-                      className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 ${
-                        selectedClass === cls
-                          ? 'bg-[#00685f] text-white shadow-xs'
-                          : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                      }`}
-                    >
-                      <span>Kelas {cls}</span>
-                      <span
-                        className={`text-[10px] px-1.5 py-0.2 rounded-full font-black ${
+                    return (
+                      <button
+                        key={cls}
+                        onClick={() => {
+                          setSelectedClass(cls);
+                          setAkpdAiAnalysis(null);
+                        }}
+                        className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 ${
                           selectedClass === cls
-                            ? 'bg-white/20 text-white'
-                            : isSpread
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-gray-200 text-gray-600'
+                            ? 'bg-[#00685f] text-white shadow-xs'
+                            : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
                         }`}
                       >
-                        {respCount > 0 ? `${respCount} Siswa` : 'Belum Disebar'}
-                      </span>
-                    </button>
-                  );
-                })}
+                        <span>Kelas {cls}</span>
+                        <span
+                          className={`text-[10px] px-1.5 py-0.2 rounded-full font-black ${
+                            selectedClass === cls
+                              ? 'bg-white/20 text-white'
+                              : isSpread
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-gray-200 text-gray-600'
+                          }`}
+                        >
+                          {respCount > 0 ? `${respCount} Siswa` : 'Belum Disebar'}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto justify-end">
               <button
                 onClick={() => setShowSpreadModal(true)}
-                className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer"
+                disabled={!selectedClass}
+                className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer"
               >
                 <Share2 className="w-4 h-4" />
                 <span>Sebar Instrumen Online</span>
@@ -1238,7 +1264,8 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
                   setEntrySelectedItems({});
                   setShowEntryModal(true);
                 }}
-                className="flex items-center gap-1.5 px-3.5 py-2 bg-teal-50 hover:bg-teal-100 text-[#00685f] border border-teal-200 rounded-xl text-xs font-bold transition-all cursor-pointer"
+                disabled={!selectedClass}
+                className="flex items-center gap-1.5 px-3.5 py-2 bg-teal-50 hover:bg-teal-100 disabled:opacity-40 text-[#00685f] border border-teal-200 rounded-xl text-xs font-bold transition-all cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 <span>+ Input Jawaban Siswa</span>

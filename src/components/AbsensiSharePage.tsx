@@ -30,6 +30,7 @@ import { deriveSchoolCode, normalizeSchoolCode, sanitizeSchoolId } from '../util
 import { compareClassNames, compareStudentNamesAZ } from '../utils/classNormalizer';
 import { getUserDocFromFirestore } from '../utils/firestoreSync';
 import { getAssignedRombelList, isClassAllowed } from '../utils/accessControl';
+import { fetchSchoolCustomClasses } from '../utils/schoolClasses';
 import RombelScopeToggle from './RombelScopeToggle';
 import { SCHOOLS_BY_SLUG, getSchoolFromSlug } from './PiketPage';
 import { showToast } from '../utils/toast';
@@ -276,6 +277,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
 
   // School Roster & Teachers (sama persis dengan PiketPage / Catatan Kedisiplinan)
   const [students, setStudents] = useState<ShareStudentOption[]>([]);
+  const [customClasses, setCustomClasses] = useState<string[]>([]);
   const [studentsLoading, setStudentsLoading] = useState<boolean>(true);
   const [studentsError, setStudentsError] = useState<string | null>(null);
 
@@ -529,7 +531,10 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
       setStudentsLoading(true);
       setStudentsError(null);
       try {
-        const res = await fetchAllSchoolStudentsSnapshot(sId);
+        const [res, fetchedCustomClasses] = await Promise.all([
+          fetchAllSchoolStudentsSnapshot(sId),
+          fetchSchoolCustomClasses(sId).catch(() => [] as string[]),
+        ]);
         const mapped: ShareStudentOption[] = res.students
           .filter((st) => st.name && st.class && st.class !== 'Kelas -')
           .map((st) => ({
@@ -543,8 +548,9 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
 
         if (active) {
           setStudents(mapped);
+          setCustomClasses(fetchedCustomClasses.map((c) => c.label));
           if (mapped.length === 0) {
-            setStudentsError('Data siswa untuk sekolah ini belum tersedia.');
+            setStudentsError('Belum ada data siswa di sekolah ini.');
           }
         }
       } catch (err: any) {
@@ -674,26 +680,32 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
     return students.filter((s) => isClassAllowed(s.className, assignedRombels)).length;
   }, [students, assignedRombels]);
 
-  // Classes list sorted naturally
+  // Classes list sorted naturally (strictly from active school students & admin-created classes)
   const availableClasses = useMemo(() => {
     const set = new Set<string>();
     scopedStudents.forEach((s) => {
       if (s.className) set.add(s.className);
     });
+    if (!isAmpuFilterActive) {
+      customClasses.forEach((c) => {
+        const formatted = formatClassLabelDisplay(c);
+        if (formatted && formatted !== 'Kelas -') set.add(formatted);
+      });
+    }
     const list = Array.from(set).sort(compareClassNames);
     if (list.length > 0) return list;
     if (isAmpuFilterActive) {
       return assignedRombels.map((c) => formatClassLabelDisplay(c)).sort(compareClassNames);
     }
-    return [
-      'Kelas 7A', 'Kelas 7B', 'Kelas 7C', 'Kelas 7D', 'Kelas 7E', 'Kelas 7F',
-      'Kelas 8A', 'Kelas 8B', 'Kelas 8C', 'Kelas 8D', 'Kelas 8E', 'Kelas 8F', 'Kelas 8G',
-      'Kelas 9A', 'Kelas 9B', 'Kelas 9C', 'Kelas 9D', 'Kelas 9E', 'Kelas 9F', 'Kelas 9G',
-    ];
-  }, [scopedStudents, isAmpuFilterActive, assignedRombels]);
+    return [];
+  }, [scopedStudents, customClasses, isAmpuFilterActive, assignedRombels]);
 
   useEffect(() => {
-    if (availableClasses.length > 0 && (!absClass || !availableClasses.includes(absClass))) {
+    if (availableClasses.length === 0) {
+      if (absClass !== '') setAbsClass('');
+      return;
+    }
+    if (!absClass || !availableClasses.includes(absClass)) {
       setAbsClass(availableClasses[0]);
     }
   }, [availableClasses, absClass]);
@@ -1352,11 +1364,15 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
                   required
                   className="w-full text-sm bg-white/65 backdrop-blur-sm border border-[#bcc9c6]/70 rounded-xl py-2.5 px-3 font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/40"
                 >
-                  {availableClasses.map((cls) => (
-                    <option key={cls} value={cls}>
-                      {cls}
-                    </option>
-                  ))}
+                  {availableClasses.length === 0 ? (
+                    <option value="">Belum ada kelas/siswa di sekolah ini</option>
+                  ) : (
+                    availableClasses.map((cls) => (
+                      <option key={cls} value={cls}>
+                        {cls}
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
             </div>
@@ -1438,7 +1454,9 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
                 </div>
               ) : filteredClassStudents.length === 0 ? (
                 <div className="p-8 text-center text-xs font-semibold text-[#3d4947]">
-                  Tidak ada siswa yang cocok dengan pencarian di {absClass}.
+                  {!absClass
+                    ? 'Belum ada data kelas atau siswa di sekolah ini.'
+                    : `Tidak ada siswa yang cocok dengan pencarian di ${absClass}.`}
                 </div>
               ) : (
                 <div className="divide-y divide-white/50">

@@ -862,7 +862,7 @@ export async function generateAndUploadCasePdf(
 ): Promise<{ success: boolean; pdfUrl?: string; driveFileId?: string; isDriveFailed?: boolean; fileName?: string; doc: jsPDF }> {
   const doc = buildViolationPdfDoc(violation);
   const studentName = violation.studentName || 'Siswa';
-  const studentClass = violation.studentClass || '8A';
+  const studentClass = violation.studentClass || '-';
   const cleanDate = violation.date || new Date().toISOString().split('T')[0];
 
   const jenisLayanan = options?.forceCategory || (violation.restitutionStatus ? 'Restitusi' : 'Konseling');
@@ -943,7 +943,7 @@ export async function generateAndUploadLayananPdf(
   const doc = buildServicePdfDoc(service);
   const primaryStudent = service.students?.[0];
   const studentName = primaryStudent?.name || 'Siswa';
-  const studentClass = primaryStudent?.class || '8A';
+  const studentClass = primaryStudent?.class || '-';
   const cleanDate = service.date || new Date().toISOString().split('T')[0];
 
   let jenisLayanan = options?.forceCategory || 'Konseling';

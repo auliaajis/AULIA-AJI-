@@ -87,6 +87,8 @@ import {
 } from './ServiceFormSharedBlocks';
 import { BIDANG_HEX_COLORS, mapJenisMasalahToBidang } from '../utils/evaluationHelpers';
 import { getEffectiveCounselorId } from '../utils/superAdminConfig';
+import { compareClassNames } from '../utils/classNormalizer';
+import { useSchoolCustomClasses } from '../utils/schoolClasses';
 
 interface TambahLayananFormProps {
   students: Student[];
@@ -569,6 +571,15 @@ export default function TambahLayananForm({
   // SUCCESS SCREEN STATE
   const [savedSuccessService, setSavedSuccessService] = useState<CounselingService | null>(null);
 
+  // MOBILE QUICK MODE TOGGLE (1-screen workflow for HP)
+  const [quickMobileMode, setQuickMobileMode] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') return window.innerWidth < 768;
+    return false;
+  });
+  const [quickProblemText, setQuickProblemText] = useState<string>(
+    () => presetServiceData?.problem || ''
+  );
+
   // WIZARD STEP STATE: 1 = Pilih Layanan, 2 = Pilih Siswa & Mode, 3 = Form Sesuai Layanan
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(1);
 
@@ -740,7 +751,7 @@ export default function TambahLayananForm({
   const [klasikalHadir, setKlasikalHadir] = useState<number>(32);
   const [klasikalTidakHadir, setKlasikalTidakHadir] = useState<number>(0);
   const [klasikalJamKe, setKlasikalJamKe] = useState<string>('Jam Ke- 1 - 2 (07.15 - 08.35 WIB)');
-  const [klasikalTempat, setKlasikalTempat] = useState<string>('Ruang Kelas 8A');
+  const [klasikalTempat, setKlasikalTempat] = useState<string>('Ruang Kelas');
 
   // Tahap 3 Klasikal - Bagian A (RPL)
   const [klasikalBidang, setKlasikalBidang] = useState<BidangBimbinganType>('Belajar');
@@ -1036,7 +1047,7 @@ export default function TambahLayananForm({
     if (selectedStudents.length > 0) {
       const s = selectedStudents[0];
       if (!homeVisitAlamat) {
-        setHomeVisitAlamat(`RT 02 / RW 04, Kediaman Siswa ${s.name}, Susukan`);
+        setHomeVisitAlamat(`Alamat Kediaman Siswa ${s.name}`);
       }
       if (!homeVisitNamaOrtu) {
         const pName = `Bapak / Ibu Wali dari ${s.name}`;
@@ -1093,6 +1104,7 @@ export default function TambahLayananForm({
       }
       if (presetServiceData.problem) {
         setCounselingTopic(presetServiceData.problem);
+        setQuickProblemText(presetServiceData.problem);
         setKonsultasiRawMasalah(presetServiceData.problem);
         setKonferensiKasus(presetServiceData.problem);
         setAlihTanganRawAlasan(presetServiceData.problem);
@@ -1206,15 +1218,28 @@ export default function TambahLayananForm({
     }
   }, [selectedStudents.length, selectedService.type]);
 
-  // Available classes for Klasikal & Absen
+  const { customClasses: schoolCustomClasses } = useSchoolCustomClasses(
+    activeCounselor?.schoolId || getActiveSchoolId()
+  );
+
+  // Available classes for Klasikal & Absen (strictly from this school's students & admin-created classes)
   const availableClasses = useMemo(() => {
-    const list = Array.from(new Set(students.map((s) => s.class))).filter(Boolean).sort();
-    return list.length > 0 ? list : ['7A', '7B', '7C', '7D', '8A', '8B', '8C', '8D', '9A', '9B', '9C', '9D'];
-  }, [students]);
+    const set = new Set<string>();
+    students.forEach((s) => {
+      if (s.class && s.class !== 'Kelas -') set.add(s.class);
+    });
+    (schoolCustomClasses || []).forEach((cls) => {
+      const clean = String(cls || '').trim();
+      if (clean) set.add(clean);
+    });
+    return Array.from(set).filter(Boolean).sort(compareClassNames);
+  }, [students, schoolCustomClasses]);
 
   useEffect(() => {
-    if (!selectedClass && availableClasses.length > 0) {
+    if (availableClasses.length > 0 && (!selectedClass || !availableClasses.includes(selectedClass))) {
       setSelectedClass(availableClasses[0]);
+    } else if (availableClasses.length === 0 && selectedClass) {
+      setSelectedClass('');
     }
   }, [availableClasses, selectedClass]);
 
@@ -1438,7 +1463,7 @@ export default function TambahLayananForm({
         kelompokParticipants,
         mediasi: mediasiData,
         klasikal: {
-          kelas: selectedClass || '8A',
+          kelas: selectedClass || availableClasses[0] || '-',
           jumlahHadir: klasikalHadir,
           totalSiswa: klasikalTotalSiswa,
           topikKlasikal: klasikalTopik,
@@ -1489,7 +1514,7 @@ export default function TambahLayananForm({
           kelompokParticipants,
           mediasi: mediasiData,
           klasikal: {
-            kelas: selectedClass || '8A',
+            kelas: selectedClass || availableClasses[0] || '-',
             jumlahHadir: klasikalHadir,
             totalSiswa: klasikalTotalSiswa,
             topikKlasikal: klasikalTopik,
@@ -1531,7 +1556,7 @@ export default function TambahLayananForm({
           kelompokParticipants,
           mediasi: mediasiData,
           klasikal: {
-            kelas: selectedClass || '8A',
+            kelas: selectedClass || availableClasses[0] || '-',
             jumlahHadir: klasikalHadir,
             totalSiswa: klasikalTotalSiswa,
             topikKlasikal: klasikalTopik,
@@ -1691,7 +1716,7 @@ export default function TambahLayananForm({
     const totalSiswaVal = Math.max(klasikalTotalSiswa, klasikalHadir);
 
     const klasikalDetails: ServiceKlasikalDetails = {
-      kelas: selectedClass || '8A',
+      kelas: selectedClass || availableClasses[0] || '-',
       jumlahHadir: klasikalHadir,
       totalSiswa: totalSiswaVal,
       topikKlasikal: klasikalTopik,
@@ -1800,7 +1825,7 @@ export default function TambahLayananForm({
     const st = selectedStudents[0] || {
       id: 'unknown',
       name: 'Siswa',
-      class: '8A',
+      class: availableClasses[0] || '-',
       nisn: '',
       nis: '-'
     };
@@ -2361,6 +2386,107 @@ export default function TambahLayananForm({
     showToast(`✅ Catatan "${selectedService.label}" berhasil disimpan!`, 'success');
   };
 
+  // Handler Quick Save (Mode Cepat HP 1 Layar)
+  const handleQuickSaveService = () => {
+    if (selectedStudents.length === 0) {
+      showToast('Pilih minimal 1 siswa atau kelas terlebih dahulu.', 'warning');
+      return;
+    }
+
+    const resolvedTopic =
+      quickProblemText.trim() ||
+      counselingTopic.trim() ||
+      selectedService.label;
+    const rawStory = counselingRawStory.trim();
+
+    if (!quickProblemText.trim() && !rawStory) {
+      showToast('Pilih topik atau isi catatan singkat layanan.', 'warning');
+      return;
+    }
+
+    if (isHomeVisitOnly) {
+      const hvPayload = buildHomeVisitRecord();
+      const customDesc = rawStory || hvPayload.serviceRecord.description;
+      const updatedService: CounselingService = {
+        ...hvPayload.serviceRecord,
+        problem: resolvedTopic.startsWith('Home Visit') ? resolvedTopic : `Home Visit: ${resolvedTopic}`,
+        description: customDesc,
+        followUp: counselingFollowUp || hvPayload.serviceRecord.followUp,
+        status,
+      };
+      onSaveService(updatedService);
+      setSavedSuccessService(updatedService);
+      const activeSid = getActiveSchoolId();
+      const prevVisits = getCloudCollectionData<HomeVisitRecord>('bk_home_visits', activeSid);
+      const nextVisits = [
+        { ...hvPayload.hvRecord, reason: resolvedTopic, notes: customDesc },
+        ...prevVisits.filter((v) => v.id !== hvPayload.hvRecord.id),
+      ];
+      setCloudCollectionData('bk_home_visits', nextVisits, activeSid);
+      void saveToFirestore('bk_home_visits', nextVisits[0], activeSid);
+      broadcastRealtimeChange({ type: 'sync', key: 'bk_home_visits', data: nextVisits, schoolId: activeSid });
+      showToast(`✅ Laporan Home Visit berhasil disimpan!`, 'success');
+      return;
+    }
+
+    const startH = time.split(':')[0] || '08';
+    const startM = time.split(':')[1] || '00';
+    const endH = String((parseInt(startH, 10) + 1) % 24).padStart(2, '0');
+    const endTimeStr = `${endH}:${startM}`;
+
+    const primaryNisn = String(selectedStudents[0]?.nisn || selectedStudents[0]?.nis || '').trim();
+    const cleanPrimaryNisn = primaryNisn === '-' ? '' : primaryNisn;
+    const activeNpsn = String(
+      (activeCounselorInfo as any)?.schoolNpsn ||
+        (activeCounselorInfo.schoolId === 'sch_20320262' ? '20320262' : '') ||
+        ''
+    ).trim();
+
+    const finalDesc =
+      rawStory ||
+      `Pelaksanaan ${selectedService.label} topik ${resolvedTopic} bersama ${studentDisplayText}.`;
+    const finalFollowUp = counselingFollowUp || 'Pantau 1 Minggu';
+
+    const quickPayload: CounselingService = {
+      id: `srv-${Date.now()}-${Math.floor(Math.random() * 100000)}`,
+      serviceType: selectedService.type,
+      bkComponent: selectedService.pilarId,
+      bidangBimbingan: selectedService.bidangDefault,
+      students: selectedStudents.map((s) => {
+        const stNisn = String(s.nisn || s.nis || '').trim();
+        const cleanSt = stNisn === '-' ? '' : stNisn;
+        return {
+          id: s.id,
+          name: s.name,
+          class: s.class,
+          nisn: cleanSt,
+          nis: String(s.nis && s.nis !== '-' ? s.nis : cleanSt || '-').trim(),
+        };
+      }),
+      ...(cleanPrimaryNisn ? { nisn: cleanPrimaryNisn, nis: cleanPrimaryNisn } : {}),
+      problem: resolvedTopic,
+      description: finalDesc,
+      output: `${selectedService.label} terlaksana dengan fokus tindak lanjut: ${finalFollowUp}.`,
+      followUp: finalFollowUp,
+      status,
+      date,
+      startTime: time,
+      endTime: endTimeStr,
+      attachments: [],
+      targetType: mode,
+      counselorId: activeCounselorInfo.id,
+      counselorName: activeCounselorInfo.name,
+      schoolId: activeCounselorInfo.schoolId,
+      ...(activeNpsn ? { npsn: activeNpsn, schoolNpsn: activeNpsn } : {}),
+      linkedViolationId: presetServiceData?.linkedViolationId,
+      linkedTicketId: presetServiceData?.linkedTicketId,
+    };
+
+    onSaveService(quickPayload);
+    setSavedSuccessService(quickPayload);
+    showToast(`✅ Catatan "${selectedService.label}" berhasil disimpan!`, 'success');
+  };
+
   // =========================================================================
   // HALAMAN SUKSES: "Berhasil Disimpan! ✅" SESUAI PERMINTAAN USER
   // =========================================================================
@@ -2463,6 +2589,7 @@ export default function TambahLayananForm({
                 setSavedSuccessService(null);
                 setCurrentStep(1);
                 setSelectedStudents([]);
+                setQuickProblemText('');
                 setCounselingRawStory('');
                 setCounselingAiPolishedStory('');
                 setKlasikalRawSummary('');
@@ -2479,11 +2606,21 @@ export default function TambahLayananForm({
     );
   }
 
+  const QUICK_SERVICES: ServiceDefinition[] = [
+    'Layanan Konseling Perorangan (Individual)',
+    'Bimbingan Klasikal',
+    'Bimbingan Kelompok',
+    'Kunjungan Rumah (Home Visit)',
+    'Layanan Konsultasi',
+  ]
+    .map((typeKey) => ALL_16_SERVICES.find((srv) => srv.type === typeKey))
+    .filter((item): item is ServiceDefinition => Boolean(item));
+
   return (
-    <div className="max-w-4xl mx-auto space-y-5 pb-[100px] animate-in fade-in duration-200">
+    <div className="max-w-4xl mx-auto space-y-4 sm:space-y-5 pb-[110px] animate-in fade-in duration-200">
       
       {/* ========================================================================= */}
-      {/* TOP HEADER & WIZARD STEP PROGRESS TRACKER                                 */}
+      {/* TOP HEADER & MODE SWITCHER (MODE CEPAT HP VS MODE LENGKAP 3 LANGKAH)      */}
       {/* ========================================================================= */}
       <div className="neo-card p-3.5 space-y-3">
         <div className="flex items-start justify-between gap-2">
@@ -2491,7 +2628,7 @@ export default function TambahLayananForm({
             <button
               type="button"
               onClick={onCancel}
-              className="w-9 h-9 rounded-[10px] bg-[#FAF9F5] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center text-[#141418] cursor-pointer shrink-0 active:translate-y-[1px] active:shadow-none"
+              className="min-w-[44px] min-h-[44px] rounded-[10px] bg-[#FAF9F5] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center text-[#141418] cursor-pointer shrink-0 active:translate-y-[1px] active:shadow-none"
               title="Batal & Kembali"
               aria-label="Batal"
             >
@@ -2499,17 +2636,21 @@ export default function TambahLayananForm({
             </button>
             <div className="min-w-0">
               <span className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#143B9E] bg-[#E8F0FF] border-[1.3px] border-[#141418] px-2 py-0.5 rounded-full inline-block">
-                Form Layanan BK
+                {quickMobileMode ? 'Form Cepat BK' : 'Form Layanan BK'}
               </span>
               <h1
                 className="text-[16px] font-extrabold text-[#141418] leading-tight mt-1 break-words"
                 style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
               >
-                {currentStep === 1 && 'Pilih Jenis Layanan'}
-                {currentStep === 2 && 'Pilih Siswa Sasaran'}
-                {currentStep === 3 && `${selectedService.label}`}
+                {quickMobileMode
+                  ? selectedService.label
+                  : currentStep === 1
+                  ? 'Pilih Jenis Layanan'
+                  : currentStep === 2
+                  ? 'Pilih Siswa Sasaran'
+                  : `${selectedService.label}`}
               </h1>
-              {currentStep === 3 && (
+              {(quickMobileMode || currentStep === 3) && selectedStudents.length > 0 && (
                 <p className="text-[11px] font-semibold text-[#52525B] truncate mt-0.5">
                   {studentDisplayText}
                 </p>
@@ -2517,97 +2658,438 @@ export default function TambahLayananForm({
             </div>
           </div>
 
-          <span className="font-mono text-[10px] font-bold text-[#141418] bg-[#FFC224] border-[1.5px] border-[#141418] shadow-[1.5px_1.5px_0px_#141418] px-2 py-1 rounded-[8px] shrink-0 tabular-nums">
-            {currentStep}/3
-          </span>
+          {!quickMobileMode && (
+            <span className="font-mono text-[10px] font-bold text-[#141418] bg-[#FFC224] border-[1.5px] border-[#141418] shadow-[1.5px_1.5px_0px_#141418] px-2 py-1 rounded-[8px] shrink-0 tabular-nums">
+              {currentStep}/3
+            </span>
+          )}
         </div>
 
-        {/* 3 Steps Visual Stepper Bar */}
-        <div className="grid grid-cols-3 gap-1.5 pt-2 border-t-[1.5px] border-[#141418]/12">
+        {/* Switcher Mode Cepat vs Mode Lengkap */}
+        <div className="grid grid-cols-2 gap-1.5 bg-[#FAF9F5] p-1 rounded-xl border-[1.5px] border-[#141418]/15">
           <button
             type="button"
-            onClick={() => setCurrentStep(1)}
-            className={`p-2 rounded-[10px] border-[1.6px] text-left transition-all cursor-pointer ${
-              currentStep === 1
-                ? 'bg-[#FFC224] text-[#141418] border-[#141418] shadow-[2px_2px_0px_#141418]'
-                : currentStep > 1
-                  ? 'bg-[#E7FBF0] text-[#05603A] border-[#00C875]'
-                  : 'bg-[#FAF9F5] text-[#52525B] border-[#141418]/20'
+            onClick={() => setQuickMobileMode(true)}
+            className={`min-h-[44px] px-3 rounded-lg text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+              quickMobileMode
+                ? 'bg-[#141418] text-white shadow-xs'
+                : 'text-[#52525B] hover:bg-white'
             }`}
           >
-            <div className="flex items-center gap-1.5">
-              <span
-                className={`w-4.5 h-4.5 rounded-full flex items-center justify-center text-[9.5px] font-extrabold shrink-0 border border-[#141418] ${
-                  currentStep === 1
-                    ? 'bg-white text-[#141418]'
-                    : currentStep > 1
-                      ? 'bg-[#00C875] text-[#141418]'
-                      : 'bg-white text-[#52525B]'
-                }`}
-              >
-                {currentStep > 1 ? <Check className="w-2.5 h-2.5 stroke-[3]" /> : '1'}
-              </span>
-              <span className="text-[11px] font-extrabold truncate">Layanan</span>
-            </div>
+            <Zap className="w-3.5 h-3.5 shrink-0" />
+            <span>Mode Cepat (1 Layar)</span>
           </button>
-
           <button
             type="button"
-            onClick={() => setCurrentStep(2)}
-            className={`p-2 rounded-[10px] border-[1.6px] text-left transition-all cursor-pointer ${
-              currentStep === 2
-                ? 'bg-[#FFC224] text-[#141418] border-[#141418] shadow-[2px_2px_0px_#141418]'
-                : currentStep > 2
-                  ? 'bg-[#E7FBF0] text-[#05603A] border-[#00C875]'
-                  : 'bg-[#FAF9F5] text-[#52525B] border-[#141418]/20'
+            onClick={() => setQuickMobileMode(false)}
+            className={`min-h-[44px] px-3 rounded-lg text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+              !quickMobileMode
+                ? 'bg-[#00685f] text-white shadow-xs'
+                : 'text-[#52525B] hover:bg-white'
             }`}
           >
-            <div className="flex items-center gap-1.5">
-              <span
-                className={`w-4.5 h-4.5 rounded-full flex items-center justify-center text-[9.5px] font-extrabold shrink-0 border border-[#141418] ${
-                  currentStep === 2
-                    ? 'bg-white text-[#141418]'
-                    : currentStep > 2
-                      ? 'bg-[#00C875] text-[#141418]'
-                      : 'bg-white text-[#52525B]'
-                }`}
-              >
-                {currentStep > 2 ? <Check className="w-2.5 h-2.5 stroke-[3]" /> : '2'}
-              </span>
-              <span className="text-[11px] font-extrabold truncate">Siswa</span>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (selectedStudents.length > 0) setCurrentStep(3);
-              else showToast('Pilih minimal 1 siswa terlebih dahulu.', 'warning');
-            }}
-            className={`p-2 rounded-[10px] border-[1.6px] text-left transition-all cursor-pointer ${
-              currentStep === 3
-                ? 'bg-[#FFC224] text-[#141418] border-[#141418] shadow-[2px_2px_0px_#141418]'
-                : 'bg-[#FAF9F5] text-[#52525B] border-[#141418]/20'
-            }`}
-          >
-            <div className="flex items-center gap-1.5">
-              <span
-                className={`w-4.5 h-4.5 rounded-full flex items-center justify-center text-[9.5px] font-extrabold shrink-0 border border-[#141418] ${
-                  currentStep === 3 ? 'bg-white text-[#141418]' : 'bg-white text-[#52525B]'
-                }`}
-              >
-                3
-              </span>
-              <span className="text-[11px] font-extrabold truncate">Isi Form</span>
-            </div>
+            <Layers className="w-3.5 h-3.5 shrink-0" />
+            <span>Mode Lengkap (RPL)</span>
           </button>
         </div>
+
+        {/* 3 Steps Visual Stepper Bar (Hanya di Mode Lengkap) */}
+        {!quickMobileMode && (
+          <div className="grid grid-cols-3 gap-1.5 pt-2 border-t-[1.5px] border-[#141418]/12">
+            <button
+              type="button"
+              onClick={() => setCurrentStep(1)}
+              className={`min-h-[44px] p-2 rounded-[10px] border-[1.6px] text-left transition-all cursor-pointer ${
+                currentStep === 1
+                  ? 'bg-[#FFC224] text-[#141418] border-[#141418] shadow-[2px_2px_0px_#141418]'
+                  : currentStep > 1
+                    ? 'bg-[#E7FBF0] text-[#05603A] border-[#00C875]'
+                    : 'bg-[#FAF9F5] text-[#52525B] border-[#141418]/20'
+              }`}
+            >
+              <div className="flex items-center gap-1.5">
+                <span
+                  className={`w-4.5 h-4.5 rounded-full flex items-center justify-center text-[9.5px] font-extrabold shrink-0 border border-[#141418] ${
+                    currentStep === 1
+                      ? 'bg-white text-[#141418]'
+                      : currentStep > 1
+                        ? 'bg-[#00C875] text-[#141418]'
+                        : 'bg-white text-[#52525B]'
+                  }`}
+                >
+                  {currentStep > 1 ? <Check className="w-2.5 h-2.5 stroke-[3]" /> : '1'}
+                </span>
+                <span className="text-[11px] font-extrabold truncate">Layanan</span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCurrentStep(2)}
+              className={`min-h-[44px] p-2 rounded-[10px] border-[1.6px] text-left transition-all cursor-pointer ${
+                currentStep === 2
+                  ? 'bg-[#FFC224] text-[#141418] border-[#141418] shadow-[2px_2px_0px_#141418]'
+                  : currentStep > 2
+                    ? 'bg-[#E7FBF0] text-[#05603A] border-[#00C875]'
+                    : 'bg-[#FAF9F5] text-[#52525B] border-[#141418]/20'
+              }`}
+            >
+              <div className="flex items-center gap-1.5">
+                <span
+                  className={`w-4.5 h-4.5 rounded-full flex items-center justify-center text-[9.5px] font-extrabold shrink-0 border border-[#141418] ${
+                    currentStep === 2
+                      ? 'bg-white text-[#141418]'
+                      : currentStep > 2
+                        ? 'bg-[#00C875] text-[#141418]'
+                        : 'bg-white text-[#52525B]'
+                  }`}
+                >
+                  {currentStep > 2 ? <Check className="w-2.5 h-2.5 stroke-[3]" /> : '2'}
+                </span>
+                <span className="text-[11px] font-extrabold truncate">Siswa</span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (selectedStudents.length > 0) setCurrentStep(3);
+                else showToast('Pilih minimal 1 siswa terlebih dahulu.', 'warning');
+              }}
+              className={`min-h-[44px] p-2 rounded-[10px] border-[1.6px] text-left transition-all cursor-pointer ${
+                currentStep === 3
+                  ? 'bg-[#FFC224] text-[#141418] border-[#141418] shadow-[2px_2px_0px_#141418]'
+                  : 'bg-[#FAF9F5] text-[#52525B] border-[#141418]/20'
+              }`}
+            >
+              <div className="flex items-center gap-1.5">
+                <span
+                  className={`w-4.5 h-4.5 rounded-full flex items-center justify-center text-[9.5px] font-extrabold shrink-0 border border-[#141418] ${
+                    currentStep === 3 ? 'bg-white text-[#141418]' : 'bg-white text-[#52525B]'
+                  }`}
+                >
+                  3
+                </span>
+                <span className="text-[11px] font-extrabold truncate">Isi Form</span>
+              </div>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* ========================================================================= */}
-      {/* LANGKAH 1: PILIH DARI 16 LAYANAN (Dikelompokkan 4 Grup)                   */}
+      {/* MODE CEPAT (1 LAYAR - ALUR HARIAN GURU BK DI HP)                          */}
       {/* ========================================================================= */}
-      {currentStep === 1 && (
+      {quickMobileMode && (
+        <div className="space-y-4 animate-in fade-in duration-150">
+          {/* 1. Pilih Jenis Layanan Harian */}
+          <div className="neo-card p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#141418]">
+                1. Jenis Layanan
+              </h2>
+              <button
+                type="button"
+                onClick={() => {
+                  setQuickMobileMode(false);
+                  setCurrentStep(1);
+                }}
+                className="text-[11px] font-extrabold text-[#00685f] cursor-pointer"
+              >
+                Lihat 16 Layanan →
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {QUICK_SERVICES.map((srv) => {
+                const isSelected = selectedService.type === srv.type;
+                const Icon = srv.icon;
+                return (
+                  <button
+                    key={srv.type}
+                    type="button"
+                    onClick={() => handleSelectService(srv)}
+                    className={`min-h-[44px] px-3 py-2 rounded-xl border-[1.6px] text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 ${
+                      isSelected
+                        ? 'bg-[#FFC224] text-[#141418] border-[#141418] shadow-[2px_2px_0px_#141418]'
+                        : 'bg-[#FAF9F5] text-[#141418] border-[#141418]/20 hover:bg-white'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{srv.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 2. Pilih Siswa / Kelas Sasaran */}
+          <div className="neo-card p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#141418]">
+                2. Sasaran {mode === 'Klasikal' ? 'Kelas' : 'Siswa'}
+              </h2>
+              <span className="text-[11px] font-mono font-bold text-[#00685f] tabular-nums">
+                {selectedStudents.length} terpilih
+              </span>
+            </div>
+
+            {mode === 'Klasikal' ? (
+              availableClasses.length === 0 ? (
+                <p className="text-xs font-semibold text-[#52525B] py-2">
+                  Belum ada data kelas di sekolah ini. Tambahkan siswa atau kelas terlebih dahulu.
+                </p>
+              ) : (
+                <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                  {availableClasses.map((cls) => {
+                    const isPicked = selectedClass === cls && selectedStudents.length > 0;
+                    const count = students.filter((s) => s.class === cls).length;
+                    return (
+                      <button
+                        key={cls}
+                        type="button"
+                        onClick={() => handleSelectKlasikalClass(cls)}
+                        className={`min-h-[44px] px-3 py-2 rounded-xl border-[1.6px] text-xs font-extrabold transition-all cursor-pointer flex flex-col items-center justify-center ${
+                          isPicked
+                            ? 'bg-[#00685f] text-white border-[#141418]'
+                            : 'bg-[#FAF9F5] text-[#141418] border-[#141418]/20'
+                        }`}
+                      >
+                        <span>{cls}</span>
+                        <span className="text-[10px] opacity-80 tabular-nums">{count} siswa</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )
+            ) : (
+              <div className="space-y-2.5">
+                {selectedStudents.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {selectedStudents.map((st) => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => handleToggleStudent(st)}
+                        className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#e6f4f1] border border-[#00685f] text-[#005049] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <span>{st.name} · {st.class}</span>
+                        <X className="w-3.5 h-3.5 shrink-0" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="relative">
+                  <Search className="w-4 h-4 text-[#52525B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={studentSearchTerm}
+                    onChange={(e) => setStudentSearchTerm(e.target.value)}
+                    placeholder="Cari nama siswa, kelas, atau NISN..."
+                    className="w-full min-h-[44px] pl-10 pr-4 py-2 bg-[#FAF9F5] border-[1.6px] border-[#141418]/25 rounded-xl text-xs sm:text-sm font-bold text-[#141418] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                  />
+                </div>
+
+                {selectedStudents.length === 0 && !studentSearchTerm.trim() && quickCases.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] font-bold text-[#52525B]">Perlu Perhatian Cepat:</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {quickCases.slice(0, 4).map((qc) => (
+                        <button
+                          key={qc.student.id}
+                          type="button"
+                          onClick={() => handleToggleStudent(qc.student)}
+                          className="min-h-[44px] px-3 py-2 rounded-xl bg-[#FAF9F5] hover:bg-[#e6f4f1] border border-[#141418]/15 text-left cursor-pointer flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-extrabold text-[#141418] truncate">{qc.student.name}</p>
+                            <p className="text-[10px] font-semibold text-[#52525B] truncate">
+                              {qc.student.class} · {qc.reason}
+                            </p>
+                          </div>
+                          <Plus className="w-4 h-4 text-[#00685f] shrink-0" />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {studentSearchTerm.trim() && (
+                  <div className="max-h-48 overflow-y-auto divide-y divide-[#141418]/10 border border-[#141418]/15 rounded-xl bg-white">
+                    {filteredStudents.length === 0 ? (
+                      <p className="p-3 text-xs font-semibold text-[#52525B] text-center">
+                        Siswa tidak ditemukan.
+                      </p>
+                    ) : (
+                      filteredStudents.map((st) => {
+                        const isPicked = selectedStudents.some((s) => s.id === st.id);
+                        return (
+                          <button
+                            key={st.id}
+                            type="button"
+                            onClick={() => handleToggleStudent(st)}
+                            className={`w-full min-h-[44px] px-3 py-2 text-left flex items-center justify-between gap-2 cursor-pointer ${
+                              isPicked ? 'bg-[#e6f4f1] text-[#005049]' : 'hover:bg-[#FAF9F5]'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs font-extrabold truncate">{st.name}</p>
+                              <p className="text-[10px] font-semibold text-[#52525B] tabular-nums">
+                                {st.class} · NISN {st.nisn || st.nis || '-'}
+                              </p>
+                            </div>
+                            {isPicked ? (
+                              <Check className="w-4 h-4 text-[#00685f] shrink-0" />
+                            ) : (
+                              <Plus className="w-4 h-4 text-[#52525B] shrink-0" />
+                            )}
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* 3. Waktu, Topik, Catatan & Tindak Lanjut */}
+          <div className="neo-card p-4 space-y-3.5">
+            <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#141418]">
+              3. Catatan &amp; Tindak Lanjut
+            </h2>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-[#52525B] block">Tanggal</label>
+                <input
+                  type="date"
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                  className="w-full min-h-[44px] px-3 py-2 bg-[#FAF9F5] border-[1.6px] border-[#141418]/25 rounded-xl text-xs font-bold text-[#141418] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-[#52525B] block">Jam</label>
+                <input
+                  type="time"
+                  value={time}
+                  onChange={(e) => setTime(e.target.value)}
+                  className="w-full min-h-[44px] px-3 py-2 bg-[#FAF9F5] border-[1.6px] border-[#141418]/25 rounded-xl text-xs font-bold text-[#141418] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-bold text-[#52525B] block">Topik / Fokus Masalah</label>
+              <div className="flex flex-wrap gap-1.5">
+                {TOPIK_POPULER.map((t) => {
+                  const picked = quickProblemText === t.label;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => {
+                        setQuickProblemText(t.label);
+                        setCounselingTopic(t.id);
+                      }}
+                      className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-[11px] font-bold cursor-pointer transition-all ${
+                        picked
+                          ? 'bg-[#00685f] text-white border-[#00685f]'
+                          : 'bg-[#FAF9F5] text-[#141418] border-[#141418]/20 hover:bg-white'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <input
+                type="text"
+                value={quickProblemText}
+                onChange={(e) => setQuickProblemText(e.target.value)}
+                placeholder="Atau ketik topik/masalah singkat..."
+                className="w-full min-h-[44px] px-3.5 py-2 bg-[#FAF9F5] border-[1.6px] border-[#141418]/25 rounded-xl text-xs sm:text-sm font-bold text-[#141418] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-[#52525B] block">
+                Ringkasan Proses &amp; Hasil Layanan
+              </label>
+              <textarea
+                rows={3}
+                value={counselingRawStory}
+                onChange={(e) => setCounselingRawStory(e.target.value)}
+                placeholder="Catat poin inti sesi, kesepakatan siswa, atau temuan lapangan..."
+                className="w-full p-3 bg-[#FAF9F5] border-[1.6px] border-[#141418]/25 rounded-xl text-xs sm:text-sm font-medium text-[#141418] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold text-[#52525B] block">Tindak Lanjut</label>
+                <div className="flex flex-wrap gap-1.5">
+                  {(['Kasih Nasehat', 'Pantau 1 Minggu', 'Panggil Ortu'] as const).map((fu) => (
+                    <button
+                      key={fu}
+                      type="button"
+                      onClick={() => setCounselingFollowUp(fu)}
+                      className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-[11px] font-bold cursor-pointer ${
+                        counselingFollowUp === fu
+                          ? 'bg-[#141418] text-white border-[#141418]'
+                          : 'bg-[#FAF9F5] text-[#141418] border-[#141418]/20'
+                      }`}
+                    >
+                      {fu}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold text-[#52525B] block">Status Sesi</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(['Selesai', 'Terjadwal'] as const).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setStatus(st)}
+                      className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-extrabold cursor-pointer ${
+                        status === st
+                          ? 'bg-[#00685f] text-white border-[#00685f]'
+                          : 'bg-[#FAF9F5] text-[#141418] border-[#141418]/20'
+                      }`}
+                    >
+                      {st}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Sticky Bottom CTA Mode Cepat */}
+          <div className="sticky bottom-20 z-20">
+            <button
+              type="button"
+              onClick={handleQuickSaveService}
+              className="w-full min-h-[48px] px-6 py-3.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-2xl border-[2px] border-[#141418] shadow-[3px_3px_0px_#141418] text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer active:translate-y-[1px] active:shadow-none transition-all"
+            >
+              <CheckCircle2 className="w-5 h-5" />
+              <span>Simpan Layanan Sekarang</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODE LENGKAP 3 LANGKAH                                                    */}
+      {/* ========================================================================= */}
+      {!quickMobileMode && (
+        <>
+          {/* LANGKAH 1: PILIH DARI 16 LAYANAN (Dikelompokkan 4 Grup)                   */}
+          {currentStep === 1 && (
         <div className="space-y-4 animate-in fade-in duration-200">
           <div className="bg-white p-4 sm:p-5 rounded-2xl border border-[#bcc9c6]/40 shadow-xs space-y-3">
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
@@ -2795,7 +3277,7 @@ export default function TambahLayananForm({
                 <div className="p-3 bg-teal-50 border border-teal-200 rounded-xl text-right shrink-0">
                   <span className="text-[10px] font-bold text-teal-800 uppercase block">Rombel Terpilih:</span>
                   <span className="text-sm font-black text-[#00685f]">
-                    Kelas {selectedClass || '8A'} • {klasikalHadir} Hadir
+                    Kelas {selectedClass || '-'} • {klasikalHadir} Hadir
                   </span>
                 </div>
               </div>
@@ -2805,30 +3287,36 @@ export default function TambahLayananForm({
                 <label className="text-xs font-black text-[#0b1c30] uppercase tracking-wider block mb-2">
                   1. Pilih Kelas:
                 </label>
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                  {availableClasses.map((cls) => {
-                    const isSelected = selectedClass === cls;
-                    const countInClass = students.filter((s) => s.class === cls).length;
+                {availableClasses.length === 0 ? (
+                  <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800">
+                    Belum ada data kelas atau siswa di sekolah ini. Tambahkan siswa di menu Data Siswa atau buat kelas di Pengaturan Kelas.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                    {availableClasses.map((cls) => {
+                      const isSelected = selectedClass === cls;
+                      const countInClass = students.filter((s) => s.class === cls).length;
 
-                    return (
-                      <button
-                        key={cls}
-                        type="button"
-                        onClick={() => handleSelectKlasikalClass(cls)}
-                        className={`p-3 rounded-xl border-2 text-center transition-all cursor-pointer ${
-                          isSelected
-                            ? 'bg-[#00685f] text-white border-[#00685f] shadow-xs ring-2 ring-[#00685f]/30 font-black scale-102'
-                            : 'bg-gray-50 hover:bg-gray-100 border-gray-200 text-gray-800'
-                        }`}
-                      >
-                        <p className="text-sm font-black">{cls}</p>
-                        <p className={`text-[10px] mt-0.5 ${isSelected ? 'text-teal-100' : 'text-gray-500'}`}>
-                          {countInClass > 0 ? `${countInClass} Siswa` : '32 Siswa'}
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
+                      return (
+                        <button
+                          key={cls}
+                          type="button"
+                          onClick={() => handleSelectKlasikalClass(cls)}
+                          className={`p-3 rounded-xl border-2 text-center transition-all cursor-pointer ${
+                            isSelected
+                              ? 'bg-[#00685f] text-white border-[#00685f] shadow-xs ring-2 ring-[#00685f]/30 font-black scale-102'
+                              : 'bg-gray-50 hover:bg-gray-100 border-gray-200 text-gray-800'
+                          }`}
+                        >
+                          <p className="text-sm font-black">{cls}</p>
+                          <p className={`text-[10px] mt-0.5 ${isSelected ? 'text-teal-100' : 'text-gray-500'}`}>
+                            {countInClass} Siswa
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* 2. Jumlah Siswa Hadir & Tidak Hadir */}
@@ -2934,7 +3422,7 @@ export default function TambahLayananForm({
                     className="w-full bg-white border border-gray-300 rounded-lg p-2 text-xs font-black text-[#0b1c30] focus:outline-none focus:border-[#00685f]"
                   />
                   <div className="flex flex-wrap gap-1 pt-1">
-                    {[`Ruang Kelas ${selectedClass || '8A'}`, 'Ruang Multimedia', 'Aula'].map((tmp) => (
+                    {[selectedClass ? `Ruang Kelas ${selectedClass}` : 'Ruang Kelas', 'Ruang Multimedia', 'Aula'].map((tmp) => (
                       <button
                         key={tmp}
                         type="button"
@@ -3466,48 +3954,56 @@ export default function TambahLayananForm({
                   <label className="text-xs font-bold text-gray-700 block mb-1.5">
                     Pilih Kelas Asuhan:
                   </label>
-                  <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
-                    {availableClasses.map((cls) => {
-                      const isSelected = selectedClass === cls;
-                      const countInClass = students.filter((s) => s.class === cls).length;
+                  {availableClasses.length === 0 ? (
+                    <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800">
+                      Belum ada data kelas atau siswa di sekolah ini.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
+                      {availableClasses.map((cls) => {
+                        const isSelected = selectedClass === cls;
+                        const countInClass = students.filter((s) => s.class === cls).length;
 
-                      return (
-                        <button
-                          key={cls}
-                          type="button"
-                          onClick={() => {
-                            setSelectedClass(cls);
-                            handleSelectAllStudentsInClass(cls);
-                          }}
-                          className={`p-2.5 rounded-xl border-2 text-center transition-all cursor-pointer ${
-                            isSelected
-                              ? 'bg-[#00685f] text-white border-[#00685f] shadow-xs ring-2 ring-[#00685f]/30'
-                              : 'bg-gray-50 hover:bg-gray-100 border-gray-200 text-gray-800'
-                          }`}
-                        >
-                          <p className="text-sm font-black">{cls}</p>
-                          <p className="text-[10px] opacity-80">{countInClass} Siswa</p>
-                        </button>
-                      );
-                    })}
-                  </div>
+                        return (
+                          <button
+                            key={cls}
+                            type="button"
+                            onClick={() => {
+                              setSelectedClass(cls);
+                              handleSelectAllStudentsInClass(cls);
+                            }}
+                            className={`p-2.5 rounded-xl border-2 text-center transition-all cursor-pointer ${
+                              isSelected
+                                ? 'bg-[#00685f] text-white border-[#00685f] shadow-xs ring-2 ring-[#00685f]/30'
+                                : 'bg-gray-50 hover:bg-gray-100 border-gray-200 text-gray-800'
+                            }`}
+                          >
+                            <p className="text-sm font-black">{cls}</p>
+                            <p className="text-[10px] opacity-80">{countInClass} Siswa</p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 <div className="p-4 bg-teal-50 border border-teal-200 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <p className="text-xs font-bold text-teal-800">Kelas Aktif: Kelas {selectedClass || '8A'}</p>
+                    <p className="text-xs font-bold text-teal-800">Kelas Aktif: Kelas {selectedClass || '-'}</p>
                     <p className="text-sm font-black text-teal-950 mt-0.5">
                       {selectedStudents.length} siswa akan otomatis tercatat pada layanan klasikal ini
                     </p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleSelectAllStudentsInClass(selectedClass || availableClasses[0])}
-                    className="px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white text-xs font-black rounded-xl shadow-xs cursor-pointer active:scale-95"
-                  >
-                    Tambah Seluruh Siswa 1 Kelas ✓
-                  </button>
+                  {availableClasses.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectAllStudentsInClass(selectedClass || availableClasses[0])}
+                      className="px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white text-xs font-black rounded-xl shadow-xs cursor-pointer active:scale-95"
+                    >
+                      Tambah Seluruh Siswa 1 Kelas ✓
+                    </button>
+                  )}
                 </div>
               </div>
             )}
@@ -3824,7 +4320,7 @@ export default function TambahLayananForm({
 
               {/* BLOK A: IDENTITAS */}
               <StandardBlokAIdentitas
-                sasaranLabel={`Kelas ${selectedClass || '8A'} (${klasikalHadir}/${klasikalTotalSiswa} Siswa)`}
+                sasaranLabel={`Kelas ${selectedClass || '-'} (${klasikalHadir}/${klasikalTotalSiswa} Siswa)`}
                 sasaranSubLabel="Layanan Bimbingan Klasikal • Dinamika Rombongan Belajar"
                 counselorName={activeCounselorInfo.name}
                 counselorNip={activeCounselorInfo.nip}
@@ -5631,6 +6127,8 @@ export default function TambahLayananForm({
             </button>
           </div>
         </div>
+      )}
+        </>
       )}
 
     </div>

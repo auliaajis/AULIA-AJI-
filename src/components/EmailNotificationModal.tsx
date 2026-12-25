@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
 import { Mail, Send, Copy, Check, ExternalLink, X, FileSpreadsheet, ShieldAlert, CheckCircle2, MessageSquare, UserCheck } from 'lucide-react';
 import { getSavedScriptUrl, callGasApi } from '../utils/googleSync';
-import { defaultWaliKelasList } from '../utils/classNormalizer';
+import { getNormalizedClassKey, WaliKelasConfig } from '../utils/classNormalizer';
+import { getCloudCollectionData } from '../utils/firestoreSync';
+import { getActiveSchoolId } from '../utils/schoolConfig';
 import { showToast } from '../utils/toast';
 
 interface EmailNotificationModalProps {
@@ -27,11 +29,13 @@ export default function EmailNotificationModal({
   homeroomEmail: initialHomeroomEmail = '',
   onClose
 }: EmailNotificationModalProps) {
-  // Pre-fill Wali Kelas email from classNormalizer if empty
+  // Pre-fill Wali Kelas email from active school config if empty
   const defaultWaliEmail = () => {
     if (initialHomeroomEmail) return initialHomeroomEmail;
-    const foundWali = defaultWaliKelasList.find(
-      w => w.class.toLowerCase().replace(/\s+/g, '') === studentClass.toLowerCase().replace(/\s+/g, '')
+    const normTarget = getNormalizedClassKey(studentClass);
+    const schoolWaliList = getCloudCollectionData<WaliKelasConfig>('bk_walikelas_config', getActiveSchoolId());
+    const foundWali = schoolWaliList.find(
+      w => getNormalizedClassKey(w.class) === normTarget
     );
     return foundWali?.email || '';
   };

@@ -34,6 +34,8 @@ import {
 import { showToast } from '../utils/toast';
 import { getUserDocFromFirestore } from '../utils/firestoreSync';
 import { getAssignedRombelList, isClassAllowed } from '../utils/accessControl';
+import { compareClassNames, normalizeCanonicalClassName } from '../utils/classNormalizer';
+import { fetchSchoolCustomClasses } from '../utils/schoolClasses';
 import RombelScopeToggle from './RombelScopeToggle';
 
 export const SCHOOLS_BY_SLUG: Record<string, { id: string; name: string }> = {
@@ -127,12 +129,6 @@ interface PiketStudentSearchItem {
   schoolName: string;
   isManual?: boolean;
 }
-
-const CLASS_OPTIONS = [
-  '7A', '7B', '7C', '7D', '7E', '7F', '7G',
-  '8A', '8B', '8C', '8D', '8E', '8F', '8G',
-  '9A', '9B', '9C', '9D', '9E', '9F', '9G',
-] as const;
 
 const LOCATION_OPTIONS = [
   'Kelas',
@@ -302,7 +298,8 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
   const [selectedStudents, setSelectedStudents] = useState<PiketStudentSearchItem[]>([]);
   const [showManualStudentForm, setShowManualStudentForm] = useState(false);
   const [manualStudentName, setManualStudentName] = useState('');
-  const [manualStudentClass, setManualStudentClass] = useState<string>('7A');
+  const [manualStudentClass, setManualStudentClass] = useState<string>('');
+  const [schoolCustomClasses, setSchoolCustomClasses] = useState<string[]>([]);
   const [assignedRombels, setAssignedRombels] = useState<string[]>([]);
   const [isGuruBkSession, setIsGuruBkSession] = useState<boolean>(false);
   const [showAllSchoolStudents, setShowAllSchoolStudents] = useState<boolean>(true);
@@ -347,12 +344,24 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
     return () => clearInterval(timer);
   }, []);
 
-  // Reset pilihan guru/siswa jika sekolah pada URL berubah
+  // Reset pilihan guru/siswa dan muat kelas milik sekolah aktif
   useEffect(() => {
     setSelectedTeacherName('');
     setTeacherSearchQuery('');
     setSelectedStudents([]);
     setStudentQuery('');
+    setManualStudentClass('');
+    let active = true;
+    fetchSchoolCustomClasses(school.id)
+      .then((list) => {
+        if (active) setSchoolCustomClasses(list.map((c) => c.label));
+      })
+      .catch(() => {
+        if (active) setSchoolCustomClasses([]);
+      });
+    return () => {
+      active = false;
+    };
   }, [school.id]);
 
   // Ambil daftar guru pencatat secara real-time dari Firestore koleksi `teachers` (difilter per sekolah)
@@ -682,6 +691,26 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
     () => searchableStudents.filter((s) => s.schoolId === school.id).length,
     [searchableStudents, school.id]
   );
+
+  const availableClassOptions = useMemo(() => {
+    const set = new Set<string>();
+    const pushCls = (raw: string) => {
+      const clean = normalizeCanonicalClassName(raw) || String(raw || '').trim();
+      if (clean && clean !== '-') set.add(clean);
+    };
+    searchableStudents.forEach((s) => {
+      if (s.schoolId === school.id) pushCls(s.className);
+    });
+    schoolCustomClasses.forEach(pushCls);
+    assignedRombels.forEach(pushCls);
+    return Array.from(set).sort(compareClassNames);
+  }, [searchableStudents, school.id, schoolCustomClasses, assignedRombels]);
+
+  useEffect(() => {
+    if (!manualStudentClass && availableClassOptions.length > 0) {
+      setManualStudentClass(availableClassOptions[0]);
+    }
+  }, [availableClassOptions, manualStudentClass]);
 
   const assignedStudentsCount = useMemo(() => {
     if (assignedRombels.length === 0) return schoolStudentsTotalCount;
@@ -1659,17 +1688,27 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
                         placeholder="Ketik nama lengkap siswa..."
                         className="sm:col-span-2 bg-white border border-[#bcc9c6]/70 focus:border-[#00685f] rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-[#0b1c30] focus:outline-none"
                       />
-                      <select
-                        value={manualStudentClass}
-                        onChange={(e) => setManualStudentClass(e.target.value)}
-                        className="bg-white border border-[#bcc9c6]/70 focus:border-[#00685f] rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-[#0b1c30] focus:outline-none"
-                      >
-                        {CLASS_OPTIONS.map((cls) => (
-                          <option key={cls} value={cls}>
-                            Kelas {cls}
-                          </option>
-                        ))}
-                      </select>
+                      {availableClassOptions.length > 0 ? (
+                        <select
+                          value={manualStudentClass}
+                          onChange={(e) => setManualStudentClass(e.target.value)}
+                          className="bg-white border border-[#bcc9c6]/70 focus:border-[#00685f] rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-[#0b1c30] focus:outline-none"
+                        >
+                          {availableClassOptions.map((cls) => (
+                            <option key={cls} value={cls}>
+                              Kelas {cls}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          type="text"
+                          value={manualStudentClass}
+                          onChange={(e) => setManualStudentClass(e.target.value)}
+                          placeholder="Kelas (mis. 7A)"
+                          className="bg-white border border-[#bcc9c6]/70 focus:border-[#00685f] rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-[#0b1c30] focus:outline-none"
+                        />
+                      )}
                     </div>
                     <div className="flex items-center justify-end gap-2">
                       <button
@@ -1687,10 +1726,14 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
                             showToast('Ketik nama siswa terlebih dahulu.', 'warning');
                             return;
                           }
+                          const resolvedCls =
+                            normalizeCanonicalClassName(manualStudentClass) ||
+                            manualStudentClass.trim() ||
+                            '-';
                           handleAddStudent({
                             id: `manual_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
                             name: cleanName,
-                            className: manualStudentClass || '7A',
+                            className: resolvedCls,
                             nisSearch: '',
                             initials: getInitials(cleanName),
                             schoolId: school.id,

@@ -40,7 +40,7 @@ import {
   PROTA_JENIS_LAYANAN_OPTIONS,
   PROTA_MONTHS,
   PROTA_PLATFORM_PRESETS,
-  PROTA_TARGET_KELAS_PRESETS,
+  buildProtaTargetKelasPresets,
   buildEmptyProtaDinamisData,
   buildFallbackProtaServices,
   buildProtaDinamisDocId,
@@ -52,6 +52,7 @@ import {
   matchProtaItemWithServices,
   normalizeNeedAssessment,
 } from '../utils/protaHelpers';
+import { buildSchoolClassGroups, useSchoolCustomClasses } from '../utils/schoolClasses';
 import { showToast } from '../utils/toast';
 import { getTahunAjaranFromDate } from '../utils/evaluationHelpers';
 import {
@@ -110,6 +111,11 @@ const ProtaView: React.FC<ProtaViewProps> = ({
   );
   const schoolName = String(activeCounselor?.schoolName || 'SMP Negeri 2 Susukan');
   const npsn = String(activeCounselor?.schoolNpsn || '20320262');
+  const { customClasses: schoolCustomClasses } = useSchoolCustomClasses(schoolId);
+  const targetKelasPresets = useMemo(
+    () => buildProtaTargetKelasPresets(buildSchoolClassGroups(students, schoolCustomClasses).allLabels),
+    [students, schoolCustomClasses]
+  );
 
   const [cloudAttendanceDocs, setCloudAttendanceDocs] = useState<AttendanceDoc[]>([]);
   const [cloudStudentsCount, setCloudStudentsCount] = useState<number>(0);
@@ -1288,7 +1294,7 @@ const ProtaView: React.FC<ProtaViewProps> = ({
                         onChange={(e) =>
                           updateAssessment(na.id, { targetClasses: e.target.value })
                         }
-                        placeholder="Kelas 9 (9A-9G)"
+                        placeholder="Contoh: Semua Kelas / Kelas 7"
                         className="w-full px-3 py-2 text-xs font-semibold bg-[#FFFDF7] border-2 border-[#141418] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#2D6BFF]"
                       />
                     </div>
@@ -1311,7 +1317,7 @@ const ProtaView: React.FC<ProtaViewProps> = ({
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-1 -mt-1.5">
-                    {PROTA_TARGET_KELAS_PRESETS.slice(0, 4).map((preset) => (
+                    {targetKelasPresets.slice(0, 4).map((preset) => (
                       <button
                         key={preset}
                         type="button"
@@ -1850,7 +1856,7 @@ const ProtaView: React.FC<ProtaViewProps> = ({
                   onChange={(e) =>
                     setEditingItem({ ...editingItem, kelasSasaran: e.target.value })
                   }
-                  placeholder="Contoh: Kelas 9 (9A-9G)"
+                  placeholder="Contoh: Semua Kelas / Kelas 9"
                   className="w-full px-3 py-2 text-xs font-semibold bg-[#FFFFFF] border-2 border-[#141418] rounded-xl focus:outline-none"
                 />
               </div>

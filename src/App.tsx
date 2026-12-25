@@ -263,6 +263,7 @@ function AuthenticatedBkApp() {
     endTime?: string;
     period?: string;
   } | null>(null);
+  const [pendingDataSiswaAction, setPendingDataSiswaAction] = useState<'import' | 'add-student' | null>(null);
 
   // Active Role state for 3-role multi-account
   const SIKAP_ACTIVE_ROLE_KEY = 'sikap_activeRole';
@@ -3537,12 +3538,27 @@ function AuthenticatedBkApp() {
             onEditService={(srv) => setEditingService(srv)}
             onEvaluateService={(srv) => setGlobalEvalServiceTarget(srv)}
             onSaveServiceEvaluation={handleSaveServiceEvaluation}
+            onOpenOnboardingAction={(action) => {
+              if (action === 'import-siswa') {
+                setPendingDataSiswaAction('import');
+                setCurrentView('data-siswa');
+              } else {
+                try {
+                  sessionStorage.setItem('bk_settings_subtab', action);
+                } catch {}
+                setCurrentView('pengaturan');
+                window.setTimeout(() => {
+                  window.dispatchEvent(new CustomEvent('bk_switch_settings_tab', { detail: { tab: action } }));
+                }, 50);
+              }
+            }}
             onLogout={handleLogout}
           />
         );
       case 'absensi':
         return (
           <AbsensiView
+            key={`absensi-${activeCounselor?.schoolId || getActiveSchoolId()}`}
             students={filteredStudents}
             totalSchoolStudentsCount={effectiveSchoolStudentsCount}
             assignedOnlyStudentsCount={effectiveAssignedStudentsCount}
@@ -3555,11 +3571,25 @@ function AuthenticatedBkApp() {
             onAttendanceChanged={() => triggerBackgroundAutoSync()}
             onSyncAttendanceViolations={handleSyncAttendanceViolations}
             onBackToDashboard={() => setCurrentView('dashboard')}
+            onOpenDataSiswaAction={(action) => {
+              setPendingDataSiswaAction(action);
+              setCurrentView('data-siswa');
+            }}
+            onOpenPengaturanKelas={() => {
+              try {
+                sessionStorage.setItem('bk_settings_subtab', 'kelas');
+              } catch {}
+              setCurrentView('pengaturan');
+              window.setTimeout(() => {
+                window.dispatchEvent(new CustomEvent('bk_switch_settings_tab', { detail: { tab: 'kelas' } }));
+              }, 50);
+            }}
           />
         );
       case 'data-siswa':
         return (
           <DataSiswaView
+            key={`siswa-${activeCounselor?.schoolId || getActiveSchoolId()}`}
             students={filteredStudents}
             totalSchoolStudentsCount={effectiveSchoolStudentsCount}
             assignedOnlyStudentsCount={effectiveAssignedStudentsCount}
@@ -3588,6 +3618,17 @@ function AuthenticatedBkApp() {
             onNavigateToTab={handleNavigateToTab}
             searchQuery={searchQuery}
             setSearchQuery={setSearchQuery}
+            initialAction={pendingDataSiswaAction}
+            onConsumeInitialAction={() => setPendingDataSiswaAction(null)}
+            onOpenPengaturanKelas={() => {
+              try {
+                sessionStorage.setItem('bk_settings_subtab', 'kelas');
+              } catch {}
+              setCurrentView('pengaturan');
+              window.setTimeout(() => {
+                window.dispatchEvent(new CustomEvent('bk_switch_settings_tab', { detail: { tab: 'kelas' } }));
+              }, 50);
+            }}
           />
         );
       case 'kelola-guru-piket':
@@ -4099,6 +4140,20 @@ function AuthenticatedBkApp() {
             onEditService={(srv) => setEditingService(srv)}
             onEvaluateService={(srv) => setGlobalEvalServiceTarget(srv)}
             onSaveServiceEvaluation={handleSaveServiceEvaluation}
+            onOpenOnboardingAction={(action) => {
+              if (action === 'import-siswa') {
+                setPendingDataSiswaAction('import');
+                setCurrentView('data-siswa');
+              } else {
+                try {
+                  sessionStorage.setItem('bk_settings_subtab', action);
+                } catch {}
+                setCurrentView('pengaturan');
+                window.setTimeout(() => {
+                  window.dispatchEvent(new CustomEvent('bk_switch_settings_tab', { detail: { tab: action } }));
+                }, 50);
+              }
+            }}
             onLogout={handleLogout}
           />
         );
@@ -4280,6 +4335,20 @@ function AuthenticatedBkApp() {
             onEditService={(srv) => setEditingService(srv)}
             onEvaluateService={(srv) => setGlobalEvalServiceTarget(srv)}
             onSaveServiceEvaluation={handleSaveServiceEvaluation}
+            onOpenOnboardingAction={(action) => {
+              if (action === 'import-siswa') {
+                setPendingDataSiswaAction('import');
+                setCurrentView('data-siswa');
+              } else {
+                try {
+                  sessionStorage.setItem('bk_settings_subtab', action);
+                } catch {}
+                setCurrentView('pengaturan');
+                window.setTimeout(() => {
+                  window.dispatchEvent(new CustomEvent('bk_switch_settings_tab', { detail: { tab: action } }));
+                }, 50);
+              }
+            }}
             onLogout={handleLogout}
           />
         );

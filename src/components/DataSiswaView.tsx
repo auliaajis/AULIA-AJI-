@@ -2,7 +2,8 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { jsPDF } from 'jspdf';
 import { Student, ViolationRecord, CounselingService, Counselor, StudentAchievement, ActiveRoleMode } from '../types';
 import { addToGoogleCalendar } from '../utils/calendarSync';
-import { getAssignedRombelList, doesServiceMatchStudent, doesStudentMatchRecord } from '../utils/accessControl';
+import * as XLSX from 'xlsx';
+import { isAdministrator, getAssignedRombelList, doesServiceMatchStudent, doesStudentMatchRecord } from '../utils/accessControl';
 import {
   UserPlus,
   Search,
@@ -34,7 +35,8 @@ import {
   FileSpreadsheet,
   ArrowLeft,
   RefreshCw,
-  Wrench
+  Plus,
+  Settings,
 } from 'lucide-react';
 import { downloadViolationPDF, downloadServicePDF, downloadStudentRecapPDF, getSchoolConfig, finalizeAndSavePdf } from '../utils/pdfGenerator';
 import {
@@ -45,15 +47,18 @@ import {
 } from '../data/appreciationTemplates';
 import {
   getNormalizedClassKey,
-  defaultWaliKelasList,
   compareClassNames,
   compareStudentNamesAZ,
   compareStudentsByClassAndName,
   formatShortClassLabel,
   normalizeCanonicalClassName,
   getStudentGenderCode,
-  buildClassGridSummaries,
 } from '../utils/classNormalizer';
+import {
+  buildSchoolClassGroups,
+  useSchoolCustomClasses,
+  addSchoolCustomClasses,
+} from '../utils/schoolClasses';
 import BehavioralDiagnosisModal from './BehavioralDiagnosisModal';
 import EmailNotificationModal from './EmailNotificationModal';
 import { showToast } from '../utils/toast';
@@ -106,6 +111,9 @@ interface DataSiswaViewProps {
   totalSchoolStudentsCount?: number;
   assignedOnlyStudentsCount?: number;
   isLoadingCounts?: boolean;
+  initialAction?: 'import' | 'add-student' | null;
+  onConsumeInitialAction?: () => void;
+  onOpenPengaturanKelas?: () => void;
 }
 
 export default function DataSiswaView({
@@ -137,7 +145,14 @@ export default function DataSiswaView({
   totalSchoolStudentsCount,
   assignedOnlyStudentsCount,
   isLoadingCounts = false,
+  initialAction = null,
+  onConsumeInitialAction,
+  onOpenPengaturanKelas,
 }: DataSiswaViewProps) {
+  const isUserAdmin = isAdministrator(activeCounselor, activeRole);
+  const resolvedSchoolId = activeCounselor?.schoolId || getActiveSchoolId();
+  const { customClasses, isLoadingClasses } = useSchoolCustomClasses(resolvedSchoolId);
+
   // 2-Stage state: null = Stage 1 (Grid Daftar Kelas), '7a' = Stage 2 (Tabel Siswa Kelas 7A)
   const [selectedClassKey, setSelectedClassKey] = useState<string | null>(null);
   const [classSearchQuery, setClassSearchQuery] = useState<string>('');
@@ -146,9 +161,13 @@ export default function DataSiswaView({
   const [filterDisciplineStatus, setFilterDisciplineStatus] = useState<'semua' | 'prima' | 'pendampingan' | 'kritis' | 'apresiasi'>('semua');
   const [sortBy, setSortBy] = useState<'class-name-asc' | 'name-asc' | 'points-desc'>('name-asc');
   const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const [showEmptyClassesAccordion, setShowEmptyClassesAccordion] = useState(false);
 
   // Modals state
   const [showAddModal, setShowAddModal] = useState(false);
+  const [showQuickAddClassModal, setShowQuickAddClassModal] = useState(false);
+  const [quickClassInput, setQuickClassInput] = useState('');
+  const [isSavingQuickClass, setIsSavingQuickClass] = useState(false);
   const [showImportCsvModal, setShowImportCsvModal] = useState(false);
   const [csvFileName, setCsvFileName] = useState('');
   const [csvParsed, setCsvParsed] = useState<CsvParseResult | null>(null);
@@ -166,9 +185,8 @@ export default function DataSiswaView({
   const [allRosterStudents, setAllRosterStudents] = useState<Student[]>([]);
   const [isLoadingPage, setIsLoadingPage] = useState<boolean>(true);
   const [rosterError, setRosterError] = useState<string | null>(null);
-  const [isFixingClass, setIsFixingClass] = useState<string | null>(null);
   const [serverTotalStudents, setServerTotalStudents] = useState<number>(
-    () => totalSchoolStudentsCount ?? getCachedServerSchoolCounts(activeCounselor?.schoolId)?.students ?? 0
+    () => totalSchoolStudentsCount ?? getCachedServerSchoolCounts(resolvedSchoolId)?.students ?? 0
   );
   const [pageRefreshNonce, setPageRefreshNonce] = useState<number>(0);
 
@@ -182,6 +200,17 @@ export default function DataSiswaView({
     setShowFailedCsvModal(false);
   };
 
+  useEffect(() => {
+    if (!initialAction) return;
+    if (initialAction === 'import') {
+      resetCsvImportState();
+      setShowImportCsvModal(true);
+    } else if (initialAction === 'add-student') {
+      setShowAddModal(true);
+    }
+    onConsumeInitialAction?.();
+  }, [initialAction, onConsumeInitialAction]);
+
   const handleCsvFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -192,30 +221,55 @@ export default function DataSiswaView({
     setCsvImportResult(null);
     setShowFailedCsvModal(false);
 
+    const isExcelFile = /\.(xlsx|xls)$/i.test(file.name);
     const reader = new FileReader();
+
     reader.onload = (ev) => {
-      const content = String(ev.target?.result || '');
-      const parsed = parseStudentCsvContent(content);
-      if (!parsed.ok) {
+      try {
+        let content = '';
+        if (isExcelFile) {
+          const buffer = ev.target?.result;
+          if (!buffer) throw new Error('File Excel kosong.');
+          const workbook = XLSX.read(buffer, { type: 'array' });
+          const firstSheetName = workbook.SheetNames[0];
+          if (!firstSheetName) throw new Error('Sheet Excel tidak ditemukan.');
+          content = XLSX.utils.sheet_to_csv(workbook.Sheets[firstSheetName]);
+        } else {
+          content = String(ev.target?.result || '');
+        }
+
+        const parsed = parseStudentCsvContent(content);
+        if (!parsed.ok) {
+          setCsvParsed(null);
+          setCsvError(parsed.error || 'Header file tidak dikenali, pakai: nisn,nama,kelas,jenis_kelamin');
+          showToast(parsed.error || 'Header file tidak dikenali, pakai: nisn,nama,kelas,jenis_kelamin', 'error');
+          return;
+        }
+        if (parsed.rows.length === 0) {
+          setCsvParsed(null);
+          setCsvError('File tidak berisi baris data siswa.');
+          showToast('File tidak berisi baris data siswa.', 'error');
+          return;
+        }
+        setCsvParsed(parsed);
+      } catch (err: any) {
         setCsvParsed(null);
-        setCsvError(parsed.error || 'Header CSV tidak dikenali, pakai: nisn,nama,kelas,jenis_kelamin');
-        showToast(parsed.error || 'Header CSV tidak dikenali, pakai: nisn,nama,kelas,jenis_kelamin', 'error');
-        return;
+        const msg = err?.message || 'Gagal membaca file Excel/CSV.';
+        setCsvError(msg);
+        showToast(msg, 'error');
       }
-      if (parsed.rows.length === 0) {
-        setCsvParsed(null);
-        setCsvError('File CSV tidak berisi baris data siswa.');
-        showToast('File CSV tidak berisi baris data siswa.', 'error');
-        return;
-      }
-      setCsvParsed(parsed);
     };
     reader.onerror = () => {
       setCsvParsed(null);
-      setCsvError('Gagal membaca file CSV.');
-      showToast('Gagal membaca file CSV.', 'error');
+      setCsvError('Gagal membaca file Excel/CSV.');
+      showToast('Gagal membaca file Excel/CSV.', 'error');
     };
-    reader.readAsText(file);
+
+    if (isExcelFile) {
+      reader.readAsArrayBuffer(file);
+    } else {
+      reader.readAsText(file);
+    }
   };
 
   const handleStartCsvImport = async () => {
@@ -643,62 +697,42 @@ export default function DataSiswaView({
   // Add student form state
   const [newNis, setNewNis] = useState('');
   const [newName, setNewName] = useState('');
-  
-  const initialAddClass = useMemo(() => {
-    if (activeCounselor && activeCounselor.allowedClasses && activeCounselor.allowedClasses.length > 0) {
-      const first = activeCounselor.allowedClasses[0];
-      return first.startsWith('Kelas ') ? first : `Kelas ${first}`;
-    }
-    return 'Kelas 7A';
-  }, [activeCounselor]);
-
-  const [newClass, setNewClass] = useState(initialAddClass);
+  const [newClass, setNewClass] = useState('');
+  const [customAddClassInput, setCustomAddClassInput] = useState('');
   const [newGender, setNewGender] = useState<'L' | 'P'>('L');
 
-  // Load wali kelas config from Firestore pengaturan cache
+  // Load wali kelas config from Firestore pengaturan cache (strictly per-school, no global default)
   const [waliKelasConfig, setWaliKelasConfig] = useState<{ class: string; name: string; email: string }[]>(() => {
-    const cloudList = getCloudCollectionData<{ class: string; name: string; email: string }>('bk_walikelas_config', activeCounselor?.schoolId);
-    return Array.isArray(cloudList) && cloudList.length > 0 ? cloudList : defaultWaliKelasList;
+    const cloudList = getCloudCollectionData<{ class: string; name: string; email: string }>('bk_walikelas_config', resolvedSchoolId);
+    return Array.isArray(cloudList) ? cloudList : [];
   });
 
   useEffect(() => {
-    const sid = activeCounselor?.schoolId;
-    const cloudList = getCloudCollectionData<{ class: string; name: string; email: string }>('bk_walikelas_config', sid);
-    if (Array.isArray(cloudList) && cloudList.length > 0) {
-      setWaliKelasConfig(cloudList);
-    }
+    const cloudList = getCloudCollectionData<{ class: string; name: string; email: string }>('bk_walikelas_config', resolvedSchoolId);
+    setWaliKelasConfig(Array.isArray(cloudList) ? cloudList : []);
     const unsub = subscribeCloudCollection<{ class: string; name: string; email: string }>('bk_walikelas_config', (list) => {
-      if (Array.isArray(list) && list.length > 0) {
-        setWaliKelasConfig(list);
-      }
-    }, sid);
+      setWaliKelasConfig(Array.isArray(list) ? list : []);
+    }, resolvedSchoolId);
     return () => unsub();
-  }, [activeCounselor?.schoolId]);
+  }, [resolvedSchoolId]);
 
   const getWaliKelasEmail = (className: string) => {
     if (!className) return '';
     const studentClassKey = getNormalizedClassKey(className);
-    
-    const found = waliKelasConfig.find(item => 
+    const found = waliKelasConfig.find(item =>
       getNormalizedClassKey(item.class) === studentClassKey
     );
-    
-    if (found) return found.email;
-
-    // fallback
-    const cleanClass = className.trim().replace(/kelas\s*/i, '').trim();
-    const classCode = cleanClass.toLowerCase().replace(/\s+/g, '');
-    return `wali.kelas.${classCode}@smpn2susukan.sch.id`;
+    return found ? found.email : '';
   };
-
-  useEffect(() => {
-    setNewClass(initialAddClass);
-  }, [initialAddClass]);
-
-  const resolvedSchoolId = getActiveSchoolId();
 
   // Fetch ALL school students once via getDocs (no limit, no onSnapshot, no Rombel Ampu filter)
   useEffect(() => {
+    setAllRosterStudents([]);
+    setSelectedClassKey(null);
+    setFilterClass('Semua Kelas');
+    setClassSearchQuery('');
+    setServerTotalStudents(totalSchoolStudentsCount ?? getCachedServerSchoolCounts(resolvedSchoolId)?.students ?? 0);
+
     if (!isValidSchoolId(resolvedSchoolId)) {
       setIsLoadingPage(false);
       setRosterError('schoolId aktif tidak valid.');
@@ -774,23 +808,40 @@ export default function DataSiswaView({
     return Array.from(byId.values());
   }, [allRosterStudents, students]);
 
-  // Grid Kelas (7A -> 9G, selalu lengkap walau 0 siswa, tanpa duplikat)
-  const classGridSummaries = useMemo(() => {
-    return buildClassGridSummaries(visibleStudentsSource);
-  }, [visibleStudentsSource]);
+  // Daftar kelas khusus sekolah ini: hanya kelas berisi siswa nyata + kelas buatan admin sekolah
+  const classGroups = useMemo(() => {
+    return buildSchoolClassGroups(visibleStudentsSource, customClasses, resolvedSchoolId);
+  }, [visibleStudentsSource, customClasses, resolvedSchoolId]);
+
+  const { populatedClasses, emptyCustomClasses, allClasses, allLabels } = classGroups;
+
+  const initialAddClass = useMemo(() => {
+    if (activeCounselor && activeCounselor.allowedClasses && Array.isArray(activeCounselor.allowedClasses) && activeCounselor.allowedClasses.length > 0) {
+      const normalized = normalizeCanonicalClassName(activeCounselor.allowedClasses[0]);
+      if (normalized) return normalized;
+    }
+    return allLabels[0] || '__custom__';
+  }, [activeCounselor, allLabels]);
+
+  useEffect(() => {
+    setNewClass((prev) => {
+      if (prev && prev !== '__custom__' && allLabels.includes(prev)) return prev;
+      return initialAddClass;
+    });
+  }, [initialAddClass, allLabels]);
 
   const activeClassSummary = useMemo(() => {
     if (!selectedClassKey) return null;
-    return classGridSummaries.find((c) => c.key === selectedClassKey) || null;
-  }, [classGridSummaries, selectedClassKey]);
+    return allClasses.find((c) => c.key === selectedClassKey) || null;
+  }, [allClasses, selectedClassKey]);
 
   const isGlobalSearchActive = !selectedClassKey && searchQuery.trim().length > 0;
   const isStage2 = Boolean(selectedClassKey) || isGlobalSearchActive;
 
-  // Dynamic list of unique normalized classes sorted 7A..9G
+  // Dynamic list of classes owned by this school
   const classesList = useMemo(() => {
-    return ['Semua Kelas', ...classGridSummaries.map((c) => c.label)];
-  }, [classGridSummaries]);
+    return ['Semua Kelas', ...allLabels];
+  }, [allLabels]);
 
   // Reset pagination when class, search, or JK filter changes
   useEffect(() => {
@@ -930,28 +981,34 @@ export default function DataSiswaView({
     setPageNumber(1);
   };
 
-  const handleFixEmptyClass = async (clsLabel: string) => {
-    setIsFixingClass(clsLabel);
+  const handleQuickAddClassSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isUserAdmin) {
+      showToast('Hanya Admin Sekolah yang dapat menambahkan kelas.', 'error');
+      return;
+    }
+    if (!quickClassInput.trim()) {
+      showToast('Masukkan nama kelas atau rentang kelas (contoh: 7A atau 7A-7D).', 'error');
+      return;
+    }
+    setIsSavingQuickClass(true);
     try {
-      const res = await fetchAllSchoolStudentsSnapshot();
-      setAllRosterStudents(res.students);
-      setServerTotalStudents(res.totalStudents);
-      const summary = buildClassGridSummaries(res.students).find((c) => c.label === clsLabel);
-      if (summary && summary.total > 0) {
-        showToast(`Kelas ${clsLabel} berhasil diperbarui: ${summary.total} siswa ditemukan.`, 'success');
+      const res = await addSchoolCustomClasses(
+        resolvedSchoolId,
+        quickClassInput,
+        activeCounselor?.name || 'Admin Sekolah'
+      );
+      if (res.added.length > 0) {
+        showToast(`Berhasil menambahkan ${res.added.length} kelas: ${res.added.join(', ')}`, 'success');
       } else {
-        showToast(
-          `Kelas ${clsLabel} masih 0 siswa di ${resolvedSchoolId}. Pastikan field kelas/schoolId sudah dinormalisasi di Diagnosa Data.`,
-          'info'
-        );
-        if (onNavigateToTab) {
-          onNavigateToTab('diagnosa-data');
-        }
+        showToast('Kelas tersebut sudah terdaftar di sekolah ini.', 'info');
       }
+      setQuickClassInput('');
+      setShowQuickAddClassModal(false);
     } catch (err: any) {
-      showToast(err?.message || `Gagal memeriksa data Kelas ${clsLabel}.`, 'error');
+      showToast(err?.message || 'Gagal menambahkan kelas.', 'error');
     } finally {
-      setIsFixingClass(null);
+      setIsSavingQuickClass(false);
     }
   };
 
@@ -1095,22 +1152,25 @@ export default function DataSiswaView({
 
   const handleAddSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newNis || !newName) {
-      showToast('NISN dan Nama Siswa harus diisi!', 'error');
+    const rawClass = newClass === '__custom__' || allLabels.length === 0 ? customAddClassInput : newClass;
+    const normalizedClass = normalizeCanonicalClassName(rawClass);
+    if (!newNis.trim() || !newName.trim() || !normalizedClass) {
+      showToast('NISN, Nama Siswa, dan Kelas (misal: 7A) harus diisi!', 'error');
       return;
     }
     onAddStudent({
-      nisn: newNis,
-      nis: newNis,
-      name: newName,
-      class: newClass,
+      nisn: newNis.trim(),
+      nis: newNis.trim(),
+      name: newName.trim(),
+      class: normalizedClass,
       gender: newGender,
       violationPoints: 0,
       bkServicesCount: 0,
     });
     setNewNis('');
     setNewName('');
-    setNewClass(initialAddClass);
+    setCustomAddClassInput('');
+    setNewClass(allLabels.includes(normalizedClass) ? normalizedClass : initialAddClass);
     setNewGender('L');
     setShowAddModal(false);
     showToast('Siswa berhasil ditambahkan ke database.', 'success');
@@ -2075,34 +2135,32 @@ export default function DataSiswaView({
             </div>
 
             <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <label className="text-xs font-bold text-[#0b1c30]">Kelas</label>
-                <select
-                  value={newClass}
-                  onChange={(e) => setNewClass(e.target.value)}
-                  className="w-full bg-[#f8f9ff] border border-[#bcc9c6]/40 rounded-xl px-3.5 py-2.5 text-sm text-[#0b1c30] focus:outline-none focus:ring-1 focus:ring-[#00685f]/50 cursor-pointer"
-                >
-                  {activeCounselor && activeCounselor.allowedClasses && activeCounselor.allowedClasses.length > 0 ? (
-                    activeCounselor.allowedClasses.map((cls) => {
-                      const optVal = cls.startsWith('Kelas ') ? cls : `Kelas ${cls}`;
-                      return (
-                        <option key={optVal} value={optVal}>
-                          {optVal}
-                        </option>
-                      );
-                    })
-                  ) : (
-                    [
-                      'Kelas 7A', 'Kelas 7B', 'Kelas 7C', 'Kelas 7D', 'Kelas 7F',
-                      'Kelas 8A', 'Kelas 8B', 'Kelas 8C', 'Kelas 8D', 'Kelas 8E', 'Kelas 8F', 'Kelas 8G',
-                      'Kelas 9A', 'Kelas 9B', 'Kelas 9C', 'Kelas 9D', 'Kelas 9E', 'Kelas 9F', 'Kelas 9G'
-                    ].map((cls) => (
+                {allLabels.length > 0 && (
+                  <select
+                    value={newClass}
+                    onChange={(e) => setNewClass(e.target.value)}
+                    className="w-full bg-[#f8f9ff] border border-[#bcc9c6]/40 rounded-xl px-3.5 py-2.5 text-sm text-[#0b1c30] focus:outline-none focus:ring-1 focus:ring-[#00685f] cursor-pointer"
+                  >
+                    {allLabels.map((cls) => (
                       <option key={cls} value={cls}>
                         {cls}
                       </option>
-                    ))
-                  )}
-                </select>
+                    ))}
+                    <option value="__custom__">+ Ketik Kelas Baru</option>
+                  </select>
+                )}
+                {(allLabels.length === 0 || newClass === '__custom__') && (
+                  <input
+                    type="text"
+                    required
+                    value={customAddClassInput}
+                    onChange={(e) => setCustomAddClassInput(e.target.value)}
+                    placeholder="Contoh: 7A"
+                    className="w-full bg-[#f8f9ff] border border-[#bcc9c6]/40 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-[#0b1c30] focus:outline-none focus:ring-1 focus:ring-[#00685f]"
+                  />
+                )}
               </div>
 
               <div className="space-y-1">
@@ -2397,7 +2455,7 @@ export default function DataSiswaView({
           <p className="text-xs font-semibold text-[#3d4947] mt-0.5">
             {isLoadingPage && studentStats.total === 0
               ? 'Memuat jumlah siswa dari Firestore...'
-              : `${studentStats.total} Siswa`} &bull; L: {studentStats.totalL} | P: {studentStats.totalP} &bull; {classGridSummaries.filter((c) => c.total > 0).length} dari {classGridSummaries.length} Kelas Terisi
+              : `${studentStats.total} Siswa`} &bull; L: {studentStats.totalL} | P: {studentStats.totalP} &bull; {populatedClasses.length} Kelas Terisi
           </p>
         </div>
 
@@ -2427,10 +2485,10 @@ export default function DataSiswaView({
               setShowImportCsvModal(true);
             }}
             className="flex items-center gap-1.5 px-3 py-2 border border-[#00685f]/30 bg-[#e6f4f1] hover:bg-[#00685f] text-[#00685f] hover:text-white rounded-xl text-xs font-bold transition-all cursor-pointer"
-            title="Import banyak siswa sekaligus dari file CSV"
+            title="Import banyak siswa sekaligus dari file Excel atau CSV"
           >
             <Upload className="w-3.5 h-3.5" />
-            <span>Import CSV</span>
+            <span>Import Excel/CSV</span>
           </button>
           {isStage2 && (
             <>
@@ -2457,40 +2515,41 @@ export default function DataSiswaView({
         </div>
       </div>
 
-      {/* TAHAP 1: GRID DAFTAR KELAS SAJA (JANGAN TAMPILKAN NAMA SISWA SEBELUM PILIH KELAS) */}
+      {/* TAHAP 1: GRID DAFTAR KELAS MILIK SEKOLAH */}
       {!isStage2 && (
         <div className="space-y-4">
-          {/* Search Global (Nama / NISN) + Tombol Tambah Siswa */}
-          <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-xs p-3 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-            <div className="relative flex-1 min-w-0">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#00685f]" />
-              <input
-                type="text"
-                placeholder="Cari nama atau NISN siswa (pencarian global semua kelas)..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-10 pr-8 py-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl text-xs font-semibold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/25 focus:border-[#00685f] placeholder:text-gray-400"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"
-                  aria-label="Hapus pencarian"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
+          {(populatedClasses.length > 0 || emptyCustomClasses.length > 0) && (
+            <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-xs p-3 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+              <div className="relative flex-1 min-w-0">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#00685f]" />
+                <input
+                  type="text"
+                  placeholder="Cari nama atau NISN siswa (pencarian global semua kelas)..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full pl-10 pr-8 py-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl text-xs font-semibold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/25 focus:border-[#00685f] placeholder:text-gray-400"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"
+                    aria-label="Hapus pencarian"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddModal(true)}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-extrabold transition-colors cursor-pointer shrink-0"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>Tambah Siswa</span>
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowAddModal(true)}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-extrabold transition-colors cursor-pointer shrink-0"
-            >
-              <UserPlus className="w-3.5 h-3.5" />
-              <span>Tambah Siswa</span>
-            </button>
-          </div>
+          )}
 
           {rosterError && (
             <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl flex flex-wrap items-center justify-between gap-2 text-xs text-rose-900">
@@ -2505,68 +2564,162 @@ export default function DataSiswaView({
             </div>
           )}
 
-          {isLoadingPage && visibleStudentsSource.length === 0 ? (
+          {(isLoadingPage || isLoadingClasses) && populatedClasses.length === 0 && emptyCustomClasses.length === 0 ? (
             <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 p-12 text-center space-y-2">
               <div className="w-8 h-8 rounded-full border-4 border-[#00685f]/20 border-t-[#00685f] animate-spin mx-auto" />
               <p className="text-xs font-bold text-[#3d4947]">Memuat daftar kelas &amp; jumlah siswa dari Firestore...</p>
             </div>
+          ) : populatedClasses.length === 0 && emptyCustomClasses.length === 0 ? (
+            <div className="rounded-[20px] border-[2px] border-dashed border-[#141418]/25 bg-[#FAF9F5] p-6 sm:p-8 text-center space-y-4">
+              <div className="w-12 h-12 rounded-2xl bg-[#FFF5D6] border-[1.8px] border-[#141418] text-[#141418] flex items-center justify-center mx-auto shadow-[2px_2px_0px_#141418]">
+                <Users className="w-6 h-6" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-base font-extrabold text-[#141418]">
+                  Belum ada data siswa di sekolah ini.
+                </h3>
+                <p className="text-xs text-[#52525B] max-w-md mx-auto leading-relaxed">
+                  Daftar kelas sekolah Anda akan terbentuk otomatis dari data siswa yang diimpor/ditambahkan, atau dari kelas yang dibuat admin di Pengaturan Kelas.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetCsvImportState();
+                    setShowImportCsvModal(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#00685f] hover:bg-[#005049] text-white text-xs font-extrabold border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Import Siswa dari Excel</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isUserAdmin) {
+                      setShowQuickAddClassModal(true);
+                    } else if (onOpenPengaturanKelas) {
+                      onOpenPengaturanKelas();
+                    } else {
+                      showToast('Hanya Admin Sekolah yang dapat menambah kelas di Pengaturan Kelas.', 'info');
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#FFC224] hover:bg-[#ffd052] text-[#141418] text-xs font-extrabold border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Tambah Kelas</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAddModal(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white hover:bg-gray-50 text-[#141418] text-xs font-extrabold border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] cursor-pointer"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>Tambah Siswa Manual</span>
+                </button>
+              </div>
+            </div>
           ) : (
-            <div className="grid grid-cols-3 gap-2.5">
-              {classGridSummaries.map((cls) => {
-                const isEmpty = cls.total === 0;
-                const gradePrefix = String(cls.label || '')[0];
-                const topStripe = isEmpty
-                  ? 'bg-[#FFF3CC]'
-                  : gradePrefix === '7'
-                    ? 'bg-[#E0F7FC]'
-                    : gradePrefix === '8'
-                      ? 'bg-[#E7FBF0]'
-                      : 'bg-[#FFE6F2]';
-                return (
-                  <div
-                    key={cls.key}
-                    className={`rounded-[16px] border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] p-2.5 transition-all flex flex-col justify-between gap-2 ${
-                      isEmpty ? 'bg-[#FFFBF0]' : 'bg-white active:translate-y-[2px] active:shadow-none'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => handleOpenClass(cls.key, cls.label)}
-                      className="text-left w-full cursor-pointer"
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span
-                          className={`text-[20px] font-extrabold tracking-tight leading-none ${isEmpty ? 'text-[#7A5300]' : 'text-[#141418]'}`}
-                          style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
-                        >
-                          {cls.label}
-                        </span>
-                        <span className={`w-5 h-5 rounded-md border-[1.4px] border-[#141418] flex items-center justify-center shrink-0 ${topStripe}`}>
-                          <ChevronRight className="w-3 h-3 text-[#141418] stroke-[2.5]" />
-                        </span>
-                      </div>
-                      <p className={`font-mono text-[10.5px] font-bold mt-2 leading-tight tabular-nums ${isEmpty ? 'text-[#9E2B10]' : 'text-[#141418]'}`}>
-                        {cls.total} Siswa
-                      </p>
-                      <p className="font-mono text-[9.5px] font-bold text-[#52525B] mt-0.5 tabular-nums whitespace-nowrap">
-                        L:{cls.male} P:{cls.female}
-                      </p>
-                    </button>
-
-                    {isEmpty && (
+            <div className="space-y-4">
+              {populatedClasses.length > 0 && (
+                <div className="grid grid-cols-3 gap-2.5">
+                  {populatedClasses.map((cls) => {
+                    const gradePrefix = String(cls.label || '')[0];
+                    const topStripe =
+                      gradePrefix === '7'
+                        ? 'bg-[#E0F7FC]'
+                        : gradePrefix === '8'
+                          ? 'bg-[#E7FBF0]'
+                          : 'bg-[#FFE6F2]';
+                    return (
                       <button
+                        key={cls.key}
                         type="button"
-                        onClick={() => handleFixEmptyClass(cls.label)}
-                        disabled={isFixingClass === cls.label}
-                        className="w-full inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded-[8px] bg-[#FFC224] border-[1.5px] border-[#141418] shadow-[1.5px_1.5px_0px_#141418] text-[#141418] text-[9.5px] font-extrabold cursor-pointer disabled:opacity-60"
+                        onClick={() => handleOpenClass(cls.key, cls.label)}
+                        className="rounded-[16px] border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] p-2.5 transition-all flex flex-col justify-between gap-2 bg-white text-left w-full cursor-pointer active:translate-y-[2px] active:shadow-none"
                       >
-                        <Wrench className="w-2.5 h-2.5" />
-                        <span>{isFixingClass === cls.label ? 'Cek...' : 'Perbaiki'}</span>
+                        <div className="flex items-center justify-between gap-1 w-full">
+                          <span
+                            className="text-[20px] font-extrabold tracking-tight leading-none text-[#141418]"
+                            style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+                          >
+                            {cls.label}
+                          </span>
+                          <span className={`w-5 h-5 rounded-md border-[1.4px] border-[#141418] flex items-center justify-center shrink-0 ${topStripe}`}>
+                            <ChevronRight className="w-3 h-3 text-[#141418] stroke-[2.5]" />
+                          </span>
+                        </div>
+                        <div>
+                          <p className="font-mono text-[10.5px] font-bold mt-1 leading-tight tabular-nums text-[#141418]">
+                            {cls.total} Siswa
+                          </p>
+                          <p className="font-mono text-[9.5px] font-bold text-[#52525B] mt-0.5 tabular-nums whitespace-nowrap">
+                            L:{cls.male} P:{cls.female}
+                          </p>
+                        </div>
                       </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {emptyCustomClasses.length > 0 && (
+                <div className="rounded-2xl border border-[#bcc9c6]/60 bg-[#FAF9F5] p-3 space-y-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowEmptyClassesAccordion((prev) => !prev)}
+                    className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-extrabold text-[#141418]">
+                        Kelas Belum Terisi ({emptyCustomClasses.length})
+                      </span>
+                      <span className="text-[10px] font-semibold text-[#52525B]">
+                        Dibuat admin &bull; klik untuk buka/lipat
+                      </span>
+                    </div>
+                    {showEmptyClassesAccordion ? (
+                      <ChevronUp className="w-4 h-4 text-[#141418] shrink-0" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-[#141418] shrink-0" />
                     )}
-                  </div>
-                );
-              })}
+                  </button>
+
+                  {showEmptyClassesAccordion && (
+                    <div className="grid grid-cols-3 gap-2.5 pt-1">
+                      {emptyCustomClasses.map((cls) => (
+                        <button
+                          key={cls.key}
+                          type="button"
+                          onClick={() => handleOpenClass(cls.key, cls.label)}
+                          className="rounded-[16px] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] p-2.5 transition-all flex flex-col justify-between gap-2 bg-[#FFFBF0] text-left w-full cursor-pointer active:translate-y-[1.5px] active:shadow-none"
+                        >
+                          <div className="flex items-center justify-between gap-1 w-full">
+                            <span
+                              className="text-[18px] font-extrabold tracking-tight leading-none text-[#7A5300]"
+                              style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+                            >
+                              {cls.label}
+                            </span>
+                            <span className="w-5 h-5 rounded-md border-[1.4px] border-[#141418] flex items-center justify-center shrink-0 bg-[#FFF3CC]">
+                              <ChevronRight className="w-3 h-3 text-[#7A5300] stroke-[2.5]" />
+                            </span>
+                          </div>
+                          <div>
+                            <p className="font-mono text-[10px] font-bold mt-1 leading-tight tabular-nums text-[#7A5300]">
+                              0 Siswa
+                            </p>
+                            <p className="font-mono text-[9.5px] font-bold text-[#52525B] mt-0.5 tabular-nums whitespace-nowrap">
+                              L:0 P:0
+                            </p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -2683,16 +2836,6 @@ export default function DataSiswaView({
                     ? `Belum ada siswa tercatat di Kelas ${activeClassSummary?.label || filterClass}.`
                     : 'Ubah kata kunci pencarian atau filter JK untuk menampilkan siswa.'}
                 </p>
-                {selectedClassKey && (activeClassSummary?.total ?? 0) === 0 && (
-                  <button
-                    type="button"
-                    onClick={() => handleFixEmptyClass(activeClassSummary?.label || filterClass)}
-                    className="mt-1 inline-flex items-center gap-1.5 px-4 py-2 bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-800 rounded-xl text-xs font-bold cursor-pointer"
-                  >
-                    <Wrench className="w-3.5 h-3.5" />
-                    <span>Perbaiki</span>
-                  </button>
-                )}
               </div>
             ) : (
               <div className="overflow-x-auto max-h-[calc(100vh-290px)]">
@@ -3875,7 +4018,7 @@ export default function DataSiswaView({
                   <FileSpreadsheet className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-extrabold text-[#0b1c30]">Import Siswa dari CSV</h3>
+                  <h3 className="text-base font-extrabold text-[#0b1c30]">Import Siswa dari Excel / CSV</h3>
                   <p className="text-[11px] font-semibold text-[#3d4947]">
                     Simpan langsung ke database Firebase sekolah aktif
                   </p>
@@ -3894,12 +4037,12 @@ export default function DataSiswaView({
             <div className="p-5 space-y-4 overflow-y-auto text-xs">
               <div className="p-3.5 rounded-xl bg-[#f8faf9] border border-[#bcc9c6]/50 flex items-center justify-between gap-3">
                 <div>
-                  <p className="font-bold text-[#0b1c30]">Format CSV yang Didukung:</p>
+                  <p className="font-bold text-[#0b1c30]">Format Excel / CSV yang Didukung:</p>
                   <p className="text-[11px] font-mono text-[#00685f] font-bold mt-0.5">
                     0118019827,ALISA RAMADHANI,9A,P
                   </p>
                   <p className="text-[10px] text-[#3d4947] mt-0.5">
-                    Mendukung tanpa header (langsung data / 1 kolom Excel) atau dengan header: nisn,nama,kelas,jenis_kelamin
+                    Mendukung file Excel (.xlsx/.xls) dan CSV tanpa header atau dengan header: nisn,nama,kelas,jenis_kelamin
                   </p>
                 </div>
                 <button
@@ -3915,14 +4058,14 @@ export default function DataSiswaView({
               <label className="flex flex-col items-center justify-center gap-2 p-5 border-2 border-dashed border-[#bcc9c6] hover:border-[#00685f] rounded-2xl bg-[#f8faf9] cursor-pointer transition-colors">
                 <Upload className="w-6 h-6 text-[#00685f]" />
                 <span className="font-bold text-[#0b1c30]">
-                  {csvFileName ? `File dipilih: ${csvFileName}` : 'Pilih File CSV Siswa (.csv)'}
+                  {csvFileName ? `File dipilih: ${csvFileName}` : 'Pilih File Excel (.xlsx/.xls) atau CSV (.csv)'}
                 </span>
                 <span className="text-[11px] text-[#3d4947] text-center">
                   Urutan tanpa header: nisn,nama,kelas,jenis_kelamin &bull; Awalan 0 pada NISN tetap terjaga
                 </span>
                 <input
                   type="file"
-                  accept=".csv,text/csv"
+                  accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
                   disabled={isImportingCsv}
                   onChange={handleCsvFileChange}
                   className="hidden"
@@ -4036,6 +4179,85 @@ export default function DataSiswaView({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Modal Tambah Kelas Cepat untuk Admin Sekolah */}
+      {showQuickAddClassModal && (
+        <div
+          className="fixed inset-0 z-50 bg-[#0b1c30]/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !isSavingQuickClass && setShowQuickAddClassModal(false)}
+        >
+          <form
+            onSubmit={handleQuickAddClassSubmit}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl w-full max-w-md p-5 border-[2px] border-[#141418] shadow-[4px_4px_0px_#141418] space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-extrabold text-[#141418]">Tambah Kelas Sekolah</h3>
+                <p className="text-xs text-[#52525B] mt-0.5">
+                  Format kelas konsisten: 7A, 8B, 9C. Bisa sekaligus rentang seperti 7A-7D.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isSavingQuickClass}
+                onClick={() => setShowQuickAddClassModal(false)}
+                className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-500 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-extrabold text-[#141418] block">
+                Nama atau Rentang Kelas
+              </label>
+              <input
+                type="text"
+                required
+                autoFocus
+                value={quickClassInput}
+                onChange={(e) => setQuickClassInput(e.target.value)}
+                placeholder="Contoh: 7A atau 7A-7D, 8A-8D"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF9F5] border border-[#141418]/30 text-sm font-bold text-[#141418] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100">
+              {onOpenPengaturanKelas && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowQuickAddClassModal(false);
+                    onOpenPengaturanKelas();
+                  }}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-[#00685f] hover:underline cursor-pointer"
+                >
+                  <Settings className="w-3.5 h-3.5" />
+                  <span>Pengaturan Kelas</span>
+                </button>
+              )}
+              <div className="flex items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  disabled={isSavingQuickClass}
+                  onClick={() => setShowQuickAddClassModal(false)}
+                  className="px-3.5 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-xs font-bold text-gray-700 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingQuickClass}
+                  className="px-4 py-2 rounded-xl bg-[#00685f] hover:bg-[#005049] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                >
+                  {isSavingQuickClass ? 'Menyimpan...' : 'Simpan Kelas'}
+                </button>
+              </div>
+            </div>
+          </form>
         </div>
       )}
 

@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import * as XLSX from 'xlsx';
 import { Counselor, Student, ActiveRoleMode } from '../types';
 import { 
   getSchoolConfig, 
@@ -23,6 +24,14 @@ import { purgeDummyData } from '../utils/purgeDummyData';
 import { restoreOriginalUserData } from '../utils/multiSchoolMigration';
 import { isAdministrator, getRoleDisplayLabel, isSchoolAdmin, getAssignedRombelList, getClassStudentCountMap, normalizeRombelCode } from '../utils/accessControl';
 import { isSuperAdmin, getSafeUserDisplayName } from '../utils/superAdminConfig';
+import { normalizeCanonicalClassName, compareClassNames } from '../utils/classNormalizer';
+import {
+  buildSchoolClassGroups,
+  useSchoolCustomClasses,
+  addSchoolCustomClasses,
+  renameSchoolClassAndStudents,
+  deleteEmptySchoolCustomClass,
+} from '../utils/schoolClasses';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { auth } from '../firebase';
 import {
@@ -168,14 +177,31 @@ export default function PengaturanView({
     rawConfigSchool && !rawConfigSchool.toLowerCase().includes('global')
       ? rawConfigSchool
       : '';
-  const userSchoolLabel = safeCounselorSchool || safeConfigSchool || 'SMP N 2 Susukan';
+  const activeSchoolIdResolved = activeCounselor?.schoolId || getActiveSchoolId();
+  const { customClasses, isLoadingClasses, refreshClasses } = useSchoolCustomClasses(activeSchoolIdResolved);
+  const schoolClassGroups = React.useMemo(
+    () => buildSchoolClassGroups(students || [], customClasses, activeSchoolIdResolved),
+    [students, customClasses, activeSchoolIdResolved]
+  );
+
+  // State khusus tab Pengaturan Kelas
+  const [newCustomClassInput, setNewCustomClassInput] = useState('');
+  const [quickRangeGrade, setQuickRangeGrade] = useState<'7' | '8' | '9'>('7');
+  const [quickRangeStart, setQuickRangeStart] = useState('A');
+  const [quickRangeEnd, setQuickRangeEnd] = useState('D');
+  const [isSavingClassTab, setIsSavingClassTab] = useState(false);
+  const [renamingClassLabel, setRenamingClassLabel] = useState<string | null>(null);
+  const [renameClassValue, setRenameClassValue] = useState('');
+  const [confirmDeleteClassLabel, setConfirmDeleteClassLabel] = useState<string | null>(null);
+
+  const userSchoolLabel = safeCounselorSchool || safeConfigSchool || 'Sekolah Aktif';
   const activeRoleButtonText = isSuperAdminViewActive
     ? 'Super Admin - Global'
     : (isUserSuperAdmin ? effectiveActiveRole === 'admin_sekolah' : isUserAdmin)
     ? `Admin Sekolah - ${userSchoolLabel}`
     : `Guru BK - ${userSchoolLabel}`;
 
-  const [activeTab, setActiveTab] = useState<'identitas' | 'walikelas' | 'tata-tertib' | 'database' | 'akses' | 'otomatisasi' | 'profil' | 'database-personal' | 'panduan'>(() => {
+  const [activeTab, setActiveTab] = useState<'identitas' | 'kelas' | 'walikelas' | 'tata-tertib' | 'database' | 'akses' | 'otomatisasi' | 'profil' | 'database-personal' | 'panduan'>(() => {
     if (isSuperAdminViewActive) return 'profil';
     try {
       const stored = sessionStorage.getItem('bk_settings_subtab');
@@ -372,19 +398,8 @@ export default function PengaturanView({
   const [addUserClasses, setAddUserClasses] = useState('');
   const [isCreatingUser, setIsCreatingUser] = useState(false);
 
-  // Distinct classes detected from student database + standard classes
-  const detectedClasses = React.useMemo(() => {
-    const set = new Set<string>();
-    (students || []).forEach(s => {
-      if (s.class) {
-        const clean = s.class.replace(/kelas\s*/i, '').trim().toUpperCase();
-        if (clean) set.add(clean);
-      }
-    });
-    // Add standard classes
-    ['7A', '7B', '7C', '7D', '7E', '7F', '8A', '8B', '8C', '8D', '8E', '8F', '8G', '9A', '9B', '9C', '9D', '9E', '9F', '9G'].forEach(c => set.add(c));
-    return Array.from(set).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-  }, [students]);
+  // Distinct classes strictly owned by this school (students + admin-created classes)
+  const detectedClasses = schoolClassGroups.allLabels;
 
   const handleToggleClassSelect = (cls: string) => {
     const cleanCls = cls.trim().toUpperCase();
@@ -1175,48 +1190,19 @@ export default function PengaturanView({
     });
   };
 
-  const defaultWaliKelasList: WaliKelasConfig[] = [
-    { class: 'Kelas 7A', name: 'Wali Kelas 7A', email: 'wali.kelas.7a@sekolah.sch.id', phone: '-' },
-    { class: 'Kelas 7B', name: 'Wali Kelas 7B', email: 'wali.kelas.7b@sekolah.sch.id', phone: '-' },
-    { class: 'Kelas 7C', name: 'Wali Kelas 7C', email: 'wali.kelas.7c@sekolah.sch.id', phone: '-' },
-    { class: 'Kelas 7D', name: 'Wali Kelas 7D', email: 'wali.kelas.7d@sekolah.sch.id', phone: '-' },
-    { class: 'Kelas 7E', name: 'Wali Kelas 7E', email: 'wali.kelas.7e@sekolah.sch.id', phone: '-' },
-    { class: 'Kelas 7F', name: 'Wali Kelas 7F', email: 'wali.kelas.7f@sekolah.sch.id', phone: '-' },
-    { class: 'Kelas 8A', name: 'Wali Kelas 8A', email: 'wali.kelas.8a@sekolah.sch.id', phone: '-' },
-    { class: 'Kelas 8B', name: 'Wali Kelas 8B', email: 'wali.kelas.8b@sekolah.sch.id', phone: '-' },
-    { class: 'Kelas 8C', name: 'Wali Kelas 8C', email: 'wali.kelas.8c@sekolah.sch.id', phone: '-' },
-    { class: 'Kelas 8D', name: 'Wali Kelas 8D', email: 'wali.kelas.8d@sekolah.sch.id', phone: '-' },
-    { class: 'Kelas 8E', name: 'Wali Kelas 8E', email: 'wali.kelas.8e@sekolah.sch.id', phone: '-' },
-    { class: 'Kelas 8F', name: 'Ibu Lilis Handayani, S.Pd.', email: 'wali.kelas.8f@smpn2susukan.sch.id', phone: '081234567812' },
-    { class: 'Kelas 8G', name: 'Bapak Mujiyono, S.Pd.', email: 'wali.kelas.8g@smpn2susukan.sch.id', phone: '081234567813' },
-    { class: 'Kelas 9A', name: 'Ibu Tri Handayani, S.Pd.', email: 'wali.kelas.9a@smpn2susukan.sch.id', phone: '081234567814' },
-    { class: 'Kelas 9B', name: 'Bapak Nurdin, S.Pd.', email: 'wali.kelas.9b@smpn2susukan.sch.id', phone: '081234567815' },
-    { class: 'Kelas 9C', name: 'Ibu Oki Rahmawati, S.Pd.', email: 'wali.kelas.9c@smpn2susukan.sch.id', phone: '081234567816' },
-    { class: 'Kelas 9D', name: 'Bapak Purwanto, S.Pd.', email: 'wali.kelas.9d@smpn2susukan.sch.id', phone: '081234567817' },
-    { class: 'Kelas 9E', name: 'Ibu Qori Lestari, S.Pd.', email: 'wali.kelas.9e@smpn2susukan.sch.id', phone: '081234567818' },
-    { class: 'Kelas 9F', name: 'Bapak Roni Wijaya, S.Pd.', email: 'wali.kelas.9f@smpn2susukan.sch.id', phone: '081234567819' },
-    { class: 'Kelas 9G', name: 'Ibu Siti Aminah, S.Pd.', email: 'wali.kelas.9g@smpn2susukan.sch.id', phone: '081234567820' },
-  ];
-
   const [waliKelasList, setWaliKelasList] = useState<WaliKelasConfig[]>(() => {
-    const activeSid = activeCounselor?.schoolId || getActiveSchoolId();
-    const cloudList = getCloudCollectionData<WaliKelasConfig>('bk_walikelas_config', activeSid);
-    return Array.isArray(cloudList) && cloudList.length > 0 ? cloudList : defaultWaliKelasList;
+    const cloudList = getCloudCollectionData<WaliKelasConfig>('bk_walikelas_config', activeSchoolIdResolved);
+    return Array.isArray(cloudList) ? cloudList : [];
   });
 
   useEffect(() => {
-    const activeSid = activeCounselor?.schoolId || getActiveSchoolId();
-    const initialCloud = getCloudCollectionData<WaliKelasConfig>('bk_walikelas_config', activeSid);
-    if (Array.isArray(initialCloud) && initialCloud.length > 0) {
-      setWaliKelasList(initialCloud);
-    }
+    const initialCloud = getCloudCollectionData<WaliKelasConfig>('bk_walikelas_config', activeSchoolIdResolved);
+    setWaliKelasList(Array.isArray(initialCloud) ? initialCloud : []);
     const unsub = subscribeCloudCollection<WaliKelasConfig>('bk_walikelas_config', (incoming) => {
-      if (Array.isArray(incoming) && incoming.length > 0) {
-        setWaliKelasList(incoming);
-      }
-    }, activeSid);
+      setWaliKelasList(Array.isArray(incoming) ? incoming : []);
+    }, activeSchoolIdResolved);
     return () => unsub();
-  }, [activeCounselor?.schoolId]);
+  }, [activeSchoolIdResolved]);
 
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [editClass, setEditClass] = useState('');
@@ -1231,6 +1217,7 @@ export default function PengaturanView({
   const [newPhone, setNewPhone] = useState('');
 
   const [searchQuery, setSearchQuery] = useState('');
+  const waliKelasFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleSaveThreshold = (newVal: number) => {
     setThreshold(newVal);
@@ -1293,7 +1280,10 @@ export default function PengaturanView({
       showToast('Semua data wali kelas wajib diisi!', 'error');
       return;
     }
-    const exists = waliKelasList.some(item => item.class.toLowerCase() === newClass.trim().toLowerCase());
+    const normNew = normalizeCanonicalClassName(newClass.trim()).toLowerCase();
+    const exists = waliKelasList.some(
+      (item) => normalizeCanonicalClassName(item.class).toLowerCase() === normNew
+    );
     if (exists) {
       showToast(`Wali kelas untuk ${newClass} sudah terdaftar!`, 'error');
       return;
@@ -1306,7 +1296,7 @@ export default function PengaturanView({
         email: newEmail.trim(),
         phone: newPhone.trim()
       }
-    ].sort((a, b) => a.class.localeCompare(b.class));
+    ].sort((a, b) => compareClassNames(a.class, b.class));
 
     handleSaveWaliKelasList(updated);
     setIsAdding(false);
@@ -1319,10 +1309,124 @@ export default function PengaturanView({
   const handleResetWaliKelas = () => {
     setPendingPengaturanConfirm({
       kind: 'reset-walikelas',
-      title: 'Reset Data Wali Kelas',
-      message: 'Setel ulang seluruh data Wali Kelas dan email ke pengaturan bawaan SMP N 2 Susukan?',
-      confirmLabel: 'Ya, Setel Ulang',
+      title: 'Buat Daftar Wali Kelas dari Kelas Sekolah',
+      message: `Susun ulang daftar Wali Kelas sesuai ${schoolClassGroups.allLabels.length} kelas milik ${userSchoolLabel}?`,
+      confirmLabel: 'Ya, Susun Daftar',
     });
+  };
+
+  const handleDownloadWaliKelasTemplate = () => {
+    const existingByClass = new Map<string, WaliKelasConfig>();
+    waliKelasList.forEach((w) => {
+      const key = normalizeCanonicalClassName(w.class).toLowerCase();
+      if (key) existingByClass.set(key, w);
+    });
+
+    const classPool =
+      schoolClassGroups.allLabels.length > 0
+        ? schoolClassGroups.allLabels
+        : waliKelasList.length > 0
+        ? waliKelasList.map((w) => normalizeCanonicalClassName(w.class) || w.class)
+        : ['7A'];
+
+    const rows = classPool.map((clsLabel) => {
+      const key = normalizeCanonicalClassName(clsLabel).toLowerCase();
+      const existing = existingByClass.get(key);
+      return {
+        Kelas: clsLabel,
+        'Nama Wali Kelas': existing?.name || '',
+        Email: existing?.email || '',
+        'No HP / WA': existing?.phone && existing.phone !== '-' ? existing.phone : '',
+      };
+    });
+
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [{ wch: 14 }, { wch: 32 }, { wch: 30 }, { wch: 18 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Wali Kelas');
+    XLSX.writeFile(wb, 'Template_Wali_Kelas_SIKAP_BK.xlsx');
+    showToast('Template Excel Wali Kelas berhasil diunduh.', 'success');
+  };
+
+  const handleImportWaliKelasExcel = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      try {
+        const buffer = evt.target?.result;
+        if (!buffer) return;
+        const wb = XLSX.read(buffer, { type: 'array' });
+        const sheetName = wb.SheetNames[0];
+        if (!sheetName) {
+          showToast('File Excel tidak memiliki sheet yang terbaca.', 'error');
+          return;
+        }
+        const rawRows = XLSX.utils.sheet_to_json<Record<string, any>>(wb.Sheets[sheetName], {
+          defval: '',
+        });
+
+        if (!Array.isArray(rawRows) || rawRows.length === 0) {
+          showToast('Data Excel kosong. Silakan isi minimal 1 baris data Wali Kelas.', 'warning');
+          return;
+        }
+
+        const pickField = (row: Record<string, any>, patterns: string[]): string => {
+          const keys = Object.keys(row);
+          for (const key of keys) {
+            const normKey = key.toLowerCase().replace(/[^a-z0-9]/g, '');
+            if (patterns.some((p) => normKey.includes(p))) {
+              const val = String(row[key] ?? '').trim();
+              if (val) return val;
+            }
+          }
+          return '';
+        };
+
+        const mergedMap = new Map<string, WaliKelasConfig>();
+        waliKelasList.forEach((existing) => {
+          const k = normalizeCanonicalClassName(existing.class).toLowerCase() || existing.class.toLowerCase();
+          mergedMap.set(k, existing);
+        });
+
+        let importedCount = 0;
+        rawRows.forEach((row) => {
+          const rawClass = pickField(row, ['kelas', 'rombel', 'class']);
+          const rawName = pickField(row, ['namawali', 'walikelas', 'nama', 'name', 'guru']);
+          const rawEmail = pickField(row, ['email', 'surel', 'posel', 'mail']);
+          const rawPhone = pickField(row, ['hp', 'wa', 'whatsapp', 'telepon', 'telp', 'phone', 'kontak']);
+
+          if (!rawClass || !rawName) return;
+          const canonicalClass = normalizeCanonicalClassName(rawClass) || rawClass.trim();
+          const key = canonicalClass.toLowerCase();
+          const prevItem = mergedMap.get(key);
+
+          mergedMap.set(key, {
+            class: canonicalClass,
+            name: rawName,
+            email: rawEmail || prevItem?.email || '-',
+            phone: rawPhone || prevItem?.phone || '-',
+          });
+          importedCount += 1;
+        });
+
+        if (importedCount === 0) {
+          showToast('Tidak ada baris valid. Pastikan ada kolom "Kelas" dan "Nama Wali Kelas".', 'warning');
+          return;
+        }
+
+        const nextList = Array.from(mergedMap.values()).sort((a, b) =>
+          compareClassNames(a.class, b.class)
+        );
+        handleSaveWaliKelasList(nextList);
+        showToast(`Berhasil mengimpor ${importedCount} data Wali Kelas.`, 'success');
+      } catch (err: any) {
+        showToast(`Gagal membaca file Excel: ${err?.message || 'Format tidak valid'}`, 'error');
+      }
+    };
+    reader.readAsArrayBuffer(file);
   };
 
   const [savedSuccess, setSavedSuccess] = useState(false);
@@ -1486,9 +1590,84 @@ export default function PengaturanView({
     setPendingPengaturanConfirm({
       kind: 'reset-school',
       title: 'Reset Pengaturan Sekolah',
-      message: 'Kembalikan pengaturan sekolah ke default SMP N 2 Susukan?',
+      message: 'Kembalikan pengaturan sekolah ke setelan awal?',
       confirmLabel: 'Ya, Kembalikan',
     });
+  };
+
+  const handleAddSchoolClassesFromSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isUserAdmin) {
+      showToast('Hanya Admin Sekolah yang dapat menambahkan kelas.', 'error');
+      return;
+    }
+    if (!newCustomClassInput.trim()) {
+      showToast('Isi nama atau rentang kelas (contoh: 7A atau 7A-7D).', 'error');
+      return;
+    }
+    setIsSavingClassTab(true);
+    try {
+      const res = await addSchoolCustomClasses(
+        activeSchoolIdResolved,
+        newCustomClassInput,
+        safeDisplayName || 'Admin Sekolah'
+      );
+      if (res.added.length > 0) {
+        showToast(`Berhasil menambahkan ${res.added.length} kelas: ${res.added.join(', ')}`, 'success');
+      } else {
+        showToast('Semua kelas tersebut sudah terdaftar di sekolah ini.', 'info');
+      }
+      setNewCustomClassInput('');
+    } catch (err: any) {
+      showToast(err?.message || 'Gagal menambahkan kelas.', 'error');
+    } finally {
+      setIsSavingClassTab(false);
+    }
+  };
+
+  const handleConfirmRenameClass = async (oldLabel: string) => {
+    if (!isUserAdmin) return;
+    const cleanNew = normalizeCanonicalClassName(renameClassValue);
+    if (!cleanNew) {
+      showToast('Nama kelas baru tidak valid (contoh: 7A, 8B, 9C).', 'error');
+      return;
+    }
+    setIsSavingClassTab(true);
+    try {
+      const res = await renameSchoolClassAndStudents(
+        activeSchoolIdResolved,
+        oldLabel,
+        cleanNew,
+        safeDisplayName || 'Admin Sekolah'
+      );
+      showToast(
+        res.updatedStudentsCount > 0
+          ? `Kelas ${res.oldLabel} diubah menjadi ${res.newLabel} (${res.updatedStudentsCount} data siswa diperbarui).`
+          : `Kelas ${res.oldLabel} diubah menjadi ${res.newLabel}.`,
+        'success'
+      );
+      setRenamingClassLabel(null);
+      setRenameClassValue('');
+      window.dispatchEvent(new CustomEvent('bk_realtime_sync', { detail: { key: 'bk_students' } }));
+    } catch (err: any) {
+      showToast(err?.message || 'Gagal mengubah nama kelas.', 'error');
+    } finally {
+      setIsSavingClassTab(false);
+    }
+  };
+
+  const handleConfirmDeleteEmptyClass = async (clsLabel: string) => {
+    if (!isUserAdmin) return;
+    setIsSavingClassTab(true);
+    try {
+      await deleteEmptySchoolCustomClass(activeSchoolIdResolved, clsLabel, students || []);
+      showToast(`Kelas kosong ${clsLabel} berhasil dihapus.`, 'success');
+      setConfirmDeleteClassLabel(null);
+    } catch (err: any) {
+      showToast(err?.message || 'Gagal menghapus kelas.', 'error');
+    } finally {
+      setIsSavingClassTab(false);
+    }
   };
 
   const subpageMeta: Record<string, { title: string; desc: string; tag: string; tagBg: string }> = {
@@ -1498,10 +1677,16 @@ export default function PengaturanView({
       tag: 'Kop Surat',
       tagBg: 'bg-[#E6F9FC]',
     },
+    kelas: {
+      title: 'Pengaturan Kelas',
+      desc: `Kelola ${schoolClassGroups.allClasses.length} kelas (${schoolClassGroups.populatedClasses.length} terisi, ${schoolClassGroups.emptyCustomClasses.length} kosong) khusus ${userSchoolLabel}.`,
+      tag: 'Rombel Sekolah',
+      tagBg: 'bg-[#FFF5D6]',
+    },
     walikelas: {
       title: 'Wali Kelas & Email',
       desc: `Kelola ${waliKelasList.length} wali kelas untuk notifikasi otomatis & laporan.`,
-      tag: 'Rombel',
+      tag: 'Wali Kelas',
       tagBg: 'bg-[#EEF3FF]',
     },
     'tata-tertib': {
@@ -2779,6 +2964,241 @@ export default function PengaturanView({
         </div>
       )}
 
+      {/* Tab: Pengaturan Kelas Khusus Sekolah */}
+      {!isSuperAdminViewActive && activeTab === 'kelas' && (
+        <div className="space-y-4 animate-in fade-in duration-200" id="pengaturan-kelas-tab">
+          <div className="bg-white rounded-2xl p-5 border border-[#bcc9c6]/40 shadow-xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-extrabold text-sm text-[#0b1c30] flex items-center gap-2">
+                  <Grid className="w-4 h-4 text-[#00685f]" />
+                  <span>Daftar Kelas {userSchoolLabel}</span>
+                </h3>
+                <p className="text-[11px] text-[#3d4947] font-medium mt-0.5">
+                  Terisi: <strong>{schoolClassGroups.populatedClasses.length}</strong> kelas &bull; Kosong (buatan admin): <strong>{schoolClassGroups.emptyCustomClasses.length}</strong> kelas &bull; Total: <strong>{schoolClassGroups.allClasses.length}</strong> kelas
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void refreshClasses(true)}
+                disabled={isLoadingClasses}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#bcc9c6]/60 bg-[#f8faf9] hover:bg-gray-100 text-xs font-bold text-[#00685f] cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isLoadingClasses ? 'animate-spin' : ''}`} />
+                <span>Refresh</span>
+              </button>
+            </div>
+
+            {!isUserAdmin ? (
+              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-900 flex items-start gap-2">
+                <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <span>Hanya Admin Sekolah yang dapat menambah, mengubah nama, atau menghapus kelas. Anda melihat daftar kelas sekolah secara baca-saja.</span>
+              </div>
+            ) : (
+              <form onSubmit={handleAddSchoolClassesFromSettings} className="p-4 rounded-2xl bg-[#FAF9F5] border border-[#141418]/15 space-y-3">
+                <div>
+                  <h4 className="text-xs font-extrabold text-[#141418]">Tambah Kelas Baru</h4>
+                  <p className="text-[11px] text-[#52525B]">
+                    Ketik satu kelas (<span className="font-mono font-bold">7A</span>), daftar (<span className="font-mono font-bold">7A, 7B</span>), atau rentang (<span className="font-mono font-bold">7A-7D</span>).
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    value={newCustomClassInput}
+                    onChange={(e) => setNewCustomClassInput(e.target.value)}
+                    placeholder="Contoh: 7A atau 7A-7D, 8A-8D"
+                    className="flex-1 min-w-[180px] px-3.5 py-2 bg-white border border-gray-300 rounded-xl text-xs font-bold text-[#141418] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={isSavingClassTab}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{isSavingClassTab ? 'Menyimpan...' : 'Tambah Kelas'}</span>
+                  </button>
+                </div>
+
+                {/* Pembuat Rentang Cepat */}
+                <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-gray-200/70 text-[11px]">
+                  <span className="font-bold text-[#52525B]">Buat cepat:</span>
+                  <select
+                    value={quickRangeGrade}
+                    onChange={(e) => setQuickRangeGrade(e.target.value as '7' | '8' | '9')}
+                    className="px-2 py-1 bg-white border border-gray-300 rounded-lg font-bold text-[#141418]"
+                  >
+                    <option value="7">Kelas 7</option>
+                    <option value="8">Kelas 8</option>
+                    <option value="9">Kelas 9</option>
+                  </select>
+                  <select
+                    value={quickRangeStart}
+                    onChange={(e) => setQuickRangeStart(e.target.value)}
+                    className="px-2 py-1 bg-white border border-gray-300 rounded-lg font-bold text-[#141418]"
+                  >
+                    {['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'].map((l) => (
+                      <option key={l} value={l}>{l}</option>
+                    ))}
+                  </select>
+                  <span className="font-bold text-[#52525B]">s/d</span>
+                  <select
+                    value={quickRangeEnd}
+                    onChange={(e) => setQuickRangeEnd(e.target.value)}
+                    className="px-2 py-1 bg-white border border-gray-300 rounded-lg font-bold text-[#141418]"
+                  >
+                    {['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'].map((l) => (
+                      <option key={l} value={l}>{l}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const rangeToken = `${quickRangeGrade}${quickRangeStart}-${quickRangeGrade}${quickRangeEnd}`;
+                      setNewCustomClassInput((prev) => (prev.trim() ? `${prev.trim()}, ${rangeToken}` : rangeToken));
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-[#FFC224] border border-[#141418] text-[#141418] font-extrabold cursor-pointer"
+                  >
+                    Sisipkan {quickRangeGrade}{quickRangeStart}-{quickRangeGrade}{quickRangeEnd}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* Daftar Kelas Sekolah */}
+            {schoolClassGroups.allClasses.length === 0 ? (
+              <div className="p-8 rounded-2xl border-2 border-dashed border-gray-200 bg-[#FAF9F5] text-center space-y-1.5">
+                <p className="text-sm font-extrabold text-[#141418]">Belum ada kelas di sekolah ini.</p>
+                <p className="text-xs text-[#52525B]">
+                  Tambahkan kelas di atas (misal: 7A-7D) atau import data siswa di menu Data Siswa.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-gray-100 border border-gray-200 rounded-2xl overflow-hidden bg-white">
+                {schoolClassGroups.allClasses.map((cls) => {
+                  const isRenaming = renamingClassLabel === cls.label;
+                  const isConfirmingDelete = confirmDeleteClassLabel === cls.label;
+                  const canDelete = cls.total === 0;
+                  return (
+                    <div key={cls.key} className="p-3.5 flex flex-wrap items-center justify-between gap-3 hover:bg-gray-50/70">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className={`px-3 py-1.5 rounded-xl border-[1.6px] border-[#141418] font-extrabold text-sm ${
+                            cls.total > 0 ? 'bg-[#E7FBF0] text-[#05603A]' : 'bg-[#FFF5D6] text-[#7A5300]'
+                          }`}
+                        >
+                          {cls.label}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-extrabold text-[#0b1c30]">
+                            {cls.total} Siswa{' '}
+                            <span className="font-mono text-[10.5px] font-semibold text-[#52525B]">
+                              (L:{cls.male} P:{cls.female})
+                            </span>
+                          </p>
+                          <p className="text-[10.5px] font-semibold text-[#52525B]">
+                            {cls.total > 0 ? 'Kelas aktif berisi siswa' : 'Kelas kosong (dibuat admin)'}
+                          </p>
+                        </div>
+                      </div>
+
+                      {isUserAdmin && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          {isRenaming ? (
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="text"
+                                value={renameClassValue}
+                                onChange={(e) => setRenameClassValue(e.target.value)}
+                                placeholder="Nama baru (mis. 7B)"
+                                className="w-28 px-2.5 py-1.5 border border-[#00685f] rounded-lg text-xs font-bold text-[#141418]"
+                              />
+                              <button
+                                type="button"
+                                disabled={isSavingClassTab}
+                                onClick={() => handleConfirmRenameClass(cls.label)}
+                                className="p-1.5 rounded-lg bg-[#00685f] text-white cursor-pointer disabled:opacity-50"
+                                title="Simpan nama kelas"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRenamingClassLabel(null);
+                                  setRenameClassValue('');
+                                }}
+                                className="p-1.5 rounded-lg bg-gray-100 text-gray-600 cursor-pointer"
+                                title="Batal"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : isConfirmingDelete ? (
+                            <div className="flex items-center gap-1.5 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-xl">
+                              <span className="text-[11px] font-bold text-rose-800">Hapus {cls.label}?</span>
+                              <button
+                                type="button"
+                                disabled={isSavingClassTab}
+                                onClick={() => handleConfirmDeleteEmptyClass(cls.label)}
+                                className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold cursor-pointer"
+                              >
+                                Ya
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteClassLabel(null)}
+                                className="px-2 py-1 rounded-lg bg-white border border-gray-200 text-gray-700 text-[11px] font-bold cursor-pointer"
+                              >
+                                Batal
+                              </button>
+                            </div>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setConfirmDeleteClassLabel(null);
+                                  setRenamingClassLabel(cls.label);
+                                  setRenameClassValue(cls.label);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-xs font-bold text-[#0b1c30] cursor-pointer"
+                              >
+                                <Pencil className="w-3 h-3" />
+                                <span>Ubah Nama</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={!canDelete}
+                                onClick={() => {
+                                  if (!canDelete) return;
+                                  setRenamingClassLabel(null);
+                                  setConfirmDeleteClassLabel(cls.label);
+                                }}
+                                title={canDelete ? `Hapus kelas kosong ${cls.label}` : 'Kelas yang masih memiliki siswa tidak dapat dihapus'}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-bold ${
+                                  canDelete
+                                    ? 'border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer'
+                                    : 'border-gray-200 bg-gray-100 text-gray-400 cursor-not-allowed'
+                                }`}
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>Hapus</span>
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Tab: Wali Kelas & Notifikasi Email */}
       {!isSuperAdminViewActive && activeTab === 'walikelas' && (
         <div className="space-y-6 animate-in fade-in duration-200" id="walikelas-tab-container">
@@ -2813,26 +3233,53 @@ export default function PengaturanView({
               <div>
                 <h3 className="font-extrabold text-sm text-[#0b1c30] flex items-center gap-2">
                   <Users className="w-4.5 h-4.5 text-[#00685f]" />
-                  <span>Daftar Wali Kelas SMP N 2 Susukan</span>
+                  <span>Daftar Wali Kelas {userSchoolLabel}</span>
                 </h3>
                 <p className="text-[11px] text-gray-500 font-medium">Hubungkan nama kelas dengan nama wali kelas serta alamat email aktif.</p>
               </div>
 
-              <div className="flex items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={waliKelasFileInputRef}
+                  type="file"
+                  accept=".xlsx,.xls,.csv"
+                  onChange={handleImportWaliKelasExcel}
+                  className="hidden"
+                />
                 <button
                   type="button"
-                  onClick={handleResetWaliKelas}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg text-xs font-bold transition-all cursor-pointer"
-                  title="Kembalikan semua wali kelas ke default SMP N 2 Susukan"
+                  onClick={handleDownloadWaliKelasTemplate}
+                  className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-xl text-xs font-bold transition-all cursor-pointer"
+                  title="Unduh template Excel Wali Kelas"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Reset Bawaan</span>
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Template Excel</span>
                 </button>
-                
+                <button
+                  type="button"
+                  onClick={() => waliKelasFileInputRef.current?.click()}
+                  className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 border border-[#00685f]/40 bg-[#e6f4f1] hover:bg-[#d5ece7] text-[#005049] rounded-xl text-xs font-extrabold transition-all cursor-pointer"
+                  title="Impor data Wali Kelas dari file Excel"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  <span>Import Excel</span>
+                </button>
+                {schoolClassGroups.allLabels.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleResetWaliKelas}
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-xl text-xs font-bold transition-all cursor-pointer"
+                    title="Susun daftar wali kelas dari kelas sekolah saat ini"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Isi dari Kelas</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => setIsAdding(!isAdding)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-lg text-xs font-bold transition-all cursor-pointer"
+                  className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-bold transition-all cursor-pointer"
                 >
                   {isAdding ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
                   <span>{isAdding ? 'Batal' : 'Tambah Wali Kelas'}</span>
@@ -2848,10 +3295,10 @@ export default function PengaturanView({
                   <input
                     type="text"
                     required
-                    placeholder="Contoh: Kelas 7A"
+                    placeholder="Contoh: 7A"
                     value={newClass}
                     onChange={(e) => setNewClass(e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-[#00685f] font-semibold"
+                    className="w-full min-h-[44px] px-3 py-2 bg-white border border-gray-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-[#00685f] font-semibold"
                   />
                 </div>
                 <div className="md:col-span-3 space-y-1.5">
@@ -2862,7 +3309,7 @@ export default function PengaturanView({
                     placeholder="Contoh: Ibu Nona Marlina, S.Pd."
                     value={newName}
                     onChange={(e) => setNewName(e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                    className="w-full min-h-[44px] px-3 py-2 bg-white border border-gray-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-[#00685f]"
                   />
                 </div>
                 <div className="md:col-span-3 space-y-1.5">
@@ -2870,10 +3317,10 @@ export default function PengaturanView({
                   <input
                     type="email"
                     required
-                    placeholder="Contoh: wali.kelas.7a@smpn2susukan.sch.id"
+                    placeholder="Contoh: wali.kelas.7a@sekolah.sch.id"
                     value={newEmail}
                     onChange={(e) => setNewEmail(e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                    className="w-full min-h-[44px] px-3 py-2 bg-white border border-gray-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-[#00685f]"
                   />
                 </div>
                 <div className="md:col-span-2 space-y-1.5">
@@ -2883,13 +3330,13 @@ export default function PengaturanView({
                     placeholder="Contoh: 081234567801"
                     value={newPhone}
                     onChange={(e) => setNewPhone(e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                    className="w-full min-h-[44px] px-3 py-2 bg-white border border-gray-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-[#00685f]"
                   />
                 </div>
                 <div className="md:col-span-2 flex items-end">
                   <button
                     type="submit"
-                    className="w-full py-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-lg text-xs font-bold transition-all shadow-xs cursor-pointer"
+                    className="w-full min-h-[44px] py-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-lg text-xs font-bold transition-all shadow-xs cursor-pointer"
                   >
                     Simpan Baru
                   </button>
@@ -2907,141 +3354,259 @@ export default function PengaturanView({
                 placeholder="Cari kelas, nama wali kelas atau email..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-4 py-2 bg-gray-50 border border-gray-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-[#00685f] font-semibold"
+                className="w-full min-h-[44px] pl-9 pr-4 py-2 bg-gray-50 border border-gray-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-[#00685f] font-semibold"
               />
             </div>
 
-            {/* Table of Wali Kelas */}
-            <div className="overflow-x-auto rounded-xl border border-gray-200/80">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="bg-gray-50 text-gray-700 font-extrabold uppercase border-b border-gray-200 tracking-wider">
-                    <th className="px-4 py-3 w-1/5">Kelas</th>
-                    <th className="px-4 py-3 w-1/4">Wali Kelas</th>
-                    <th className="px-4 py-3 w-1/4">Email Notifikasi</th>
-                    <th className="px-4 py-3 w-1/5">No. HP / WA</th>
-                    <th className="px-4 py-3 text-center w-24">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100 font-medium text-gray-700">
-                  {waliKelasList
-                    .filter(item => 
-                      item.class.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                      item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                      item.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                      (item.phone && item.phone.includes(searchQuery))
-                    )
-                    .map((item, index) => {
-                      const isEditing = editingIndex === index;
-                      return (
-                        <tr key={index} className={`hover:bg-gray-50/50 transition-colors ${isEditing ? 'bg-amber-50/20' : ''}`}>
-                          {isEditing ? (
-                            <>
-                              <td className="px-3 py-2">
-                                <input
-                                  type="text"
-                                  value={editClass}
-                                  onChange={(e) => setEditClass(e.target.value)}
-                                  className="w-full px-2 py-1.5 border border-gray-300 rounded bg-white font-bold"
-                                />
-                              </td>
-                              <td className="px-3 py-2">
+            {(() => {
+              const filteredWaliRows = waliKelasList
+                .map((item, origIndex) => ({ item, origIndex }))
+                .filter(({ item }) => {
+                  const q = searchQuery.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    item.class.toLowerCase().includes(q) ||
+                    item.name.toLowerCase().includes(q) ||
+                    item.email.toLowerCase().includes(q) ||
+                    (item.phone && item.phone.toLowerCase().includes(q))
+                  );
+                });
+
+              return (
+                <>
+                  {/* Mobile Card List (< md) */}
+                  <div className="md:hidden space-y-2.5">
+                    {filteredWaliRows.length === 0 ? (
+                      <div className="p-6 text-center rounded-xl border border-gray-200 bg-gray-50/70 text-xs font-semibold text-gray-500">
+                        Belum ada wali kelas terdaftar. Unggah file Excel, tekan &quot;Isi dari Kelas&quot;, atau &quot;Tambah Wali Kelas&quot;.
+                      </div>
+                    ) : (
+                      filteredWaliRows.map(({ item, origIndex }) => {
+                        const isEditing = editingIndex === origIndex;
+                        return (
+                          <div
+                            key={`${item.class}-${origIndex}`}
+                            className={`p-3.5 rounded-xl border border-gray-200 bg-[#f8faf9] space-y-2.5 ${
+                              isEditing ? 'ring-2 ring-[#00685f]' : ''
+                            }`}
+                          >
+                            {isEditing ? (
+                              <div className="space-y-2.5">
+                                <div className="grid grid-cols-2 gap-2">
+                                  <input
+                                    type="text"
+                                    value={editClass}
+                                    onChange={(e) => setEditClass(e.target.value)}
+                                    placeholder="Kelas"
+                                    className="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg bg-white text-xs font-bold"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={editPhone}
+                                    onChange={(e) => setEditPhone(e.target.value)}
+                                    placeholder="No. HP / WA"
+                                    className="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg bg-white text-xs"
+                                  />
+                                </div>
                                 <input
                                   type="text"
                                   value={editName}
                                   onChange={(e) => setEditName(e.target.value)}
-                                  className="w-full px-2 py-1.5 border border-gray-300 rounded bg-white"
+                                  placeholder="Nama Wali Kelas"
+                                  className="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg bg-white text-xs font-semibold"
                                 />
-                              </td>
-                              <td className="px-3 py-2">
                                 <input
                                   type="email"
                                   value={editEmail}
                                   onChange={(e) => setEditEmail(e.target.value)}
-                                  className="w-full px-2 py-1.5 border border-gray-300 rounded bg-white"
+                                  placeholder="Email Wali Kelas"
+                                  className="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg bg-white text-xs"
                                 />
-                              </td>
-                              <td className="px-3 py-2">
-                                <input
-                                  type="text"
-                                  value={editPhone}
-                                  onChange={(e) => setEditPhone(e.target.value)}
-                                  className="w-full px-2 py-1.5 border border-gray-300 rounded bg-white"
-                                  placeholder="Contoh: 081234567801"
-                                />
-                              </td>
-                              <td className="px-3 py-2 text-center">
-                                <div className="flex items-center justify-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleSaveEdit(index)}
-                                    className="p-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-600 rounded"
-                                    title="Simpan"
-                                  >
-                                    <Check className="w-4 h-4" />
-                                  </button>
+                                <div className="grid grid-cols-2 gap-2">
                                   <button
                                     type="button"
                                     onClick={() => setEditingIndex(null)}
-                                    className="p-1 bg-gray-100 hover:bg-gray-200 text-gray-500 rounded"
-                                    title="Batal"
+                                    className="min-h-[44px] px-3 py-2 bg-gray-100 text-gray-700 rounded-lg text-xs font-bold cursor-pointer"
                                   >
-                                    <X className="w-4 h-4" />
-                                  </button>
-                                </div>
-                              </td>
-                            </>
-                          ) : (
-                            <>
-                              <td className="px-4 py-3 font-bold text-gray-900">{item.class}</td>
-                              <td className="px-4 py-3 text-gray-800">{item.name}</td>
-                              <td className="px-4 py-3 font-mono text-[11px] text-gray-500">
-                                <span className="flex items-center gap-1">
-                                  <Mail className="w-3.5 h-3.5 text-gray-400 shrink-0" />
-                                  <span>{item.email}</span>
-                                </span>
-                              </td>
-                              <td className="px-4 py-3 font-mono text-[11px] text-gray-500">
-                                <span className="flex items-center gap-1">
-                                  <span className="text-emerald-600 font-bold px-1 bg-emerald-50 rounded text-[9px] mr-1">WA</span>
-                                  <span>{item.phone || '-'}</span>
-                                </span>
-                              </td>
-                              <td className="px-4 py-3 text-center">
-                                <div className="flex items-center justify-center gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleEdit(index)}
-                                    className="p-1 hover:bg-gray-100 text-gray-500 hover:text-gray-800 rounded transition-colors"
-                                    title="Edit"
-                                  >
-                                    <Pencil className="w-3.5 h-3.5" />
+                                    Batal
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => handleDelete(index)}
-                                    className="p-1 hover:bg-red-50 text-red-500 hover:text-red-700 rounded transition-colors"
-                                    title="Hapus"
+                                    onClick={() => handleSaveEdit(origIndex)}
+                                    className="min-h-[44px] px-3 py-2 bg-[#00685f] text-white rounded-lg text-xs font-extrabold cursor-pointer"
                                   >
-                                    <Trash2 className="w-3.5 h-3.5" />
+                                    Simpan
                                   </button>
                                 </div>
-                              </td>
-                            </>
-                          )}
+                              </div>
+                            ) : (
+                              <>
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-extrabold text-[#0b1c30]">
+                                      {item.class} · {item.name}
+                                    </p>
+                                    <p className="text-[11px] font-mono text-gray-600 truncate mt-0.5">
+                                      {item.email}
+                                    </p>
+                                    <p className="text-[11px] font-mono text-gray-600 mt-0.5 tabular-nums">
+                                      WA: {item.phone || '-'}
+                                    </p>
+                                  </div>
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleEdit(origIndex)}
+                                      className="min-w-[44px] min-h-[44px] flex items-center justify-center bg-white border border-gray-200 hover:bg-gray-100 text-gray-700 rounded-lg transition-colors cursor-pointer"
+                                      title="Edit"
+                                    >
+                                      <Pencil className="w-4 h-4" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDelete(origIndex)}
+                                      className="min-w-[44px] min-h-[44px] flex items-center justify-center bg-white border border-gray-200 hover:bg-red-50 text-red-600 rounded-lg transition-colors cursor-pointer"
+                                      title="Hapus"
+                                    >
+                                      <Trash2 className="w-4 h-4" />
+                                    </button>
+                                  </div>
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  {/* Table of Wali Kelas (Desktop >= md) */}
+                  <div className="hidden md:block overflow-x-auto rounded-xl border border-gray-200/80">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead>
+                        <tr className="bg-gray-50 text-gray-700 font-extrabold uppercase border-b border-gray-200 tracking-wider">
+                          <th className="px-4 py-3 w-1/5">Kelas</th>
+                          <th className="px-4 py-3 w-1/4">Wali Kelas</th>
+                          <th className="px-4 py-3 w-1/4">Email Notifikasi</th>
+                          <th className="px-4 py-3 w-1/5">No. HP / WA</th>
+                          <th className="px-4 py-3 text-center w-24">Aksi</th>
                         </tr>
-                      );
-                    })}
-                  {waliKelasList.length === 0 && (
-                    <tr>
-                      <td colSpan={4} className="px-4 py-8 text-center text-gray-400 font-semibold">
-                        Belum ada wali kelas terdaftar. Tekan tombol &quot;Reset Bawaan&quot; atau &quot;Tambah Wali Kelas&quot; untuk memulai.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100 font-medium text-gray-700">
+                        {filteredWaliRows.map(({ item, origIndex }) => {
+                          const isEditing = editingIndex === origIndex;
+                          return (
+                            <tr key={`${item.class}-${origIndex}`} className={`hover:bg-gray-50/50 transition-colors ${isEditing ? 'bg-amber-50/20' : ''}`}>
+                              {isEditing ? (
+                                <>
+                                  <td className="px-3 py-2">
+                                    <input
+                                      type="text"
+                                      value={editClass}
+                                      onChange={(e) => setEditClass(e.target.value)}
+                                      className="w-full px-2 py-1.5 border border-gray-300 rounded bg-white font-bold"
+                                    />
+                                  </td>
+                                  <td className="px-3 py-2">
+                                    <input
+                                      type="text"
+                                      value={editName}
+                                      onChange={(e) => setEditName(e.target.value)}
+                                      className="w-full px-2 py-1.5 border border-gray-300 rounded bg-white"
+                                    />
+                                  </td>
+                                  <td className="px-3 py-2">
+                                    <input
+                                      type="email"
+                                      value={editEmail}
+                                      onChange={(e) => setEditEmail(e.target.value)}
+                                      className="w-full px-2 py-1.5 border border-gray-300 rounded bg-white"
+                                    />
+                                  </td>
+                                  <td className="px-3 py-2">
+                                    <input
+                                      type="text"
+                                      value={editPhone}
+                                      onChange={(e) => setEditPhone(e.target.value)}
+                                      className="w-full px-2 py-1.5 border border-gray-300 rounded bg-white"
+                                      placeholder="Contoh: 081234567801"
+                                    />
+                                  </td>
+                                  <td className="px-3 py-2 text-center">
+                                    <div className="flex items-center justify-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleSaveEdit(origIndex)}
+                                        className="p-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-600 rounded cursor-pointer"
+                                        title="Simpan"
+                                      >
+                                        <Check className="w-4 h-4" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditingIndex(null)}
+                                        className="p-1.5 bg-gray-100 hover:bg-gray-200 text-gray-500 rounded cursor-pointer"
+                                        title="Batal"
+                                      >
+                                        <X className="w-4 h-4" />
+                                      </button>
+                                    </div>
+                                  </td>
+                                </>
+                              ) : (
+                                <>
+                                  <td className="px-4 py-3 font-bold text-gray-900">{item.class}</td>
+                                  <td className="px-4 py-3 text-gray-800">{item.name}</td>
+                                  <td className="px-4 py-3 font-mono text-[11px] text-gray-500">
+                                    <span className="flex items-center gap-1">
+                                      <Mail className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+                                      <span>{item.email}</span>
+                                    </span>
+                                  </td>
+                                  <td className="px-4 py-3 font-mono text-[11px] text-gray-500 tabular-nums">
+                                    <span className="flex items-center gap-1">
+                                      <span className="text-emerald-600 font-bold px-1 bg-emerald-50 rounded text-[9px] mr-1">WA</span>
+                                      <span>{item.phone || '-'}</span>
+                                    </span>
+                                  </td>
+                                  <td className="px-4 py-3 text-center">
+                                    <div className="flex items-center justify-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleEdit(origIndex)}
+                                        className="p-1.5 hover:bg-gray-100 text-gray-500 hover:text-gray-800 rounded transition-colors cursor-pointer"
+                                        title="Edit"
+                                      >
+                                        <Pencil className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDelete(origIndex)}
+                                        className="p-1.5 hover:bg-red-50 text-red-500 hover:text-red-700 rounded transition-colors cursor-pointer"
+                                        title="Hapus"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  </td>
+                                </>
+                              )}
+                            </tr>
+                          );
+                        })}
+                        {filteredWaliRows.length === 0 && (
+                          <tr>
+                            <td colSpan={5} className="px-4 py-8 text-center text-gray-400 font-semibold">
+                              Belum ada wali kelas terdaftar. Unggah file Excel, tekan &quot;Isi dari Kelas&quot;, atau &quot;Tambah Wali Kelas&quot; untuk memulai.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              );
+            })()}
 
             {/* Alert Banner */}
             <div className="p-4 bg-emerald-50/50 rounded-xl border border-emerald-200/40 flex gap-3 text-xs text-emerald-800 font-semibold">
@@ -5003,9 +5568,15 @@ export default function PengaturanView({
                     handleSaveWaliKelasList(guarded.next);
                     showToast('Data wali kelas dihapus', 'info');
                   } else if (act.kind === 'reset-walikelas') {
-                    handleSaveWaliKelasList(defaultWaliKelasList);
+                    const generatedWaliList: WaliKelasConfig[] = schoolClassGroups.allLabels.map((lbl) => ({
+                      class: `Kelas ${lbl}`,
+                      name: `Wali Kelas ${lbl}`,
+                      email: `wali.kelas.${lbl.toLowerCase().replace(/[^a-z0-9]/g, '')}@sekolah.sch.id`,
+                      phone: '-',
+                    }));
+                    handleSaveWaliKelasList(generatedWaliList);
                     handleSaveThreshold(20);
-                    showToast('Data Wali Kelas disetel ulang ke bawaan', 'info');
+                    showToast(`Daftar Wali Kelas disusun untuk ${generatedWaliList.length} kelas`, 'info');
                   } else if (act.kind === 'clear-logo') {
                     const { key, label } = act.payload || {};
                     if (key) {
@@ -5031,7 +5602,7 @@ export default function PengaturanView({
                     }
                   } else if (act.kind === 'reset-school') {
                     resetSchoolConfigToDefault();
-                    const defaultConfig = getSchoolConfig('sch_20320262');
+                    const defaultConfig = getSchoolConfig(activeSchoolIdResolved);
                     setConfig(defaultConfig);
                     window.dispatchEvent(new Event('logo-update'));
                     window.dispatchEvent(new Event('storage'));

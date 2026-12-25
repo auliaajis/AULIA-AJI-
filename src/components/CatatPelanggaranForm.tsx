@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Student, ViolationRecord, Counselor, BKServiceType, BKComponentType, RestitutionStatusType, ActiveRoleMode } from '../types';
 import { getAssignedRombelList, shouldFilterByAssignedClasses } from '../utils/accessControl';
+import { normalizeCanonicalClassName } from '../utils/classNormalizer';
+import { useSchoolCustomClasses } from '../utils/schoolClasses';
 import RombelScopeToggle from './RombelScopeToggle';
 import {
   ChevronLeft,
@@ -293,6 +295,7 @@ export default function CatatPelanggaranForm({
   onCancel,
 }: CatatPelanggaranFormProps) {
   const assignedRombels = useMemo(() => getAssignedRombelList(activeCounselor), [activeCounselor]);
+  const { customClasses: schoolCustomClasses } = useSchoolCustomClasses(activeCounselor?.schoolId);
   const isAmpuFilterActive = shouldFilterByAssignedClasses(
     activeCounselor,
     activeRole,
@@ -427,8 +430,8 @@ export default function CatatPelanggaranForm({
   }, [students]);
 
   const classFilterChips = useMemo(() => {
-    const base = isAmpuFilterActive ? assignedRombels : ['7A', '7B', '7C', '8A', '8B', '8C', '9A', '9B', '9C'];
-    const set = new Set<string>(base);
+    const base = isAmpuFilterActive ? assignedRombels : (schoolCustomClasses || []);
+    const set = new Set<string>(base.map((c) => normalizeShortClassName(normalizeCanonicalClassName(c) || c)).filter(Boolean));
     (students || []).forEach((s) => {
       const c = normalizeShortClassName(s.class);
       if (c) set.add(c);
@@ -438,7 +441,7 @@ export default function CatatPelanggaranForm({
       if (c) set.add(c);
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'id', { numeric: true }));
-  }, [students, violations, isAmpuFilterActive, assignedRombels]);
+  }, [students, violations, schoolCustomClasses, isAmpuFilterActive, assignedRombels]);
 
   const pelaporOptions = useMemo(() => {
     const map = new Map<string, string>();

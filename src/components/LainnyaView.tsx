@@ -33,7 +33,6 @@ import PanduanGabunganModal from './PanduanGabunganModal';
 import { subscribeTeachers, TeacherDirectoryEntry } from '../utils/firestoreSync';
 import { getPiketLinkUrl } from '../utils/rujukanHelper';
 import { getAbsensiShareUrl } from '../utils/attendanceSync';
-import { defaultWaliKelasList } from '../utils/classNormalizer';
 import { loadSchoolData } from '../utils/schoolConfig';
 import { showToast } from '../utils/toast';
 
@@ -169,7 +168,7 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
       });
     });
 
-    const waliList = loadSchoolData('bk_walikelas_config', defaultWaliKelasList, activeCounselor?.schoolId);
+    const waliList = loadSchoolData('bk_walikelas_config', [], activeCounselor?.schoolId);
     (waliList || []).forEach((w: any) => {
       const cleanName = String(w.name || '').trim();
       if (!cleanName) return;
@@ -365,12 +364,22 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
       action: () => openSettingsSubtab('identitas'),
     },
     {
+      id: 'cfg-kelas',
+      title: 'Pengaturan Kelas',
+      desc: 'Tambah kelas (7A atau 7A-7D), ubah nama kelas, dan hapus kelas kosong sekolah',
+      icon: <Columns3 className="w-5 h-5 text-[#141418]" strokeWidth={2.2} />,
+      iconBg: 'bg-[#FFC224]',
+      tag: 'Rombel',
+      tagBg: 'bg-[#FFF5D6]',
+      action: () => openSettingsSubtab('kelas'),
+    },
+    {
       id: 'cfg-walikelas',
       title: 'Wali Kelas & Email',
       desc: 'Kelola daftar nama dan email Wali Kelas untuk notifikasi & laporan otomatis',
       icon: <Users className="w-5 h-5 text-[#FFFFFF]" strokeWidth={2.2} />,
       iconBg: 'bg-[#2D6BFF]',
-      tag: 'Rombel',
+      tag: 'Wali Kelas',
       tagBg: 'bg-[#EEF3FF]',
       action: () => openSettingsSubtab('walikelas'),
     },

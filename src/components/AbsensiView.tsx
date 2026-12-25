@@ -57,16 +57,28 @@ import {
   Check,
   ExternalLink,
   MessageCircle,
-  Wrench
+  ChevronDown,
+  ChevronUp,
+  Plus,
+  Upload,
+  UserPlus,
+  Settings,
 } from 'lucide-react';
 import {
-  CANONICAL_CLASS_LABELS,
-  buildClassGridSummaries,
   compareClassNames,
   compareStudentNamesAZ,
   normalizeCanonicalClassName,
 } from '../utils/classNormalizer';
-import { filterAttendanceHistory, resolveImmutableCounselorSchoolId } from '../utils/accessControl';
+import {
+  buildSchoolClassGroups,
+  useSchoolCustomClasses,
+  addSchoolCustomClasses,
+} from '../utils/schoolClasses';
+import {
+  filterAttendanceHistory,
+  isAdministrator,
+  resolveImmutableCounselorSchoolId,
+} from '../utils/accessControl';
 
 interface AbsensiViewProps {
   students: Student[];
@@ -76,6 +88,7 @@ interface AbsensiViewProps {
     counselorId?: string;
     name: string;
     role?: string;
+    jabatan?: string;
     schoolId?: string | null;
     allowedClasses?: string[] | string;
     assignedClassIds?: string[];
@@ -97,6 +110,8 @@ interface AbsensiViewProps {
     pointWeight: number
   ) => number;
   onBackToDashboard?: () => void;
+  onOpenDataSiswaAction?: (action: 'import' | 'add-student') => void;
+  onOpenPengaturanKelas?: () => void;
 }
 
 // Normalization helper for robust class name comparisons
@@ -166,6 +181,8 @@ export default function AbsensiView({
   onAddActivityLog,
   onAttendanceChanged,
   onSyncAttendanceViolations,
+  onOpenDataSiswaAction,
+  onOpenPengaturanKelas,
 }: AbsensiViewProps) {
   // Navigation Tabs: 'input' | 'matrix' | 'history' | 'recap'
   const [activeTab, setActiveTab] = useState<'input' | 'matrix' | 'history' | 'recap'>('input');
@@ -226,8 +243,23 @@ export default function AbsensiView({
   const [isLoadingRoster, setIsLoadingRoster] = useState<boolean>(true);
   const [rosterError, setRosterError] = useState<string | null>(null);
   const [serverTotalStudents, setServerTotalStudents] = useState<number>(0);
-  const [isFixingClass, setIsFixingClass] = useState<string | null>(null);
   const [studentsRefreshNonce, setStudentsRefreshNonce] = useState<number>(0);
+  const [showEmptyClassesAccordion, setShowEmptyClassesAccordion] = useState<boolean>(false);
+  const [showQuickAddClassModal, setShowQuickAddClassModal] = useState<boolean>(false);
+  const [quickClassInput, setQuickClassInput] = useState<string>('');
+  const [isSavingQuickClass, setIsSavingQuickClass] = useState<boolean>(false);
+
+  const isUserAdmin = isAdministrator(activeCounselor as any, activeRole);
+  const { customClasses, isLoadingClasses, refreshClasses } = useSchoolCustomClasses(resolvedSchoolId);
+
+  // Bersihkan state lokal saat schoolId berganti (anti-leakage antar sekolah)
+  useEffect(() => {
+    setRosterStudents([]);
+    setServerTotalStudents(0);
+    setSelectedClass(initialClass ? normalizeCanonicalClassName(initialClass) : '');
+    setMatrixClass('');
+    setRecapClass('');
+  }, [resolvedSchoolId]);
 
   // Gabungkan roster cloud dengan props.students (termasuk sch_20320123 jika sch_20320262) tanpa duplikasi
   const effectiveRosterStudents = useMemo(() => {
@@ -291,20 +323,27 @@ export default function AbsensiView({
 
   const effectiveTotalStudents = Math.max(serverTotalStudents, effectiveRosterStudents.length);
 
-  // Ringkasan Grid Kelas (7A..9G + jumlah siswa asli & L/P, sama persis dengan Daftar Siswa)
-  const classGridSummaries = useMemo(() => {
-    return buildClassGridSummaries(effectiveRosterStudents);
-  }, [effectiveRosterStudents]);
+  // Ringkasan Grid Kelas HANYA dari data siswa nyata sekolah ini + kelas buatan admin sekolah ini
+  const {
+    populatedClasses,
+    emptyCustomClasses,
+    allClasses,
+    allLabels: availableClasses,
+  } = useMemo(() => {
+    return buildSchoolClassGroups(effectiveRosterStudents, customClasses, resolvedSchoolId);
+  }, [effectiveRosterStudents, customClasses, resolvedSchoolId]);
 
-  // Available Classes: label pendek terstandarisasi 7A..9G tanpa duplikat
-  const availableClasses = useMemo(() => {
-    const labels = classGridSummaries.map((c) => c.label);
-    return labels.length > 0 ? labels : [...CANONICAL_CLASS_LABELS];
-  }, [classGridSummaries]);
+  useEffect(() => {
+    if (populatedClasses.length === 0 && emptyCustomClasses.length > 0) {
+      setShowEmptyClassesAccordion(true);
+    } else if (populatedClasses.length > 0 && emptyCustomClasses.length === 0) {
+      setShowEmptyClassesAccordion(false);
+    }
+  }, [populatedClasses.length, emptyCustomClasses.length]);
 
   const ALL_CLASSES_OPTION = 'Semua Kelas';
 
-  // Selected State for Form Input: '' = Tahap 1 (Grid Pilih Kelas), '7A'..'9G' = Tahap 2 (Absen Kelas)
+  // Selected State for Form Input: '' = Tahap 1 (Grid Pilih Kelas), '7A'/dst = Tahap 2 (Absen Kelas)
   const [selectedClass, setSelectedClass] = useState<string>(() => {
     return initialClass ? normalizeCanonicalClassName(initialClass) : '';
   });
@@ -390,25 +429,24 @@ export default function AbsensiView({
     return () => { active = false; };
   }, [resolvedSchoolId, studentsRefreshNonce]);
 
-  const handleFixEmptyClass = async (clsLabel: string) => {
-    setIsFixingClass(clsLabel);
+  const handleQuickAddClassSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickClassInput.trim()) return;
+    setIsSavingQuickClass(true);
     try {
-      const res = await fetchAllSchoolStudentsSnapshot(resolvedSchoolId);
-      setRosterStudents(res.students);
-      setServerTotalStudents(res.totalStudents);
-      const summary = buildClassGridSummaries(res.students).find((c) => c.label === clsLabel);
-      if (summary && summary.total > 0) {
-        showToast(`Kelas ${clsLabel} berhasil diperbarui: ${summary.total} siswa ditemukan.`, 'success');
+      const { added } = await addSchoolCustomClasses(resolvedSchoolId, quickClassInput, activeCounselor?.name);
+      await refreshClasses(true);
+      if (added.length > 0) {
+        showToast(`Berhasil menambahkan ${added.length} kelas (${added.join(', ')}).`, 'success');
       } else {
-        showToast(
-          `Kelas ${clsLabel} masih 0 siswa di ${resolvedSchoolId}. Pastikan data kelas siswa sudah dinormalisasi di Diagnosa.`,
-          'info'
-        );
+        showToast('Semua kelas yang dimasukkan sudah ada di daftar kelas sekolah ini.', 'info');
       }
+      setQuickClassInput('');
+      setShowQuickAddClassModal(false);
     } catch (err: any) {
-      showToast(err?.message || `Gagal memeriksa data Kelas ${clsLabel}.`, 'error');
+      showToast(err?.message || 'Gagal menambahkan kelas.', 'error');
     } finally {
-      setIsFixingClass(null);
+      setIsSavingQuickClass(false);
     }
   };
 
@@ -616,7 +654,7 @@ export default function AbsensiView({
   const [detailModalRecord, setDetailModalRecord] = useState<ClassAttendanceRecord | null>(null);
 
   // Month & Year state for Matrix View
-  const [matrixClass, setMatrixClass] = useState<string>(availableClasses[0] || '7A');
+  const [matrixClass, setMatrixClass] = useState<string>(availableClasses[0] || '');
   const [matrixMonth, setMatrixMonth] = useState<string>(() => {
     const today = new Date();
     const m = String(today.getMonth() + 1).padStart(2, '0');
@@ -641,18 +679,24 @@ export default function AbsensiView({
 
   const [recapStartDate, setRecapStartDate] = useState<string>(getFirstDayOfMonth);
   const [recapEndDate, setRecapEndDate] = useState<string>(getTodayDateString);
-  const [recapClass, setRecapClass] = useState<string>(() => selectedClass || availableClasses[0] || '7A');
+  const [recapClass, setRecapClass] = useState<string>(() => selectedClass || availableClasses[0] || '');
 
-  // Keep recapClass in sync with selectedClass when selectedClass changes
+  // Keep recapClass in sync with selectedClass or availableClasses
   useEffect(() => {
     if (selectedClass && selectedClass !== ALL_CLASSES_OPTION) {
       setRecapClass(selectedClass);
+    } else if (availableClasses.length === 0) {
+      setRecapClass('');
+    } else if (!recapClass || !availableClasses.includes(recapClass)) {
+      setRecapClass(availableClasses[0]);
     }
-  }, [selectedClass]);
+  }, [selectedClass, availableClasses, recapClass]);
 
   // Keep matrixClass inside availableClasses when filter changes
   useEffect(() => {
-    if (availableClasses.length > 0 && !availableClasses.includes(matrixClass)) {
+    if (availableClasses.length === 0) {
+      setMatrixClass('');
+    } else if (!matrixClass || !availableClasses.includes(matrixClass)) {
       setMatrixClass(availableClasses[0]);
     }
   }, [availableClasses, matrixClass]);
@@ -1403,13 +1447,13 @@ export default function AbsensiView({
               </div>
             </div>
 
-            {isLoadingRoster && effectiveRosterStudents.length === 0 ? (
+            {(isLoadingRoster || isLoadingClasses) && populatedClasses.length === 0 && emptyCustomClasses.length === 0 ? (
               <div className="py-12 text-center text-[#3d4947] space-y-2">
                 <RefreshCw className="w-7 h-7 mx-auto text-[#00685f] animate-spin" />
                 <p className="text-sm font-extrabold text-[#0b1c30]">Memuat daftar kelas...</p>
-                <p className="text-xs">Menghitung jumlah siswa asli per kelas dari {resolvedSchoolId}.</p>
+                <p className="text-xs">Mengambil data siswa &amp; pengaturan kelas sekolah.</p>
               </div>
-            ) : rosterError && effectiveRosterStudents.length === 0 ? (
+            ) : rosterError && populatedClasses.length === 0 && emptyCustomClasses.length === 0 ? (
               <div className="p-8 text-center space-y-3 bg-rose-50/60 rounded-2xl border border-rose-200/70">
                 <AlertTriangle className="w-8 h-8 mx-auto text-rose-600" />
                 <p className="text-sm font-extrabold text-rose-900">Gagal memuat daftar kelas</p>
@@ -1423,80 +1467,241 @@ export default function AbsensiView({
                   <span>Coba Lagi</span>
                 </button>
               </div>
+            ) : populatedClasses.length === 0 && emptyCustomClasses.length === 0 ? (
+              <div className="rounded-[20px] border-[2px] border-dashed border-[#141418]/25 bg-[#FAF9F5] p-6 sm:p-8 text-center space-y-4">
+                <div className="w-12 h-12 rounded-2xl bg-[#FFF5D6] border-[1.8px] border-[#141418] text-[#141418] flex items-center justify-center mx-auto shadow-[2px_2px_0px_#141418]">
+                  <Users className="w-6 h-6" />
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-base font-extrabold text-[#141418]">
+                    Belum ada data siswa di sekolah ini.
+                  </h3>
+                  <p className="text-xs text-[#52525B] max-w-md mx-auto leading-relaxed">
+                    Daftar kelas akan muncul otomatis dari data siswa sekolah Anda atau dari kelas yang dibuat admin di Pengaturan Kelas.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onOpenDataSiswaAction) onOpenDataSiswaAction('import');
+                      else showToast('Buka menu Data Siswa untuk import siswa dari Excel/CSV.', 'info');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#00685f] hover:bg-[#005049] text-white text-xs font-extrabold border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Import Siswa dari Excel</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isUserAdmin) {
+                        setShowQuickAddClassModal(true);
+                      } else if (onOpenPengaturanKelas) {
+                        onOpenPengaturanKelas();
+                      } else {
+                        showToast('Hanya Admin Sekolah yang dapat menambah kelas di Pengaturan Kelas.', 'info');
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#FFC224] hover:bg-[#ffd052] text-[#141418] text-xs font-extrabold border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Tambah Kelas</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onOpenDataSiswaAction) onOpenDataSiswaAction('add-student');
+                      else showToast('Buka menu Data Siswa untuk menambah siswa manual.', 'info');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white hover:bg-gray-50 text-[#141418] text-xs font-extrabold border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] cursor-pointer"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>Tambah Siswa Manual</span>
+                  </button>
+                </div>
+              </div>
             ) : (
-              <div className="grid grid-cols-3 gap-2.5">
-                {classGridSummaries.map((cls) => {
-                  const isEmpty = cls.total === 0;
-                  const savedRec = findMatchingRecord(cls.label, selectedDate);
-                  return (
-                    <div
-                      key={cls.key}
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => setSelectedClass(cls.label)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          setSelectedClass(cls.label);
-                        }
-                      }}
-                      className={`rounded-[16px] border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] p-2.5 text-left transition-all cursor-pointer flex flex-col justify-between min-h-[104px] active:translate-y-[2px] active:shadow-none ${
-                        isEmpty
-                          ? 'bg-[#FFFBF0]'
-                          : savedRec
-                            ? 'bg-[#E7FBF0]'
-                            : 'bg-white'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-1">
-                        <span
-                          className={`text-[20px] font-extrabold tracking-tight leading-none ${isEmpty ? 'text-[#7A5300]' : 'text-[#141418]'}`}
-                          style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+              <div className="space-y-4">
+                {populatedClasses.length > 0 && (
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {populatedClasses.map((cls) => {
+                      const savedRec = findMatchingRecord(cls.label, selectedDate);
+                      return (
+                        <button
+                          key={cls.key}
+                          type="button"
+                          onClick={() => setSelectedClass(cls.label)}
+                          className={`rounded-[16px] border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] p-2.5 text-left transition-all cursor-pointer flex flex-col justify-between min-h-[96px] active:translate-y-[2px] active:shadow-none ${
+                            savedRec ? 'bg-[#E7FBF0]' : 'bg-white'
+                          }`}
                         >
-                          {cls.label}
-                        </span>
-                        {savedRec && !isEmpty ? (
-                          <span className="font-mono text-[8.5px] font-bold px-1.5 py-0.5 rounded-full bg-[#00C875] text-[#141418] border border-[#141418] shrink-0">
-                            OK
-                          </span>
-                        ) : (
-                          <ChevronRight className="w-3.5 h-3.5 text-[#141418] shrink-0 mt-0.5 stroke-[2.5]" />
-                        )}
-                      </div>
-
-                      <div className="space-y-0.5 mt-2">
-                        <p className={`font-mono text-[10.5px] font-bold tabular-nums ${isEmpty ? 'text-[#9E2B10]' : 'text-[#141418]'}`}>
-                          {cls.total} Siswa
-                        </p>
-                        <p className="font-mono text-[9.5px] font-bold text-[#52525B] tabular-nums whitespace-nowrap">
-                          L:{cls.male} P:{cls.female}
-                        </p>
-
-                        {isEmpty && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleFixEmptyClass(cls.label);
-                            }}
-                            disabled={isFixingClass === cls.label}
-                            className="mt-1 w-full inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded-[8px] bg-[#FFC224] border-[1.5px] border-[#141418] shadow-[1.5px_1.5px_0px_#141418] text-[#141418] text-[9.5px] font-extrabold cursor-pointer disabled:opacity-60"
-                          >
-                            {isFixingClass === cls.label ? (
-                              <RefreshCw className="w-2.5 h-2.5 animate-spin" />
+                          <div className="flex items-start justify-between gap-1 w-full">
+                            <span
+                              className="text-[20px] font-extrabold tracking-tight leading-none text-[#141418]"
+                              style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+                            >
+                              {cls.label}
+                            </span>
+                            {savedRec ? (
+                              <span className="font-mono text-[8.5px] font-bold px-1.5 py-0.5 rounded-full bg-[#00C875] text-[#141418] border border-[#141418] shrink-0">
+                                OK
+                              </span>
                             ) : (
-                              <Wrench className="w-2.5 h-2.5" />
+                              <ChevronRight className="w-3.5 h-3.5 text-[#141418] shrink-0 mt-0.5 stroke-[2.5]" />
                             )}
-                            <span>Perbaiki</span>
-                          </button>
-                        )}
+                          </div>
+
+                          <div className="space-y-0.5 mt-2">
+                            <p className="font-mono text-[10.5px] font-bold tabular-nums text-[#141418]">
+                              {cls.total} Siswa
+                            </p>
+                            <p className="font-mono text-[9.5px] font-bold text-[#52525B] tabular-nums whitespace-nowrap">
+                              L:{cls.male} P:{cls.female}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {emptyCustomClasses.length > 0 && (
+                  <div className="rounded-2xl border border-[#bcc9c6]/60 bg-[#FAF9F5] p-3 space-y-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowEmptyClassesAccordion((prev) => !prev)}
+                      className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-extrabold text-[#141418]">
+                          Kelas Belum Terisi ({emptyCustomClasses.length})
+                        </span>
+                        <span className="text-[10px] font-semibold text-[#52525B]">
+                          Dibuat admin &bull; klik untuk buka/lipat
+                        </span>
                       </div>
-                    </div>
-                  );
-                })}
+                      {showEmptyClassesAccordion ? (
+                        <ChevronUp className="w-4 h-4 text-[#141418] shrink-0" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4 text-[#141418] shrink-0" />
+                      )}
+                    </button>
+
+                    {showEmptyClassesAccordion && (
+                      <div className="grid grid-cols-3 gap-2.5 pt-1">
+                        {emptyCustomClasses.map((cls) => (
+                          <button
+                            key={cls.key}
+                            type="button"
+                            onClick={() => setSelectedClass(cls.label)}
+                            className="rounded-[16px] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] p-2.5 text-left transition-all cursor-pointer flex flex-col justify-between min-h-[86px] bg-[#FFFBF0] active:translate-y-[1.5px] active:shadow-none"
+                          >
+                            <div className="flex items-start justify-between gap-1 w-full">
+                              <span
+                                className="text-[18px] font-extrabold tracking-tight leading-none text-[#7A5300]"
+                                style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+                              >
+                                {cls.label}
+                              </span>
+                              <ChevronRight className="w-3.5 h-3.5 text-[#7A5300] shrink-0 mt-0.5 stroke-[2.5]" />
+                            </div>
+                            <div className="space-y-0.5 mt-2">
+                              <p className="font-mono text-[10px] font-bold tabular-nums text-[#7A5300]">
+                                0 Siswa
+                              </p>
+                              <p className="font-mono text-[9px] font-bold text-[#52525B] tabular-nums whitespace-nowrap">
+                                L:0 P:0
+                              </p>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Modal Tambah Kelas Cepat untuk Admin Sekolah */}
+      {showQuickAddClassModal && (
+        <div
+          className="fixed inset-0 z-50 bg-[#0b1c30]/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !isSavingQuickClass && setShowQuickAddClassModal(false)}
+        >
+          <form
+            onSubmit={handleQuickAddClassSubmit}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl w-full max-w-md p-5 border-[2px] border-[#141418] shadow-[4px_4px_0px_#141418] space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-extrabold text-[#141418]">Tambah Kelas Sekolah</h3>
+                <p className="text-xs text-[#52525B] mt-0.5">
+                  Format kelas konsisten: 7A, 8B, 9C. Bisa sekaligus rentang seperti 7A-7D.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isSavingQuickClass}
+                onClick={() => setShowQuickAddClassModal(false)}
+                className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-500 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-extrabold text-[#141418] block">
+                Nama atau Rentang Kelas
+              </label>
+              <input
+                type="text"
+                required
+                autoFocus
+                value={quickClassInput}
+                onChange={(e) => setQuickClassInput(e.target.value)}
+                placeholder="Contoh: 7A atau 7A-7D, 8A-8D"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF9F5] border border-[#141418]/30 text-sm font-bold text-[#141418] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100">
+              {onOpenPengaturanKelas && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowQuickAddClassModal(false);
+                    onOpenPengaturanKelas();
+                  }}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-[#00685f] hover:underline cursor-pointer"
+                >
+                  <Settings className="w-3.5 h-3.5" />
+                  <span>Pengaturan Kelas</span>
+                </button>
+              )}
+              <div className="flex items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  disabled={isSavingQuickClass}
+                  onClick={() => setShowQuickAddClassModal(false)}
+                  className="px-3.5 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-xs font-bold text-gray-700 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingQuickClass}
+                  className="px-4 py-2 rounded-xl bg-[#00685f] hover:bg-[#005049] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                >
+                  {isSavingQuickClass ? 'Menyimpan...' : 'Simpan Kelas'}
+                </button>
+              </div>
+            </div>
+          </form>
         </div>
       )}
 
@@ -1542,7 +1747,7 @@ export default function AbsensiView({
                 <option value={ALL_CLASSES_OPTION}>
                   Semua Kelas ({effectiveTotalStudents} Siswa)
                 </option>
-                {classGridSummaries.map((cls) => (
+                {allClasses.map((cls) => (
                   <option key={cls.key} value={cls.label}>
                     Kelas {cls.label} ({cls.total} Siswa)
                   </option>
@@ -2445,11 +2650,15 @@ export default function AbsensiView({
                   onChange={(e) => setRecapClass(e.target.value)}
                   className="w-full text-xs bg-white text-slate-900 border border-teal-200 rounded-xl py-2.5 px-3 font-extrabold focus:outline-none cursor-pointer"
                 >
-                  {availableClasses.map((cls) => (
-                    <option key={cls} value={cls}>
-                      {cls}
-                    </option>
-                  ))}
+                  {availableClasses.length === 0 ? (
+                    <option value="">Belum ada kelas di sekolah ini</option>
+                  ) : (
+                    availableClasses.map((cls) => (
+                      <option key={cls} value={cls}>
+                        {cls}
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
 
@@ -2889,7 +3098,7 @@ export default function AbsensiView({
               <div>
                 <h3 className="text-sm font-black text-[#0b1c30]">Pulihkan Arsip Absensi?</h3>
                 <p className="text-xs text-[#3d4947] mt-1 leading-relaxed">
-                  Pulihkan arsip data absensi kelas (Kelas 8A s/d 8G) ke sistem dan sinkronkan ke Cloud?
+                  Pulihkan arsip data absensi kelas (data cadangan lokal) ke sistem dan sinkronkan ke Cloud?
                 </p>
               </div>
             </div>

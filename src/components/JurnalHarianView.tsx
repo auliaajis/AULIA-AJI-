@@ -53,6 +53,7 @@ import {
   shouldFilterByAssignedClasses,
 } from '../utils/accessControl';
 import { compareClassNames, normalizeCanonicalClassName } from '../utils/classNormalizer';
+import { useSchoolCustomClasses } from '../utils/schoolClasses';
 import { getActiveSchoolId, isValidSchoolId } from '../utils/schoolConfig';
 import PageHeaderBanner from './PageHeaderBanner';
 import JurnalWizardModal, { JurnalWizardPresetData } from './JurnalWizardModal';
@@ -350,6 +351,7 @@ export default function JurnalHarianView({
     const raw = resolveImmutableCounselorSchoolId(activeCounselor as any) || activeCounselor?.schoolId || getActiveSchoolId();
     return resolveAttendanceTargetSchoolId(raw);
   }, [activeCounselor]);
+  const { customClasses: schoolCustomClasses } = useSchoolCustomClasses(resolvedSchoolId);
   const [rosterStudents, setRosterStudents] = useState<Student[]>([]);
 
   useEffect(() => {
@@ -401,22 +403,30 @@ export default function JurnalHarianView({
   const [includeAutoInPrint, setIncludeAutoInPrint] = useState(true);
   const [pendingDeleteJournalId, setPendingDeleteJournalId] = useState<string | null>(null);
 
-  // List of classes for quick selection helper
+  // List of classes strictly from this school's students & admin-created classes
   const classList = React.useMemo(() => {
-    if (effectiveStudents.length > 0) {
-      return Array.from(new Set(effectiveStudents.map(s => s.class))).filter(Boolean).sort(compareClassNames);
+    const set = new Set<string>();
+    effectiveStudents.forEach((s) => {
+      if (s.class && s.class !== 'Kelas -') set.add(s.class);
+    });
+    (schoolCustomClasses || []).forEach((item) => {
+      const raw = typeof item === 'string' ? item : item?.label || '';
+      const clean = normalizeCanonicalClassName(raw) || String(raw).trim();
+      if (!clean) return;
+      if (!isAmpuFilterActive || assignedRombels.length === 0 || isClassAllowed(clean, assignedRombels)) {
+        set.add(clean.startsWith('Kelas') ? clean : `Kelas ${clean}`);
+      }
+    });
+    if (set.size > 0) {
+      return Array.from(set).filter(Boolean).sort(compareClassNames);
     }
     if (isAmpuFilterActive && assignedRombels.length > 0) {
       return assignedRombels
         .map((c) => (c.startsWith('Kelas') ? c : `Kelas ${c}`))
         .sort(compareClassNames);
     }
-    return [
-      'Kelas 7A', 'Kelas 7B', 'Kelas 7C', 'Kelas 7D', 'Kelas 7E', 'Kelas 7F',
-      'Kelas 8A', 'Kelas 8B', 'Kelas 8C', 'Kelas 8D', 'Kelas 8E', 'Kelas 8F', 'Kelas 8G',
-      'Kelas 9A', 'Kelas 9B', 'Kelas 9C', 'Kelas 9D', 'Kelas 9E', 'Kelas 9F', 'Kelas 9G'
-    ];
-  }, [effectiveStudents, isAmpuFilterActive, assignedRombels]);
+    return [];
+  }, [effectiveStudents, schoolCustomClasses, isAmpuFilterActive, assignedRombels]);
 
   // AI Jurnal Analyzer States
   const [isAnalyzing, setIsAnalyzing] = useState(false);

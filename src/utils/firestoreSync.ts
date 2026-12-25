@@ -8061,6 +8061,12 @@ export function clearSessionMemoryCaches(): void {
   Object.keys(cloudCollectionCache).forEach((k) => delete cloudCollectionCache[k]);
   Object.keys(loggedSnapshotCounts).forEach((k) => delete loggedSnapshotCounts[k]);
   inFlightFallbackFetches.clear();
+  try {
+    localStorage.removeItem('bk_school_custom_classes_active_temp');
+  } catch {}
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('bk_session_caches_cleared'));
+  }
 }
 
 /**

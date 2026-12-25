@@ -2,11 +2,9 @@ import { Student, ViolationRecord, CounselingService, ActivityLog, Counselor, St
 import { sanitizeSchoolId, getActiveSchoolId, isSmpSchool, matchesSchoolOrLegacy } from './schoolConfig';
 import { getDeletedIds } from './deletionTracker';
 import { isSuperAdmin, isSuperAdminIdentity } from './superAdminConfig';
-import { defaultWaliKelasList, formatShortClassLabel, compareClassNames } from './classNormalizer';
+import { formatShortClassLabel, compareClassNames } from './classNormalizer';
 
 export type NormalizedRole = 'SUPER_ADMIN' | 'ADMIN_SEKOLAH' | 'GURU_BK' | 'PENDING';
-
-export const CANONICAL_20_ROMBEL: string[] = defaultWaliKelasList.map(w => formatShortClassLabel(w.class));
 
 export function normalizeRombelCode(className?: string | null): string {
   const raw = String(className || '').trim();
@@ -189,13 +187,13 @@ export function getAllowedClassesList(
   // Infer from role string if specific grade is specified (e.g. "Guru Pembimbing Kelas 8")
   const role = (counselor.role || '').toLowerCase();
   if (role.includes('kelas 8') || role.includes('kelas viii') || role.includes('tingkat 8')) {
-    return ['8A', '8B', '8C', '8D', '8E', '8F', '8G', '8H', '8I'];
+    return ['8'];
   }
   if (role.includes('kelas 7') || role.includes('kelas vii') || role.includes('tingkat 7')) {
-    return ['7A', '7B', '7C', '7D', '7E', '7F', '7G', '7H', '7I'];
+    return ['7'];
   }
   if (role.includes('kelas 9') || role.includes('kelas ix') || role.includes('tingkat 9')) {
-    return ['9A', '9B', '9C', '9D', '9E', '9F', '9G', '9H', '9I'];
+    return ['9'];
   }
 
   const singleClassMatch = role.match(/([789][a-zA-Z])/i);
@@ -247,11 +245,20 @@ export function getClassStudentCountMap(students: Student[]): Record<string, num
 }
 
 /**
- * Builds sorted checklist options combining the 20 canonical rombel + any active classes present in students.
+ * Builds sorted checklist options combining ONLY active classes present in students and school custom classes.
  */
-export function buildSchoolRombelOptions(students: Student[]): { id: string; label: string; count: number }[] {
+export function buildSchoolRombelOptions(
+  students: Student[],
+  customClassLabels: string[] = []
+): { id: string; label: string; count: number }[] {
   const counts = getClassStudentCountMap(students);
-  const codeSet = new Set<string>(CANONICAL_20_ROMBEL);
+  const codeSet = new Set<string>();
+  (customClassLabels || []).forEach(lbl => {
+    const code = normalizeRombelCode(lbl);
+    if (code && !/^(10|11|12|X|XI|XII)/i.test(code)) {
+      codeSet.add(code);
+    }
+  });
   Object.keys(counts).forEach(code => {
     if (code && !/^(10|11|12|X|XI|XII)/i.test(code)) {
       codeSet.add(code);

@@ -13,6 +13,8 @@ import {
   Clock,
   FileText,
   ShieldCheck,
+  Zap,
+  Layers,
 } from 'lucide-react';
 import { ViolationRecord, Counselor, Student } from '../types';
 import { formatCardDate } from '../utils/dateFormatter';
@@ -65,6 +67,12 @@ const KRONOLOGI_TEMPLATES = [
   },
 ];
 
+const QUICK_RESULT_CHIPS = [
+  'Siswa menyadari kekeliruannya dan berkomitmen memperbaiki sikap.',
+  'Siswa telah menyampaikan permohonan maaf dan menyepakati langkah restitusi.',
+  'Perlu pemantauan lanjutan bersama wali kelas dan komunikasi orang tua.',
+];
+
 export default function FormPembinaanModal({
   violation,
   student,
@@ -74,6 +82,9 @@ export default function FormPembinaanModal({
 }: FormPembinaanModalProps) {
   const todayStr = new Date().toISOString().slice(0, 10);
 
+  const [inputMode, setInputMode] = useState<'quick' | 'steps'>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 768 ? 'quick' : 'steps'
+  );
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [studentConfirmed, setStudentConfirmed] = useState(true);
   const [pembinaanDate, setPembinaanDate] = useState(todayStr);
@@ -85,6 +96,7 @@ export default function FormPembinaanModal({
 
   useEffect(() => {
     if (!violation) return;
+    setInputMode(typeof window !== 'undefined' && window.innerWidth < 768 ? 'quick' : 'steps');
     setStep(1);
     setStudentConfirmed(true);
     setPembinaanDate(violation.pembinaanDate || new Date().toISOString().slice(0, 10));
@@ -120,31 +132,49 @@ export default function FormPembinaanModal({
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!studentConfirmed) {
-      showToast('Centang konfirmasi siswa pada Langkah 1 terlebih dahulu.', 'error');
-      setStep(1);
+      showToast('Centang konfirmasi siswa terlebih dahulu.', 'error');
+      if (inputMode === 'steps') setStep(1);
       return;
     }
     if (!pembinaanDate) {
       showToast('Tanggal pembinaan wajib diisi.', 'error');
-      setStep(1);
+      if (inputMode === 'steps') setStep(1);
       return;
     }
-    if (!pembinaanKronologi.trim()) {
-      showToast('Isi kronologi & pendekatan Segitiga Restitusi pada Langkah 2.', 'error');
-      setStep(2);
-      return;
-    }
-    if (!pembinaanResult.trim()) {
-      showToast('Isi hasil pembinaan pada Langkah 3.', 'error');
-      setStep(3);
-      return;
+
+    let finalKronologi = pembinaanKronologi.trim();
+    const finalResult = pembinaanResult.trim();
+
+    if (inputMode === 'quick') {
+      if (!finalKronologi && !finalResult) {
+        showToast('Pilih pendekatan restitusi atau isi hasil pembinaan singkat.', 'error');
+        return;
+      }
+      if (!finalKronologi) {
+        finalKronologi = `Klarifikasi dan dialog Segitiga Restitusi terkait ${categoryLabel} (${behaviorChips.join(', ') || 'catatan rujukan'}).`;
+      }
+      if (!finalResult) {
+        showToast('Isi atau pilih hasil pembinaan terlebih dahulu.', 'error');
+        return;
+      }
+    } else {
+      if (!finalKronologi) {
+        showToast('Isi kronologi & pendekatan Segitiga Restitusi pada Langkah 2.', 'error');
+        setStep(2);
+        return;
+      }
+      if (!finalResult) {
+        showToast('Isi hasil pembinaan pada Langkah 3.', 'error');
+        setStep(3);
+        return;
+      }
     }
 
     onSubmit({
       violation,
       pembinaanDate,
-      pembinaanKronologi: pembinaanKronologi.trim(),
-      pembinaanResult: pembinaanResult.trim(),
+      pembinaanKronologi: finalKronologi,
+      pembinaanResult: finalResult,
       pembinaanFollowUpPlan: pembinaanFollowUpPlan.trim() || 'Pemantauan berkala di kelas & komunikasi wali kelas.',
       pembinaanStatus,
       scheduleCounseling,
@@ -153,347 +183,536 @@ export default function FormPembinaanModal({
 
   return (
     <div
-      className="fixed inset-0 z-[90] bg-[#0b1c30]/65 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+      className="fixed inset-0 z-[90] bg-[#0b1c30]/65 backdrop-blur-[2px] flex items-center justify-center p-2.5 sm:p-5 overflow-y-auto"
       onClick={onClose}
     >
       <div
-        className="bg-white w-full max-w-2xl rounded-2xl border border-[#bcc9c6]/50 shadow-2xl overflow-hidden my-auto flex flex-col max-h-[92vh]"
+        className="bg-white w-full max-w-2xl rounded-2xl border border-[#bcc9c6]/50 shadow-2xl overflow-hidden my-auto flex flex-col max-h-[94vh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Modal Bar */}
-        <div className="bg-[#00685f] text-white px-5 py-4 flex items-center justify-between gap-3 shrink-0">
+        <div className="bg-[#00685f] text-white px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <span className="text-[10px] font-black uppercase tracking-wider bg-white/15 px-2 py-0.5 rounded-md">
-                Form Pembinaan 3 Langkah
+                {inputMode === 'quick' ? 'Pembinaan Cepat 1 Layar' : 'Form Pembinaan 3 Langkah'}
               </span>
               {violation.ticketId && (
-                <span className="text-[10px] font-mono bg-white/15 px-2 py-0.5 rounded-md">
+                <span className="text-[10px] font-mono bg-white/15 px-2 py-0.5 rounded-md tabular-nums">
                   #{violation.ticketId}
                 </span>
               )}
             </div>
             <h2 className="text-base sm:text-lg font-extrabold truncate mt-1">
-              Tindak Lanjut Pembinaan: {violation.studentName} ({violation.studentClass})
+              {violation.studentName} · {violation.studentClass}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer shrink-0"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer shrink-0"
             title="Tutup Form Pembinaan"
+            aria-label="Tutup Form Pembinaan"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <form onSubmit={handleFormSubmit} className="overflow-y-auto flex-1 p-4 sm:p-6 space-y-5">
+        <form onSubmit={handleFormSubmit} className="overflow-y-auto flex-1 p-4 sm:p-6 space-y-4">
           {/* READ-ONLY HEADER ATAS (TIDAK BISA DIEDIT) */}
-          <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 sm:p-4 space-y-2 select-none">
+          <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 sm:p-4 space-y-1.5 select-none">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
                 <Lock className="w-3.5 h-3.5 text-slate-500" />
-                <span>Data Rujukan Catatan Kedisiplinan (Read-Only / Tidak Dapat Diedit)</span>
+                <span>Data Rujukan (Terkunci)</span>
               </span>
-              <span className="text-[10px] font-bold text-slate-500 bg-white px-2 py-0.5 rounded-lg border border-slate-200">
-                Terkunci
+              <span className="text-[11px] font-bold text-slate-600 tabular-nums">
+                {formattedDate}
               </span>
             </div>
 
-            <p className="text-xs sm:text-[13px] font-semibold text-[#0b1c30] leading-relaxed bg-white p-3 rounded-xl border border-slate-200/80">
-              <span className="text-slate-500">Dirujuk dari:</span>{' '}
-              <strong className="text-[#00685f]">{reporterName}</strong>{' '}
-              <span className="text-slate-400">-</span>{' '}
-              <span className="text-slate-500">Tanggal:</span>{' '}
-              <strong>{formattedDate}</strong>{' '}
-              <span className="text-slate-400">-</span>{' '}
-              <span className="text-slate-500">Kategori:</span>{' '}
-              <strong className="text-rose-700">{categoryLabel}</strong>{' '}
-              <span className="text-slate-400">-</span>{' '}
-              <span className="text-slate-500">Perilaku:</span>{' '}
-              <strong>{behaviorChips.join(', ')}</strong>{' '}
-              <span className="text-slate-400">-</span>{' '}
-              <span className="text-slate-500">Catatan Pelapor:</span>{' '}
-              <strong className="text-slate-800">{piketNotes}</strong>
+            <p className="text-xs sm:text-[13px] font-semibold text-[#0b1c30] leading-relaxed">
+              <span className="text-[#00685f] font-bold">{reporterName}</span>
+              {' · '}
+              <span className="text-rose-700 font-bold">{categoryLabel}</span>
+              {' · '}
+              <span>{behaviorChips.join(', ')}</span>
+              {piketNotes && piketNotes !== '-' ? ` · "${piketNotes}"` : ''}
             </p>
           </div>
 
-          {/* 3-Step Indicator Bar */}
-          <div className="grid grid-cols-3 gap-2 bg-gray-100 p-1.5 rounded-2xl border border-[#bcc9c6]/30">
-            {[
-              { num: 1 as const, label: '1. Konfirmasi Siswa' },
-              { num: 2 as const, label: '2. Kronologi & Restitusi' },
-              { num: 3 as const, label: '3. Hasil & Tindak Lanjut' },
-            ].map((item) => {
-              const active = step === item.num;
-              const done = step > item.num;
-              return (
-                <button
-                  key={item.num}
-                  type="button"
-                  onClick={() => setStep(item.num)}
-                  className={`py-2 px-2.5 rounded-xl text-[11px] sm:text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                    active
-                      ? 'bg-[#00685f] text-white shadow-xs'
-                      : done
-                      ? 'bg-emerald-50 text-[#00685f] border border-emerald-200'
-                      : 'text-[#3d4947] hover:bg-gray-200/60'
-                  }`}
-                >
-                  {done && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
-                  <span className="truncate">{item.label}</span>
-                </button>
-              );
-            })}
+          {/* Mode Toggle: Mode Cepat vs 3 Langkah */}
+          <div className="grid grid-cols-2 gap-1.5 bg-gray-100 p-1 rounded-xl border border-[#bcc9c6]/30">
+            <button
+              type="button"
+              onClick={() => setInputMode('quick')}
+              className={`min-h-[44px] px-3 rounded-lg text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                inputMode === 'quick'
+                  ? 'bg-[#141418] text-white shadow-xs'
+                  : 'text-[#3d4947] hover:bg-gray-200/70'
+              }`}
+            >
+              <Zap className="w-3.5 h-3.5 shrink-0" />
+              <span>Mode Cepat (1 Layar)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setInputMode('steps')}
+              className={`min-h-[44px] px-3 rounded-lg text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                inputMode === 'steps'
+                  ? 'bg-[#00685f] text-white shadow-xs'
+                  : 'text-[#3d4947] hover:bg-gray-200/70'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5 shrink-0" />
+              <span>Mode Detail (3 Langkah)</span>
+            </button>
           </div>
 
-          {/* LANGKAH 1: Konfirmasi Siswa + Tanggal Pembinaan */}
-          {step === 1 && (
+          {/* =============================================================== */}
+          {/* MODE CEPAT (1 LAYAR - RAMAH HP)                                 */}
+          {/* =============================================================== */}
+          {inputMode === 'quick' ? (
             <div className="space-y-4 animate-in fade-in duration-150">
-              <div className="bg-[#f8faf9] border border-[#bcc9c6]/40 rounded-2xl p-4 space-y-3">
-                <div className="flex items-center gap-2 text-xs font-extrabold text-[#00685f] uppercase tracking-wider">
-                  <UserCheck className="w-4 h-4" />
-                  <span>Langkah 1: Konfirmasi Siswa &amp; Tanggal Pembinaan</span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-white p-3.5 rounded-xl border border-gray-200">
-                  <div>
-                    <span className="text-[11px] font-bold text-gray-500 block">Nama Siswa</span>
-                    <span className="text-sm font-extrabold text-[#0b1c30]">{violation.studentName}</span>
-                  </div>
-                  <div>
-                    <span className="text-[11px] font-bold text-gray-500 block">Kelas</span>
-                    <span className="text-sm font-extrabold text-[#00685f]">{violation.studentClass}</span>
-                  </div>
-                  <div>
-                    <span className="text-[11px] font-bold text-gray-500 block">NISN / ID Tiket</span>
-                    <span className="text-xs font-mono font-bold text-gray-700">
-                      {resolvedNis} {violation.ticketId ? `• #${violation.ticketId}` : ''}
-                    </span>
-                  </div>
-                </div>
-
-                <label className="flex items-start gap-2.5 p-3 bg-white rounded-xl border border-[#00685f]/25 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={studentConfirmed}
-                    onChange={(e) => setStudentConfirmed(e.target.checked)}
-                    className="mt-0.5 w-4 h-4 text-[#00685f] rounded border-gray-300 focus:ring-[#00685f] cursor-pointer"
-                  />
-                  <span className="text-xs font-bold text-[#0b1c30] leading-snug">
-                    Saya mengonfirmasi identitas siswa di atas sudah sesuai untuk dilakukan pembinaan oleh{' '}
-                    <span className="text-[#00685f]">{activeCounselor?.name || 'Guru BK'}</span>.
-                  </span>
-                </label>
-
-                <div className="space-y-1.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
                   <label className="text-xs font-extrabold text-[#0b1c30] flex items-center gap-1.5">
                     <Calendar className="w-4 h-4 text-[#00685f]" />
-                    <span>Tanggal Pembinaan (Otomatis Hari Ini)</span>
+                    <span>Tanggal Pembinaan</span>
                   </label>
                   <input
                     type="date"
                     value={pembinaanDate}
                     onChange={(e) => setPembinaanDate(e.target.value)}
                     required
-                    className="w-full sm:w-64 bg-white border border-[#bcc9c6]/60 rounded-xl px-3.5 py-2.5 text-sm font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                    className="w-full min-h-[44px] bg-white border border-[#bcc9c6]/70 rounded-xl px-3.5 py-2 text-sm font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f] tabular-nums"
                   />
                 </div>
-              </div>
-
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => setStep(2)}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-extrabold shadow-xs transition-all cursor-pointer"
-                >
-                  <span>Lanjut ke Langkah 2</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* LANGKAH 2: Kronologi & Pendekatan Segitiga Restitusi + 4 Template Kronologi */}
-          {step === 2 && (
-            <div className="space-y-4 animate-in fade-in duration-150">
-              <div className="bg-[#f8faf9] border border-[#bcc9c6]/40 rounded-2xl p-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-extrabold text-[#00685f] uppercase tracking-wider">
-                    <Sparkles className="w-4 h-4" />
-                    <span>Langkah 2: Kronologi &amp; Pendekatan Segitiga Restitusi</span>
-                  </div>
-                  <span className="text-[10px] font-bold text-[#00685f] bg-white px-2.5 py-0.5 rounded-lg border border-[#00685f]/20">
-                    Klik Template untuk Mengisi Cepat
+                <label className="flex items-center gap-2.5 p-3 min-h-[44px] bg-[#f8faf9] rounded-xl border border-[#bcc9c6]/50 cursor-pointer sm:mt-5">
+                  <input
+                    type="checkbox"
+                    checked={studentConfirmed}
+                    onChange={(e) => setStudentConfirmed(e.target.checked)}
+                    className="w-4 h-4 text-[#00685f] rounded border-gray-300 focus:ring-[#00685f] cursor-pointer shrink-0"
+                  />
+                  <span className="text-xs font-bold text-[#0b1c30] leading-snug">
+                    Siswa sesuai ({activeCounselor?.name || 'Guru BK'})
                   </span>
-                </div>
+                </label>
+              </div>
 
-                {/* 4 Tombol Template Kronologi */}
-                <div className="space-y-1.5">
-                  <p className="text-[11px] font-bold text-[#3d4947]">Template Kronologi (4 Pilihan):</p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {KRONOLOGI_TEMPLATES.map((tpl) => (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-extrabold text-[#0b1c30]">
+                    1. Pendekatan Segitiga Restitusi (Ketuk Cepat)
+                  </label>
+                  {pembinaanKronologi.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setPembinaanKronologi('')}
+                      className="text-[11px] font-bold text-rose-600 cursor-pointer"
+                    >
+                      Bersihkan
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {KRONOLOGI_TEMPLATES.map((tpl) => {
+                    const active = pembinaanKronologi.includes(tpl.text);
+                    return (
                       <button
                         key={tpl.id}
                         type="button"
                         onClick={() => handleApplyTemplate(tpl.text)}
-                        className="px-3 py-2 bg-white hover:bg-[#e6f4f1] text-[#00685f] border border-[#00685f]/30 rounded-xl text-xs font-extrabold text-left transition-all cursor-pointer shadow-2xs flex items-center gap-2"
+                        className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-extrabold text-left transition-all cursor-pointer flex items-center gap-2 border ${
+                          active
+                            ? 'bg-[#e6f4f1] text-[#005049] border-[#00685f]'
+                            : 'bg-white hover:bg-[#e6f4f1]/60 text-[#0b1c30] border-[#bcc9c6]/60'
+                        }`}
                       >
-                        <FileText className="w-3.5 h-3.5 shrink-0" />
+                        <FileText className="w-3.5 h-3.5 text-[#00685f] shrink-0" />
                         <span>{tpl.label}</span>
                       </button>
-                    ))}
-                  </div>
+                    );
+                  })}
                 </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-extrabold text-[#0b1c30] block">
-                    Uraian Kronologi &amp; Dialog Segitiga Restitusi <span className="text-rose-600">*</span>
-                  </label>
-                  <textarea
-                    rows={5}
-                    value={pembinaanKronologi}
-                    onChange={(e) => setPembinaanKronologi(e.target.value)}
-                    placeholder="Tuliskan hasil klarifikasi kronologi bersama siswa dan dialog Segitiga Restitusi (atau klik tombol template di atas)..."
-                    className="w-full bg-white border border-[#bcc9c6]/60 rounded-xl p-3.5 text-xs sm:text-sm text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f] leading-relaxed"
-                  />
-                </div>
+                <textarea
+                  rows={2}
+                  value={pembinaanKronologi}
+                  onChange={(e) => setPembinaanKronologi(e.target.value)}
+                  placeholder="Opsional: tambah catatan kronologi singkat..."
+                  className="w-full bg-white border border-[#bcc9c6]/70 rounded-xl p-3 text-xs sm:text-sm text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                />
               </div>
 
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => setStep(1)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-[#0b1c30] rounded-xl text-xs font-bold transition-all cursor-pointer"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                  <span>Kembali</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setStep(3)}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-extrabold shadow-xs transition-all cursor-pointer"
-                >
-                  <span>Lanjut ke Langkah 3</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
+              <div className="space-y-2">
+                <label className="text-xs font-extrabold text-[#0b1c30] block">
+                  2. Hasil Pembinaan <span className="text-rose-600">*</span>
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {QUICK_RESULT_CHIPS.map((chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      onClick={() => setPembinaanResult(chip)}
+                      className={`min-h-[38px] px-3 py-1.5 rounded-xl text-[11px] font-bold text-left border transition-all cursor-pointer ${
+                        pembinaanResult === chip
+                          ? 'bg-[#00685f] text-white border-[#00685f]'
+                          : 'bg-[#f8faf9] text-[#3d4947] border-[#bcc9c6]/60 hover:bg-[#e6f4f1]'
+                      }`}
+                    >
+                      {chip}
+                    </button>
+                  ))}
+                </div>
+                <textarea
+                  rows={2}
+                  value={pembinaanResult}
+                  onChange={(e) => setPembinaanResult(e.target.value)}
+                  placeholder="Tuliskan hasil pembinaan bersama siswa..."
+                  className="w-full bg-white border border-[#bcc9c6]/70 rounded-xl p-3 text-xs sm:text-sm text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                />
               </div>
-            </div>
-          )}
 
-          {/* LANGKAH 3: Hasil Pembinaan + Rencana Tindak Lanjut + Status + Checkbox Konseling + Simpan Pembinaan */}
-          {step === 3 && (
-            <div className="space-y-4 animate-in fade-in duration-150">
-              <div className="bg-[#f8faf9] border border-[#bcc9c6]/40 rounded-2xl p-4 space-y-4">
-                <div className="flex items-center gap-2 text-xs font-extrabold text-[#00685f] uppercase tracking-wider">
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Langkah 3: Hasil Pembinaan &amp; Rencana Tindak Lanjut</span>
+              <div className="space-y-2">
+                <label className="text-xs font-extrabold text-[#0b1c30] block">
+                  3. Status &amp; Rencana Tindak Lanjut
+                </label>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setPembinaanStatus('Proses')}
+                    className={`min-h-[44px] px-3 py-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2 ${
+                      pembinaanStatus === 'Proses'
+                        ? 'bg-amber-50 border-amber-500 text-amber-950 font-black'
+                        : 'bg-white border-gray-200 text-gray-700'
+                    }`}
+                  >
+                    <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span className="text-xs font-extrabold">Proses</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPembinaanStatus('Selesai')}
+                    className={`min-h-[44px] px-3 py-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2 ${
+                      pembinaanStatus === 'Selesai'
+                        ? 'bg-emerald-50 border-emerald-500 text-emerald-950 font-black'
+                        : 'bg-white border-gray-200 text-gray-700'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span className="text-xs font-extrabold">Selesai</span>
+                  </button>
                 </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-extrabold text-[#0b1c30] block">
-                    Hasil Pembinaan <span className="text-rose-600">*</span>
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={pembinaanResult}
-                    onChange={(e) => setPembinaanResult(e.target.value)}
-                    placeholder="Contoh: Siswa memahami dampak perilakunya, menyampaikan permohonan maaf, dan berkomitmen menjaga ketertiban..."
-                    className="w-full bg-white border border-[#bcc9c6]/60 rounded-xl p-3 text-xs sm:text-sm text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-extrabold text-[#0b1c30] block">
-                    Rencana Tindak Lanjut
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={pembinaanFollowUpPlan}
-                    onChange={(e) => setPembinaanFollowUpPlan(e.target.value)}
-                    placeholder="Contoh: Pemantauan 2 minggu bersama Wali Kelas, atau komunikasi lanjutan dengan orang tua..."
-                    className="w-full bg-white border border-[#bcc9c6]/60 rounded-xl p-3 text-xs sm:text-sm text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
-                  />
-                </div>
-
-                {/* Status: Proses / Selesai */}
-                <div className="space-y-1.5">
-                  <label className="text-xs font-extrabold text-[#0b1c30] block">
-                    Status Pembinaan
-                  </label>
-                  <div className="grid grid-cols-2 gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setPembinaanStatus('Proses')}
-                      className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2.5 ${
-                        pembinaanStatus === 'Proses'
-                          ? 'bg-amber-50 border-amber-400 ring-2 ring-amber-400/50 text-amber-950'
-                          : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'
-                      }`}
-                    >
-                      <Clock className="w-4 h-4 text-amber-600 shrink-0" />
-                      <div>
-                        <span className="text-xs font-black block">Proses</span>
-                        <span className="text-[10px] opacity-80 block">Masih dalam pemantauan / lanjutan</span>
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setPembinaanStatus('Selesai')}
-                      className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2.5 ${
-                        pembinaanStatus === 'Selesai'
-                          ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-500/40 text-emerald-950'
-                          : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'
-                      }`}
-                    >
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                      <div>
-                        <span className="text-xs font-black block">Selesai</span>
-                        <span className="text-[10px] opacity-80 block">Pembinaan &amp; restitusi tuntas</span>
-                      </div>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Checkbox Langsung Jadwalkan Sesi Layanan Konseling */}
-                <label className="flex items-start gap-3 p-3.5 rounded-xl bg-teal-50/80 border border-teal-200 cursor-pointer">
+                <input
+                  type="text"
+                  value={pembinaanFollowUpPlan}
+                  onChange={(e) => setPembinaanFollowUpPlan(e.target.value)}
+                  placeholder="Rencana tindak lanjut (opsional, misal: pantau wali kelas 1 minggu)"
+                  className="w-full min-h-[44px] bg-white border border-[#bcc9c6]/70 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                />
+                <label className="flex items-center gap-2.5 p-3 min-h-[44px] rounded-xl bg-teal-50/80 border border-teal-200 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={scheduleCounseling}
                     onChange={(e) => setScheduleCounseling(e.target.checked)}
-                    className="mt-0.5 w-4 h-4 text-[#00685f] rounded border-gray-300 focus:ring-[#00685f] cursor-pointer"
+                    className="w-4 h-4 text-[#00685f] rounded border-gray-300 focus:ring-[#00685f] cursor-pointer shrink-0"
                   />
-                  <div className="flex-1">
-                    <span className="text-xs font-extrabold text-[#0b1c30] flex items-center gap-1.5">
-                      <HeartHandshake className="w-4 h-4 text-[#00685f]" />
-                      <span>Langsung Jadwalkan Sesi Layanan Konseling</span>
-                    </span>
-                    <span className="text-[11px] text-[#3d4947] block mt-0.5 leading-snug">
-                      Buka form penjadwalan Layanan Konseling dengan data siswa &amp; topik pembinaan ini terisi otomatis setelah pembinaan disimpan.
-                    </span>
-                  </div>
+                  <span className="text-xs font-extrabold text-[#0b1c30] flex items-center gap-1.5">
+                    <HeartHandshake className="w-4 h-4 text-[#00685f] shrink-0" />
+                    <span>Langsung Jadwalkan Sesi Layanan Konseling</span>
+                  </span>
                 </label>
               </div>
 
-              <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setStep(2)}
-                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-[#0b1c30] rounded-xl text-xs font-bold transition-all cursor-pointer"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                  <span>Kembali ke Langkah 2</span>
-                </button>
-                <button
-                  type="submit"
-                  className="inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-sm font-extrabold shadow-sm transition-all cursor-pointer active:scale-98"
-                >
-                  <Save className="w-4 h-4" />
-                  <span>Simpan Pembinaan</span>
-                </button>
-              </div>
+              <button
+                type="submit"
+                className="w-full min-h-[48px] px-5 py-3 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-sm font-extrabold shadow-sm transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-98"
+              >
+                <Save className="w-4 h-4" />
+                <span>Simpan Pembinaan</span>
+              </button>
             </div>
+          ) : (
+            <>
+              {/* 3-Step Indicator Bar */}
+              <div className="grid grid-cols-3 gap-2 bg-gray-100 p-1.5 rounded-2xl border border-[#bcc9c6]/30">
+                {[
+                  { num: 1 as const, label: '1. Konfirmasi Siswa' },
+                  { num: 2 as const, label: '2. Kronologi & Restitusi' },
+                  { num: 3 as const, label: '3. Hasil & Tindak Lanjut' },
+                ].map((item) => {
+                  const active = step === item.num;
+                  const done = step > item.num;
+                  return (
+                    <button
+                      key={item.num}
+                      type="button"
+                      onClick={() => setStep(item.num)}
+                      className={`min-h-[44px] py-2 px-2.5 rounded-xl text-[11px] sm:text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                        active
+                          ? 'bg-[#00685f] text-white shadow-xs'
+                          : done
+                          ? 'bg-emerald-50 text-[#00685f] border border-emerald-200'
+                          : 'text-[#3d4947] hover:bg-gray-200/60'
+                      }`}
+                    >
+                      {done && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* LANGKAH 1: Konfirmasi Siswa + Tanggal Pembinaan */}
+              {step === 1 && (
+                <div className="space-y-4 animate-in fade-in duration-150">
+                  <div className="bg-[#f8faf9] border border-[#bcc9c6]/40 rounded-2xl p-4 space-y-3">
+                    <div className="flex items-center gap-2 text-xs font-extrabold text-[#00685f] uppercase tracking-wider">
+                      <UserCheck className="w-4 h-4" />
+                      <span>Langkah 1: Konfirmasi Siswa &amp; Tanggal Pembinaan</span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-white p-3.5 rounded-xl border border-gray-200">
+                      <div>
+                        <span className="text-[11px] font-bold text-gray-500 block">Nama Siswa</span>
+                        <span className="text-sm font-extrabold text-[#0b1c30]">{violation.studentName}</span>
+                      </div>
+                      <div>
+                        <span className="text-[11px] font-bold text-gray-500 block">Kelas</span>
+                        <span className="text-sm font-extrabold text-[#00685f]">{violation.studentClass}</span>
+                      </div>
+                      <div>
+                        <span className="text-[11px] font-bold text-gray-500 block">NISN / ID Tiket</span>
+                        <span className="text-xs font-mono font-bold text-gray-700 tabular-nums">
+                          {resolvedNis} {violation.ticketId ? `• #${violation.ticketId}` : ''}
+                        </span>
+                      </div>
+                    </div>
+
+                    <label className="flex items-start gap-2.5 p-3 min-h-[44px] bg-white rounded-xl border border-[#00685f]/25 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={studentConfirmed}
+                        onChange={(e) => setStudentConfirmed(e.target.checked)}
+                        className="mt-0.5 w-4 h-4 text-[#00685f] rounded border-gray-300 focus:ring-[#00685f] cursor-pointer"
+                      />
+                      <span className="text-xs font-bold text-[#0b1c30] leading-snug">
+                        Saya mengonfirmasi identitas siswa di atas sudah sesuai untuk dilakukan pembinaan oleh{' '}
+                        <span className="text-[#00685f]">{activeCounselor?.name || 'Guru BK'}</span>.
+                      </span>
+                    </label>
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-extrabold text-[#0b1c30] flex items-center gap-1.5">
+                        <Calendar className="w-4 h-4 text-[#00685f]" />
+                        <span>Tanggal Pembinaan (Otomatis Hari Ini)</span>
+                      </label>
+                      <input
+                        type="date"
+                        value={pembinaanDate}
+                        onChange={(e) => setPembinaanDate(e.target.value)}
+                        required
+                        className="w-full sm:w-64 min-h-[44px] bg-white border border-[#bcc9c6]/60 rounded-xl px-3.5 py-2.5 text-sm font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => setStep(2)}
+                      className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-extrabold shadow-xs transition-all cursor-pointer"
+                    >
+                      <span>Lanjut ke Langkah 2</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* LANGKAH 2: Kronologi & Pendekatan Segitiga Restitusi + 4 Template Kronologi */}
+              {step === 2 && (
+                <div className="space-y-4 animate-in fade-in duration-150">
+                  <div className="bg-[#f8faf9] border border-[#bcc9c6]/40 rounded-2xl p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-extrabold text-[#00685f] uppercase tracking-wider">
+                        <Sparkles className="w-4 h-4" />
+                        <span>Langkah 2: Kronologi &amp; Pendekatan Segitiga Restitusi</span>
+                      </div>
+                      <span className="text-[10px] font-bold text-[#00685f] bg-white px-2.5 py-0.5 rounded-lg border border-[#00685f]/20">
+                        Klik Template untuk Mengisi Cepat
+                      </span>
+                    </div>
+
+                    {/* 4 Tombol Template Kronologi */}
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-bold text-[#3d4947]">Template Kronologi (4 Pilihan):</p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {KRONOLOGI_TEMPLATES.map((tpl) => (
+                          <button
+                            key={tpl.id}
+                            type="button"
+                            onClick={() => handleApplyTemplate(tpl.text)}
+                            className="min-h-[44px] px-3 py-2 bg-white hover:bg-[#e6f4f1] text-[#00685f] border border-[#00685f]/30 rounded-xl text-xs font-extrabold text-left transition-all cursor-pointer shadow-2xs flex items-center gap-2"
+                          >
+                            <FileText className="w-3.5 h-3.5 shrink-0" />
+                            <span>{tpl.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-extrabold text-[#0b1c30] block">
+                        Uraian Kronologi &amp; Dialog Segitiga Restitusi <span className="text-rose-600">*</span>
+                      </label>
+                      <textarea
+                        rows={5}
+                        value={pembinaanKronologi}
+                        onChange={(e) => setPembinaanKronologi(e.target.value)}
+                        placeholder="Tuliskan hasil klarifikasi kronologi bersama siswa dan dialog Segitiga Restitusi (atau klik tombol template di atas)..."
+                        className="w-full bg-white border border-[#bcc9c6]/60 rounded-xl p-3.5 text-xs sm:text-sm text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f] leading-relaxed"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setStep(1)}
+                      className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-[#0b1c30] rounded-xl text-xs font-bold transition-all cursor-pointer"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                      <span>Kembali</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStep(3)}
+                      className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-extrabold shadow-xs transition-all cursor-pointer"
+                    >
+                      <span>Lanjut ke Langkah 3</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* LANGKAH 3: Hasil Pembinaan + Rencana Tindak Lanjut + Status + Checkbox Konseling + Simpan Pembinaan */}
+              {step === 3 && (
+                <div className="space-y-4 animate-in fade-in duration-150">
+                  <div className="bg-[#f8faf9] border border-[#bcc9c6]/40 rounded-2xl p-4 space-y-4">
+                    <div className="flex items-center gap-2 text-xs font-extrabold text-[#00685f] uppercase tracking-wider">
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Langkah 3: Hasil Pembinaan &amp; Rencana Tindak Lanjut</span>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-extrabold text-[#0b1c30] block">
+                        Hasil Pembinaan <span className="text-rose-600">*</span>
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={pembinaanResult}
+                        onChange={(e) => setPembinaanResult(e.target.value)}
+                        placeholder="Contoh: Siswa memahami dampak perilakunya, menyampaikan permohonan maaf, dan berkomitmen menjaga ketertiban..."
+                        className="w-full bg-white border border-[#bcc9c6]/60 rounded-xl p-3 text-xs sm:text-sm text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-extrabold text-[#0b1c30] block">
+                        Rencana Tindak Lanjut
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={pembinaanFollowUpPlan}
+                        onChange={(e) => setPembinaanFollowUpPlan(e.target.value)}
+                        placeholder="Contoh: Pemantauan 2 minggu bersama Wali Kelas, atau komunikasi lanjutan dengan orang tua..."
+                        className="w-full bg-white border border-[#bcc9c6]/60 rounded-xl p-3 text-xs sm:text-sm text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                      />
+                    </div>
+
+                    {/* Status: Proses / Selesai */}
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-extrabold text-[#0b1c30] block">
+                        Status Pembinaan
+                      </label>
+                      <div className="grid grid-cols-2 gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setPembinaanStatus('Proses')}
+                          className={`min-h-[44px] p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2.5 ${
+                            pembinaanStatus === 'Proses'
+                              ? 'bg-amber-50 border-amber-400 ring-2 ring-amber-400/50 text-amber-950'
+                              : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'
+                          }`}
+                        >
+                          <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+                          <div>
+                            <span className="text-xs font-black block">Proses</span>
+                            <span className="text-[10px] opacity-80 block">Masih dalam pemantauan / lanjutan</span>
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setPembinaanStatus('Selesai')}
+                          className={`min-h-[44px] p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2.5 ${
+                            pembinaanStatus === 'Selesai'
+                              ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-500/40 text-emerald-950'
+                              : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'
+                          }`}
+                        >
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                          <div>
+                            <span className="text-xs font-black block">Selesai</span>
+                            <span className="text-[10px] opacity-80 block">Pembinaan &amp; restitusi tuntas</span>
+                          </div>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Checkbox Langsung Jadwalkan Sesi Layanan Konseling */}
+                    <label className="flex items-start gap-3 p-3.5 min-h-[44px] rounded-xl bg-teal-50/80 border border-teal-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={scheduleCounseling}
+                        onChange={(e) => setScheduleCounseling(e.target.checked)}
+                        className="mt-0.5 w-4 h-4 text-[#00685f] rounded border-gray-300 focus:ring-[#00685f] cursor-pointer"
+                      />
+                      <div className="flex-1">
+                        <span className="text-xs font-extrabold text-[#0b1c30] flex items-center gap-1.5">
+                          <HeartHandshake className="w-4 h-4 text-[#00685f]" />
+                          <span>Langsung Jadwalkan Sesi Layanan Konseling</span>
+                        </span>
+                        <span className="text-[11px] text-[#3d4947] block mt-0.5 leading-snug">
+                          Buka form penjadwalan Layanan Konseling dengan data siswa &amp; topik pembinaan ini terisi otomatis setelah pembinaan disimpan.
+                        </span>
+                      </div>
+                    </label>
+                  </div>
+
+                  <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setStep(2)}
+                      className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-[#0b1c30] rounded-xl text-xs font-bold transition-all cursor-pointer"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                      <span>Kembali ke Langkah 2</span>
+                    </button>
+                    <button
+                      type="submit"
+                      className="min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-sm font-extrabold shadow-sm transition-all cursor-pointer active:scale-98"
+                    >
+                      <Save className="w-4 h-4" />
+                      <span>Simpan Pembinaan</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
           )}
 
           {/* Tulisan kecil regulasi Permendikbudristek 46/2023 di bawah form */}

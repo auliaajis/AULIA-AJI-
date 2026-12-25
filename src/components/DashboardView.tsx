@@ -9,8 +9,11 @@ import {
   ProgramEvaluation,
   BKJournalEntry,
   ActiveRoleMode,
+  ClassAttendanceRecord,
 } from '../types';
 import { getCloudCollectionData, subscribeCloudCollection } from '../utils/firestoreSync';
+import { buildSchoolClassGroups, useSchoolCustomClasses } from '../utils/schoolClasses';
+import { WaliKelasConfig } from '../utils/classNormalizer';
 import { isRealNonDummyService, isRealNonDummyViolation } from '../utils/purgeDummyData';
 import {
   formatCompactRujukanTime,
@@ -32,6 +35,9 @@ import {
   ChevronRight,
   Grid,
   X,
+  Check,
+  AlertTriangle,
+  User,
 } from 'lucide-react';
 import {
   isAdministrator,
@@ -78,6 +84,7 @@ interface DashboardViewProps {
   onEditService?: (service: CounselingService) => void;
   onEvaluateService?: (service: CounselingService) => void;
   onSaveServiceEvaluation?: (evaluation: ProgramEvaluation) => void;
+  onOpenOnboardingAction?: (action: 'kelas' | 'import-siswa' | 'walikelas') => void;
   onLogout?: () => void;
 }
 
@@ -123,11 +130,14 @@ export default function DashboardView({
   activeCounselor,
   activeRole,
   onNavigateToTab,
+  onNavigateToForm,
   onOpenViolationDetail,
   onTindakLanjuti,
+  onOpenOnboardingAction,
 }: DashboardViewProps) {
   const [now, setNow] = useState<Date>(() => new Date());
   const [showTipBanner, setShowTipBanner] = useState<boolean>(true);
+  const [dismissedOnboarding, setDismissedOnboarding] = useState<boolean>(false);
   const schoolId = activeCounselor?.schoolId || getActiveSchoolId();
   const schoolCfg = getSchoolConfig(schoolId);
   const isAdmin = useMemo(() => isAdministrator(activeCounselor, activeRole), [activeCounselor, activeRole]);
@@ -142,20 +152,40 @@ export default function DashboardView({
     return () => window.clearInterval(timer);
   }, []);
 
-  // Real Firestore cloud collection for daily journals
+  // Real Firestore cloud collection for daily journals, wali kelas, and attendance history
   const [dailyJournals, setDailyJournals] = useState<BKJournalEntry[]>(() =>
     getCloudCollectionData<BKJournalEntry>('bk_daily_journals', schoolId)
+  );
+  const [waliKelasList, setWaliKelasList] = useState<WaliKelasConfig[]>(() =>
+    getCloudCollectionData<WaliKelasConfig>('bk_walikelas_config', schoolId)
+  );
+  const [attendanceHistory, setAttendanceHistory] = useState<ClassAttendanceRecord[]>(() =>
+    getCloudCollectionData<ClassAttendanceRecord>('bk_attendance_history', schoolId)
   );
 
   useEffect(() => {
     setDailyJournals(getCloudCollectionData<BKJournalEntry>('bk_daily_journals', schoolId));
+    setWaliKelasList(getCloudCollectionData<WaliKelasConfig>('bk_walikelas_config', schoolId));
+    setAttendanceHistory(getCloudCollectionData<ClassAttendanceRecord>('bk_attendance_history', schoolId));
     const unsubJ = subscribeCloudCollection<BKJournalEntry>(
       'bk_daily_journals',
       (list) => setDailyJournals(list),
       schoolId
     );
+    const unsubW = subscribeCloudCollection<WaliKelasConfig>(
+      'bk_walikelas_config',
+      (list) => setWaliKelasList(list),
+      schoolId
+    );
+    const unsubA = subscribeCloudCollection<ClassAttendanceRecord>(
+      'bk_attendance_history',
+      (list) => setAttendanceHistory(list),
+      schoolId
+    );
     return () => {
       unsubJ();
+      unsubW();
+      unsubA();
     };
   }, [schoolId]);
 
@@ -169,10 +199,12 @@ export default function DashboardView({
     return Math.max(activeStudents.length, totalSchoolStudentsCount ?? 0);
   }, [isAmpuFilteredNow, activeStudents.length, assignedOnlyStudentsCount, totalSchoolStudentsCount]);
 
-  const activeClassCount = useMemo(
-    () => new Set(activeStudents.map((s) => String(s.class || '').trim()).filter(Boolean)).size,
-    [activeStudents]
+  const { customClasses: schoolCustomClasses } = useSchoolCustomClasses(schoolId);
+  const schoolClassGroups = useMemo(
+    () => buildSchoolClassGroups(activeStudents, schoolCustomClasses, schoolId),
+    [activeStudents, schoolCustomClasses, schoolId]
   );
+  const activeClassCount = schoolClassGroups.allLabels.length;
 
   const realViolations = useMemo(
     () => (violations || []).filter((v) => v && v.isDeleted !== true && isRealNonDummyViolation(v)),
@@ -326,9 +358,185 @@ export default function DashboardView({
     };
   }, [realViolations]);
 
+  // Priority at-risk students list for 1-tap follow-up
+  const priorityRiskStudents = useMemo(() => {
+    type PriorityEntry = {
+      key: string;
+      studentId: string;
+      studentName: string;
+      studentClass: string;
+      points: number;
+      unhandledCount: number;
+      inProgressCount: number;
+      alpaCount: number;
+      latestViolation: ViolationRecord | null;
+      latestMs: number;
+      urgencyScore: number;
+      tier: 'Kritis' | 'Segera' | 'Pantau';
+      reasonSummary: string;
+    };
+
+    const byStudentKey = new Map<string, PriorityEntry>();
+    const studentById = new Map<string, Student>();
+    const studentByNameClass = new Map<string, Student>();
+
+    activeStudents.forEach((st) => {
+      if (st.id) studentById.set(String(st.id), st);
+      const ncKey = `${String(st.name || '').trim().toLowerCase()}|${String(st.class || '').trim().toLowerCase()}`;
+      if (st.name) studentByNameClass.set(ncKey, st);
+    });
+
+    const getOrCreate = (st: Student | null, fallbackName: string, fallbackClass: string, fallbackId: string): PriorityEntry => {
+      const resolvedId = st?.id || fallbackId;
+      const resolvedName = st?.name || fallbackName || 'Siswa';
+      const resolvedClass = st?.class || fallbackClass || '-';
+      const key = resolvedId && resolvedId !== 'manual'
+        ? `id:${resolvedId}`
+        : `nc:${resolvedName.trim().toLowerCase()}|${resolvedClass.trim().toLowerCase()}`;
+      let entry = byStudentKey.get(key);
+      if (!entry) {
+        entry = {
+          key,
+          studentId: resolvedId,
+          studentName: resolvedName,
+          studentClass: resolvedClass,
+          points: Number(st?.violationPoints || 0),
+          unhandledCount: 0,
+          inProgressCount: 0,
+          alpaCount: 0,
+          latestViolation: null,
+          latestMs: 0,
+          urgencyScore: 0,
+          tier: 'Pantau',
+          reasonSummary: '',
+        };
+        byStudentKey.set(key, entry);
+      }
+      return entry;
+    };
+
+    // 1. Violations & unhandled cases
+    realViolations.forEach((v) => {
+      const matchedSt =
+        (v.studentId && studentById.get(String(v.studentId))) ||
+        studentByNameClass.get(
+          `${String(v.studentName || '').trim().toLowerCase()}|${String(v.studentClass || '').trim().toLowerCase()}`
+        ) ||
+        null;
+      const entry = getOrCreate(matchedSt, v.studentName, v.studentClass, v.studentId);
+      const itemStatus = getRujukanItemStatus(v);
+      const sortMs = getViolationSortMs(v);
+
+      if (itemStatus === 'Baru') {
+        entry.unhandledCount += 1;
+      } else if (itemStatus === 'Sudah Ditindaklanjuti') {
+        entry.inProgressCount += 1;
+      }
+      if (/alpa|alpha|membolos/i.test(`${v.category || ''} ${v.notes || ''}`)) {
+        entry.alpaCount += 1;
+      }
+      if (!matchedSt && Number(v.pointsAdded || 0) > 0) {
+        entry.points += Number(v.pointsAdded || 0);
+      }
+      if (itemStatus !== 'Selesai' && (!entry.latestViolation || sortMs >= entry.latestMs)) {
+        entry.latestViolation = v;
+        entry.latestMs = sortMs;
+      }
+    });
+
+    // 2. Attendance Alpa records from bk_attendance_history
+    attendanceHistory.forEach((rec) => {
+      if (!rec || !Array.isArray(rec.records)) return;
+      rec.records.forEach((r: any) => {
+        const status = String(r?.status || '').toUpperCase();
+        if (status !== 'A' && status !== 'ALPA') return;
+        const matchedSt =
+          (r.studentId && studentById.get(String(r.studentId))) ||
+          studentByNameClass.get(
+            `${String(r.studentName || r.name || '').trim().toLowerCase()}|${String(rec.class || '').trim().toLowerCase()}`
+          ) ||
+          null;
+        if (!matchedSt && !r.studentName && !r.name) return;
+        const entry = getOrCreate(matchedSt, r.studentName || r.name || 'Siswa', rec.class || '-', r.studentId || '');
+        entry.alpaCount += 1;
+      });
+    });
+
+    // 3. Students with high violation points even without active referral
+    activeStudents.forEach((st) => {
+      if (Number(st.violationPoints || 0) >= 15) {
+        getOrCreate(st, st.name, st.class, st.id);
+      }
+    });
+
+    // Recent counseling discount (within 14 days) so unassisted students rank higher
+    const recentThresholdMs = Date.now() - 14 * 24 * 60 * 60 * 1000;
+    const recentlyCounseledIds = new Set<string>();
+    realServices.forEach((srv) => {
+      const srvMs = srv.date ? new Date(srv.date).getTime() : 0;
+      if (srvMs >= recentThresholdMs && Array.isArray(srv.students)) {
+        srv.students.forEach((st) => {
+          if (st?.id) recentlyCounseledIds.add(String(st.id));
+        });
+      }
+    });
+
+    const list: PriorityEntry[] = [];
+    byStudentKey.forEach((entry) => {
+      if (
+        entry.unhandledCount === 0 &&
+        entry.inProgressCount === 0 &&
+        entry.points < 15 &&
+        entry.alpaCount < 2
+      ) {
+        return;
+      }
+
+      let score =
+        entry.unhandledCount * 40 +
+        entry.inProgressCount * 15 +
+        entry.alpaCount * 12 +
+        entry.points;
+      if (entry.studentId && recentlyCounseledIds.has(entry.studentId)) {
+        score = Math.max(1, score - 12);
+      }
+      entry.urgencyScore = score;
+
+      if (entry.unhandledCount >= 2 || entry.points >= 40 || entry.alpaCount >= 4) {
+        entry.tier = 'Kritis';
+      } else if (entry.unhandledCount >= 1 || entry.points >= 20 || entry.alpaCount >= 2) {
+        entry.tier = 'Segera';
+      } else {
+        entry.tier = 'Pantau';
+      }
+
+      const parts: string[] = [];
+      if (entry.unhandledCount > 0) parts.push(`${entry.unhandledCount} belum dibina`);
+      else if (entry.inProgressCount > 0) parts.push(`${entry.inProgressCount} proses`);
+      if (entry.alpaCount > 0) parts.push(`${entry.alpaCount} Alpa`);
+      if (entry.points > 0) parts.push(`${entry.points} poin`);
+      entry.reasonSummary = parts.join(' · ') || 'Perlu pemantauan';
+
+      list.push(entry);
+    });
+
+    return list
+      .sort((a, b) => {
+        if (b.urgencyScore !== a.urgencyScore) return b.urgencyScore - a.urgencyScore;
+        return b.latestMs - a.latestMs;
+      })
+      .slice(0, 4);
+  }, [activeStudents, realViolations, attendanceHistory, realServices]);
+
+  const showOnboardingGuide =
+    !dismissedOnboarding &&
+    !isLoadingCounts &&
+    (realStudentTotal === 0 || activeClassCount === 0 || waliKelasList.length === 0) &&
+    (realStudentTotal === 0 || activeClassCount === 0);
+
   const counselorName = activeCounselor?.name || 'Guru BK';
   const roleText = isAdmin ? 'Admin Sekolah' : 'Guru BK';
-  const schoolNameUpper = String(schoolCfg.schoolName || 'SMP N 2 Susukan').toUpperCase();
+  const schoolNameUpper = String(schoolCfg.schoolName || 'Sekolah Aktif').toUpperCase();
   const initials = getInitials(counselorName);
   const todayTip = DAILY_BK_TIPS[now.getDay()] || DAILY_BK_TIPS[1];
 
@@ -348,7 +556,7 @@ export default function DashboardView({
     {
       id: 'data-siswa',
       title: 'Siswa',
-      desc: 'Grid kelas 7A sampai 9G',
+      desc: activeClassCount > 0 ? `${activeClassCount} rombel aktif` : 'Daftar siswa & rombel',
       icon: Users,
       iconBg: 'bg-[#00B4D8] text-[#141418]',
       badge: `${isLoadingCounts && realStudentTotal === 0 ? '...' : realStudentTotal} Siswa`,
@@ -361,7 +569,7 @@ export default function DashboardView({
       desc: 'Catat hadir H/I/S/A',
       icon: UserCheck,
       iconBg: 'bg-[#00C875] text-[#141418]',
-      badge: activeClassCount > 0 ? `${activeClassCount} Kelas` : '7A-9G',
+      badge: activeClassCount > 0 ? `${activeClassCount} Kelas` : 'Belum ada',
       badgeClass: 'bg-[#E7FBF0] text-[#05603A] border-[#00C875]',
       target: 'absensi',
     },
@@ -457,6 +665,104 @@ export default function DashboardView({
           {initials}
         </button>
       </section>
+
+      {/* 1B. PANDUAN LANGKAH AWAL SEKOLAH BARU (Muncul saat data kelas/siswa masih kosong) */}
+      {showOnboardingGuide && (
+        <section className="neo-card overflow-hidden">
+          <div className="px-4 py-3 bg-[#FFF3CC] border-b-[1.8px] border-[#141418] flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#7A5300]">
+                Panduan Langkah Awal Sekolah
+              </p>
+              <h2
+                className="text-[15px] font-extrabold text-[#141418] leading-snug"
+                style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+              >
+                Siapkan Data Sekolah dalam 3 Langkah
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDismissedOnboarding(true)}
+              aria-label="Sembunyikan panduan awal"
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl hover:bg-black/10 text-[#141418] shrink-0 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="divide-y divide-[#141418]/12">
+            {[
+              {
+                num: '01',
+                title: 'Buat Daftar Kelas',
+                desc: 'Tambahkan rombel sesuai sekolah Anda (mis. 7A-7D).',
+                done: activeClassCount > 0,
+                cta: activeClassCount > 0 ? 'Kelola' : 'Buat Kelas',
+                action: 'kelas' as const,
+              },
+              {
+                num: '02',
+                title: 'Import Data Siswa',
+                desc: 'Unggah file Excel daftar siswa atau tambah manual.',
+                done: realStudentTotal > 0,
+                cta: realStudentTotal > 0 ? 'Lihat Siswa' : 'Import Excel',
+                action: 'import-siswa' as const,
+              },
+              {
+                num: '03',
+                title: 'Lengkapi Wali Kelas',
+                desc: 'Import Excel wali kelas untuk notifikasi & laporan BK.',
+                done: waliKelasList.length > 0,
+                cta: waliKelasList.length > 0 ? 'Kelola' : 'Atur Wali',
+                action: 'walikelas' as const,
+              },
+            ].map((stepItem) => (
+              <div
+                key={stepItem.num}
+                className="px-4 py-3.5 flex items-center justify-between gap-3"
+              >
+                <div className="flex items-start gap-3 min-w-0 flex-1">
+                  <span
+                    className={`w-7 h-7 rounded-lg border-[1.6px] border-[#141418] flex items-center justify-center font-mono text-[11px] font-bold shrink-0 mt-0.5 ${
+                      stepItem.done ? 'bg-[#00C875] text-[#141418]' : 'bg-[#FAF9F5] text-[#141418]'
+                    }`}
+                  >
+                    {stepItem.done ? <Check className="w-3.5 h-3.5 stroke-[3]" /> : stepItem.num}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[13px] font-extrabold text-[#141418] leading-snug">
+                      {stepItem.title}
+                      <span className="font-normal text-[#52525B]"> · {stepItem.done ? 'Selesai' : 'Belum diisi'}</span>
+                    </p>
+                    <p className="text-[11.5px] font-medium text-[#52525B] mt-0.5 leading-snug">
+                      {stepItem.desc}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onOpenOnboardingAction) {
+                      onOpenOnboardingAction(stepItem.action);
+                    } else if (stepItem.action === 'import-siswa') {
+                      onNavigateToTab('data-siswa');
+                    } else {
+                      try {
+                        sessionStorage.setItem('bk_settings_subtab', stepItem.action);
+                      } catch {}
+                      onNavigateToTab('pengaturan');
+                    }
+                  }}
+                  className="min-h-[44px] px-3.5 rounded-[12px] bg-[#141418] text-white text-[12px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-transform"
+                >
+                  {stepItem.cta}
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* 2. BLACK CARD: MONITOR PENANGANAN SISWA */}
       <section className="neo-card-dark p-4 space-y-3">
@@ -599,7 +905,97 @@ export default function DashboardView({
         </button>
       </section>
 
-      {/* 4. PERLU DIBINA HARI INI (REAL DATA ONLY) */}
+      {/* 4. KARTU PRIORITAS SISWA BERISIKO + SATU KETUK TINDAK LANJUT */}
+      <section className="neo-card overflow-hidden">
+        <div className="px-4 py-3 border-b-[1.8px] border-[#141418] bg-[#FAF9F5] flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h2
+              className="text-[15px] font-extrabold text-[#141418] leading-tight flex items-center gap-1.5"
+              style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+            >
+              <AlertTriangle className="w-4 h-4 text-[#FF5C35] shrink-0" />
+              <span>Prioritas Tindak Lanjut</span>
+            </h2>
+            <p className="text-[11px] font-medium text-[#52525B] mt-0.5">
+              Siswa berisiko berdasarkan rujukan baru, Alpa, dan akumulasi poin
+            </p>
+          </div>
+          <span className="font-mono text-[11px] font-bold text-[#141418] tabular-nums shrink-0">
+            {priorityRiskStudents.length} Siswa
+          </span>
+        </div>
+
+        {priorityRiskStudents.length === 0 ? (
+          <div className="p-4 text-center">
+            <p className="text-[12.5px] font-medium text-[#52525B]">
+              Belum ada siswa yang masuk daftar prioritas mendesak saat ini.
+            </p>
+          </div>
+        ) : (
+          <div className="divide-y divide-[#141418]/12">
+            {priorityRiskStudents.map((item) => {
+              const tierColor =
+                item.tier === 'Kritis'
+                  ? 'text-[#B42318]'
+                  : item.tier === 'Segera'
+                    ? 'text-[#B45309]'
+                    : 'text-[#00685f]';
+              return (
+                <div
+                  key={item.key}
+                  className="px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[13.5px] font-extrabold text-[#141418] truncate">
+                        {item.studentName}
+                      </span>
+                      <span aria-hidden="true" className="text-[#52525B]">·</span>
+                      <span className="text-[12px] font-bold text-[#52525B]">
+                        {item.studentClass}
+                      </span>
+                      <span aria-hidden="true" className="text-[#52525B]">·</span>
+                      <span className={`text-[11.5px] font-extrabold ${tierColor}`}>
+                        {item.tier}
+                      </span>
+                    </div>
+                    <p className="text-[11.5px] font-medium text-[#52525B] mt-0.5 tabular-nums">
+                      {item.reasonSummary}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (item.latestViolation) {
+                          handleTindakLanjuti(item.latestViolation);
+                        } else {
+                          onNavigateToForm('tambah-layanan', item.studentId || undefined);
+                        }
+                      }}
+                      className="min-h-[44px] flex-1 sm:flex-none px-3.5 rounded-[12px] bg-[#00685f] hover:bg-[#005049] text-white text-[12px] font-extrabold whitespace-nowrap cursor-pointer active:scale-[0.98] transition-all flex items-center justify-center gap-1.5"
+                    >
+                      <HeartHandshake className="w-3.5 h-3.5 shrink-0" />
+                      <span>Tindak Lanjuti</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigateToTab('profil-siswa', item.studentId || item.studentName)}
+                      className="min-h-[44px] px-3 rounded-[12px] bg-[#FAF9F5] hover:bg-[#ECEAE2] text-[#141418] border-[1.5px] border-[#141418]/25 text-[12px] font-bold whitespace-nowrap cursor-pointer flex items-center justify-center gap-1"
+                    >
+                      <User className="w-3.5 h-3.5 shrink-0" />
+                      <span>Profil</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* 5. PERLU DIBINA HARI INI (REAL DATA ONLY) */}
       <section className="neo-card overflow-hidden">
         <div className="px-3.5 py-3 border-b-[1.8px] border-[#141418] bg-[#141418] text-white flex items-center justify-between gap-2">
           <span className="font-mono text-[11px] font-bold uppercase tracking-[0.05em]">

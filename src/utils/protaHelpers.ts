@@ -119,15 +119,43 @@ export const PROTA_PLATFORM_PRESETS = [
   'Catatan Lapangan',
 ];
 
-export const PROTA_TARGET_KELAS_PRESETS = [
-  'Semua Kelas',
-  'Kelas 7 (7A-7G)',
-  'Kelas 8 (8A-8G)',
-  'Kelas 9 (9A-9G)',
-  '7A',
-  '8A',
-  '9A',
-];
+export const PROTA_TARGET_KELAS_PRESETS = ['Semua Kelas'];
+
+export function buildProtaTargetKelasPresets(classLabels: string[] = []): string[] {
+  const clean = Array.from(
+    new Set(
+      (classLabels || [])
+        .map((c) => String(c || '').replace(/^kelas\s+/i, '').trim().toUpperCase())
+        .filter(Boolean)
+    )
+  ).sort((a, b) => a.localeCompare(b, 'id', { numeric: true }));
+
+  if (clean.length === 0) return ['Semua Kelas'];
+
+  const byGrade = new Map<string, string[]>();
+  clean.forEach((cls) => {
+    const m = cls.match(/^(\d+)/);
+    const grade = m ? m[1] : '';
+    if (!grade) return;
+    const arr = byGrade.get(grade) || [];
+    arr.push(cls);
+    byGrade.set(grade, arr);
+  });
+
+  const gradePresets: string[] = [];
+  Array.from(byGrade.keys())
+    .sort((a, b) => Number(a) - Number(b))
+    .forEach((g) => {
+      const items = byGrade.get(g) || [];
+      if (items.length === 1) {
+        gradePresets.push(`Kelas ${items[0]}`);
+      } else if (items.length > 1) {
+        gradePresets.push(`Kelas ${g} (${items[0]}-${items[items.length - 1]})`);
+      }
+    });
+
+  return Array.from(new Set(['Semua Kelas', ...gradePresets, ...clean]));
+}
 
 export function buildProtaDinamisDocId(schoolId: string, tahunAjaran: string): string {
   const safeSchool = String(schoolId || 'sch_20320262').replace(/[^a-zA-Z0-9_-]/g, '_');

@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../firebase';
-import { fetchServicesByStudentNisnSequential, fetchStudentRecordsFromServer } from '../utils/firestoreSync';
+import { fetchServicesByStudentNisnSequential, fetchStudentRecordsFromServer, getCloudCollectionData } from '../utils/firestoreSync';
 import { getActiveSchoolId, isValidSchoolId } from '../utils/schoolConfig';
 import {
   Student,
@@ -44,7 +44,7 @@ import { downloadViolationPDF, generateAndUploadCasePdf } from '../utils/pdfGene
 import { calculateNetViolationPoints } from '../data/appreciationTemplates';
 
 import { formatCardDateTime, formatCardDate } from '../utils/dateFormatter';
-import { defaultWaliKelasList, getNormalizedClassKey } from '../utils/classNormalizer';
+import { getNormalizedClassKey, WaliKelasConfig } from '../utils/classNormalizer';
 import { getViolationRestitutionStatus, RESTITUTION_STATUS_CONFIG } from './CatatPelanggaranForm';
 import { generateStudentProfilePdf } from '../utils/studentProfilePdfGenerator';
 import { showToast } from '../utils/toast';
@@ -240,12 +240,14 @@ export default function ProfilSiswaView({
     return mergedHomeVisits.filter((h) => doesStudentMatchRecord(h, activeStudent));
   }, [mergedHomeVisits, activeStudent]);
 
-  // Wali Kelas Lookup
+  // Wali Kelas Lookup (per schoolId aktif)
   const waliKelasInfo = useMemo(() => {
     if (!activeStudent?.class) return null;
     const norm = getNormalizedClassKey(activeStudent.class);
-    return defaultWaliKelasList.find((w) => getNormalizedClassKey(w.class) === norm) || null;
-  }, [activeStudent]);
+    const schoolId = activeStudent.schoolId || activeCounselor?.schoolId || getActiveSchoolId();
+    const list = getCloudCollectionData<WaliKelasConfig>('bk_walikelas_config', schoolId);
+    return list.find((w) => getNormalizedClassKey(w.class) === norm) || null;
+  }, [activeStudent, activeCounselor?.schoolId]);
 
   // Nomor HP Orang Tua (Deterministik jika belum ada)
   const parentPhoneRaw = useMemo(() => {

@@ -2,7 +2,8 @@ import { jsPDF } from 'jspdf';
 import { Student, ViolationRecord, CounselingService, StudentAchievement, Counselor } from '../types';
 import { formatCardDateTime, formatCardDate } from './dateFormatter';
 import { getViolationRestitutionStatus } from '../components/CatatPelanggaranForm';
-import { defaultWaliKelasList, getNormalizedClassKey } from './classNormalizer';
+import { getNormalizedClassKey, WaliKelasConfig } from './classNormalizer';
+import { getCloudCollectionData } from './firestoreSync';
 import { getSchoolConfig, getActiveSchoolId } from './schoolConfig';
 import { showToast } from './toast';
 
@@ -55,26 +56,28 @@ export function generateStudentProfilePdf({
   };
 
   // 1. KOP SURAT RESMI SEKOLAH
+  const activeSchoolId = student.schoolId || activeCounselor?.schoolId || getActiveSchoolId();
+  const isSusukan = activeSchoolId === 'sch_20320262';
   doc.setFont('Helvetica', 'bold');
   doc.setFontSize(11);
   doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-  doc.text('PEMERINTAH KABUPATEN BANJARNEGARA', 105, currentY, { align: 'center' });
-  currentY += 5;
-
   doc.text('DINAS PENDIDIKAN, KEPEMUDAAN DAN OLAHRAGA', 105, currentY, { align: 'center' });
   currentY += 6;
 
   doc.setFontSize(14);
   doc.setTextColor(tealColor[0], tealColor[1], tealColor[2]);
-  doc.text((school.schoolName || 'SMP N 2 Susukan').toUpperCase(), 105, currentY, { align: 'center' });
+  doc.text((school.schoolName || 'SEKOLAH MENENGAH PERTAMA').toUpperCase(), 105, currentY, { align: 'center' });
   currentY += 5;
 
   doc.setFont('Helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(grayColor[0], grayColor[1], grayColor[2]);
-  doc.text(school.schoolAddress || 'Kecamatan Susukan, Kabupaten Semarang, Jawa Tengah', 105, currentY, { align: 'center' });
-  currentY += 4;
-  doc.text(`NPSN: ${school.npsn || '20320262'} • Pos-el: info@smpn2susukan.sch.id`, 105, currentY, { align: 'center' });
+  if (school.schoolAddress) {
+    doc.text(school.schoolAddress, 105, currentY, { align: 'center' });
+    currentY += 4;
+  }
+  const emailInfo = (school as any).schoolEmail ? ` • Pos-el: ${(school as any).schoolEmail}` : isSusukan ? ' • Pos-el: info@smpn2susukan.sch.id' : '';
+  doc.text(`NPSN: ${school.npsn || '-'}${emailInfo}`, 105, currentY, { align: 'center' });
   currentY += 4;
 
   // Double horizontal rule
@@ -101,7 +104,8 @@ export function generateStudentProfilePdf({
 
   // 3. TABEL IDENTITAS SISWA & WALI KELAS
   const normClass = getNormalizedClassKey(student.class);
-  const wali = defaultWaliKelasList.find(w => getNormalizedClassKey(w.class) === normClass);
+  const schoolWaliList = getCloudCollectionData<WaliKelasConfig>('bk_walikelas_config', activeSchoolId);
+  const wali = schoolWaliList.find(w => getNormalizedClassKey(w.class) === normClass);
   const waliName = wali?.name || 'Wali Kelas ' + student.class;
 
   doc.setFillColor(245, 248, 248);
@@ -145,7 +149,7 @@ export function generateStudentProfilePdf({
   doc.setFont('Helvetica', 'bold');
   doc.text('Kontak Wali', 110, currentY + 12);
   doc.setFont('Helvetica', 'normal');
-  doc.text(`:  ${wali?.phone || '0812-3456-78xx'}`, 140, currentY + 12);
+  doc.text(`:  ${wali?.phone || '-'}`, 140, currentY + 12);
 
   doc.setFont('Helvetica', 'bold');
   doc.text('Guru Pembimbing BK', 110, currentY + 18);
