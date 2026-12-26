@@ -1592,6 +1592,95 @@ Format output JSON WAJIB:
       return res.json({ success: true, source: 'gemini', data: parsed });
     }
 
+    if (action === 'rapikan-jadi-form') {
+      const { target, sanitizedNote, referenceDateIso, referenceDateLabel } = payload || {};
+      const cleanTarget = target === 'layanan' || target === 'kasus' ? target : 'jurnal';
+      const cleanNote = String(sanitizedNote || '').trim();
+
+      if (!cleanNote) {
+        return res.status(400).json({ success: false, error: 'Catatan kosong.' });
+      }
+
+      if (!ai) {
+        return res.json({ success: true, source: 'local-needed', data: null });
+      }
+
+      const targetInstruction =
+        cleanTarget === 'jurnal'
+          ? `Format JSON WAJIB untuk Jurnal Kegiatan:
+{
+  "kegiatan": string,
+  "pelaksanaan": string,
+  "hasil": string,
+  "rencanaTindakLanjut": string,
+  "detectedClass": string
+}`
+          : cleanTarget === 'layanan'
+          ? `Format JSON WAJIB untuk Laporan Layanan BK:
+{
+  "jenisLayanan": string,
+  "pelaksanaan": string,
+  "hasil": string,
+  "kesepakatan": string,
+  "rencanaTindakLanjut": string,
+  "tanggalTindakLanjut": string,
+  "tanggalTindakLanjutYmd": string,
+  "detectedClass": string
+}`
+          : `Format JSON WAJIB untuk Catatan Kasus / Kedisiplinan:
+{
+  "kejadian": string,
+  "keterangan": string,
+  "kesepakatan": string,
+  "rencanaTindakLanjut": string,
+  "tanggalTindakLanjut": string,
+  "tanggalTindakLanjutYmd": string,
+  "detectedClass": string
+}`;
+
+      const prompt = `Anda adalah penyusun laporan Bimbingan dan Konseling (BK) sekolah di Indonesia.
+Tugas Anda HANYA merapikan catatan acak guru menjadi field laporan terpisah dalam bahasa Indonesia formal BK yang ringkas.
+
+Tanggal referensi hari ini: ${referenceDateLabel || ''} (${referenceDateIso || ''}).
+
+ATURAN WAJIB (SANGAT KETAT):
+1. DILARANG mengarang fakta, penyebab, diagnosis, label perilaku, kesepakatan, tempat, jumlah siswa, atau kalimat template yang TIDAK tertulis di catatan guru.
+2. Jika informasi untuk sebuah field tidak ada dalam catatan guru, WAJIB isi string kosong "".
+3. Ubah kata ganti lisan ("saya"/"aku") menjadi "guru BK" dan rapikan ejaan/singkatan tanpa mengubah makna.
+4. Pertahankan alias seperti "Siswa A", "Siswa B" apa adanya. Jangan mencoba menebak nama asli.
+5. Pertahankan tanggal nyata yang sudah tertulis di catatan. Untuk "tanggalTindakLanjutYmd", isi format YYYY-MM-DD hanya jika ada tanggal tindak lanjut di catatan, jika tidak isi "".
+6. Untuk "detectedClass", isi misal "8B" hanya jika disebutkan di catatan, jika tidak isi "".
+7. Untuk "jenisLayanan" (khusus Laporan Layanan BK), pilih yang paling sesuai jika terlihat jelas di catatan; jika tidak jelas, isi "".
+
+${targetInstruction}
+
+Catatan guru yang sudah disamarkan privasinya:
+"""
+${cleanNote}
+"""`;
+
+      const response = await ai.models.generateContent({
+        model: GEMINI_TEXT_MODEL,
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+        },
+      });
+
+      let parsed: any = null;
+      try {
+        parsed = JSON.parse(response.text || 'null');
+      } catch {
+        parsed = null;
+      }
+
+      if (!parsed || typeof parsed !== 'object') {
+        return res.json({ success: true, source: 'local-needed', data: null });
+      }
+
+      return res.json({ success: true, source: 'ai', data: parsed });
+    }
+
     if (action === 'chat') {
       const { userQuery, counselorName, mode, topic, studentClass, duration } = payload || {};
       const firstName = counselorName ? counselorName.split(' ')[0] : 'Kawan BK';
@@ -1773,6 +1862,14 @@ Pesan / Catatan Guru BK:
     const { counselorName, timeGreeting = 'Selamat Pagi' } = payload || {};
     const firstName = counselorName ? counselorName.split(' ')[0] : 'Rekan BK';
     
+    if (action === 'rapikan-jadi-form') {
+      return res.json({
+        success: true,
+        source: 'local-needed',
+        data: null,
+      });
+    }
+
     if (action === 'chat') {
       return res.json({
         success: true,

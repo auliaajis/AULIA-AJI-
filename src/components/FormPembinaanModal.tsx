@@ -36,12 +36,22 @@ export interface PembinaanSubmitPayload {
   scheduleCounseling: boolean;
 }
 
+export interface PembinaanPrefillDraft {
+  kronologi?: string;
+  result?: string;
+  followUpPlan?: string;
+  date?: string;
+  mode?: 'replace' | 'append';
+}
+
 interface FormPembinaanModalProps {
   violation: ViolationRecord | null;
   student?: Student | null;
   activeCounselor: Counselor;
   onClose: () => void;
   onSubmit: (payload: PembinaanSubmitPayload) => void;
+  prefillDraft?: PembinaanPrefillDraft | null;
+  onClearPrefillDraft?: () => void;
 }
 
 const KRONOLOGI_TEMPLATES = [
@@ -79,6 +89,8 @@ export default function FormPembinaanModal({
   activeCounselor,
   onClose,
   onSubmit,
+  prefillDraft,
+  onClearPrefillDraft,
 }: FormPembinaanModalProps) {
   const todayStr = new Date().toISOString().slice(0, 10);
 
@@ -110,6 +122,30 @@ export default function FormPembinaanModal({
     );
     setScheduleCounseling(false);
   }, [violation]);
+
+  useEffect(() => {
+    if (!violation || !prefillDraft) return;
+    const isAppend = prefillDraft.mode === 'append';
+    const mergeText = (current: string, incoming?: string) => {
+      const next = (incoming || '').trim();
+      if (!next) return current;
+      if (!isAppend || !current.trim()) return next;
+      return `${current.trim()}\n\n${next}`;
+    };
+    if (prefillDraft.date && /^\d{4}-\d{2}-\d{2}$/.test(prefillDraft.date)) {
+      setPembinaanDate(prefillDraft.date);
+    }
+    if (prefillDraft.kronologi) {
+      setPembinaanKronologi((prev) => mergeText(prev, prefillDraft.kronologi));
+    }
+    if (prefillDraft.result) {
+      setPembinaanResult((prev) => mergeText(prev, prefillDraft.result));
+    }
+    if (prefillDraft.followUpPlan) {
+      setPembinaanFollowUpPlan((prev) => mergeText(prev, prefillDraft.followUpPlan));
+    }
+    if (onClearPrefillDraft) onClearPrefillDraft();
+  }, [violation, prefillDraft, onClearPrefillDraft]);
 
   if (!violation) return null;
 

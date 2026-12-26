@@ -77,6 +77,12 @@ interface JurnalHarianViewProps {
     startTime?: string;
     endTime?: string;
     period?: string;
+    title?: string;
+    description?: string;
+    activityType?: BKJournalEntry['activityType'];
+    target?: string;
+    absentStudents?: string;
+    status?: BKJournalEntry['status'];
   } | null;
   onClearPresetJournalData?: () => void;
 }
@@ -442,7 +448,10 @@ export default function JurnalHarianView({
   useEffect(() => {
     if (presetJournalData) {
       setEditingEntry(null);
-      setWizardPresetData({ ...presetJournalData, activityType: 'Bimbingan Klasikal' });
+      setWizardPresetData({
+        ...presetJournalData,
+        activityType: presetJournalData.activityType || 'Bimbingan Klasikal',
+      });
       setIsWizardOpen(true);
       if (onClearPresetJournalData) {
         onClearPresetJournalData();

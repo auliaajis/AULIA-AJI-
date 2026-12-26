@@ -1,11 +1,29 @@
 import React, { useRef, useState } from 'react';
-import { Bot } from 'lucide-react';
 
 interface FloatingSiBecikProps {
   visible: boolean;
   badgeCount: number;
   onClick: () => void;
 }
+
+export const SiBecikOwlMark: React.FC<{ className?: string }> = ({ className = 'w-5 h-5' }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+    aria-hidden="true"
+  >
+    <path d="M6 9.5V5.5L9.2 7.5C10.1 7.2 11 7 12 7s1.9.2 2.8.5L18 5.5v4c0 4.6-2.5 8.5-6 8.5s-6-3.9-6-8.5Z" />
+    <circle cx="9.5" cy="11" r="1.4" />
+    <circle cx="14.5" cy="11" r="1.4" />
+    <path d="M10.8 13.5 12 15l1.2-1.5" />
+    <path d="M9.5 18v2M14.5 18v2" />
+  </svg>
+);
 
 export default function FloatingSiBecik({
   visible,
@@ -82,31 +100,26 @@ export default function FloatingSiBecik({
           onClick();
         }
       }}
-      aria-label="Buka Asisten AI Si Becik"
-      title="Si Becik — Asisten AI Guru BK (tekan untuk buka, geser vertikal untuk ubah posisi)"
+      aria-label="Buka Si Becik"
+      title="Si Becik — Rapikan Jadi Form (tekan untuk buka, geser vertikal untuk ubah posisi)"
       style={{
         position: 'fixed',
         top: `${topPercent}%`,
         right: '0px',
         transform: 'translateY(-50%)',
-        width: '42px',
-        height: '46px',
+        width: '44px',
+        height: '48px',
         zIndex: 950,
         touchAction: 'none',
-        backdropFilter: 'blur(18px) saturate(180%)',
-        WebkitBackdropFilter: 'blur(18px) saturate(180%)',
-        boxShadow:
-          'inset 0 1.5px 0 rgba(255,255,255,0.45), -4px 8px 20px -4px rgba(0, 104, 95, 0.36)',
-        background: 'linear-gradient(145deg, rgba(0, 128, 114, 0.88), rgba(0, 82, 74, 0.94))',
       }}
-      className="flex items-center justify-center text-white rounded-l-2xl rounded-r-none border border-r-0 border-white/45 cursor-pointer transition-[background,box-shadow] duration-200 hover:brightness-110 active:scale-95 focus:outline-none focus:ring-2 focus:ring-[#00685f]/50"
+      className="flex items-center justify-center bg-[#FFC224] text-[#141418] rounded-l-xl rounded-r-none border-2 border-r-0 border-[#141418] shadow-[-2px_3px_0px_#141418] cursor-pointer active:translate-y-[calc(-50%+1px)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#141418]"
     >
-      <Bot className="w-5 h-5 text-white" strokeWidth={2.2} />
+      <SiBecikOwlMark className="w-5 h-5" />
 
       {badgeCount > 0 && (
         <span
           aria-label={`${badgeCount} pemberitahuan Si Becik`}
-          className="absolute -top-1.5 -left-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[9px] font-black flex items-center justify-center border-2 border-white shadow-sm leading-none"
+          className="absolute -top-2 -left-2 min-w-[20px] h-[20px] px-1 rounded-full bg-[#FF5C35] text-white text-[10px] font-bold flex items-center justify-center border-2 border-[#141418] leading-none tabular-nums"
         >
           {displayBadge}
         </span>

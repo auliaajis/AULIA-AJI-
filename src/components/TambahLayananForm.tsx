@@ -1102,6 +1102,9 @@ export default function TambahLayananForm({
           if (list.length > 1) setMode('Kelompok');
         }
       }
+      if (presetServiceData.targetType) {
+        setMode(presetServiceData.targetType);
+      }
       if (presetServiceData.problem) {
         setCounselingTopic(presetServiceData.problem);
         setQuickProblemText(presetServiceData.problem);
@@ -1113,6 +1116,21 @@ export default function TambahLayananForm({
         setCounselingRawStory(presetServiceData.description);
         setKlasikalRawSummary(presetServiceData.description);
         setHomeVisitRawHasil(presetServiceData.description);
+        setKonsultasiRawHasil(presetServiceData.description);
+      }
+      if (presetServiceData.output) {
+        setCounselingKesimpulan(presetServiceData.output);
+        setKelompokKomitmenBersama(presetServiceData.output);
+        setHomeVisitKesepakatanOrtu(presetServiceData.output);
+      }
+      if (presetServiceData.followUp) {
+        setCounselingKomitmenSiswa(presetServiceData.followUp);
+        setKlasikalRencanaBerikutnya(presetServiceData.followUp);
+        setHomeVisitKomitmenSekolah(presetServiceData.followUp);
+      }
+      if (presetServiceData.scheduleDate && /^\d{4}-\d{2}-\d{2}$/.test(presetServiceData.scheduleDate)) {
+        setDate(presetServiceData.scheduleDate);
+        setCounselingJadwalEvaluasi(presetServiceData.scheduleDate);
       }
     }
   }, [presetServiceData, students]);

@@ -35,7 +35,14 @@ import ProtaView from './components/ProtaView';
 import FloatingSiBecik from './components/FloatingSiBecik';
 import AiAssistantWidget from './components/AiAssistantWidget';
 import RujukanPiketView from './components/RujukanPiketView';
-import FormPembinaanModal, { PembinaanSubmitPayload } from './components/FormPembinaanModal';
+import FormPembinaanModal, { PembinaanPrefillDraft, PembinaanSubmitPayload } from './components/FormPembinaanModal';
+import {
+  SiBecikFormResult,
+  SiBecikTarget,
+  formatResultToPlainText,
+  inferJournalActivityType,
+  mapServiceLabelToType,
+} from './utils/siBecikFormatter';
 import { getRujukanItemStatus, getRujukanCategoryLabel, isRujukanBaruPiket } from './utils/rujukanHelper';
 import {
   getLocalSiBecikFabEnabled,
@@ -116,7 +123,7 @@ import { purgeDummyData, purgeDummyStudents, isDummyStudent, deduplicateAndPurge
 import { applyTheme, getIsDarkMode } from './utils/theme';
 import { ensureSchoolDocumentExists, autoMigrateLegacyServicesIfNeeded } from './utils/multiSchoolMigration';
 
-import { Student, ViolationRecord, CounselingService, BKComponentType, ActivityLog, Counselor, StudentAchievement, PresetServiceData, ProgramEvaluation, ActiveRoleMode, AttendanceStatusCode } from './types';
+import { Student, ViolationRecord, CounselingService, BKComponentType, BKJournalEntry, ActivityLog, Counselor, StudentAchievement, PresetServiceData, ProgramEvaluation, ActiveRoleMode, AttendanceStatusCode } from './types';
 import { HeartHandshake, Calendar, Clock, Plus, UserCheck, Download, Edit2, Trash2, CheckCircle2, Search, Filter, Home, Mail, Layers, Info, Sparkles, BookOpen, Target, ShieldAlert, Settings, FileText, Printer, ArrowLeft, AlertTriangle, RefreshCw } from 'lucide-react';
 import { filterStudents, filterViolations, filterServices, filterAchievements, filterHomeVisits, filterLogs, canAccessLayananBK, isAdministrator, getAssignedRombelList, shouldFilterByAssignedClasses } from './utils/accessControl';
 import { BK_COMPONENTS_DATA, getBKComponentForService, getComponentColorConfig, getPilarBadge, SIKLUS_LAYANAN_TERPADU } from './utils/bkKomprehensif';
@@ -252,6 +259,7 @@ function AuthenticatedBkApp() {
   const [violationInitialOpenId, setViolationInitialOpenId] = useState<string | undefined>(undefined);
   const [rujukanInitialSearch, setRujukanInitialSearch] = useState('');
   const [pembinaanTargetViolation, setPembinaanTargetViolation] = useState<ViolationRecord | null>(null);
+  const [pembinaanPrefillDraft, setPembinaanPrefillDraft] = useState<PembinaanPrefillDraft | null>(null);
   const [selectedProfileStudentId, setSelectedProfileStudentId] = useState<string | null>(null);
   const [previousView, setPreviousView] = useState<string>('dashboard');
   const [presetServiceData, setPresetServiceData] = useState<PresetServiceData | null>(null);
@@ -262,6 +270,12 @@ function AuthenticatedBkApp() {
     startTime?: string;
     endTime?: string;
     period?: string;
+    title?: string;
+    description?: string;
+    activityType?: BKJournalEntry['activityType'];
+    target?: string;
+    absentStudents?: string;
+    status?: BKJournalEntry['status'];
   } | null>(null);
   const [pendingDataSiswaAction, setPendingDataSiswaAction] = useState<'import' | 'add-student' | null>(null);
 
@@ -4801,6 +4815,8 @@ function AuthenticatedBkApp() {
         activeCounselor={activeCounselor}
         onClose={() => setPembinaanTargetViolation(null)}
         onSubmit={handleSavePembinaan}
+        prefillDraft={pembinaanPrefillDraft}
+        onClearPrefillDraft={() => setPembinaanPrefillDraft(null)}
       />
 
       {/* Edit Scheduled Service Modal */}
@@ -4937,14 +4953,14 @@ function AuthenticatedBkApp() {
         />
       )}
 
-      {/* Global Si Becik Chat Modal (Dibuka lewat FloatingSiBecik, Menu Lainnya > Si Becik, atau Header) */}
+      {/* Global Si Becik Modal — flat Tactile Neo-Swiss */}
       {isSiBecikOpen && (
         <div
-          className="fixed inset-0 z-[1000] bg-[#0b1c30]/45 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-y-auto"
+          className="fixed inset-0 z-[1000] bg-[#141418]/55 flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto"
           onClick={() => setIsSiBecikOpen(false)}
         >
           <div
-            className="w-full max-w-3xl my-auto max-h-[92vh] overflow-y-auto rounded-3xl shadow-2xl"
+            className="w-full max-w-2xl my-auto max-h-[92vh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <AiAssistantWidget
@@ -4961,6 +4977,7 @@ function AuthenticatedBkApp() {
               students={filteredStudents}
               services={filteredServices}
               violations={filteredViolations}
+              currentView={currentView}
               fabEnabled={siBecikFabEnabled}
               onToggleFabEnabled={handleToggleSiBecikFab}
               onInputFocusChange={setIsKeyboardOpen}
@@ -4972,6 +4989,153 @@ function AuthenticatedBkApp() {
               onNavigateToForm={(form, stId) => {
                 setIsSiBecikOpen(false);
                 handleNavigateToForm(form, stId);
+              }}
+              hasExistingDraft={(t: SiBecikTarget) => {
+                if (t === 'jurnal') {
+                  return Boolean(
+                    presetJournalData &&
+                      (presetJournalData.title?.trim() || presetJournalData.description?.trim())
+                  );
+                }
+                if (t === 'layanan') {
+                  return Boolean(
+                    presetServiceData &&
+                      (presetServiceData.problem?.trim() ||
+                        presetServiceData.description?.trim() ||
+                        presetServiceData.output?.trim() ||
+                        presetServiceData.followUp?.trim())
+                  );
+                }
+                if (t === 'kasus') {
+                  return Boolean(
+                    pembinaanTargetViolation &&
+                      (pembinaanTargetViolation.pembinaanKronologi?.trim() ||
+                        pembinaanTargetViolation.pembinaanResult?.trim() ||
+                        pembinaanTargetViolation.pembinaanFollowUpPlan?.trim() ||
+                        pembinaanPrefillDraft?.kronologi?.trim() ||
+                        pembinaanPrefillDraft?.result?.trim())
+                  );
+                }
+                return false;
+              }}
+              onApplyToForm={(formResult: SiBecikFormResult, applyMode: 'replace' | 'append') => {
+                const mergeBlock = (existing: string | undefined, incoming: string) => {
+                  const next = incoming.trim();
+                  if (!next) return existing || '';
+                  if (applyMode === 'append' && existing?.trim()) {
+                    return `${existing.trim()}\n\n${next}`;
+                  }
+                  return next;
+                };
+
+                if (formResult.target === 'jurnal' && formResult.jurnal) {
+                  const j = formResult.jurnal;
+                  const descSections: string[] = [];
+                  if (j.pelaksanaan.trim()) descSections.push(`Pelaksanaan: ${j.pelaksanaan.trim()}`);
+                  if (j.hasil.trim()) descSections.push(`Hasil: ${j.hasil.trim()}`);
+                  if (j.rencanaTindakLanjut.trim()) {
+                    descSections.push(`Rencana Tindak Lanjut: ${j.rencanaTindakLanjut.trim()}`);
+                  }
+                  const combinedDesc = descSections.join('\n');
+                  const titleText = j.kegiatan.trim();
+                  const detectedCls = j.detectedClass?.trim();
+
+                  setPresetJournalData((prev) => ({
+                    ...(applyMode === 'append' && prev ? prev : {}),
+                    title: mergeBlock(applyMode === 'append' ? prev?.title : '', titleText),
+                    description: mergeBlock(
+                      applyMode === 'append' ? prev?.description : '',
+                      combinedDesc
+                    ),
+                    className: detectedCls || (applyMode === 'append' ? prev?.className : undefined),
+                    target: detectedCls || (applyMode === 'append' ? prev?.target : undefined),
+                    activityType: inferJournalActivityType(titleText || combinedDesc),
+                    status: 'Selesai',
+                  }));
+                  setIsSiBecikOpen(false);
+                  setCurrentView('jurnal-harian');
+                  showToast('Kolom Jurnal sudah diisi. Periksa kembali lalu tekan Simpan.', 'success');
+                  return;
+                }
+
+                if (formResult.target === 'layanan' && formResult.layanan) {
+                  const l = formResult.layanan;
+                  const descSections: string[] = [];
+                  if (l.pelaksanaan.trim()) descSections.push(`Pelaksanaan: ${l.pelaksanaan.trim()}`);
+                  if (l.hasil.trim()) descSections.push(`Hasil Pembicaraan: ${l.hasil.trim()}`);
+                  if (l.kesepakatan.trim()) descSections.push(`Kesepakatan: ${l.kesepakatan.trim()}`);
+                  if (l.rencanaTindakLanjut.trim()) {
+                    descSections.push(`Rencana Tindak Lanjut: ${l.rencanaTindakLanjut.trim()}`);
+                  }
+                  const combinedDesc = descSections.join('\n');
+                  const serviceType = l.jenisLayanan.trim()
+                    ? mapServiceLabelToType(l.jenisLayanan)
+                    : undefined;
+
+                  setPresetServiceData((prev) => ({
+                    ...(applyMode === 'append' && prev ? prev : {}),
+                    serviceType: serviceType || (applyMode === 'append' ? prev?.serviceType : undefined),
+                    problem: mergeBlock(
+                      applyMode === 'append' ? prev?.problem : '',
+                      l.jenisLayanan.trim() || l.pelaksanaan.trim().slice(0, 80)
+                    ),
+                    description: mergeBlock(
+                      applyMode === 'append' ? prev?.description : '',
+                      combinedDesc
+                    ),
+                    output: mergeBlock(applyMode === 'append' ? prev?.output : '', l.hasil),
+                    followUp: mergeBlock(
+                      applyMode === 'append' ? prev?.followUp : '',
+                      [l.kesepakatan.trim(), l.rencanaTindakLanjut.trim()].filter(Boolean).join('\n')
+                    ),
+                    scheduleDate:
+                      l.tanggalTindakLanjutYmd ||
+                      (applyMode === 'append' ? prev?.scheduleDate : undefined),
+                    status: 'Terjadwal',
+                  }));
+                  setIsSiBecikOpen(false);
+                  setCurrentView('tambah-layanan');
+                  showToast('Kolom Layanan sudah diisi. Periksa kembali lalu tekan Simpan.', 'success');
+                  return;
+                }
+
+                if (formResult.target === 'kasus' && formResult.kasus) {
+                  const k = formResult.kasus;
+                  const kronologiText = [
+                    k.kejadian.trim() ? `Kejadian: ${k.kejadian.trim()}` : '',
+                    k.keterangan.trim() ? `Keterangan yang Digali: ${k.keterangan.trim()}` : '',
+                  ]
+                    .filter(Boolean)
+                    .join('\n');
+                  const resultText = k.kesepakatan.trim();
+                  const followUpText = k.rencanaTindakLanjut.trim();
+
+                  if (pembinaanTargetViolation) {
+                    setPembinaanPrefillDraft({
+                      kronologi: kronologiText,
+                      result: resultText,
+                      followUpPlan: followUpText,
+                      date: k.tanggalTindakLanjutYmd,
+                      mode: applyMode,
+                    });
+                    setIsSiBecikOpen(false);
+                    showToast(
+                      'Form Pembinaan sudah diisi. Periksa kembali lalu tekan Simpan.',
+                      'success'
+                    );
+                  } else {
+                    const plain = formatResultToPlainText(formResult);
+                    if (navigator.clipboard?.writeText) {
+                      navigator.clipboard.writeText(plain).catch(() => {});
+                    }
+                    setIsSiBecikOpen(false);
+                    setCurrentView('rujukan-piket');
+                    showToast(
+                      'Catatan Kasus disalin. Buka siswa yang dituju di Rujukan Piket lalu tempel sebelum Simpan.',
+                      'info'
+                    );
+                  }
+                }
               }}
             />
           </div>
