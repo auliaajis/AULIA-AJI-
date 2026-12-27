@@ -169,7 +169,7 @@ export function getServiceEndTime(service: CounselingService): string {
  */
 export function generateIcsFileContent(
   services: CounselingService[],
-  calendarTitle: string = 'Jadwal Layanan BK - SIKAP BK'
+  calendarTitle: string = 'Jadwal Layanan BK - ELING BK'
 ): string {
   const nowStamp = formatToGCalDateTime(
     new Date().toISOString().slice(0, 10),
@@ -179,7 +179,7 @@ export function generateIcsFileContent(
   const lines: string[] = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//SIKAP-BK SMP Negeri 2 Susukan//Layanan BK//ID',
+    'PRODID:-//ELING BK SMP Negeri 2 Susukan//Layanan BK//ID',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     `X-WR-CALNAME:${escapeIcsText(calendarTitle)}`,
@@ -210,7 +210,7 @@ export function generateIcsFileContent(
       srv.description ? `📝 Keterangan / Uraian Sesi: ${srv.description}` : '',
       srv.followUp ? `➡️ Rencana Tindak Lanjut: ${srv.followUp}` : '',
       '--------------------------------------------------',
-      'Aplikasi SIKAP-BK SMP Negeri 2 Susukan'
+      'Aplikasi ELING BK SMP Negeri 2 Susukan'
     ].filter(Boolean);
 
     const description = descriptionParts.join('\n\n');
@@ -278,7 +278,7 @@ export function exportServicesToIcs(
   }
 
   const filename = customFilename || `Jadwal-Layanan-BK-${new Date().toISOString().slice(0, 10)}.ics`;
-  const icsContent = generateIcsFileContent(services, calendarTitle || 'Semua Jadwal Layanan BK - SIKAP BK');
+  const icsContent = generateIcsFileContent(services, calendarTitle || 'Semua Jadwal Layanan BK - ELING BK');
   downloadIcsFile(filename, icsContent);
   showToast(`Berhasil mengekspor ${services.length} sesi layanan BK ke "${filename}"! File siap diimpor ke Google Calendar.`, 'success');
 }

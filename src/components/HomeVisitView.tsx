@@ -16,8 +16,10 @@ import {
   X, 
   Check, 
   Image as ImageIcon,
-  AlertCircle
+  AlertCircle,
+  Printer,
 } from 'lucide-react';
+import type { PusatBerkasPreset } from './PusatBerkasView';
 import { Student, Counselor, HomeVisitRecord, BidangBimbinganType } from '../types';
 import { BIDANG_BIMBINGAN_OPTIONS } from '../utils/bkKomprehensif';
 import { getSchoolConfig, downloadHomeVisitPDF, downloadRekapHomeVisitPDF } from '../utils/pdfGenerator';
@@ -173,9 +175,10 @@ function SignaturePad({ label, onChange }: SignaturePadProps) {
 interface HomeVisitViewProps {
   students: Student[];
   activeCounselor: Counselor;
+  onOpenPusatBerkas?: (preset: PusatBerkasPreset) => void;
 }
 
-export default function HomeVisitView({ students, activeCounselor }: HomeVisitViewProps) {
+export default function HomeVisitView({ students, activeCounselor, onOpenPusatBerkas }: HomeVisitViewProps) {
   const isInitialMount = useRef(true);
 
   // Core states fed exclusively by Firestore onSnapshot
@@ -760,7 +763,12 @@ export default function HomeVisitView({ students, activeCounselor }: HomeVisitVi
             </div>
 
             <button
+              type="button"
               onClick={() => {
+                if (onOpenPusatBerkas) {
+                  onOpenPusatBerkas({ docId: 'rekap-home-visit' });
+                  return;
+                }
                 const now = new Date();
                 const firstDay = new Date(now.getFullYear(), 0, 1).toISOString().split('T')[0];
                 const today = now.toISOString().split('T')[0];
@@ -772,11 +780,11 @@ export default function HomeVisitView({ students, activeCounselor }: HomeVisitVi
                   activeCounselor
                 });
               }}
-              className="px-3.5 py-2 bg-teal-50 hover:bg-teal-100 text-[#00685f] border border-teal-200 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap active:scale-97 shrink-0"
-              title="Unduh Buku Register Rekapitulasi Home Visit Resmi (PDF)"
+              className="px-3 py-2 bg-[#FAF9F5] hover:bg-[#FFF4CC] text-[#141418] border-2 border-[#141418] rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              title="Cetak Rekap Home Visit di Pusat Berkas"
             >
-              <Download className="w-4 h-4" />
-              <span>Cetak Rekap Home Visit (PDF)</span>
+              <Printer className="w-3.5 h-3.5" />
+              <span>Cetak</span>
             </button>
           </div>
 

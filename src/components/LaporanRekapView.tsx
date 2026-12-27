@@ -1,5 +1,10 @@
 import { useState, useMemo, useRef, useEffect } from 'react';
 import {
+  getServiceSasaranDisplay,
+  getServiceTargetScope,
+  isTanpaSiswaService,
+} from '../utils/serviceTargetHelper';
+import {
   FileBarChart,
   Calendar,
   Printer,
@@ -68,6 +73,7 @@ import {
   FULL_MONTHS_ID,
 } from '../utils/dateFormatter';
 import { showToast } from '../utils/toast';
+import type { PusatBerkasPreset } from './PusatBerkasView';
 
 interface LaporanRekapViewProps {
   students: Student[];
@@ -83,6 +89,7 @@ interface LaporanRekapViewProps {
   onNavigateToEvaluasi?: () => void;
   onUpdateViolationStatus?: (id: string, status: any, progress: string) => void;
   onUpdateServiceStatus?: (id: string, status: any, followUp?: string) => void;
+  onOpenPusatBerkas?: (preset: PusatBerkasPreset) => void;
 }
 
 type PeriodPreset = 'this_month' | 'last_month' | 'this_semester' | 'this_year' | 'all';
@@ -154,6 +161,7 @@ export default function LaporanRekapView({
   onNavigateToEvaluasi,
   onUpdateViolationStatus,
   onUpdateServiceStatus,
+  onOpenPusatBerkas,
 }: LaporanRekapViewProps) {
   const now = new Date();
   const todayStr = toYMD(now);
@@ -516,15 +524,23 @@ export default function LaporanRekapView({
     const totalViolationPoints = periodViolations.reduce((sum, v) => sum + (v.pointsAdded || 0), 0);
     const totalAchievementsCount = periodAchievements.length;
 
+    let siswaServicesCount = 0;
+    let kelasServicesCount = 0;
+    let dukunganSistemCount = 0;
+    for (const s of periodServices) {
+      const scope = getServiceTargetScope(s);
+      if (scope === 'tanpa_siswa') dukunganSistemCount += 1;
+      else if (scope === 'kelas') kelasServicesCount += 1;
+      else siswaServicesCount += 1;
+    }
+
     const individualCount = periodServices.filter(
-      (s) => (s.serviceType || '').toLowerCase().includes('individual') || s.targetType === 'Individu'
+      (s) => !isTanpaSiswaService(s) && ((s.serviceType || '').toLowerCase().includes('individual') || s.targetType === 'Individu')
     ).length;
     const groupCount = periodServices.filter(
-      (s) => (s.serviceType || '').toLowerCase().includes('kelompok') || s.targetType === 'Kelompok'
+      (s) => !isTanpaSiswaService(s) && ((s.serviceType || '').toLowerCase().includes('kelompok') || s.targetType === 'Kelompok')
     ).length;
-    const classicalCount = periodServices.filter(
-      (s) => (s.serviceType || '').toLowerCase().includes('klasikal') || s.targetType === 'Klasikal'
-    ).length;
+    const classicalCount = kelasServicesCount;
 
     const pilarStats = BK_COMPONENTS_DATA.map((comp) => {
       const pilarServices = periodServices.filter(
@@ -540,6 +556,7 @@ export default function LaporanRekapView({
 
     const uniqueStudentsServed = new Set<string>();
     periodServices.forEach((s) => {
+      if (isTanpaSiswaService(s)) return;
       (s.students || []).forEach((st) => uniqueStudentsServed.add(st.id));
     });
 
@@ -550,6 +567,9 @@ export default function LaporanRekapView({
       totalViolationsCount,
       totalViolationPoints,
       totalAchievementsCount,
+      siswaServicesCount,
+      kelasServicesCount,
+      dukunganSistemCount,
       individualCount,
       groupCount,
       classicalCount,
@@ -766,7 +786,7 @@ ${
         .slice(0, 5)
         .map(
           (srv, idx) =>
-            `${idx + 1}. [${formatTanggalIndonesia(srv.date)}] ${srv.students.map((s) => `${s.name} (${s.class})`).join(', ')} - Tipe: ${srv.serviceType} | Topik: ${srv.problem}`
+            `${idx + 1}. [${formatTanggalIndonesia(srv.date)}] ${getServiceSasaranDisplay(srv)} - Tipe: ${srv.serviceType} | Topik: ${srv.problem}`
         )
         .join('\n')
 }`;
@@ -782,15 +802,19 @@ ${
     setExportMenuOpen(false);
     let csvContent = 'data:text/csv;charset=utf-8,';
     csvContent += `LAPORAN REKAP PERIODE BK (${formattedDateRange})\n\n`;
-    csvContent += 'NO,TANGGAL,TIPE LAYANAN,NAMA SISWA,KELAS,TOPIK / PERMASALAHAN,STATUS,DESKRIPSI\n';
+    csvContent += 'NO,TANGGAL,TIPE LAYANAN,SASARAN / PIHAK TERKAIT,KELAS,TOPIK / PERMASALAHAN,STATUS,DESKRIPSI\n';
 
     periodServices.forEach((srv, index) => {
-      const studentNames = (srv.students || []).map((s) => `${s.name}`).join('; ');
-      const studentClasses = (srv.students || []).map((s) => `${s.class}`).join('; ');
+      const targetNames = isTanpaSiswaService(srv)
+        ? getServiceSasaranDisplay(srv)
+        : (srv.students || []).map((s) => `${s.name}`).join('; ') || '-';
+      const studentClasses = isTanpaSiswaService(srv)
+        ? '-'
+        : (srv.students || []).map((s) => `${s.class}`).join('; ') || '-';
       const desc = (srv.description || '').replace(/"/g, '""');
       const prob = (srv.problem || '').replace(/"/g, '""');
 
-      csvContent += `"${index + 1}","${formatTanggalIndonesia(srv.date)}","${srv.serviceType}","${studentNames}","${studentClasses}","${prob}","${srv.status}","${desc}"\n`;
+      csvContent += `"${index + 1}","${formatTanggalIndonesia(srv.date)}","${srv.serviceType}","${targetNames.replace(/"/g, '""')}","${studentClasses}","${prob}","${srv.status}","${desc}"\n`;
     });
 
     const encodedUri = encodeURI(csvContent);
@@ -850,102 +874,46 @@ ${
             </div>
           </div>
 
-          {/* Single Primary Action: [Cetak / PDF] + Dropdown */}
-          <div className="relative shrink-0" ref={exportMenuRef}>
-            <button
-              type="button"
-              onClick={() => setExportMenuOpen((prev) => !prev)}
-              aria-expanded={exportMenuOpen}
-              aria-haspopup="menu"
-              className="min-h-[42px] px-3 rounded-[12px] bg-[#00C875] text-[#141418] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] text-[12px] font-extrabold flex items-center gap-1.5 cursor-pointer whitespace-nowrap active:translate-y-[1.5px] active:shadow-none transition-all"
-            >
-              <Printer className="w-3.5 h-3.5 stroke-[2.4]" />
-              <span>PDF</span>
-              <ChevronDown className={`w-3.5 h-3.5 transition-transform ${exportMenuOpen ? 'rotate-180' : ''}`} />
-            </button>
-
-            {exportMenuOpen && (
-              <div
-                role="menu"
-                className="absolute right-0 mt-2 w-56 bg-white rounded-[14px] border-[1.8px] border-[#141418] shadow-[4px_4px_0px_#141418] py-1.5 z-40"
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={handleExportPDF}
-                  className="w-full px-3.5 py-2.5 text-left text-xs font-extrabold text-[#141418] hover:bg-[#FFF4CC] flex items-center gap-2.5 cursor-pointer"
-                >
-                  <Printer className="w-4 h-4 text-[#141418]" />
-                  <span>PDF Resmi Dinas</span>
-                </button>
-
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={handleExportCSV}
-                  className="w-full px-3.5 py-2.5 text-left text-xs font-extrabold text-[#141418] hover:bg-[#FFF4CC] flex items-center gap-2.5 cursor-pointer"
-                >
-                  <FileSpreadsheet className="w-4 h-4 text-[#05603A]" />
-                  <span>Ekspor Excel (CSV)</span>
-                </button>
-
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={handleCopyTextReport}
-                  className="w-full px-3.5 py-2.5 text-left text-xs font-extrabold text-[#141418] hover:bg-[#FFF4CC] flex items-center gap-2.5 cursor-pointer"
-                >
-                  {copiedSummary ? <Check className="w-4 h-4 text-[#05603A]" /> : <Copy className="w-4 h-4 text-[#141418]" />}
-                  <span>{copiedSummary ? 'Tersalin!' : 'Salin Teks WA'}</span>
-                </button>
-
-                {(onNavigateToEvaluasi || onNavigateToTab) && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setExportMenuOpen(false);
-                      if (onNavigateToEvaluasi) onNavigateToEvaluasi();
-                      else if (onNavigateToTab) onNavigateToTab('evaluasi-program');
-                    }}
-                    className="w-full px-3.5 py-2.5 text-left text-xs font-extrabold text-[#9E1053] hover:bg-[#FFE6F2] flex items-center gap-2.5 cursor-pointer"
-                  >
-                    <Target className="w-4 h-4 text-[#FF3B9A]" />
-                    <span>Buka Evaluasi Program</span>
-                  </button>
-                )}
-
-                {onNavigateToStudioPdf && (
-                  <>
-                    <div className="my-1 border-t border-[#141418]/15" />
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setExportMenuOpen(false);
-                        onNavigateToStudioPdf();
-                      }}
-                      className="w-full px-3.5 py-2.5 text-left text-xs font-extrabold text-[#141418] hover:bg-[#FFF4CC] flex items-center gap-2.5 cursor-pointer"
-                    >
-                      <Sparkles className="w-4 h-4 text-[#FF5C35]" />
-                      <span>Studio PDF Maker</span>
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
+          {/* Single Small Action: Cetak -> Pusat Berkas */}
+          <button
+            type="button"
+            onClick={() => {
+              if (onOpenPusatBerkas) {
+                const targetDoc =
+                  activeTab === 'rekap-semester'
+                    ? 'rekap-semester'
+                    : activeTab === 'disiplin' && disiplinSection === 'home-visit'
+                      ? 'rekap-home-visit'
+                      : activeTab === 'layanan'
+                        ? 'rekap-layanan'
+                        : 'studio-laporan';
+                onOpenPusatBerkas({
+                  docId: targetDoc,
+                  className: selectedClass !== 'semua' ? selectedClass : undefined,
+                  startDate,
+                  endDate,
+                });
+              } else {
+                handleExportPDF();
+              }
+            }}
+            className="min-h-[38px] px-3 rounded-[10px] bg-[#FAF9F5] hover:bg-[#FFF4CC] text-[#141418] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] text-[12px] font-extrabold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 active:translate-y-[1px] active:shadow-none"
+            title="Buka Pusat Berkas untuk mencetak dokumen ini"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>Cetak</span>
+          </button>
         </div>
 
         {/* Quick 1-tap actions tailored for 412px mobile */}
         <div className="grid grid-cols-3 gap-2 pt-2 border-t-[1.5px] border-[#141418]/10">
           <button
             type="button"
-            onClick={handleExportPDF}
+            onClick={handleExportCSV}
             className="min-h-[38px] px-2 rounded-[10px] bg-[#FAF9F5] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] text-[11px] font-extrabold text-[#141418] flex items-center justify-center gap-1 cursor-pointer active:translate-y-[1px] active:shadow-none"
           >
-            <Printer className="w-3.5 h-3.5" />
-            <span>PDF Dinas</span>
+            <FileSpreadsheet className="w-3.5 h-3.5 text-[#05603A]" />
+            <span>CSV</span>
           </button>
           <button
             type="button"
@@ -1115,6 +1083,48 @@ ${
                 {stats.totalViolationsCount}
               </p>
             </button>
+          </div>
+
+          {/* Rincian Terpisah: Layanan Siswa, Kelas, Dukungan Sistem */}
+          <div className="bg-white border-2 border-[#141418] rounded-2xl p-3.5 shadow-[3px_3px_0px_#141418] space-y-2.5 tabular-nums">
+            <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
+              Rincian Berdasarkan Sasaran
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              <div className="p-2.5 rounded-xl bg-[#FAF9F5] border-2 border-[#141418]">
+                <span className="block text-[10px] font-extrabold text-[#52525B] uppercase truncate">
+                  Siswa
+                </span>
+                <p
+                  className="text-xl font-extrabold text-[#00685f] leading-tight mt-0.5"
+                  style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+                >
+                  {stats.siswaServicesCount}
+                </p>
+              </div>
+              <div className="p-2.5 rounded-xl bg-[#FAF9F5] border-2 border-[#141418]">
+                <span className="block text-[10px] font-extrabold text-[#52525B] uppercase truncate">
+                  Kelas
+                </span>
+                <p
+                  className="text-xl font-extrabold text-[#2D6BFF] leading-tight mt-0.5"
+                  style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+                >
+                  {stats.kelasServicesCount}
+                </p>
+              </div>
+              <div className="p-2.5 rounded-xl bg-[#FFF3CC] border-2 border-[#141418]">
+                <span className="block text-[10px] font-extrabold text-[#7A5300] uppercase truncate">
+                  Dukungan Sistem
+                </span>
+                <p
+                  className="text-xl font-extrabold text-[#141418] leading-tight mt-0.5"
+                  style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+                >
+                  {stats.dukunganSistemCount}
+                </p>
+              </div>
+            </div>
           </div>
 
           {/* Compact Inline Secondary Line (no big zero cards, no repeated counts) */}
@@ -1777,9 +1787,9 @@ ${
                             <div>
                               <h4
                                 onClick={() => srv.students?.[0] && onNavigateToTab?.('data-siswa', srv.students[0].name)}
-                                className="font-extrabold text-xs text-[#0b1c30] hover:underline cursor-pointer"
+                                className={`font-extrabold text-xs text-[#0b1c30] ${srv.students?.[0] ? 'hover:underline cursor-pointer' : ''}`}
                               >
-                                {srv.students?.map((s) => `${s.name} (${s.class})`).join(', ') || '-'}
+                                {getServiceSasaranDisplay(srv)}
                               </h4>
                               <p className="text-[11px] text-[#3d4947]/70 font-semibold mt-0.5">
                                 {formatCardDateTime(srv.date, srv.startTime)}

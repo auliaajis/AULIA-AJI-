@@ -81,15 +81,31 @@
 }
 
 /* ==========================================================================
-   TACTILE NEO-SWISS MOBILE SHELL (Screen Only)
-   - Desktop/Laptop (>= 768px): dotted #ECEAE2 backdrop + 412px phone frame
-   - Mobile (< 768px): fullscreen #FAF9F5
+   ADAPTIVE TACTILE NEO-SWISS SHELL (Screen Only)
+   - Mobile (< 768px): fullscreen #FAF9F5 + BottomNavBar (unchanged)
+   - Tablet (768px - 1023px): 72px icon SideNavRail + fluid content (<= 1100px)
+   - Laptop/PC (>= 1024px): 236px full SideNavRail + fluid content (<= 1100px)
    ========================================================================== */
 @media screen {
   .neo-outer-bg,
   body {
     background-color: #FAF9F5;
     background-image: none;
+  }
+
+  .neo-auth-bg {
+    min-height: 100dvh;
+    width: 100%;
+    background-color: #FAF9F5;
+  }
+
+  .neo-auth-shell {
+    width: 100%;
+    min-height: 100dvh;
+    background-color: #FAF9F5;
+    color: #141418;
+    position: relative;
+    overflow-x: clip;
   }
 
   .neo-phone-shell {
@@ -102,49 +118,37 @@
   }
 
   @media (min-width: 768px) {
-    body {
-      background-color: #ECEAE2;
-      background-image: radial-gradient(rgba(20, 20, 24, 0.16) 1.15px, transparent 1.15px);
-      background-size: 18px 18px;
-      background-attachment: fixed;
+    .neo-auth-bg {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+      background-color: #FAF9F5;
+    }
+
+    .neo-auth-shell {
+      max-width: 448px;
+      min-height: auto;
+      border-radius: 24px;
+      background-color: transparent;
     }
 
     .neo-outer-bg {
       min-height: 100dvh;
-      background-color: #ECEAE2;
-      background-image: radial-gradient(rgba(20, 20, 24, 0.16) 1.15px, transparent 1.15px);
-      background-size: 18px 18px;
-      background-attachment: fixed;
-      display: flex;
-      justify-content: center;
-      align-items: flex-start;
-      padding: 20px 16px;
+      width: 100%;
+      background-color: #F4F2EC;
+      display: block;
     }
 
     .neo-phone-shell {
       width: 100%;
-      max-width: 412px;
-      min-height: calc(100dvh - 40px);
-      border: 3px solid #141418;
-      border-radius: 38px;
-      box-shadow: 0 24px 60px -18px rgba(20, 20, 24, 0.28);
-      background-color: #FAF9F5;
+      max-width: 100%;
+      min-height: 100dvh;
+      border: none;
+      border-radius: 0;
+      box-shadow: none;
+      background-color: #F4F2EC;
       overflow-x: clip;
-    }
-
-    .neo-sticky-header {
-      border-top-left-radius: 35px;
-      border-top-right-radius: 35px;
-    }
-
-    .neo-bottom-nav {
-      max-width: 406px !important;
-      left: 50% !important;
-      right: auto !important;
-      transform: translateX(-50%) !important;
-      bottom: 23px !important;
-      border-bottom-left-radius: 35px !important;
-      border-bottom-right-radius: 35px !important;
     }
   }
 
@@ -171,11 +175,19 @@
     border: 1.8px solid #141418;
     border-radius: 16px;
     box-shadow: 3px 3px 0px #141418;
-    transition: transform 0.12s ease, box-shadow 0.12s ease, background-color 0.12s ease;
+    transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+      border-radius 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 0.14s ease;
+  }
+
+  .neo-card-interactive:hover {
+    border-radius: 22px;
   }
 
   .neo-card-interactive:active {
-    transform: translate(2px, 2px);
+    transform: translate(2px, 2px) scale(0.988);
+    border-radius: 26px;
     box-shadow: 0px 0px 0px #141418;
   }
 
@@ -186,12 +198,19 @@
     box-shadow: 3px 3px 0px #141418;
     font-family: "DM Sans", sans-serif;
     font-weight: 700;
-    transition: transform 0.1s ease, box-shadow 0.1s ease;
+    transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+      border-radius 0.2s cubic-bezier(0.22, 1, 0.36, 1);
     cursor: pointer;
   }
 
+  .neo-btn:hover:not(:disabled) {
+    border-radius: 999px;
+  }
+
   .neo-btn:active:not(:disabled) {
-    transform: translate(2px, 2px);
+    transform: translate(2px, 2px) scale(0.975);
+    border-radius: 999px;
     box-shadow: 0px 0px 0px #141418;
   }
 
@@ -201,12 +220,19 @@
     border-radius: 10px;
     box-shadow: 2px 2px 0px #141418;
     font-weight: 700;
-    transition: transform 0.1s ease, box-shadow 0.1s ease;
+    transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+      border-radius 0.2s cubic-bezier(0.22, 1, 0.36, 1);
     cursor: pointer;
   }
 
+  .neo-btn-sm:hover:not(:disabled) {
+    border-radius: 18px;
+  }
+
   .neo-btn-sm:active:not(:disabled) {
-    transform: translate(2px, 2px);
+    transform: translate(2px, 2px) scale(0.97);
+    border-radius: 999px;
     box-shadow: 0px 0px 0px #141418;
   }
 
@@ -296,7 +322,7 @@
     box-shadow: 0px 0px 0px #141418 !important;
   }
 
-  /* Kill legacy purple/indigo/violet gradients across all subviews */
+  /* Kill legacy purple/indigo/violet gradients across all views & public pages */
   .app-workspace [class*="from-purple-"],
   .app-workspace [class*="from-indigo-"],
   .app-workspace [class*="from-violet-"],
@@ -304,7 +330,16 @@
   .app-workspace [class*="to-indigo-"],
   .app-workspace [class*="to-violet-"],
   .app-workspace [class*="from-teal-600"],
-  .app-workspace [class*="from-emerald-600"] {
+  .app-workspace [class*="from-emerald-600"],
+  .liquid-canvas-bg [class*="from-purple-"],
+  .liquid-canvas-bg [class*="from-indigo-"],
+  .liquid-canvas-bg [class*="from-violet-"],
+  .liquid-canvas-bg [class*="to-purple-"],
+  .liquid-canvas-bg [class*="to-indigo-"],
+  .liquid-canvas-bg [class*="to-violet-"],
+  .neo-auth-shell [class*="from-purple-"],
+  .neo-auth-shell [class*="from-indigo-"],
+  .neo-auth-shell [class*="from-violet-"] {
     background-image: none !important;
     background-color: #141418 !important;
     color: #FFFFFF !important;
@@ -324,7 +359,7 @@
     box-shadow: 3px 3px 0px #141418 !important;
   }
 
-  /* Avoid heavy nested double-shadows on small sub-cards inside modals */
+  /* Crisp flat Neo-Swiss styling on modal dialog panels (mobile bottom-sheet, laptop comfortable width) */
   .fixed.inset-0 > div.bg-white,
   .fixed.inset-0 > div > div.bg-white,
   .fixed.inset-0 [role="dialog"] {
@@ -334,20 +369,20 @@
     border: 2px solid #141418 !important;
     border-radius: 20px !important;
     box-shadow: 4px 4px 0px #141418 !important;
-    max-width: 392px !important;
-    width: calc(100% - 16px) !important;
-    max-height: 88dvh !important;
-    overflow-y: auto !important;
+    max-height: 90dvh !important;
+    overflow-y: auto;
   }
 
-  .fixed.inset-0 {
-    z-index: 60;
-  }
-
-  /* Form controls across all views */
+  /* Form controls across workspace, login, public pages, and modals */
   .app-workspace input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]):not([type="range"]),
   .app-workspace select,
   .app-workspace textarea,
+  .liquid-canvas-bg input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]):not([type="range"]),
+  .liquid-canvas-bg select,
+  .liquid-canvas-bg textarea,
+  .neo-auth-shell input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]):not([type="range"]),
+  .neo-auth-shell select,
+  .neo-auth-shell textarea,
   .fixed.inset-0 input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]):not([type="range"]),
   .fixed.inset-0 select,
   .fixed.inset-0 textarea {
@@ -358,16 +393,26 @@
     min-height: 44px;
     font-family: "DM Sans", sans-serif !important;
     font-size: 14px !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
   }
 
   .app-workspace textarea,
+  .liquid-canvas-bg textarea,
+  .neo-auth-shell textarea,
   .fixed.inset-0 textarea {
-    min-height: 88px;
+    min-height: 92px;
   }
 
   .app-workspace input:focus,
   .app-workspace select:focus,
   .app-workspace textarea:focus,
+  .liquid-canvas-bg input:focus,
+  .liquid-canvas-bg select:focus,
+  .liquid-canvas-bg textarea:focus,
+  .neo-auth-shell input:focus,
+  .neo-auth-shell select:focus,
+  .neo-auth-shell textarea:focus,
   .fixed.inset-0 input:focus,
   .fixed.inset-0 select:focus,
   .fixed.inset-0 textarea:focus {
@@ -376,10 +421,19 @@
     box-shadow: 2px 2px 0px #2D6BFF !important;
   }
 
-  /* Tactile press feedback on all primary action buttons */
+  /* Tactile shape-morph feedback on all primary action buttons */
+  .app-workspace button:not([disabled]),
+  .fixed.inset-0 button:not([disabled]) {
+    transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+      border-radius 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 0.14s ease,
+      box-shadow 0.16s ease;
+  }
+
   .app-workspace button:not([disabled]):active,
   .fixed.inset-0 button:not([disabled]):active {
-    transform: translateY(1.5px);
+    transform: translateY(1.5px) scale(0.98);
+    border-radius: 18px;
   }
 
   /* Crisp Neo-Swiss Tables across ALL pages */
@@ -422,40 +476,74 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Main layout column ALWAYS centered inside 412px phone shell (never shifted by old sidebar) */
+  @media (min-width: 1024px) {
+    .app-workspace table {
+      font-size: 13.5px !important;
+    }
+
+    .app-workspace table thead th {
+      padding: 11px 14px;
+    }
+
+    .app-workspace table td {
+      padding: 11px 14px;
+      line-height: 1.45;
+    }
+
+    .app-workspace textarea,
+    .fixed.inset-0 textarea {
+      min-height: 104px;
+    }
+  }
+
+  /* Adaptive workspace column (shifts cleanly beside SideNavRail on tablet/laptop) */
   .app-main-column {
-    padding-left: 0 !important;
-    width: 100% !important;
-    min-height: 100%;
+    padding-left: 0;
+    width: 100%;
+    min-height: 100dvh;
+    transition: padding-left 0.2s ease-out;
   }
 
   .app-workspace {
-    margin-top: 0 !important;
-    padding: 12px 14px 96px 14px !important;
-    width: 100% !important;
-    max-width: 100% !important;
+    margin-top: 0;
+    padding: 12px 14px 96px 14px;
+    width: 100%;
+    max-width: 100%;
   }
 
-  .app-content-container,
-  .max-w-7xl,
-  .max-w-5xl,
-  .max-w-4xl {
-    max-width: 100% !important;
-    width: 100% !important;
+  .app-content-container {
+    width: 100%;
+    max-width: 1100px;
+    margin-left: auto;
+    margin-right: auto;
   }
 
-  /* Keep BottomNavBar visible on BOTH mobile AND desktop inside 412px shell */
-  .bottom-nav-bar,
-  [data-component="bottom-nav"] {
-    display: block !important;
+  @media (min-width: 768px) {
+    .app-main-column {
+      padding-left: 72px;
+    }
+
+    .app-workspace {
+      padding: 20px 24px 40px 24px;
+    }
+
+    .bottom-nav-bar,
+    [data-component="bottom-nav"] {
+      display: none !important;
+    }
   }
 
-  /* Hide legacy sticky note / oversized desktop-only chrome inside 412px frame */
-  .desktop-only {
-    display: none !important;
+  @media (min-width: 1024px) {
+    .app-main-column {
+      padding-left: 236px;
+    }
+
+    .app-workspace {
+      padding: 24px 32px 48px 32px;
+    }
   }
 
-  /* Responsive tables always scroll smoothly horizontally */
+  /* Responsive tables always scroll smoothly horizontally on narrow screens */
   .overflow-x-auto,
   .table-responsive,
   .responsive-table-wrapper {
@@ -464,47 +552,80 @@
     overflow-x: auto;
   }
 
-  /* Constrain overly wide headings inside 412px mobile frame */
-  .app-workspace h1 {
-    font-size: 1.35rem !important;
-    line-height: 1.25 !important;
-  }
+  /* Mobile-only layout clamps & bottom-sheet popups (< 768px) */
+  @media (max-width: 767px) {
+    .bottom-nav-bar,
+    [data-component="bottom-nav"] {
+      display: block !important;
+    }
 
-  .app-workspace h2 {
-    font-size: 1.1rem !important;
-    line-height: 1.3 !important;
-  }
+    .desktop-only {
+      display: none !important;
+    }
 
-  /* Prevent oversized padding inside narrow frame */
-  .app-workspace .p-6,
-  .app-workspace .p-7,
-  .app-workspace .p-8 {
-    padding: 14px !important;
-  }
+    .app-content-container,
+    .max-w-7xl,
+    .max-w-5xl,
+    .max-w-4xl {
+      max-width: 100% !important;
+      width: 100% !important;
+    }
 
-  /* Make multi-col desktop grids fit cleanly in 412px frame (max 2 cols unless explicit grid-cols-3) */
-  .app-workspace .lg\:grid-cols-7 {
-    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-  }
-  .app-workspace .lg\:grid-cols-4:not(.neo-keep-4),
-  .app-workspace .md\:grid-cols-4:not(.neo-keep-4) {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-  }
-  .app-workspace .lg\:grid-cols-3:not(.neo-keep-3),
-  .app-workspace .md\:grid-cols-3:not(.neo-keep-3) {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-  }
-  .app-workspace .lg\:grid-cols-2,
-  .app-workspace .md\:grid-cols-2,
-  .app-workspace .sm\:grid-cols-2 {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-  }
-  .app-workspace .lg\:flex-row {
-    flex-direction: column !important;
-    align-items: stretch !important;
-  }
-  .app-workspace .sm\:grid-cols-5 {
-    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    .app-workspace h1 {
+      font-size: 1.35rem !important;
+      line-height: 1.25 !important;
+    }
+
+    .app-workspace h2 {
+      font-size: 1.1rem !important;
+      line-height: 1.3 !important;
+    }
+
+    .app-workspace .p-6,
+    .app-workspace .p-7,
+    .app-workspace .p-8 {
+      padding: 14px !important;
+    }
+
+    .app-workspace .lg\:grid-cols-7 {
+      grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    }
+    .app-workspace .lg\:grid-cols-4:not(.neo-keep-4),
+    .app-workspace .md\:grid-cols-4:not(.neo-keep-4) {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+    .app-workspace .lg\:grid-cols-3:not(.neo-keep-3),
+    .app-workspace .md\:grid-cols-3:not(.neo-keep-3) {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+    .app-workspace .lg\:grid-cols-2,
+    .app-workspace .md\:grid-cols-2,
+    .app-workspace .sm\:grid-cols-2 {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+    .app-workspace .lg\:flex-row {
+      flex-direction: column !important;
+      align-items: stretch !important;
+    }
+    .app-workspace .sm\:grid-cols-5 {
+      grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    }
+
+    /* Mobile popup modals appear as bottom sheets */
+    div.fixed.inset-0.flex.items-center.justify-center[class*="bg-"]:not([data-no-sheet]) {
+      align-items: flex-end !important;
+      padding: 0 !important;
+    }
+
+    div.fixed.inset-0.flex.items-center.justify-center[class*="bg-"]:not([data-no-sheet]) > div {
+      width: 100% !important;
+      max-width: 100% !important;
+      max-height: 92dvh !important;
+      margin: 0 !important;
+      border-bottom-left-radius: 0 !important;
+      border-bottom-right-radius: 0 !important;
+      overflow-y: auto;
+    }
   }
 
   /* Override dark teal text to sharp black/accent contrast */

@@ -7,7 +7,9 @@ import {
   Building2,
   LogOut,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import { ActiveRoleMode } from '../types';
+import { SHAPE_MORPH_SPRING } from '../utils/shapeMorph';
 
 interface BottomNavBarProps {
   currentView: string;
@@ -57,7 +59,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
       <nav
         data-component="bottom-nav"
         aria-label="Navigasi Super Admin"
-        className="neo-bottom-nav bottom-nav-bar fixed bottom-0 left-0 right-0 z-40 bg-white border-t-[1.8px] border-[#141418] px-3 py-2"
+        className="neo-bottom-nav bottom-nav-bar md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t-[1.8px] border-[#141418] px-3 py-2"
       >
         <div className="grid grid-cols-3 gap-2 items-center">
           {superAdminItems.map((item) => {
@@ -68,16 +70,24 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
                 key={item.key}
                 type="button"
                 onClick={item.onClick}
-                className={`min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-[14px] px-2 py-1.5 transition-all cursor-pointer select-none ${
+                className={`relative min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-[14px] px-2 py-1.5 transition-colors cursor-pointer select-none ${
                   item.active
-                    ? 'bg-[#FFC224] text-[#141418] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418]'
+                    ? 'text-[#141418]'
                     : isLogout
-                      ? 'text-[#FF5C35] border-[1.8px] border-transparent hover:bg-[#FFF0EC]'
-                      : 'text-[#52525B] border-[1.8px] border-transparent hover:text-[#141418]'
+                      ? 'text-[#FF5C35] hover:bg-[#FFF0EC]'
+                      : 'text-[#52525B] hover:text-[#141418]'
                 }`}
               >
-                <IconComponent className={`w-5 h-5 ${item.active ? 'stroke-[2.4]' : 'stroke-[2]'}`} />
-                <span className="text-[11px] font-bold leading-none">{item.label}</span>
+                {item.active && (
+                  <motion.span
+                    layoutId="bottom-nav-super-morph-pill"
+                    transition={SHAPE_MORPH_SPRING}
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-[14px] bg-[#FFC224] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418]"
+                  />
+                )}
+                <IconComponent className={`relative z-10 w-5 h-5 ${item.active ? 'stroke-[2.4]' : 'stroke-[2]'}`} />
+                <span className="relative z-10 text-[11px] font-bold leading-none">{item.label}</span>
               </button>
             );
           })}
@@ -191,8 +201,8 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   return (
     <nav
       data-component="bottom-nav"
-      aria-label="Navigasi Utama SIKAP-BK"
-      className="neo-bottom-nav bottom-nav-bar fixed bottom-0 left-0 right-0 z-40 bg-white border-t-[1.8px] border-[#141418] px-3 pt-2 pb-2.5"
+      aria-label="Navigasi Utama ELING BK"
+      className="neo-bottom-nav bottom-nav-bar md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t-[1.8px] border-[#141418] px-3 pt-2 pb-2.5"
     >
       <div className="grid grid-cols-4 gap-1.5 items-center">
         {navItems.map((item) => {
@@ -203,13 +213,21 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
               key={item.key}
               type="button"
               onClick={() => onNavigate(item.target)}
-              className={`min-h-[54px] relative flex flex-col items-center justify-center gap-1 rounded-[14px] px-1.5 py-1.5 transition-all cursor-pointer select-none active:translate-y-[2px] active:shadow-none ${
+              className={`min-h-[54px] relative flex flex-col items-center justify-center gap-1 rounded-[14px] px-1.5 py-1.5 transition-colors cursor-pointer select-none active:translate-y-[1.5px] ${
                 active
-                  ? 'bg-[#FFC224] text-[#141418] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418]'
-                  : 'bg-transparent text-[#52525B] border-[1.8px] border-transparent hover:text-[#141418]'
+                  ? 'text-[#141418]'
+                  : 'bg-transparent text-[#52525B] hover:text-[#141418]'
               }`}
             >
-              <div className="relative">
+              {active && (
+                <motion.span
+                  layoutId="bottom-nav-morph-pill"
+                  transition={SHAPE_MORPH_SPRING}
+                  aria-hidden="true"
+                  className="absolute inset-0 rounded-[14px] bg-[#FFC224] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418]"
+                />
+              )}
+              <div className="relative z-10">
                 <IconComponent className={`w-5 h-5 ${active ? 'stroke-[2.4]' : 'stroke-[1.9]'}`} />
                 {item.hasDot && (
                   <span
@@ -218,7 +236,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
                   />
                 )}
               </div>
-              <span className={`text-[11px] leading-none whitespace-nowrap ${active ? 'font-extrabold text-[#141418]' : 'font-semibold'}`}>
+              <span className={`relative z-10 text-[11px] leading-none whitespace-nowrap ${active ? 'font-extrabold text-[#141418]' : 'font-semibold'}`}>
                 {item.label}
               </span>
             </button>

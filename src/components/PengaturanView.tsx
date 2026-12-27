@@ -113,6 +113,7 @@ import {
   Grid,
   LogOut,
   ChevronRight,
+  FileText,
 } from 'lucide-react';
 import { generateUserManualPDF } from '../utils/userManualPdfGenerator';
 import PengaturanTataTertibPelanggaran from './PengaturanTataTertibPelanggaran';
@@ -1344,7 +1345,7 @@ export default function PengaturanView({
     ws['!cols'] = [{ wch: 14 }, { wch: 32 }, { wch: 30 }, { wch: 18 }];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Wali Kelas');
-    XLSX.writeFile(wb, 'Template_Wali_Kelas_SIKAP_BK.xlsx');
+    XLSX.writeFile(wb, 'Template_Wali_Kelas_eling-bk.xlsx');
     showToast('Template Excel Wali Kelas berhasil diunduh.', 'success');
   };
 
@@ -1715,7 +1716,7 @@ export default function PengaturanView({
     },
     panduan: {
       title: 'Buku Panduan & Fitur (PDF)',
-      desc: 'Dokumentasi penggunaan aplikasi SIKAP-BK siap unduh PDF.',
+      desc: 'Dokumentasi penggunaan aplikasi ELING BK siap unduh PDF.',
       tag: 'Panduan',
       tagBg: 'bg-[#E6F9FC]',
     },
@@ -2159,6 +2160,30 @@ export default function PengaturanView({
               <span>Simpan Perubahan Profil</span>
             </button>
           </form>
+
+          {/* Arahkan ke Pusat Berkas (semua dokumen resmi PDF di satu tempat) */}
+          {!isSuperAdminViewActive && onNavigate && (
+            <button
+              type="button"
+              onClick={() => onNavigate('pusat-berkas')}
+              className="neo-card-interactive w-full p-3.5 bg-white flex items-center justify-between gap-2.5 text-left cursor-pointer"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-10 h-10 rounded-[12px] bg-[#00685f] text-white border-[1.6px] border-[#141418] flex items-center justify-center shrink-0">
+                  <FileText className="w-5 h-5" />
+                </span>
+                <div className="min-w-0">
+                  <p className="font-display text-[13.5px] font-extrabold text-[#141418] leading-tight">
+                    Pusat Berkas
+                  </p>
+                  <p className="text-[11px] font-medium text-[#52525B] mt-0.5 leading-snug">
+                    Semua dokumen resmi di satu tempat.
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-[#141418] shrink-0" />
+            </button>
+          )}
 
           {/* Arahkan konfigurasi sekolah/sistem ke Menu Lainnya */}
           {!isSuperAdminViewActive && onNavigate && (
@@ -3672,7 +3697,7 @@ export default function PengaturanView({
             </h3>
 
             <p className="text-xs text-[#3d4947] leading-relaxed">
-              SIKAP-BK (Sistem Informasi Karakter, Apresiasi & Pelayanan Bimbingan Konseling) {config.schoolName} didesain untuk mendukung fleksibilitas kolaborasi bimbingan konseling secara terintegrasi maupun mandiri. Berikut adalah pilihan konfigurasi terbaik untuk Anda dan 2 rekan sejawat BK lainnya:
+              ELING BK ({config.schoolName}) didesain untuk mendukung fleksibilitas kolaborasi bimbingan konseling secara terintegrasi maupun mandiri. Berikut adalah pilihan konfigurasi terbaik untuk Anda dan 2 rekan sejawat BK lainnya:
             </p>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -4006,7 +4031,7 @@ export default function PengaturanView({
             </div>
 
             <p className="text-xs text-gray-700 leading-relaxed font-medium">
-              Aplikasi SIKAP-BK siap digunakan untuk sekolah umum di seluruh Indonesia. Anda dapat membersihkan data siswa contoh untuk mulai dari nol, memulihkan data percontohan jika ingin uji coba, atau memulihkan akun Koordinator BK jika akun Anda hilang/terhapus.
+              Aplikasi ELING BK siap digunakan untuk sekolah umum di seluruh Indonesia. Anda dapat membersihkan data siswa contoh untuk mulai dari nol, memulihkan data percontohan jika ingin uji coba, atau memulihkan akun Koordinator BK jika akun Anda hilang/terhapus.
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
@@ -4973,13 +4998,13 @@ export default function PengaturanView({
             <div className="relative z-10 max-w-3xl space-y-3">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 backdrop-blur-xs text-white text-xs font-black uppercase tracking-wider">
                 <BookOpen className="w-3.5 h-3.5" />
-                <span>Dokumentasi Resmi Aplikasi SIKAP-BK</span>
+                <span>Dokumentasi Resmi Aplikasi ELING BK</span>
               </div>
               <h2 className="text-2xl sm:text-3xl font-black tracking-tight leading-snug">
-                Buku Panduan Operasional SIKAP-BK (PDF)
+                Buku Panduan Operasional ELING BK (PDF)
               </h2>
               <p className="text-teal-50 text-xs sm:text-sm leading-relaxed font-medium">
-                Panduan komprehensif 18 Bab Sistem Informasi Karakter, Apresiasi & Pelayanan Bimbingan Konseling agar guru pembimbing BK, koordinator BK, wali kelas, dan pimpinan sekolah dapat langsung mengoperasikan seluruh modul dengan mudah, cepat, dan sesuai standar dinas pendidikan.
+                Panduan komprehensif 18 Bab ELING BK agar guru pembimbing BK, koordinator BK, wali kelas, dan pimpinan sekolah dapat langsung mengoperasikan seluruh modul dengan mudah, cepat, dan sesuai standar dinas pendidikan.
               </p>
 
               <div className="pt-3 flex flex-wrap items-center gap-3">

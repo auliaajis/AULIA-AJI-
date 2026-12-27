@@ -77,6 +77,7 @@ import EvaluasiProtaSection from './EvaluasiProtaSection';
 import { downloadOfficialEvaluasiProgramPDF } from '../utils/evaluationPdfGenerator';
 import { getActiveSchoolId, getKopSuratSchoolName, getSchoolConfig } from '../utils/schoolConfig';
 import { showToast } from '../utils/toast';
+import type { PusatBerkasPreset } from './PusatBerkasView';
 
 interface EvaluasiProgramViewProps {
   evaluations: ProgramEvaluation[];
@@ -90,6 +91,8 @@ interface EvaluasiProgramViewProps {
   onDeleteServiceEvaluation?: (id: string) => void;
   onEvaluateService?: (service: CounselingService) => void;
   onBack?: () => void;
+  initialTab?: 'layanan' | 'program';
+  onOpenPusatBerkas?: (preset: PusatBerkasPreset) => void;
 }
 
 const QUICK_KENDALA_CHIPS = [
@@ -122,6 +125,8 @@ export default function EvaluasiProgramView({
   onDeleteServiceEvaluation,
   onEvaluateService,
   onBack,
+  initialTab = 'layanan',
+  onOpenPusatBerkas,
 }: EvaluasiProgramViewProps) {
   const currentDefaults = useMemo(() => getCurrentPeriodDefaults(), []);
   const activeSchoolId = getActiveSchoolId();
@@ -227,7 +232,7 @@ export default function EvaluasiProgramView({
   );
 
   // Active tab inside Evaluasi BK (Tab 1: Evaluasi Layanan | Tab 2: Evaluasi Program)
-  const [activeTab, setActiveTab] = useState<'layanan' | 'program'>('layanan');
+  const [activeTab, setActiveTab] = useState<'layanan' | 'program'>(initialTab);
 
   // If neither evaluated services nor Prota data exist while on Tab 2, force back to Tab 1
   useEffect(() => {
@@ -964,14 +969,26 @@ export default function EvaluasiProgramView({
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={() => setPeriodConfirmed(false)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/80 hover:bg-white border border-[#bcc9c6]/60 text-xs font-extrabold text-[#0b1c30] cursor-pointer transition-all"
-        >
-          <Calendar className="w-3.5 h-3.5 text-[#00685f]" />
-          <span>Ganti Periode</span>
-        </button>
+        <div className="flex items-center gap-2">
+          {onOpenPusatBerkas && (
+            <button
+              type="button"
+              onClick={() => onOpenPusatBerkas({ docId: 'evaluasi-program' })}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FAF9F5] hover:bg-[#FFF4CC] border-2 border-[#141418] text-xs font-extrabold text-[#141418] cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Cetak</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setPeriodConfirmed(false)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/80 hover:bg-white border border-[#bcc9c6]/60 text-xs font-extrabold text-[#0b1c30] cursor-pointer transition-all"
+          >
+            <Calendar className="w-3.5 h-3.5 text-[#00685f]" />
+            <span>Ganti Periode</span>
+          </button>
+        </div>
       </div>
 
       {/* Period Summary Header Card (Neo-Swiss Dark Card + Marigold Progress Bar) */}
@@ -1533,16 +1550,16 @@ export default function EvaluasiProgramView({
             </div>
           </div>
 
-          {/* 5. SARAN AI (WAJIB) + EDITABLE DRAFT + CETAK PDF RESMI */}
-          <div className="liquid-glass rounded-3xl p-4 sm:p-6 space-y-4 border-2 border-purple-200/70">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-[#bcc9c6]/35">
+          {/* 5. SARAN & ANALISIS RESMI + EDITABLE DRAFT + CETAK PDF RESMI */}
+          <div className="bg-white rounded-2xl p-4 sm:p-6 space-y-4 border-2 border-[#141418] shadow-[3px_3px_0px_#141418]">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b-2 border-[#141418]/12">
               <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-purple-600 text-white flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-[#141418] text-[#FFC224] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center shrink-0">
                   <Sparkles className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-black text-[#0b1c30]">
-                    Saran &amp; Analisis Resmi AI (Bahasa Dinas Formal)
+                  <h3 className="text-base font-black text-[#141418]">
+                    Saran &amp; Analisis Resmi (Bahasa Dinas Formal)
                   </h3>
                   <p className="text-xs text-[#3d4947]">
                     AI membaca data agregasi periode ini untuk menyusun ringkasan eksekutif, kekuatan/kelemahan, dan rencana tindak lanjut konkret yang dapat Anda edit sebelum cetak PDF.

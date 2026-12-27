@@ -58,6 +58,7 @@ import { getActiveSchoolId, isValidSchoolId } from '../utils/schoolConfig';
 import PageHeaderBanner from './PageHeaderBanner';
 import JurnalWizardModal, { JurnalWizardPresetData } from './JurnalWizardModal';
 import RombelScopeToggle from './RombelScopeToggle';
+import type { PusatBerkasPreset } from './PusatBerkasView';
 
 interface JurnalHarianViewProps {
   activeCounselor: Counselor;
@@ -85,6 +86,10 @@ interface JurnalHarianViewProps {
     status?: BKJournalEntry['status'];
   } | null;
   onClearPresetJournalData?: () => void;
+  onOpenPusatBerkas?: (preset: PusatBerkasPreset) => void;
+  embeddedPdfOnly?: boolean;
+  initialRangeStart?: string;
+  initialRangeEnd?: string;
 }
 
 // Normalization helper for robust class name and date comparisons
@@ -115,7 +120,11 @@ export default function JurnalHarianView({
   assignedOnlyStudentsCount,
   onAddActivityLog,
   presetJournalData,
-  onClearPresetJournalData
+  onClearPresetJournalData,
+  onOpenPusatBerkas,
+  embeddedPdfOnly = false,
+  initialRangeStart,
+  initialRangeEnd,
 }: JurnalHarianViewProps) {
   const assignedRombels = useMemo(() => getAssignedRombelList(activeCounselor), [activeCounselor]);
   const isAmpuFilterActive = shouldFilterByAssignedClasses(
@@ -171,6 +180,7 @@ export default function JurnalHarianView({
 
   // Range Date State
   const [rangeStartDate, setRangeStartDate] = useState<string>(() => {
+    if (initialRangeStart) return initialRangeStart;
     const d = new Date();
     d.setDate(1); // Default to 1st of current month
     const offset = d.getTimezoneOffset();
@@ -178,6 +188,7 @@ export default function JurnalHarianView({
     return localDate.toISOString().split('T')[0];
   });
   const [rangeEndDate, setRangeEndDate] = useState<string>(() => {
+    if (initialRangeEnd) return initialRangeEnd;
     const d = new Date();
     const offset = d.getTimezoneOffset();
     const localDate = new Date(d.getTime() - (offset * 60 * 1000));
@@ -969,8 +980,69 @@ export default function JurnalHarianView({
     });
   }, [allHistoryEntries, historySearch, historyActivityType, historySelectedMonth]);
 
+  if (embeddedPdfOnly) {
+    return (
+      <div className="bg-white border-2 border-[#141418] rounded-2xl p-4 sm:p-5 space-y-4 shadow-[3px_3px_0px_#141418]">
+        <div>
+          <h3 className="text-[16px] font-extrabold text-[#141418]">
+            Rekap Jurnal Harian (Rentang Tanggal)
+          </h3>
+          <p className="text-[12px] text-[#52525B] font-medium mt-0.5 leading-relaxed">
+            Unduh rekapitulasi semua kegiatan jurnal dalam rentang tanggal tertentu ke file PDF resmi.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="space-y-1">
+            <label className="text-[10.5px] font-extrabold text-[#52525B] uppercase tracking-wider block">
+              Mulai Tanggal
+            </label>
+            <input
+              type="date"
+              value={rangeStartDate}
+              onChange={(e) => setRangeStartDate(e.target.value)}
+              className="w-full px-3 py-2.5 bg-[#FAF9F5] border-2 border-[#141418] rounded-xl text-xs font-extrabold text-[#141418]"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-[10.5px] font-extrabold text-[#52525B] uppercase tracking-wider block">
+              Sampai Tanggal
+            </label>
+            <input
+              type="date"
+              value={rangeEndDate}
+              onChange={(e) => setRangeEndDate(e.target.value)}
+              className="w-full px-3 py-2.5 bg-[#FAF9F5] border-2 border-[#141418] rounded-xl text-xs font-extrabold text-[#141418]"
+            />
+          </div>
+        </div>
+
+        <label className="flex items-center gap-2 text-xs font-bold text-[#141418] cursor-pointer">
+          <input
+            type="checkbox"
+            checked={includeAutoInPrint}
+            onChange={(e) => setIncludeAutoInPrint(e.target.checked)}
+            className="w-4 h-4 rounded border-2 border-[#141418] accent-[#00685f]"
+          />
+          <span>Sertakan aktivitas otomatis (layanan, pelanggaran, absensi)</span>
+        </label>
+
+        <div className="flex justify-end pt-2 border-t-2 border-[#141418]/10">
+          <button
+            type="button"
+            onClick={handleDownloadRangePDF}
+            className="px-5 py-2.5 bg-[#00685f] hover:bg-[#005049] text-white border-2 border-[#141418] shadow-[2px_2px_0px_#141418] font-extrabold text-xs rounded-xl flex items-center gap-2 cursor-pointer active:translate-y-[1px] active:shadow-none"
+          >
+            <Printer className="w-4 h-4" />
+            <span>Unduh Rekap Jurnal</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="space-y-5 pb-[110px] min-w-0">
+    <div className="space-y-5 pb-[110px] md:pb-8 min-w-0">
       
       {/* Header Banner */}
       <PageHeaderBanner
@@ -1127,11 +1199,20 @@ export default function JurnalHarianView({
               </div>
 
               <button
-                onClick={handleDownloadRangePDF}
-                className="neo-btn-sm w-full px-3.5 py-2.5 bg-[#00C875] text-[#141418] text-xs font-extrabold flex items-center justify-center gap-1.5"
+                type="button"
+                onClick={() =>
+                  onOpenPusatBerkas
+                    ? onOpenPusatBerkas({
+                        docId: 'rekap-jurnal',
+                        startDate: rangeStartDate,
+                        endDate: rangeEndDate,
+                      })
+                    : handleDownloadRangePDF()
+                }
+                className="neo-btn-sm w-full px-3.5 py-2.5 bg-[#FAF9F5] text-[#141418] text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Download className="w-3.5 h-3.5" />
-                <span>Cetak PDF Rentang</span>
+                <Printer className="w-3.5 h-3.5" />
+                <span>Cetak</span>
               </button>
             </div>
 
@@ -1613,54 +1694,7 @@ export default function JurnalHarianView({
         {/* Secondary Stack - Rekap Rentang Tanggal, Analyzer & Auto Logs */}
         <div className="space-y-5 min-w-0">
           
-          {/* Unduh Rekap Jurnal Rentang Tanggal Card */}
-          <div className="neo-card p-4 space-y-3.5 min-w-0">
-            <div>
-              <h3 className="font-extrabold text-[#141418] text-sm flex items-center gap-1.5">
-                <Calendar className="w-4 h-4 text-[#00A862] shrink-0" />
-                <span>Rekap Jurnal (Rentang Tanggal)</span>
-              </h3>
-              <p className="text-[11px] text-[#52525B] font-semibold mt-0.5 leading-snug">
-                Unduh rekapitulasi semua kegiatan Anda dalam rentang tanggal tertentu ke file PDF.
-              </p>
-            </div>
-
-            <div className="space-y-3">
-              <div className="grid grid-cols-1 gap-2.5">
-                <div className="space-y-1 min-w-0">
-                  <label className="text-[10px] font-extrabold text-[#52525B] uppercase tracking-wider block">
-                    Mulai
-                  </label>
-                  <input
-                    type="date"
-                    value={rangeStartDate}
-                    onChange={(e) => setRangeStartDate(e.target.value)}
-                    className="neo-input w-full min-w-0 px-3 py-2 text-[13px] font-extrabold text-[#141418]"
-                  />
-                </div>
-                <div className="space-y-1 min-w-0">
-                  <label className="text-[10px] font-extrabold text-[#52525B] uppercase tracking-wider block">
-                    Selesai
-                  </label>
-                  <input
-                    type="date"
-                    value={rangeEndDate}
-                    onChange={(e) => setRangeEndDate(e.target.value)}
-                    className="neo-input w-full min-w-0 px-3 py-2 text-[13px] font-extrabold text-[#141418]"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleDownloadRangePDF}
-                className="neo-btn w-full flex items-center justify-center gap-2 py-2.5 bg-[#141418] text-[#FFFFFF] text-xs font-extrabold cursor-pointer"
-              >
-                <Printer className="w-4 h-4 text-[#FFC224]" />
-                <span>Unduh Rekap Jurnal</span>
-              </button>
-            </div>
-          </div>
+          {/* Rekap Jurnal (Rentang Tanggal) dipindahkan ke Pusat Berkas */}
 
           {/* DYNAMIC SMART DAILY JOURNAL ANALYZER (Attractive, professional & stable) */}
           <div className="bg-gradient-to-br from-[#6b38d4]/10 via-white to-[#00685f]/5 rounded-2xl p-5 border border-[#6b38d4]/20 shadow-xs space-y-4">

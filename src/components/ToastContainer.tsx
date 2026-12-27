@@ -61,11 +61,12 @@ export const ToastContainer: React.FC = () => {
         {toasts.map((toast) => (
           <motion.div
             key={toast.id}
-            initial={{ opacity: 0, y: -18, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -12, scale: 0.96 }}
-            transition={{ duration: 0.16, ease: 'easeOut' }}
-            className={`pointer-events-auto flex items-center justify-between gap-2.5 px-4 py-3 rounded-[14px] border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] ${getStyle(
+            layout
+            initial={{ opacity: 0, y: -16, scale: 0.78, borderRadius: 999 }}
+            animate={{ opacity: 1, y: 0, scale: 1, borderRadius: 14 }}
+            exit={{ opacity: 0, y: -12, scale: 0.82, borderRadius: 999 }}
+            transition={{ type: 'spring', stiffness: 460, damping: 30, mass: 0.65 }}
+            className={`pointer-events-auto flex items-center justify-between gap-2.5 px-4 py-3 border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] ${getStyle(
               toast.type
             )}`}
           >

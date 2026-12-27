@@ -17,7 +17,9 @@ import {
   Clock,
   User,
   Users,
+  Printer,
 } from 'lucide-react';
+import type { PusatBerkasPreset } from './PusatBerkasView';
 import {
   BKComponentType,
   Student,
@@ -29,6 +31,12 @@ import {
   EvaluationTujuanType,
 } from '../types';
 import { getEffectiveCounselorId } from '../utils/superAdminConfig';
+import {
+  getServiceSasaranDisplay,
+  getServiceTargetScope,
+  isTanpaSiswaService,
+  ServiceTargetScope,
+} from '../utils/serviceTargetHelper';
 import {
   EVALUATION_JENIS_MASALAH,
   EVALUATION_TEKNIK_OPTIONS,
@@ -53,7 +61,13 @@ import { fetchCollectionFallbackOnce } from '../utils/firestoreSync';
 import LayananDetailModal from './LayananDetailModal';
 
 export type ServiceTimeFilter = 'semua' | 'hari-ini' | 'minggu-ini' | 'bulan-ini';
-export type ServiceKindFilter = 'semua' | 'Klasikal' | 'Kelompok' | 'Individu' | 'Konseling';
+export type ServiceKindFilter =
+  | 'semua'
+  | 'Klasikal'
+  | 'Kelompok'
+  | 'Individu'
+  | 'Konseling'
+  | 'Dukungan Sistem';
 export type ServiceTeacherFilter = 'semua' | 'saya';
 
 interface RiwayatLayananViewProps {
@@ -70,6 +84,7 @@ interface RiwayatLayananViewProps {
   onDeleteService?: (serviceId: string, skipConfirm?: boolean) => void;
   onEvaluateService?: (service: CounselingService) => void;
   embeddedMode?: boolean;
+  onOpenPusatBerkas?: (preset: PusatBerkasPreset) => void;
 }
 
 function getLocalYmd(dateObj: Date): string {
@@ -92,6 +107,8 @@ function getWeekBoundsYmd(now: Date): { startYmd: string; endYmd: string } {
 
 function matchesKindFilter(srv: CounselingService, filter: ServiceKindFilter): boolean {
   if (filter === 'semua') return true;
+  if (filter === 'Dukungan Sistem') return isTanpaSiswaService(srv);
+  if (isTanpaSiswaService(srv)) return false;
   const t = String(srv.serviceType || '').toLowerCase();
   const tgt = String(srv.targetType || '').toLowerCase();
   if (filter === 'Klasikal') return tgt === 'klasikal' || t.includes('klasikal');
@@ -102,6 +119,7 @@ function matchesKindFilter(srv: CounselingService, filter: ServiceKindFilter): b
 }
 
 function getServiceCategoryBadge(srv: CounselingService): string {
+  if (isTanpaSiswaService(srv)) return 'Dukungan Sistem';
   if (srv.targetType) return srv.targetType;
   const t = String(srv.serviceType || '').toLowerCase();
   if (t.includes('klasikal')) return 'Klasikal';
@@ -111,33 +129,10 @@ function getServiceCategoryBadge(srv: CounselingService): string {
 }
 
 function getDisplayStudentOrClass(srv: CounselingService): string {
-  const anySrv = srv as any;
-  const klasikalClass = srv.specificDetails?.klasikal?.kelas || srv.specificDetails?.blokC?.klasikal?.kelas;
-  const studentsList = srv.students || [];
-  if (klasikalClass) {
-    return studentsList.length > 0 ? `Kelas ${klasikalClass} (${studentsList.length} siswa)` : `Kelas ${klasikalClass}`;
-  }
-  if (studentsList.length === 0) {
-    const topName = String(anySrv.studentName || anySrv.namaSiswa || anySrv.nama || '').trim();
-    const topClass = String(anySrv.studentClass || anySrv.kelas || anySrv.className || anySrv.class || anySrv.rombel || '').trim();
-    if (topName) {
-      return `${topName}${topClass ? ` (Kelas ${topClass})` : ''}`;
-    }
-    if (topClass) {
-      return `Kelas ${topClass}`;
-    }
-    return 'Sasaran Klasikal / Umum';
-  }
-  if (studentsList.length === 1) {
-    const st = studentsList[0];
-    return `${st.name}${st.class ? ` (Kelas ${st.class})` : ''}`;
-  }
-  const uniqueClasses = Array.from(new Set(studentsList.map((s) => s.class).filter(Boolean)));
-  if (studentsList.length > 3 && uniqueClasses.length === 1) {
-    return `Kelas ${uniqueClasses[0]} (${studentsList.length} siswa)`;
-  }
-  const previewNames = studentsList.slice(0, 2).map((s) => `${s.name} (${s.class || '-'})`).join(', ');
-  return studentsList.length > 2 ? `${previewNames} +${studentsList.length - 2} lainnya` : previewNames;
+  return getServiceSasaranDisplay(srv, {
+    includeClassCount: true,
+    compactPreview: true,
+  });
 }
 
 function getSortScore(srv: CounselingService): string {
@@ -161,6 +156,7 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
   onDeleteService,
   onEvaluateService,
   embeddedMode = false,
+  onOpenPusatBerkas,
 }) => {
   const [fallbackServices, setFallbackServices] = useState<CounselingService[]>([]);
 
@@ -189,6 +185,7 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [timeFilter, setTimeFilter] = useState<ServiceTimeFilter>('semua');
   const [kindFilter, setKindFilter] = useState<ServiceKindFilter>('semua');
+  const [scopeFilter, setScopeFilter] = useState<'semua' | ServiceTargetScope>('semua');
   const [teacherFilter, setTeacherFilter] = useState<ServiceTeacherFilter>('semua');
 
   // Detail Modal & PDF Modals
@@ -348,71 +345,61 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
     };
   }, [services]);
 
-  // Filtered Services List (Sorted Newest First)
-  const filteredServices = useMemo(() => {
-    return [...services]
-      .filter((srv) => {
-        // 1. Search by student name, class, service type, or topic
-        if (searchTerm.trim()) {
-          const q = searchTerm.toLowerCase();
-          const anySrv = srv as any;
-          const matchStudent = (srv.students || []).some(
-            (st) =>
-              String(st.name || '').toLowerCase().includes(q) ||
-              String(st.class || '').toLowerCase().includes(q) ||
-              String(st.nisn || st.nis || '').toLowerCase().includes(q) ||
-              String(st.nis || '').toLowerCase().includes(q)
-          );
-          const matchTopStudent =
-            String(anySrv.studentName || anySrv.namaSiswa || anySrv.nama || '').toLowerCase().includes(q) ||
-            String(anySrv.studentClass || anySrv.kelas || anySrv.className || anySrv.rombel || '').toLowerCase().includes(q) ||
-            String(anySrv.nisn || anySrv.nis || anySrv.studentNis || '').toLowerCase().includes(q);
-          const klasikalClass = String(
-            srv.specificDetails?.klasikal?.kelas || srv.specificDetails?.blokC?.klasikal?.kelas || ''
-          ).toLowerCase();
-          const matchClass = klasikalClass.includes(q);
-          const matchType = String(srv.serviceType || '').toLowerCase().includes(q);
-          const matchProblem =
-            String(srv.problem || '').toLowerCase().includes(q) ||
-            String(anySrv.description || anySrv.isiCatatan || anySrv.catatan || '').toLowerCase().includes(q);
-          const matchCounselor = String(srv.counselorName || '').toLowerCase().includes(q);
-          if (!matchStudent && !matchTopStudent && !matchClass && !matchType && !matchProblem && !matchCounselor) {
-            return false;
-          }
-        }
-
-        // 2. Time Filter
-        if (timeFilter !== 'semua') {
-          const d = String(srv.date || '').slice(0, 10);
-          if (timeFilter === 'hari-ini' && d !== todayYmd) return false;
-          if (timeFilter === 'minggu-ini' && (d < weekStartYmd || d > weekEndYmd)) return false;
-          if (timeFilter === 'bulan-ini' && !d.startsWith(monthPrefix)) return false;
-        }
-
-        // 3. Kind Filter
-        if (!matchesKindFilter(srv, kindFilter)) {
+  // Base filtered services (search + time + counselor) used for accurate 3-scope summary counts
+  const baseScopedServices = useMemo(() => {
+    return [...services].filter((srv) => {
+      if (searchTerm.trim()) {
+        const q = searchTerm.toLowerCase();
+        const anySrv = srv as any;
+        const matchStudent = (srv.students || []).some(
+          (st) =>
+            String(st.name || '').toLowerCase().includes(q) ||
+            String(st.class || '').toLowerCase().includes(q) ||
+            String(st.nisn || st.nis || '').toLowerCase().includes(q) ||
+            String(st.nis || '').toLowerCase().includes(q)
+        );
+        const matchTopStudent =
+          String(anySrv.studentName || anySrv.namaSiswa || anySrv.nama || '').toLowerCase().includes(q) ||
+          String(anySrv.studentClass || anySrv.kelas || anySrv.className || anySrv.rombel || '').toLowerCase().includes(q) ||
+          String(anySrv.nisn || anySrv.nis || anySrv.studentNis || '').toLowerCase().includes(q);
+        const klasikalClass = String(
+          srv.specificDetails?.klasikal?.kelas || srv.specificDetails?.blokC?.klasikal?.kelas || ''
+        ).toLowerCase();
+        const matchClass = klasikalClass.includes(q);
+        const matchType = String(srv.serviceType || '').toLowerCase().includes(q);
+        const matchProblem =
+          String(srv.problem || '').toLowerCase().includes(q) ||
+          String(anySrv.description || anySrv.isiCatatan || anySrv.catatan || '').toLowerCase().includes(q);
+        const matchCounselor = String(srv.counselorName || '').toLowerCase().includes(q);
+        const matchPihak = String(srv.specificDetails?.pihakTerkait || '').toLowerCase().includes(q);
+        if (!matchStudent && !matchTopStudent && !matchClass && !matchType && !matchProblem && !matchCounselor && !matchPihak) {
           return false;
         }
+      }
 
-        // 4. Counselor Filter
-        if (teacherFilter === 'saya' && activeCounselor) {
-          const myId = String(activeCounselor.id || '').trim().toLowerCase();
-          const myEffectiveId = String(getEffectiveCounselorId(activeCounselor) || '').trim().toLowerCase();
-          const myName = String(activeCounselor.name || '').trim().toLowerCase();
-          const sId = String(srv.counselorId || '').trim().toLowerCase();
-          const sName = String(srv.counselorName || '').trim().toLowerCase();
-          const isMatch = (myId && sId === myId) || (myEffectiveId && sId === myEffectiveId) || (myName && sName === myName);
-          if (!isMatch) return false;
-        }
+      if (timeFilter !== 'semua') {
+        const d = String(srv.date || '').slice(0, 10);
+        if (timeFilter === 'hari-ini' && d !== todayYmd) return false;
+        if (timeFilter === 'minggu-ini' && (d < weekStartYmd || d > weekEndYmd)) return false;
+        if (timeFilter === 'bulan-ini' && !d.startsWith(monthPrefix)) return false;
+      }
 
-        return true;
-      })
-      .sort((a, b) => getSortScore(b).localeCompare(getSortScore(a)));
+      if (teacherFilter === 'saya' && activeCounselor) {
+        const myId = String(activeCounselor.id || '').trim().toLowerCase();
+        const myEffectiveId = String(getEffectiveCounselorId(activeCounselor) || '').trim().toLowerCase();
+        const myName = String(activeCounselor.name || '').trim().toLowerCase();
+        const sId = String(srv.counselorId || '').trim().toLowerCase();
+        const sName = String(srv.counselorName || '').trim().toLowerCase();
+        const isMatch = (myId && sId === myId) || (myEffectiveId && sId === myEffectiveId) || (myName && sName === myName);
+        if (!isMatch) return false;
+      }
+
+      return true;
+    });
   }, [
     services,
     searchTerm,
     timeFilter,
-    kindFilter,
     teacherFilter,
     activeCounselor,
     todayYmd,
@@ -420,6 +407,34 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
     weekEndYmd,
     monthPrefix,
   ]);
+
+  const scopeCounts = useMemo(() => {
+    let siswa = 0;
+    let kelas = 0;
+    let tanpaSiswa = 0;
+    for (const srv of baseScopedServices) {
+      const scope = getServiceTargetScope(srv);
+      if (scope === 'tanpa_siswa') tanpaSiswa += 1;
+      else if (scope === 'kelas') kelas += 1;
+      else siswa += 1;
+    }
+    return { siswa, kelas, tanpaSiswa };
+  }, [baseScopedServices]);
+
+  // Filtered Services List (Sorted Newest First)
+  const filteredServices = useMemo(() => {
+    return baseScopedServices
+      .filter((srv) => {
+        if (scopeFilter !== 'semua' && getServiceTargetScope(srv) !== scopeFilter) {
+          return false;
+        }
+        if (!matchesKindFilter(srv, kindFilter)) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => getSortScore(b).localeCompare(getSortScore(a)));
+  }, [baseScopedServices, scopeFilter, kindFilter]);
 
   // Helper for Meta AI Student Summary
   const handleGenerateStudentAiSummary = (st: Student) => {
@@ -459,6 +474,7 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
     Boolean(searchTerm.trim()) ||
     timeFilter !== 'semua' ||
     kindFilter !== 'semua' ||
+    scopeFilter !== 'semua' ||
     teacherFilter !== 'semua';
 
   const counselorLabel = activeCounselor?.name
@@ -466,7 +482,7 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
     : 'Guru Saya';
 
   return (
-    <div className={embeddedMode ? 'space-y-4' : 'space-y-5 max-w-6xl mx-auto pb-24 animate-in fade-in duration-200'}>
+    <div className={embeddedMode ? 'space-y-4' : 'space-y-5 max-w-[1100px] mx-auto pb-24 md:pb-8 animate-in fade-in duration-200'}>
       {/* ========================================================================= */}
       {/* HEADER LAYANAN BK + TOMBOL UTAMA (+ INPUT LAYANAN & EVALUASI PROGRAM)     */}
       {/* ========================================================================= */}
@@ -501,7 +517,7 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
                 </button>
               )}
 
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 {onNavigateToTab && (
                   <button
                     type="button"
@@ -517,6 +533,10 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    if (onOpenPusatBerkas) {
+                      onOpenPusatBerkas({ docId: 'rekap-layanan' });
+                      return;
+                    }
                     if (filteredServices.length === 0) {
                       showToast('Tidak ada data layanan untuk diekspor ke PDF.', 'warning');
                       return;
@@ -528,29 +548,73 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
                     });
                   }}
                   className="min-h-[38px] inline-flex items-center justify-center gap-1 px-2 bg-[#FAF9F5] text-[#141418] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] rounded-[10px] text-[11px] font-extrabold cursor-pointer active:translate-y-[1px] active:shadow-none whitespace-nowrap"
-                  title="Unduh rekap semua layanan ke PDF"
+                  title="Cetak rekap layanan di Pusat Berkas"
                 >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>PDF Semua</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowStudentPdfModal(true);
-                    if (!selectedStudentForPdf && students.length > 0) {
-                      setSelectedStudentForPdf(students[0]);
-                      handleGenerateStudentAiSummary(students[0]);
-                    }
-                  }}
-                  className="min-h-[38px] inline-flex items-center justify-center gap-1 px-2 bg-[#E8F0FF] text-[#143B9E] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] rounded-[10px] text-[11px] font-extrabold cursor-pointer active:translate-y-[1px] active:shadow-none whitespace-nowrap"
-                  title="Unduh PDF rekap layanan per siswa"
-                >
-                  <UserCheck className="w-3.5 h-3.5" />
-                  <span>PDF Siswa</span>
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Cetak</span>
                 </button>
               </div>
             </div>
+          </div>
+
+          {/* Ringkasan Terpisah: Layanan Siswa, Kelas, Dukungan Sistem */}
+          <div className="grid grid-cols-3 gap-2 tabular-nums">
+            <button
+              type="button"
+              onClick={() => setScopeFilter((prev) => (prev === 'siswa' ? 'semua' : 'siswa'))}
+              className={`min-h-[60px] p-2.5 rounded-xl border-2 border-[#141418] text-left cursor-pointer transition-colors ${
+                scopeFilter === 'siswa'
+                  ? 'bg-[#00685f] text-white shadow-[2px_2px_0px_#141418]'
+                  : 'bg-[#FAF9F5] text-[#141418] hover:bg-[#e6f4f1]'
+              }`}
+            >
+              <span className={`block text-[10px] font-extrabold uppercase tracking-wide truncate ${
+                scopeFilter === 'siswa' ? 'text-white/85' : 'text-[#52525B]'
+              }`}>
+                Siswa
+              </span>
+              <span className="block text-xl font-black leading-tight mt-0.5">
+                {scopeCounts.siswa}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setScopeFilter((prev) => (prev === 'kelas' ? 'semua' : 'kelas'))}
+              className={`min-h-[60px] p-2.5 rounded-xl border-2 border-[#141418] text-left cursor-pointer transition-colors ${
+                scopeFilter === 'kelas'
+                  ? 'bg-[#2D6BFF] text-white shadow-[2px_2px_0px_#141418]'
+                  : 'bg-[#FAF9F5] text-[#141418] hover:bg-[#E8F0FF]'
+              }`}
+            >
+              <span className={`block text-[10px] font-extrabold uppercase tracking-wide truncate ${
+                scopeFilter === 'kelas' ? 'text-white/85' : 'text-[#52525B]'
+              }`}>
+                Kelas
+              </span>
+              <span className="block text-xl font-black leading-tight mt-0.5">
+                {scopeCounts.kelas}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setScopeFilter((prev) => (prev === 'tanpa_siswa' ? 'semua' : 'tanpa_siswa'))}
+              className={`min-h-[60px] p-2.5 rounded-xl border-2 border-[#141418] text-left cursor-pointer transition-colors ${
+                scopeFilter === 'tanpa_siswa'
+                  ? 'bg-[#FFC224] text-[#141418] shadow-[2px_2px_0px_#141418]'
+                  : 'bg-[#FAF9F5] text-[#141418] hover:bg-[#FFF3CC]'
+              }`}
+            >
+              <span className={`block text-[10px] font-extrabold uppercase tracking-wide truncate ${
+                scopeFilter === 'tanpa_siswa' ? 'text-[#141418]' : 'text-[#52525B]'
+              }`}>
+                Dukungan Sistem
+              </span>
+              <span className="block text-xl font-black leading-tight mt-0.5">
+                {scopeCounts.tanpaSiswa}
+              </span>
+            </button>
           </div>
 
           {/* Search Bar */}
@@ -560,7 +624,7 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Cari siswa, kelas, jenis, topik..."
+              placeholder="Cari siswa, kelas, pihak terkait, jenis, topik..."
               className="w-full pl-9 pr-9 py-2.5 bg-[#FAF9F5] border-[1.6px] border-[#141418] rounded-[12px] text-[12.5px] font-semibold text-[#141418] focus:outline-none focus:bg-white"
             />
             {searchTerm && (
@@ -602,7 +666,7 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-              {(['semua', 'Klasikal', 'Kelompok', 'Individu', 'Konseling'] as const).map((k) => (
+              {(['semua', 'Klasikal', 'Kelompok', 'Individu', 'Konseling', 'Dukungan Sistem'] as const).map((k) => (
                 <button
                   key={k}
                   type="button"
@@ -653,6 +717,7 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
                       setSearchTerm('');
                       setTimeFilter('semua');
                       setKindFilter('semua');
+                      setScopeFilter('semua');
                       setTeacherFilter('semua');
                     }}
                     className="text-[#FF5C35] underline font-extrabold cursor-pointer"
@@ -978,32 +1043,6 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
                 </div>
               </div>
 
-              {selectedStudentForPdf && (
-                <div className="space-y-2 pt-2 border-t border-gray-100">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-black text-[#0b1c30] flex items-center gap-1.5">
-                      <Sparkles className="w-4 h-4 text-indigo-600" />
-                      <span>Ringkasan Perkembangan:</span>
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => handleGenerateStudentAiSummary(selectedStudentForPdf)}
-                      disabled={isGeneratingAiSummary}
-                      className="px-3 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-bold cursor-pointer"
-                    >
-                      {isGeneratingAiSummary ? 'Memproses...' : 'Perbarui Ringkasan'}
-                    </button>
-                  </div>
-
-                  <textarea
-                    rows={3}
-                    value={aiStudentSummary}
-                    onChange={(e) => setAiStudentSummary(e.target.value)}
-                    placeholder="Ringkasan perkembangan siswa..."
-                    className="w-full p-3 bg-gray-50 border border-gray-200 focus:border-[#00685f] rounded-xl text-xs font-medium text-[#0b1c30] focus:bg-white focus:outline-none leading-relaxed"
-                  />
-                </div>
-              )}
             </div>
 
             <div className="flex items-center justify-between pt-3 border-t border-gray-100 gap-3">
@@ -1031,7 +1070,6 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
                   downloadRekapLayananPerSiswaPDF({
                     student: selectedStudentForPdf,
                     services: stServices,
-                    aiSummary: aiStudentSummary,
                     counselorOverride: activeCounselor,
                   });
                   setShowStudentPdfModal(false);

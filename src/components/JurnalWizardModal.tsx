@@ -1326,7 +1326,7 @@ export default function JurnalWizardModal({
       aria-modal="true"
       aria-labelledby="jurnal-wizard-title"
     >
-      <div className="w-full h-[100dvh] sm:h-auto sm:max-h-[92vh] sm:max-w-3xl liquid-canvas-bg sm:rounded-3xl shadow-2xl border border-white/70 dark:border-white/15 flex flex-col overflow-hidden">
+      <div className="w-full h-[100dvh] sm:h-auto sm:max-h-[92vh] sm:max-w-3xl bg-[#FAF9F5] sm:rounded-2xl border-2 border-[#141418] shadow-[5px_5px_0px_#141418] flex flex-col overflow-hidden">
         {/* Top Progress Header — using <div> instead of <header> to avoid index.css mobile height rule */}
         <div
           role="banner"

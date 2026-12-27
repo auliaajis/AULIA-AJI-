@@ -37,7 +37,8 @@ import {
   Phone,
   Lock,
   BookOpen,
-  Building2
+  Building2,
+  FileText
 } from 'lucide-react';
 import SchoolLogo from './SchoolLogo';
 import UserManualModal from './UserManualModal';
@@ -262,7 +263,7 @@ export default function Sidebar({
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
                 <span className="text-xs font-black text-[#00685f] tracking-wider uppercase leading-tight">
-                  SIKAP-BK
+                  ELING BK
                 </span>
                 <span className="text-[8px] font-extrabold bg-[#00685f]/10 text-[#00685f] px-1 py-0.2 rounded shrink-0">
                   v2.6
@@ -655,11 +656,11 @@ export default function Sidebar({
 
             {openGroups.pengaturan && (
               <div className="pl-1.5 space-y-1 border-l-2 border-[#00685f]/15 ml-2.5">
-                {/* 4.1 Rekap Laporan & Studio PDF */}
+                {/* 4.1 Rekap Laporan */}
                 <button
                   onClick={() => onNavigate('laporan-rekap')}
                   className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-left transition-all cursor-pointer ${
-                    currentView === 'laporan-rekap' || currentView === 'studio-pdf'
+                    currentView === 'laporan-rekap'
                       ? 'bg-[#00685f] text-white shadow-2xs font-extrabold'
                       : 'text-[#3d4947] hover:bg-gray-100/80 hover:text-[#0b1c30]'
                   }`}
@@ -669,13 +670,33 @@ export default function Sidebar({
                     <div className="min-w-0">
                       <span className="text-xs font-bold block leading-tight">Rekap Laporan</span>
                       <span className={`text-[10px] block leading-tight truncate ${currentView === 'laporan-rekap' ? 'text-teal-100 font-medium' : 'text-gray-400'}`}>
-                        Laporan Berkala & Studio PDF
+                        Laporan Berkala &amp; Ringkasan
                       </span>
                     </div>
                   </div>
                   <span className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded-full shrink-0 ml-1 ${currentView === 'laporan-rekap' ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-800'}`}>
                     Dinas
                   </span>
+                </button>
+
+                {/* 4.1a Pusat Berkas */}
+                <button
+                  onClick={() => onNavigate('pusat-berkas')}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-left transition-all cursor-pointer ${
+                    currentView === 'pusat-berkas' || currentView === 'studio-pdf'
+                      ? 'bg-[#00685f] text-white shadow-2xs font-extrabold'
+                      : 'text-[#3d4947] hover:bg-gray-100/80 hover:text-[#0b1c30]'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <FileText className="w-4 h-4 shrink-0" />
+                    <div className="min-w-0">
+                      <span className="text-xs font-bold block leading-tight">Pusat Berkas</span>
+                      <span className={`text-[10px] block leading-tight truncate ${currentView === 'pusat-berkas' || currentView === 'studio-pdf' ? 'text-teal-100 font-medium' : 'text-gray-400'}`}>
+                        Semua dokumen resmi PDF
+                      </span>
+                    </div>
+                  </div>
                 </button>
 
                 {/* 4.1b Evaluasi Program BK */}

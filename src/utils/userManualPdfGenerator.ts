@@ -43,7 +43,7 @@ export function generateUserManualPDF() {
     doc.setFont('Helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(bodyCharcoal[0], bodyCharcoal[1], bodyCharcoal[2]);
-    doc.text('BUKU PANDUAN APLIKASI SIKAP-BK', marginX, 12);
+    doc.text('BUKU PANDUAN APLIKASI ELING BK', marginX, 12);
     doc.text(config.schoolName.toUpperCase(), pageWidth - marginX, 12, { align: 'right' });
 
     doc.setDrawColor(borderLight[0], borderLight[1], borderLight[2]);
@@ -269,11 +269,11 @@ export function generateUserManualPDF() {
   doc.setFont('Helvetica', 'bold');
   doc.setFontSize(26);
   doc.setTextColor(primaryTeal[0], primaryTeal[1], primaryTeal[2]);
-  doc.text('SIKAP-BK', 105, currentY, { align: 'center' });
+  doc.text('ELING BK', 105, currentY, { align: 'center' });
   currentY += 8;
   doc.setFontSize(11);
   doc.setTextColor(deepSlate[0], deepSlate[1], deepSlate[2]);
-  doc.text('Sistem Informasi Karakter, Apresiasi & Pelayanan BK', 105, currentY, { align: 'center' });
+  doc.text('Elektronik Layanan, Informasi, lan Ngelingake Guru BK', 105, currentY, { align: 'center' });
 
   currentY += 7;
   doc.setFont('Helvetica', 'bold');

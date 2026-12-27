@@ -1,6 +1,8 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
+import LandingView from './components/LandingView';
+import SideNavRail from './components/SideNavRail';
 import DashboardView from './components/DashboardView';
 import DataSiswaView from './components/DataSiswaView';
 import CatatPelanggaranForm from './components/CatatPelanggaranForm';
@@ -19,6 +21,7 @@ import AsesmenBkView from './components/AsesmenBkView';
 import PembinaanPendisiplinanView from './components/PembinaanPendisiplinanView';
 import LaporanRekapView from './components/LaporanRekapView';
 import StudioPdfMakerView from './components/StudioPdfMakerView';
+import PusatBerkasView, { PusatBerkasPreset } from './components/PusatBerkasView';
 import EditLayananModal from './components/EditLayananModal';
 import LayananDetailModal from './components/LayananDetailModal';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -32,32 +35,15 @@ import { RiwayatLayananView } from './components/RiwayatLayananView';
 import EvaluasiProgramView from './components/EvaluasiProgramView';
 import EvaluasiWizardModal from './components/EvaluasiWizardModal';
 import ProtaView from './components/ProtaView';
-import FloatingSiBecik from './components/FloatingSiBecik';
-import AiAssistantWidget from './components/AiAssistantWidget';
 import RujukanPiketView from './components/RujukanPiketView';
 import FormPembinaanModal, { PembinaanPrefillDraft, PembinaanSubmitPayload } from './components/FormPembinaanModal';
-import {
-  SiBecikFormResult,
-  SiBecikTarget,
-  formatResultToPlainText,
-  inferJournalActivityType,
-  mapServiceLabelToType,
-} from './utils/siBecikFormatter';
+import { getServiceSasaranDisplay, isTanpaSiswaService } from './utils/serviceTargetHelper';
 import { getRujukanItemStatus, getRujukanCategoryLabel, isRujukanBaruPiket } from './utils/rujukanHelper';
-import {
-  getLocalSiBecikFabEnabled,
-  saveSiBecikFabSettings,
-  loadSiBecikFabSettingsFromFirestore,
-  getSiBecikUnread,
-  setSiBecikUnread,
-  getSeenOverdueIds,
-  markOverdueIdsSeen,
-  fetchOverdueFollowUpIdsFromFirestore,
-} from './utils/siBecikSettings';
 import { downloadSingleEvaluationCardPDF } from './utils/evaluationPdfGenerator';
 import { showToast } from './utils/toast';
 import { isValidDeleteId, safeFilterSingleDelete, generateUniqueId } from './utils/safeDelete';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, MotionConfig } from 'motion/react';
+import { PAGE_SHAPE_MORPH_VARIANTS, SHAPE_MORPH_EASE } from './utils/shapeMorph';
 import { downloadServicePDF, generateServicePDF, autoArchiveServiceToDrive, autoArchiveViolationToDrive } from './utils/pdfGenerator';
 import { formatCardDateTime, formatCardDate, formatCardTime } from './utils/dateFormatter';
 import { exportSingleServiceToIcs, exportServicesToIcs } from './utils/calendarSync';
@@ -193,6 +179,83 @@ function getAbsensiShareRouteFromLocation(): { isAbsensiShare: boolean; schoolSl
   return { isAbsensiShare: false, schoolSlug: null };
 }
 
+const KNOWN_DEEP_LINK_VIEWS = new Set([
+  'pusat-berkas',
+  'jurnal-harian',
+  'jurnal',
+  'riwayat-layanan',
+  'riwayat',
+  'riwayat-konseling',
+  'tambah-layanan',
+  'input-konseling',
+  'layanan-konseling',
+  'data-siswa',
+  'evaluasi-bk',
+  'evaluasi-program',
+  'prota',
+  'peringatan',
+  'panggilan-ortu',
+  'panggilan-orang-tua',
+  'surat-panggilan',
+  'rujukan-piket',
+  'pengaturan',
+  'lainnya',
+  'backup-restore',
+  'diagnosa-data',
+  'rekap-semester',
+  'apresiasi',
+  'pembinaan-pendisiplinan',
+  'asesmen-bk',
+  'home-visit',
+  'studio-pdf',
+]);
+
+function getDeepLinkViewFromLocation(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const params = new URLSearchParams(window.location.search || '');
+    const queryView = (params.get('view') || params.get('page') || '')
+      .trim()
+      .toLowerCase();
+    if (queryView && KNOWN_DEEP_LINK_VIEWS.has(queryView)) {
+      return queryView;
+    }
+
+    const hashClean = (window.location.hash || '')
+      .replace(/^#\/?/, '')
+      .split(/[?#]/)[0]
+      .trim()
+      .toLowerCase();
+    if (hashClean && KNOWN_DEEP_LINK_VIEWS.has(hashClean)) {
+      return hashClean;
+    }
+
+    const pathClean = (window.location.pathname || '')
+      .replace(/^\/+|\/+$/g, '')
+      .split('/')[0]
+      .trim()
+      .toLowerCase();
+    if (pathClean && KNOWN_DEEP_LINK_VIEWS.has(pathClean)) {
+      return pathClean;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function hasStoredSessionHint(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return (
+      localStorage.getItem('bk_is_logged_in') === 'true' ||
+      sessionStorage.getItem('bk_session_logged_in') === 'true'
+    );
+  } catch {
+    return false;
+  }
+}
+
 export default function App() {
   const [isPiketRoute, setIsPiketRoute] = useState<boolean>(() => isPiketPublicPath());
   const [tatibRoute, setTatibRoute] = useState<{ isTatib: boolean; schoolCode: string | null }>(() =>
@@ -251,6 +314,63 @@ export default function App() {
 
 function AuthenticatedBkApp() {
   // Navigation Routing States
+  const initialDeepLink = useMemo(() => getDeepLinkViewFromLocation(), []);
+  const [pendingDeepLinkView, setPendingDeepLinkView] = useState<string | null>(initialDeepLink);
+  const pendingDeepLinkRef = useRef<string | null>(initialDeepLink);
+  const [unauthPhase, setUnauthPhase] = useState<'landing' | 'transitioning' | 'login'>('landing');
+  const [loginFadeActive, setLoginFadeActive] = useState(false);
+  const fadeTimerRef = useRef<number | null>(null);
+  const fadeRafRef = useRef<number | null>(null);
+  const [loginRegisterMode, setLoginRegisterMode] = useState<'existing' | 'new_school' | null>(null);
+
+  const clearLandingFadeTimers = useCallback(() => {
+    if (fadeTimerRef.current !== null) {
+      window.clearTimeout(fadeTimerRef.current);
+      fadeTimerRef.current = null;
+    }
+    if (fadeRafRef.current !== null) {
+      window.cancelAnimationFrame(fadeRafRef.current);
+      fadeRafRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearLandingFadeTimers();
+    };
+  }, [clearLandingFadeTimers]);
+
+  const handleLandingTap = useCallback(() => {
+    if (unauthPhase === 'login') return;
+    if (unauthPhase === 'transitioning') {
+      clearLandingFadeTimers();
+      setLoginFadeActive(true);
+      setUnauthPhase('login');
+      return;
+    }
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion) {
+      clearLandingFadeTimers();
+      setLoginFadeActive(true);
+      setUnauthPhase('login');
+      return;
+    }
+    setLoginRegisterMode(null);
+    setLoginFadeActive(false);
+    setUnauthPhase('transitioning');
+    fadeRafRef.current = window.requestAnimationFrame(() => {
+      fadeRafRef.current = window.requestAnimationFrame(() => {
+        setLoginFadeActive(true);
+      });
+    });
+    fadeTimerRef.current = window.setTimeout(() => {
+      fadeTimerRef.current = null;
+      setUnauthPhase('login');
+    }, 500);
+  }, [unauthPhase, clearLandingFadeTimers]);
   const [currentView, setCurrentView] = useState<string>('dashboard');
   const [peringatanFilter, setPeringatanFilter] = useState<PeringatanFilterTab>('semua');
   const [preSelectedStudentId, setPreSelectedStudentId] = useState<string | undefined>(undefined);
@@ -447,7 +567,12 @@ function AuthenticatedBkApp() {
     setIsLoggedIn(true);
     setAuthChecked(true);
 
-    if (isSuper && resolvedRole === 'super_admin') {
+    const targetDeepLink = pendingDeepLinkRef.current;
+    if (targetDeepLink && KNOWN_DEEP_LINK_VIEWS.has(targetDeepLink)) {
+      pendingDeepLinkRef.current = null;
+      setPendingDeepLinkView(null);
+      setCurrentView(targetDeepLink);
+    } else if (isSuper && resolvedRole === 'super_admin') {
       setCurrentView((prev) => (prev === 'pengaturan' ? 'pengaturan' : 'persetujuan-sekolah'));
     } else {
       setCurrentView((prev) => (prev === 'persetujuan-sekolah' ? 'dashboard' : prev));
@@ -729,7 +854,7 @@ function AuthenticatedBkApp() {
   const handleResetToFreshSchool = () => {
     // 1. Automatically trigger a backup download before clearing
     const fullBackup = {
-      app: 'SIKAP-BK',
+      app: 'ELING BK',
       version: '2.5.0-pro',
       timestamp: new Date().toISOString(),
       schoolId: getActiveSchoolId(),
@@ -746,7 +871,7 @@ function AuthenticatedBkApp() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `SIKAP_BK_Backup_Sebelum_Reset_${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `eling-bk_Backup_Sebelum_Reset_${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
 
@@ -829,65 +954,11 @@ function AuthenticatedBkApp() {
   const [servicePillarFilter, setServicePillarFilter] = useState<'semua' | BKComponentType>('semua');
   const [serviceSearchTerm, setServiceSearchTerm] = useState('');
   const [selectedAbsensiClass, setSelectedAbsensiClass] = useState<string | undefined>(undefined);
-
-  // Global Floating Si Becik states (position, visibility, keyboard hide, persistent toggle, real badge)
-  const [isSiBecikOpen, setIsSiBecikOpen] = useState<boolean>(false);
-  const [siBecikFabEnabled, setSiBecikFabEnabled] = useState<boolean>(() => getLocalSiBecikFabEnabled());
-  const [isKeyboardOpen, setIsKeyboardOpen] = useState<boolean>(false);
-  const [siBecikUnread, setSiBecikUnreadState] = useState<boolean>(() => getSiBecikUnread());
-  const [overdueFollowUpIds, setOverdueFollowUpIds] = useState<string[]>([]);
-  const [seenOverdueIds, setSeenOverdueIds] = useState<string[]>(() => getSeenOverdueIds());
-
-  // Global keyboard & input focus listener so FAB auto-hides when user is typing anywhere
-  useEffect(() => {
-    const isEditableElement = (el: EventTarget | null): boolean => {
-      if (!el || !(el instanceof HTMLElement)) return false;
-      const tag = el.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-      return el.isContentEditable;
-    };
-
-    const handleFocusIn = (e: FocusEvent) => {
-      if (isEditableElement(e.target)) {
-        setIsKeyboardOpen(true);
-      }
-    };
-
-    const handleFocusOut = () => {
-      setTimeout(() => {
-        if (!isEditableElement(document.activeElement)) {
-          setIsKeyboardOpen(false);
-        }
-      }, 80);
-    };
-
-    const handleViewportResize = () => {
-      if (typeof window !== 'undefined' && window.visualViewport) {
-        const keyboardVisible = window.visualViewport.height < window.innerHeight * 0.75;
-        if (keyboardVisible) {
-          setIsKeyboardOpen(true);
-        } else if (!isEditableElement(document.activeElement)) {
-          setIsKeyboardOpen(false);
-        }
-      }
-    };
-
-    document.addEventListener('focusin', handleFocusIn);
-    document.addEventListener('focusout', handleFocusOut);
-    window.visualViewport?.addEventListener('resize', handleViewportResize);
-
-    return () => {
-      document.removeEventListener('focusin', handleFocusIn);
-      document.removeEventListener('focusout', handleFocusOut);
-      window.visualViewport?.removeEventListener('resize', handleViewportResize);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!isSiBecikOpen) {
-      setIsKeyboardOpen(false);
-    }
-  }, [isSiBecikOpen, currentView]);
+  const [pusatBerkasPreset, setPusatBerkasPreset] = useState<PusatBerkasPreset | null>(null);
+  const handleOpenPusatBerkas = (preset?: PusatBerkasPreset) => {
+    setPusatBerkasPreset(preset || null);
+    setCurrentView('pusat-berkas');
+  };
 
   // Redirect URL lama /catat, /catat-pelanggaran, /catat-kasus ke halaman Rujukan dari Piket
   useEffect(() => {
@@ -916,28 +987,6 @@ function AuthenticatedBkApp() {
     };
   }, []);
 
-  // Sync Si Becik FAB preference from Firestore userSettings & compute real >14 day overdue follow-ups
-  useEffect(() => {
-    if (!isLoggedIn || (isSuperAdmin(activeCounselor) && !activeCounselor?.schoolId)) return;
-    let cancelled = false;
-    const schoolId = activeCounselor?.schoolId || getActiveSchoolId();
-
-    void loadSiBecikFabSettingsFromFirestore(activeCounselor?.id, schoolId).then((remoteVal) => {
-      if (!cancelled && typeof remoteVal === 'boolean') {
-        setSiBecikFabEnabled(remoteVal);
-      }
-    });
-
-    void fetchOverdueFollowUpIdsFromFirestore(schoolId, serviceEvaluations).then((ids) => {
-      if (!cancelled) {
-        setOverdueFollowUpIds(ids);
-      }
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isLoggedIn, activeCounselor, serviceEvaluations]);
 
   // Initialize Firebase Auth Gate, Realtime Firestore Synchronization, Theme & Connection Health on mount
   useEffect(() => {
@@ -1550,27 +1599,6 @@ function AuthenticatedBkApp() {
     }
   }, [activeCounselor?.schoolId, violations]);
 
-  const handleOpenSiBecik = () => {
-    setIsSiBecikOpen(true);
-    setSiBecikUnreadState(false);
-    setSiBecikUnread(false);
-    if (overdueFollowUpIds.length > 0) {
-      const updatedSeen = markOverdueIdsSeen(overdueFollowUpIds);
-      setSeenOverdueIds(updatedSeen);
-    }
-  };
-
-  const handleToggleSiBecikFab = (next: boolean) => {
-    setSiBecikFabEnabled(next);
-    void saveSiBecikFabSettings(next, activeCounselor?.id, activeCounselor?.schoolId || getActiveSchoolId());
-    showToast(
-      next
-        ? 'Tombol melayang Si Becik aktif di semua halaman.'
-        : 'Tombol melayang Si Becik disembunyikan. Anda tetap bisa membukanya dari Menu Lainnya > Si Becik.',
-      'info'
-    );
-  };
-
   // Global search navigation trigger
   const handleNavigateToStudentTab = () => {
     setCurrentView('data-siswa');
@@ -1589,8 +1617,12 @@ function AuthenticatedBkApp() {
       period?: string;
     }
   ) => {
-    if (tab === 'si-becik') {
-      handleOpenSiBecik();
+    if (tab === 'pusat-berkas') {
+      handleOpenPusatBerkas();
+      return;
+    }
+    if (tab === 'studio-pdf' || tab === 'pdf-maker' || tab === 'studio-pdf-maker') {
+      handleOpenPusatBerkas({ docId: 'studio-laporan' });
       return;
     }
     if (tab === 'jadwal' || tab === 'jadwal-mengajar') {
@@ -2217,9 +2249,13 @@ function AuthenticatedBkApp() {
       })
     );
 
-    const primaryStudentName = newService.students[0]?.name || 'Siswa';
+    const isAddedTanpaSiswa = isTanpaSiswaService(added);
+    const sasaranLabel = getServiceSasaranDisplay(added);
+    const primaryStudentName = isAddedTanpaSiswa
+      ? sasaranLabel
+      : newService.students[0]?.name || '-';
     showToast(
-      `✅ Rekam layanan ${added.serviceType} (${primaryStudentName}) berhasil disimpan & disinkronkan!`,
+      `✅ Rekam layanan ${added.serviceType}${primaryStudentName && primaryStudentName !== '-' ? ` (${primaryStudentName})` : ''} berhasil disimpan & disinkronkan!`,
       'success'
     );
 
@@ -2230,16 +2266,18 @@ function AuthenticatedBkApp() {
     ).padStart(2, '0')}`;
     const timeLabel = `HARI INI, ${formattedHour}`;
 
-    const primaryStudentClass = newService.students[0]?.class || '';
+    const primaryStudentClass = isAddedTanpaSiswa ? '' : newService.students[0]?.class || '';
 
     const newLog: ActivityLog = {
       id: `log-${Date.now()}-${Math.floor(Math.random() * 100000)}`,
       timeLabel,
       type: 'counseling',
       title: newService.serviceType,
-      description: `Sesi ${newService.status} dengan ${primaryStudentName} ${
-        newService.students.length > 1 ? `dan ${newService.students.length - 1} lainnya` : ''
-      }. Masalah: ${newService.problem}.`,
+      description: isAddedTanpaSiswa
+        ? `Kegiatan ${newService.status}${primaryStudentName !== '-' ? ` bersama ${primaryStudentName}` : ''}. Topik: ${newService.problem}.`
+        : `Sesi ${newService.status} dengan ${primaryStudentName} ${
+            newService.students.length > 1 ? `dan ${newService.students.length - 1} lainnya` : ''
+          }. Masalah: ${newService.problem}.`,
       studentName: primaryStudentName,
       studentClass: primaryStudentClass,
       timestamp: new Date(),
@@ -3420,13 +3458,6 @@ function AuthenticatedBkApp() {
     void promoteFrequentGuestTeachers(filteredViolations, activeCounselor?.schoolId);
   }, [isLoggedIn, filteredViolations, activeCounselor]);
 
-  const unseenOverdueCount = useMemo(
-    () => overdueFollowUpIds.filter((id) => !seenOverdueIds.includes(id)).length,
-    [overdueFollowUpIds, seenOverdueIds]
-  );
-
-  const siBecikBadgeCount = unseenOverdueCount + (siBecikUnread ? 1 : 0);
-
   const handleOpenRombelAmpuSetting = () => {
     try {
       sessionStorage.setItem('bk_settings_subtab', 'profil');
@@ -3581,6 +3612,7 @@ function AuthenticatedBkApp() {
             activeCounselor={activeCounselor}
             activeRole={effectiveActiveRole}
             initialClass={selectedAbsensiClass}
+            onOpenPusatBerkas={handleOpenPusatBerkas}
             onAddActivityLog={handleAddAttendanceActivityLog}
             onAttendanceChanged={() => triggerBackgroundAutoSync()}
             onSyncAttendanceViolations={handleSyncAttendanceViolations}
@@ -3897,6 +3929,7 @@ function AuthenticatedBkApp() {
                       <HomeVisitView
                         students={filteredStudents}
                         activeCounselor={activeCounselor}
+                        onOpenPusatBerkas={handleOpenPusatBerkas}
                       />
                     </motion.div>
                   ) : activeTab === 'panggilan' ? (
@@ -3935,6 +3968,7 @@ function AuthenticatedBkApp() {
                         onSaveServiceEvaluation={handleSaveServiceEvaluation}
                         onDeleteService={handleDeleteService}
                         onEvaluateService={(srv) => setGlobalEvalServiceTarget(srv)}
+                        onOpenPusatBerkas={handleOpenPusatBerkas}
                       />
                     </motion.div>
                   )}
@@ -3990,6 +4024,7 @@ function AuthenticatedBkApp() {
             onSaveServiceEvaluation={handleSaveServiceEvaluation}
             onDeleteService={handleDeleteService}
             onEvaluateService={(srv) => setGlobalEvalServiceTarget(srv)}
+            onOpenPusatBerkas={handleOpenPusatBerkas}
           />
         );
       case 'asesmen-bk':
@@ -4031,6 +4066,7 @@ function AuthenticatedBkApp() {
             students={filteredStudents}
             presetJournalData={presetJournalData}
             onClearPresetJournalData={() => setPresetJournalData(null)}
+            onOpenPusatBerkas={handleOpenPusatBerkas}
             onAddActivityLog={(data: any) => handleAddAttendanceActivityLog(
               data.title,
               data.description,
@@ -4053,8 +4089,9 @@ function AuthenticatedBkApp() {
             activeCounselor={activeCounselor}
             onNavigateToForm={handleNavigateToForm}
             onNavigateToTab={handleNavigateToTab}
-            onNavigateToStudioPdf={() => setCurrentView('studio-pdf')}
+            onNavigateToStudioPdf={() => handleOpenPusatBerkas({ docId: 'studio-laporan' })}
             onNavigateToEvaluasi={() => setCurrentView('evaluasi-program')}
+            onOpenPusatBerkas={handleOpenPusatBerkas}
             onUpdateViolationStatus={handleUpdateViolationStatus}
             onUpdateServiceStatus={handleUpdateServiceStatus}
           />
@@ -4088,6 +4125,7 @@ function AuthenticatedBkApp() {
             onSaveServiceEvaluation={handleSaveServiceEvaluation}
             onDeleteServiceEvaluation={handleDeleteServiceEvaluation}
             onEvaluateService={(srv) => setGlobalEvalServiceTarget(srv)}
+            onOpenPusatBerkas={handleOpenPusatBerkas}
             onBack={() => setCurrentView('lainnya')}
           />
         );
@@ -4105,19 +4143,48 @@ function AuthenticatedBkApp() {
             onBack={() => setCurrentView('lainnya')}
           />
         );
+      case 'pusat-berkas':
       case 'studio-pdf':
       case 'pdf-maker':
       case 'studio-pdf-maker':
         return (
-          <StudioPdfMakerView
+          <PusatBerkasView
             students={filteredStudents}
             services={filteredServices}
             violations={filteredViolations}
             achievements={filteredAchievements}
             homeVisits={filteredHomeVisits}
+            programEvaluations={programEvaluations}
+            serviceEvaluations={serviceEvaluations}
             activeCounselor={activeCounselor}
             allCounselors={allCounselors}
-            onNavigateToTab={(tab) => setCurrentView(tab)}
+            activeRole={effectiveActiveRole}
+            preset={
+              currentView === 'pusat-berkas'
+                ? pusatBerkasPreset
+                : { docId: 'studio-laporan' }
+            }
+            onClearPreset={() => setPusatBerkasPreset(null)}
+            liveBackupState={{
+              students,
+              violations,
+              services,
+              logs,
+              achievements,
+              homeVisits,
+              programEvaluations,
+              serviceEvaluations,
+              allCounselors,
+            }}
+            onNavigateToTab={handleNavigateToTab}
+            onSaveEvaluation={handleSaveEvaluation}
+            onDeleteEvaluation={handleDeleteEvaluation}
+            onSaveServiceEvaluation={handleSaveServiceEvaluation}
+            onDeleteServiceEvaluation={handleDeleteServiceEvaluation}
+            onEvaluateService={(srv) => setGlobalEvalServiceTarget(srv)}
+            onAddActivityLog={handleAddAttendanceActivityLog}
+            onAttendanceChanged={() => triggerBackgroundAutoSync()}
+            onSyncAttendanceViolations={handleSyncAttendanceViolations}
           />
         );
       case 'persetujuan-sekolah':
@@ -4382,10 +4449,6 @@ function AuthenticatedBkApp() {
       period?: string;
     }
   ) => {
-    if (tab === 'si-becik') {
-      handleOpenSiBecik();
-      return;
-    }
     if (tab === 'jadwal' || tab === 'jadwal-mengajar') {
       setCurrentView('dashboard');
       return;
@@ -4416,6 +4479,10 @@ function AuthenticatedBkApp() {
       setLayananTabDirection(0 >= currentIdx ? 1 : -1);
       setLayananSubTab('sesi');
       setCurrentView('layanan-bk');
+    } else if (tab === 'studio-pdf' || tab === 'pdf-maker' || tab === 'studio-pdf-maker') {
+      handleOpenPusatBerkas({ docId: 'studio-laporan' });
+    } else if (tab === 'pusat-berkas') {
+      handleOpenPusatBerkas();
     } else {
       setCurrentView(tab);
     }
@@ -4457,7 +4524,18 @@ function AuthenticatedBkApp() {
     activeCounselorRef.current = null;
     setIsLoggedIn(false);
     setAuthBlockedMessage(null);
+    pendingDeepLinkRef.current = null;
+    setPendingDeepLinkView(null);
+    clearLandingFadeTimers();
+    setLoginRegisterMode(null);
+    setLoginFadeActive(false);
+    setUnauthPhase('landing');
     setCurrentView('dashboard');
+    try {
+      if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+        window.history.replaceState(null, '', '/');
+      }
+    } catch {}
     setStudents([]);
     setViolations([]);
     setServices([]);
@@ -4470,65 +4548,96 @@ function AuthenticatedBkApp() {
     showToast('Sesi & cache dibersihkan. Silakan masuk ke akun atau sekolah tujuan.', 'info');
   };
 
-  if (!authChecked) {
+  if (!authChecked && hasStoredSessionHint()) {
     return (
-      <div className="neo-outer-bg">
-        <div className="neo-phone-shell flex flex-col items-center justify-center p-6 text-center">
-          <div className="neo-card px-6 py-7 flex flex-col items-center w-full max-w-[320px]">
-            <h1
-              className="text-2xl font-extrabold text-[#141418] tracking-[-0.04em] mb-4"
-              style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
-            >
-              SIKAP-BK<span className="text-[#FF5C35]">.</span>
-            </h1>
-            <div className="w-9 h-9 border-4 border-[#ECEAE2] border-t-[#141418] rounded-full animate-spin mb-3" />
-            <p className="text-sm font-bold text-[#141418]">Memeriksa sesi akun...</p>
-            <p className="font-mono text-[10px] font-bold uppercase text-[#52525B] mt-1">
-              SIKAP-BK • Multi-Sekolah
-            </p>
-          </div>
+      <div className="min-h-[100dvh] w-full bg-[#FAF9F5] flex items-center justify-center p-6 text-center">
+        <div className="bg-white border-2 border-[#141418] rounded-2xl px-6 py-5 shadow-[3px_3px_0px_#141418] space-y-1">
+          <p
+            className="text-xl font-extrabold text-[#141418] tracking-[-0.04em]"
+            style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+          >
+            ELING BK<span className="text-[#FF5C35]">.</span>
+          </p>
+          <p className="text-xs font-semibold text-[#52525B]">Membuka Beranda...</p>
         </div>
       </div>
     );
   }
 
   if (!isLoggedIn || !activeCounselor) {
+    const effectivePhase = authBlockedMessage ? 'login' : unauthPhase;
+    const showLoginLayer = effectivePhase === 'transitioning' || effectivePhase === 'login';
+    const showLandingLayer = effectivePhase === 'landing' || effectivePhase === 'transitioning';
+    const loginOpacity = effectivePhase === 'login' || (effectivePhase === 'transitioning' && loginFadeActive) ? 1 : 0;
+    const landingOpacity = effectivePhase === 'transitioning' && loginFadeActive ? 0 : 1;
+
     return (
-      <>
-        {firebaseConnectionError && (
-          <div className="bg-red-600 text-white px-4 py-3 text-xs sm:text-sm font-extrabold flex flex-wrap items-center justify-between gap-2 shadow-md relative z-[1200]">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>GAGAL KONEK FIREBASE: {firebaseConnectionError}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setFirebaseConnectionError(null);
-                testConnection().then((res) => {
-                  if (!res.ok && res.error && !isTargetAlreadyExistsError(res.error)) setFirebaseConnectionError(res.error);
-                }).catch((err: any) => {
-                  const msg = err?.message || String(err);
-                  if (!isTargetAlreadyExistsError(msg)) setFirebaseConnectionError(msg);
-                });
+      <div className="relative min-h-[100dvh] w-full bg-[#FAF9F5]">
+        {showLoginLayer && (
+          <div
+            className="min-h-[100dvh] w-full"
+            style={{
+              opacity: loginOpacity,
+              transition: effectivePhase === 'transitioning' ? 'opacity 500ms ease-in-out' : 'none',
+            }}
+          >
+            {firebaseConnectionError && (
+              <div className="bg-red-600 text-white px-4 py-3 text-xs sm:text-sm font-extrabold flex flex-wrap items-center justify-between gap-2 shadow-md relative z-[1200]">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>GAGAL KONEK FIREBASE: {firebaseConnectionError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFirebaseConnectionError(null);
+                    testConnection().then((res) => {
+                      if (!res.ok && res.error && !isTargetAlreadyExistsError(res.error)) setFirebaseConnectionError(res.error);
+                    }).catch((err: any) => {
+                      const msg = err?.message || String(err);
+                      if (!isTargetAlreadyExistsError(msg)) setFirebaseConnectionError(msg);
+                    });
+                  }}
+                  className="px-3 py-1 rounded-lg bg-white text-red-700 text-xs font-extrabold cursor-pointer"
+                >
+                  Coba Lagi
+                </button>
+              </div>
+            )}
+            <LoginView
+              allCounselors={allCounselors}
+              externalAuthMessage={authBlockedMessage}
+              onClearExternalAuthMessage={() => setAuthBlockedMessage(null)}
+              onCreateNewCounselor={handleCreateCounselor}
+              initialRegisterMode={loginRegisterMode}
+              onBackToLanding={() => {
+                clearLandingFadeTimers();
+                setAuthBlockedMessage(null);
+                setLoginRegisterMode(null);
+                setLoginFadeActive(false);
+                setUnauthPhase('landing');
               }}
-              className="px-3 py-1 rounded-lg bg-white text-red-700 text-xs font-extrabold cursor-pointer"
-            >
-              Coba Lagi
-            </button>
+              onLoginSuccess={(counselor) => {
+                void activateAuthenticatedSession(counselor);
+              }}
+            />
           </div>
         )}
-        <LoginView
-          allCounselors={allCounselors}
-          externalAuthMessage={authBlockedMessage}
-          onClearExternalAuthMessage={() => setAuthBlockedMessage(null)}
-          onCreateNewCounselor={handleCreateCounselor}
-          onLoginSuccess={(counselor) => {
-            void activateAuthenticatedSession(counselor);
-          }}
-        />
+
+        {showLandingLayer && (
+          <div
+            className="fixed inset-0 z-20 bg-[#FAF9F5]"
+            style={{
+              opacity: landingOpacity,
+              transition: effectivePhase === 'transitioning' ? 'opacity 500ms ease-in-out' : 'none',
+            }}
+          >
+            <LandingView onTap={handleLandingTap} />
+          </div>
+        )}
+
         <ToastContainer />
-      </>
+      </div>
     );
   }
 
@@ -4586,14 +4695,16 @@ function AuthenticatedBkApp() {
         return 'Backup & Restore Semua Data';
       case 'asesmen-bk':
       case 'asesmen':
-        return 'Sosiometri & Asesmen Siswa';
+        return 'Asesmen & AKPD Siswa';
       case 'pembinaan-pendisiplinan':
       case 'pembinaan':
       case 'pendisiplinan':
         return 'Pembinaan & Pendisiplinan Positif';
+      case 'pusat-berkas':
       case 'studio-pdf':
       case 'pdf-maker':
-        return 'Studio Pembuat Berkas PDF';
+      case 'studio-pdf-maker':
+        return 'Pusat Berkas';
       case 'apresiasi':
       case 'catat-apresiasi':
         return 'Apresiasi & Prestasi Siswa';
@@ -4615,43 +4726,8 @@ function AuthenticatedBkApp() {
     }
   };
 
-  const formViewsSet = new Set([
-    'tambah-layanan',
-    'input-konseling',
-    'layanan-konseling',
-    'konseling',
-    'form-layanan',
-    'pelanggaran',
-    'arsip-pembinaan',
-    'rujukan-piket',
-    'apresiasi',
-    'catat-apresiasi',
-    'layanan-bk',
-    'home-visit',
-    'homevisit',
-    'panggilan-orang-tua',
-    'panggilan-ortu',
-    'panggilan',
-    'surat-panggilan',
-  ]);
-
-  const isFormOrModalOpen =
-    formViewsSet.has(currentView) ||
-    editingService !== null ||
-    detailService !== null ||
-    pendingPostSaveService !== null ||
-    globalEvalServiceTarget !== null ||
-    pembinaanTargetViolation !== null;
-
-  const showFab =
-    isLoggedIn &&
-    !isSuperAdminViewActive &&
-    !isSiBecikOpen &&
-    siBecikFabEnabled &&
-    !isKeyboardOpen &&
-    !isFormOrModalOpen;
-
   return (
+    <MotionConfig reducedMotion="user">
     <div className="neo-outer-bg app-root">
       <div className="neo-phone-shell flex flex-col app-main-column">
         {/* Top Header bar: SIKAP-BK. + Role Pill + Date Pill + Menu */}
@@ -4735,7 +4811,7 @@ function AuthenticatedBkApp() {
               </div>
             </div>
           )}
-          <div className="max-w-7xl mx-auto app-content-container">
+          <div className="max-w-[1100px] mx-auto app-content-container">
             {/* Tombol Kembali & Judul Halaman Aktif (Neo-Swiss Compact Bar) */}
             {currentView !== 'dashboard' && currentView !== 'persetujuan-sekolah' && currentView !== 'lainnya' && currentView !== 'tambah-layanan' && currentView !== 'input-konseling' && currentView !== 'layanan-konseling' && currentView !== 'konseling' && currentView !== 'form-layanan' && (
               <div className="mb-3.5 neo-card p-3 flex items-center justify-between gap-2.5">
@@ -4752,7 +4828,7 @@ function AuthenticatedBkApp() {
 
                   <div className="min-w-0">
                     <p className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#52525B] leading-none">
-                      SIKAP-BK • Halaman
+                      ELING BK • Halaman
                     </p>
                     <h1
                       className="text-[17px] font-extrabold text-[#141418] tracking-[-0.02em] truncate leading-tight mt-0.5"
@@ -4765,13 +4841,15 @@ function AuthenticatedBkApp() {
               </div>
             )}
 
-            <AnimatePresence mode="wait">
+            <AnimatePresence mode="wait" initial={false}>
               <motion.div
                 key={`${effectiveActiveRole}_${currentView}`}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.2, ease: 'easeOut' }}
+                variants={PAGE_SHAPE_MORPH_VARIANTS}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                transition={{ duration: 0.24, ease: SHAPE_MORPH_EASE }}
+                style={{ transformOrigin: 'center top', willChange: 'clip-path, transform, opacity' }}
               >
                 {renderMainView()}
               </motion.div>
@@ -4783,9 +4861,18 @@ function AuthenticatedBkApp() {
       {/* Global Toast Notifications Banner */}
       <ToastContainer />
 
-      {/* 
-        Bottom Navigation Bar - ALWAYS VISIBLE on BOTH Mobile and Laptop
-      */}
+      {/* Adaptive Left Sidebar (Tablet: icon rail, Laptop: full labels) */}
+      <SideNavRail
+        currentView={currentView}
+        onNavigate={handleNavigateToTab}
+        activeCounselor={activeCounselor}
+        activeRole={effectiveActiveRole}
+        rujukanBaruCount={rujukanBaruCount}
+        isSuperAdminView={isSuperAdminViewActive}
+        onLogout={handleLogout}
+      />
+
+      {/* Mobile Bottom Navigation Bar (< 768px only) */}
       <BottomNavBar
         currentView={currentView}
         onNavigate={handleNavigateToTab}
@@ -4953,194 +5040,6 @@ function AuthenticatedBkApp() {
         />
       )}
 
-      {/* Global Si Becik Modal — flat Tactile Neo-Swiss */}
-      {isSiBecikOpen && (
-        <div
-          className="fixed inset-0 z-[1000] bg-[#141418]/55 flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto"
-          onClick={() => setIsSiBecikOpen(false)}
-        >
-          <div
-            className="w-full max-w-2xl my-auto max-h-[92vh] overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <AiAssistantWidget
-              counselor={
-                activeCounselor || {
-                  id: 'c1',
-                  name: 'Guru BK',
-                  nip: '-',
-                  role: 'Bimbingan Konseling',
-                  avatar: '',
-                  allowedClasses: [],
-                }
-              }
-              students={filteredStudents}
-              services={filteredServices}
-              violations={filteredViolations}
-              currentView={currentView}
-              fabEnabled={siBecikFabEnabled}
-              onToggleFabEnabled={handleToggleSiBecikFab}
-              onInputFocusChange={setIsKeyboardOpen}
-              onClose={() => setIsSiBecikOpen(false)}
-              onNavigateToTab={(tab, q) => {
-                setIsSiBecikOpen(false);
-                handleNavigateToTab(tab, q);
-              }}
-              onNavigateToForm={(form, stId) => {
-                setIsSiBecikOpen(false);
-                handleNavigateToForm(form, stId);
-              }}
-              hasExistingDraft={(t: SiBecikTarget) => {
-                if (t === 'jurnal') {
-                  return Boolean(
-                    presetJournalData &&
-                      (presetJournalData.title?.trim() || presetJournalData.description?.trim())
-                  );
-                }
-                if (t === 'layanan') {
-                  return Boolean(
-                    presetServiceData &&
-                      (presetServiceData.problem?.trim() ||
-                        presetServiceData.description?.trim() ||
-                        presetServiceData.output?.trim() ||
-                        presetServiceData.followUp?.trim())
-                  );
-                }
-                if (t === 'kasus') {
-                  return Boolean(
-                    pembinaanTargetViolation &&
-                      (pembinaanTargetViolation.pembinaanKronologi?.trim() ||
-                        pembinaanTargetViolation.pembinaanResult?.trim() ||
-                        pembinaanTargetViolation.pembinaanFollowUpPlan?.trim() ||
-                        pembinaanPrefillDraft?.kronologi?.trim() ||
-                        pembinaanPrefillDraft?.result?.trim())
-                  );
-                }
-                return false;
-              }}
-              onApplyToForm={(formResult: SiBecikFormResult, applyMode: 'replace' | 'append') => {
-                const mergeBlock = (existing: string | undefined, incoming: string) => {
-                  const next = incoming.trim();
-                  if (!next) return existing || '';
-                  if (applyMode === 'append' && existing?.trim()) {
-                    return `${existing.trim()}\n\n${next}`;
-                  }
-                  return next;
-                };
-
-                if (formResult.target === 'jurnal' && formResult.jurnal) {
-                  const j = formResult.jurnal;
-                  const descSections: string[] = [];
-                  if (j.pelaksanaan.trim()) descSections.push(`Pelaksanaan: ${j.pelaksanaan.trim()}`);
-                  if (j.hasil.trim()) descSections.push(`Hasil: ${j.hasil.trim()}`);
-                  if (j.rencanaTindakLanjut.trim()) {
-                    descSections.push(`Rencana Tindak Lanjut: ${j.rencanaTindakLanjut.trim()}`);
-                  }
-                  const combinedDesc = descSections.join('\n');
-                  const titleText = j.kegiatan.trim();
-                  const detectedCls = j.detectedClass?.trim();
-
-                  setPresetJournalData((prev) => ({
-                    ...(applyMode === 'append' && prev ? prev : {}),
-                    title: mergeBlock(applyMode === 'append' ? prev?.title : '', titleText),
-                    description: mergeBlock(
-                      applyMode === 'append' ? prev?.description : '',
-                      combinedDesc
-                    ),
-                    className: detectedCls || (applyMode === 'append' ? prev?.className : undefined),
-                    target: detectedCls || (applyMode === 'append' ? prev?.target : undefined),
-                    activityType: inferJournalActivityType(titleText || combinedDesc),
-                    status: 'Selesai',
-                  }));
-                  setIsSiBecikOpen(false);
-                  setCurrentView('jurnal-harian');
-                  showToast('Kolom Jurnal sudah diisi. Periksa kembali lalu tekan Simpan.', 'success');
-                  return;
-                }
-
-                if (formResult.target === 'layanan' && formResult.layanan) {
-                  const l = formResult.layanan;
-                  const descSections: string[] = [];
-                  if (l.pelaksanaan.trim()) descSections.push(`Pelaksanaan: ${l.pelaksanaan.trim()}`);
-                  if (l.hasil.trim()) descSections.push(`Hasil Pembicaraan: ${l.hasil.trim()}`);
-                  if (l.kesepakatan.trim()) descSections.push(`Kesepakatan: ${l.kesepakatan.trim()}`);
-                  if (l.rencanaTindakLanjut.trim()) {
-                    descSections.push(`Rencana Tindak Lanjut: ${l.rencanaTindakLanjut.trim()}`);
-                  }
-                  const combinedDesc = descSections.join('\n');
-                  const serviceType = l.jenisLayanan.trim()
-                    ? mapServiceLabelToType(l.jenisLayanan)
-                    : undefined;
-
-                  setPresetServiceData((prev) => ({
-                    ...(applyMode === 'append' && prev ? prev : {}),
-                    serviceType: serviceType || (applyMode === 'append' ? prev?.serviceType : undefined),
-                    problem: mergeBlock(
-                      applyMode === 'append' ? prev?.problem : '',
-                      l.jenisLayanan.trim() || l.pelaksanaan.trim().slice(0, 80)
-                    ),
-                    description: mergeBlock(
-                      applyMode === 'append' ? prev?.description : '',
-                      combinedDesc
-                    ),
-                    output: mergeBlock(applyMode === 'append' ? prev?.output : '', l.hasil),
-                    followUp: mergeBlock(
-                      applyMode === 'append' ? prev?.followUp : '',
-                      [l.kesepakatan.trim(), l.rencanaTindakLanjut.trim()].filter(Boolean).join('\n')
-                    ),
-                    scheduleDate:
-                      l.tanggalTindakLanjutYmd ||
-                      (applyMode === 'append' ? prev?.scheduleDate : undefined),
-                    status: 'Terjadwal',
-                  }));
-                  setIsSiBecikOpen(false);
-                  setCurrentView('tambah-layanan');
-                  showToast('Kolom Layanan sudah diisi. Periksa kembali lalu tekan Simpan.', 'success');
-                  return;
-                }
-
-                if (formResult.target === 'kasus' && formResult.kasus) {
-                  const k = formResult.kasus;
-                  const kronologiText = [
-                    k.kejadian.trim() ? `Kejadian: ${k.kejadian.trim()}` : '',
-                    k.keterangan.trim() ? `Keterangan yang Digali: ${k.keterangan.trim()}` : '',
-                  ]
-                    .filter(Boolean)
-                    .join('\n');
-                  const resultText = k.kesepakatan.trim();
-                  const followUpText = k.rencanaTindakLanjut.trim();
-
-                  if (pembinaanTargetViolation) {
-                    setPembinaanPrefillDraft({
-                      kronologi: kronologiText,
-                      result: resultText,
-                      followUpPlan: followUpText,
-                      date: k.tanggalTindakLanjutYmd,
-                      mode: applyMode,
-                    });
-                    setIsSiBecikOpen(false);
-                    showToast(
-                      'Form Pembinaan sudah diisi. Periksa kembali lalu tekan Simpan.',
-                      'success'
-                    );
-                  } else {
-                    const plain = formatResultToPlainText(formResult);
-                    if (navigator.clipboard?.writeText) {
-                      navigator.clipboard.writeText(plain).catch(() => {});
-                    }
-                    setIsSiBecikOpen(false);
-                    setCurrentView('rujukan-piket');
-                    showToast(
-                      'Catatan Kasus disalin. Buka siswa yang dituju di Rujukan Piket lalu tempel sebelum Simpan.',
-                      'info'
-                    );
-                  }
-                }
-              }}
-            />
-          </div>
-        </div>
-      )}
 
       {/* Global 1-Item Safe Delete Confirmation Modal (Pengganti confirm() native) */}
       {deleteConfirmModal && (
@@ -5192,13 +5091,7 @@ function AuthenticatedBkApp() {
 
       {/* Global Neo-Swiss Alert / Confirm Dialog Modal */}
       <NeoDialogModal />
-
-      {/* Global Floating Si Becik Button — HANYA SATU DI APP.TSX */}
-      <FloatingSiBecik
-        visible={showFab}
-        badgeCount={siBecikBadgeCount}
-        onClick={handleOpenSiBecik}
-      />
     </div>
+    </MotionConfig>
   );
 }

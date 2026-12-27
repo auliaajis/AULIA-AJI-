@@ -24,6 +24,7 @@ import { getActiveSchoolId, getSchoolConfig } from '../utils/schoolConfig';
 import { isAdministrator } from '../utils/accessControl';
 import { isSuperAdmin } from '../utils/superAdminConfig';
 import { showToast } from '../utils/toast';
+import { MENU_POP_MORPH_VARIANTS, SHAPE_MORPH_EASE } from '../utils/shapeMorph';
 import ShareAppModal from './ShareAppModal';
 
 interface HeaderProps {
@@ -130,18 +131,22 @@ export default function Header({
 
   return (
     <>
-      <header className="neo-sticky-header sticky top-0 z-40 bg-[#FAF9F5] border-b-[1.8px] border-[#141418]/10 px-4 py-3 flex items-center justify-between gap-2">
-        {/* Left: SIKAP-BK. wordmark + role pill */}
+      <header className="neo-sticky-header sticky top-0 z-30 bg-[#FAF9F5]/95 backdrop-blur-xs border-b-[1.8px] border-[#141418]/12 px-4 md:px-6 lg:px-8 h-[60px] md:h-[64px] flex items-center justify-between gap-2">
+        {/* Left: ELING BK. wordmark (hidden on lg where SideNavRail shows brand) + school/role pill */}
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={() => navigateAndClose(isSuperAdminViewActive ? 'persetujuan-sekolah' : 'dashboard')}
-            className="flex items-baseline gap-0 font-extrabold text-[20px] leading-none tracking-[-0.04em] text-[#141418] cursor-pointer whitespace-nowrap shrink-0"
+            className="lg:hidden flex items-baseline gap-0 font-extrabold text-[19px] leading-none tracking-[-0.04em] text-[#141418] cursor-pointer whitespace-nowrap shrink-0"
             style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
           >
-            <span>SIKAP-BK</span>
+            <span>ELING BK</span>
             <span className="text-[#FF5C35]">.</span>
           </button>
+
+          <span className="hidden lg:inline text-[14px] font-extrabold text-[#141418] truncate max-w-[360px]">
+            {schoolCfg.schoolName || 'SMP N 2 Susukan'}
+          </span>
 
           <span
             className={`px-2.5 py-1 rounded-[8px] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] font-mono text-[10px] font-bold uppercase tracking-wider leading-none whitespace-nowrap shrink-0 ${roleBadgeBg}`}
@@ -160,19 +165,47 @@ export default function Header({
             <button
               type="button"
               onClick={() => setMenuOpen((v) => !v)}
-              aria-label="Buka Menu SIKAP-BK"
-              className="w-9 h-9 rounded-[10px] bg-white border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center text-[#141418] cursor-pointer active:translate-y-[1.5px] active:shadow-none transition-all"
+              aria-label="Buka Menu ELING BK"
+              className={`w-9 h-9 bg-white border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center text-[#141418] cursor-pointer active:translate-y-[1.5px] active:shadow-none transition-all duration-200 ${
+                menuOpen ? 'rounded-full bg-[#FFC224]' : 'rounded-[10px]'
+              }`}
             >
-              {menuOpen ? <X className="w-4.5 h-4.5 stroke-[2.4]" /> : <Menu className="w-4.5 h-4.5 stroke-[2.4]" />}
+              <AnimatePresence mode="wait" initial={false}>
+                {menuOpen ? (
+                  <motion.span
+                    key="menu-close"
+                    initial={{ rotate: -90, scale: 0.5, opacity: 0 }}
+                    animate={{ rotate: 0, scale: 1, opacity: 1 }}
+                    exit={{ rotate: 90, scale: 0.5, opacity: 0 }}
+                    transition={{ duration: 0.16, ease: SHAPE_MORPH_EASE }}
+                    className="flex items-center justify-center"
+                  >
+                    <X className="w-4.5 h-4.5 stroke-[2.4]" />
+                  </motion.span>
+                ) : (
+                  <motion.span
+                    key="menu-open"
+                    initial={{ rotate: 90, scale: 0.5, opacity: 0 }}
+                    animate={{ rotate: 0, scale: 1, opacity: 1 }}
+                    exit={{ rotate: -90, scale: 0.5, opacity: 0 }}
+                    transition={{ duration: 0.16, ease: SHAPE_MORPH_EASE }}
+                    className="flex items-center justify-center"
+                  >
+                    <Menu className="w-4.5 h-4.5 stroke-[2.4]" />
+                  </motion.span>
+                )}
+              </AnimatePresence>
             </button>
 
             <AnimatePresence>
               {menuOpen && (
                 <motion.div
-                  initial={{ opacity: 0, y: -6, scale: 0.96 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -6, scale: 0.96 }}
-                  transition={{ duration: 0.14 }}
+                  variants={MENU_POP_MORPH_VARIANTS}
+                  initial="initial"
+                  animate="animate"
+                  exit="exit"
+                  transition={{ duration: 0.22, ease: SHAPE_MORPH_EASE }}
+                  style={{ transformOrigin: 'top right' }}
                   className="absolute right-0 mt-2.5 w-[272px] bg-white border-[1.8px] border-[#141418] rounded-[16px] shadow-[4px_4px_0px_#141418] p-3 z-50 space-y-2 max-h-[75dvh] overflow-y-auto custom-scrollbar"
                 >
                   <div className="px-2 pb-2 border-b-[1.5px] border-[#141418]/15">

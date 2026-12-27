@@ -4,7 +4,6 @@ import {
   Calendar,
   FileText,
   Columns3,
-  Share2,
   UserCheck,
   Settings,
   Database,
@@ -12,7 +11,6 @@ import {
   BookOpen,
   ChevronRight,
   LogOut,
-  Bot,
   Mail,
   Users,
   Link2,
@@ -199,18 +197,8 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
     );
   }, [combinedTeachers, guruSearch]);
 
-  // 1. PERANGKAT & ADMINISTRASI BK (9 kartu)
+  // 1. PERANGKAT & ADMINISTRASI BK (6 kartu)
   const perangkatItems: MenuItemCard[] = [
-    {
-      id: 'si-becik',
-      title: 'Si Becik (Asisten AI BK)',
-      desc: 'Konsultasi teknik konseling, rapikan laporan, & buat RPL otomatis',
-      icon: <Bot className="w-5 h-5 text-[#141418]" strokeWidth={2.2} />,
-      iconBg: 'bg-[#00C875]',
-      tag: 'Asisten AI',
-      tagBg: 'bg-[#E7FBF0]',
-      action: () => onNavigate('si-becik'),
-    },
     {
       id: 'prota',
       title: 'Program Tahunan (Prota)',
@@ -224,7 +212,7 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
     {
       id: 'evaluasi-bk',
       title: 'Evaluasi BK',
-      desc: 'Evaluasi layanan & program per periode, grafik 4 bidang, saran AI, & cetak PDF resmi A4',
+      desc: 'Evaluasi layanan & program per periode, grafik 4 bidang, & cetak PDF resmi A4',
       icon: <ClipboardCheck className="w-5 h-5 text-[#FFFFFF]" strokeWidth={2.2} />,
       iconBg: 'bg-[#FF3B9A]',
       tag: 'Evaluasi',
@@ -250,26 +238,6 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
       tag: 'Komprehensif',
       tagBg: 'bg-[#E6F9FC]',
       action: () => setShowPilarModal(true),
-    },
-    {
-      id: 'rpl',
-      title: 'RPL (Rencana Pelaksanaan Layanan)',
-      desc: 'Format RPL 1 Lembar Kurikulum Merdeka untuk bimbingan klasikal & kelompok',
-      icon: <FileText className="w-5 h-5 text-[#FFFFFF]" strokeWidth={2.2} />,
-      iconBg: 'bg-[#141418]',
-      tag: 'RPL BK',
-      tagBg: 'bg-[#F3F1EA]',
-      action: () => onNavigate('studio-pdf'),
-    },
-    {
-      id: 'sosiometri',
-      title: 'Sosiometri Lanjutan',
-      desc: 'Pemetaan hubungan pertemanan, dinamika sosial siswa, & sosiogram kelas',
-      icon: <Share2 className="w-5 h-5 text-[#FFFFFF]" strokeWidth={2.2} />,
-      iconBg: 'bg-[#FF3B9A]',
-      tag: 'Asesmen',
-      tagBg: 'bg-[#FFEAF4]',
-      action: () => onNavigate('asesmen-bk'),
     },
     {
       id: 'panggilan-ortu',
@@ -505,7 +473,7 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
         </span>
       </div>
 
-      <div className="grid grid-cols-1 gap-2.5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
         {items.map((item) => (
           <button
             key={item.id}
@@ -577,7 +545,7 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
             Menu Lainnya
           </h1>
           <p className="text-[12px] font-medium text-[#52525B] leading-relaxed">
-            Program tahunan, evaluasi, RPL, sosiometri, backup &amp; diagnosa data, daftar guru, dan link rujukan.
+            Program tahunan, evaluasi, surat panggilan, backup &amp; diagnosa data, daftar guru, dan link rujukan.
           </p>
         </div>
 
@@ -638,6 +606,25 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
           </button>
         </div>
       )}
+
+      {/* Tentang ELING BK */}
+      <div className="bg-[#FAF9F5] border-[1.6px] border-[#141418] rounded-[16px] px-4 py-3 text-center space-y-0.5">
+        <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#52525B]">
+          Tentang
+        </p>
+        <p
+          className="text-[15px] font-extrabold text-[#141418] tracking-[-0.02em]"
+          style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+        >
+          ELING BK
+        </p>
+        <p className="text-[10.5px] font-medium text-[#52525B] truncate">
+          elektronik layanan, informasi, lan ngelingake guru bk
+        </p>
+        <p className="text-[11px] font-bold text-[#00685f] pt-0.5">
+          Eling layanane, rapi laporane.
+        </p>
+      </div>
 
       {/* Modal Daftar Guru */}
       {showDaftarGuruModal && (
@@ -860,7 +847,7 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
               <div className="p-3 rounded-[14px] bg-[#FFEAF4] border-[1.6px] border-[#141418] space-y-1">
                 <p className="font-display font-extrabold text-[#141418] text-[13.5px]">4. Dukungan Sistem</p>
                 <p className="text-[#3F3F46] font-medium leading-relaxed">
-                  Pengembangan keprofesian berkelanjutan, manajemen prota/prosem, riset sosiometri, dan kolaborasi pihak sekolah.
+                  Pengembangan keprofesian berkelanjutan, manajemen prota/prosem, dan kolaborasi pihak sekolah.
                 </p>
               </div>
             </div>

@@ -181,22 +181,6 @@ export const DisciplineConfigModal: React.FC<DisciplineConfigModalProps> = ({
               </div>
             </label>
 
-            <label className="flex items-start gap-2.5 cursor-pointer pt-2">
-              <input
-                type="checkbox"
-                checked={config.showAiBanner}
-                onChange={(e) => setConfig({ ...config, showAiBanner: e.target.checked })}
-                className="mt-0.5 rounded text-[#00685f] focus:ring-[#00685f]"
-              />
-              <div>
-                <span className="text-xs font-bold text-[#0b1c30]">
-                  Tampilkan banner Asisten AI BK di atas form
-                </span>
-                <p className="text-[11px] text-gray-500">
-                  Dapat disembunyikan agar tampilan formulir lebih ringkas dan langsung ke isian.
-                </p>
-              </div>
-            </label>
           </div>
 
           {/* Footer buttons */}

@@ -527,7 +527,7 @@ export function generateStudioPdf(
     doc.setLineWidth(0.1);
     doc.line(marginX, pageHeight - 8, marginX + contentWidth, pageHeight - 8);
     
-    const footerLeft = `SIKAP-BK Studio PDF Maker  |  ${schoolConfig.schoolName}`;
+    const footerLeft = `Dicetak dari ELING BK  |  ${schoolConfig.schoolName}`;
     const footerRight = `Halaman ${i} dari ${totalPages}`;
     doc.text(footerLeft, marginX, pageHeight - 5);
     doc.text(footerRight, marginX + contentWidth, pageHeight - 5, { align: 'right' });

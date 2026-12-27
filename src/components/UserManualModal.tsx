@@ -155,10 +155,10 @@ export default function UserManualModal({ isOpen, onClose, embedded = false }: U
               <span>Dokumentasi Resmi Aplikasi</span>
             </div>
             <h2 className="text-xl sm:text-2xl font-black tracking-tight leading-snug">
-              Buku Panduan Operasional SIKAP-BK (PDF)
+              Buku Panduan Operasional ELING BK (PDF)
             </h2>
             <p className="text-teal-50 text-xs sm:text-sm font-medium mt-1">
-              Petunjuk operasional lengkap Sistem Informasi Karakter, Apresiasi & Pelayanan Bimbingan Konseling. Siap diunduh dalam format PDF profesional.
+              Petunjuk operasional lengkap aplikasi bimbingan konseling ELING BK. Siap diunduh dalam format PDF profesional.
             </p>
           </div>
 

@@ -66,7 +66,7 @@ export const PROTA_INSTRUMENT_OPTIONS: {
     id: 'Data Absensi & Pelanggaran',
     label: 'Data Absensi & Pelanggaran',
     desc: 'Rekap kehadiran & kedisiplinan siswa',
-    defaultPlatform: 'Rekap Internal SIKAP-BK',
+    defaultPlatform: 'Rekap Internal ELING BK',
     defaultBidang: 'Pribadi',
   },
   {
@@ -115,7 +115,7 @@ export const PROTA_PLATFORM_PRESETS = [
   'Microsoft Forms',
   'Excel / Spreadsheet',
   'Aplikasi Asesmen Lain',
-  'Rekap Internal SIKAP-BK',
+  'Rekap Internal ELING BK',
   'Catatan Lapangan',
 ];
 

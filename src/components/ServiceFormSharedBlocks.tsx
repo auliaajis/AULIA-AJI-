@@ -1,12 +1,11 @@
 import React from 'react';
 import {
-  Sparkles,
+  Wand2,
   CheckCircle2,
   AlertCircle,
   Calendar,
   UserCheck,
   Target,
-  Brain,
   ClipboardList,
   Loader2,
 } from 'lucide-react';
@@ -22,7 +21,12 @@ import {
   ServiceKlasikalDetails,
   ServiceObservasiWawancaraReferalDetails,
   ServiceStandardBlokD,
+  Student,
 } from '../types';
+import {
+  BkAssistantContext,
+  BkFieldAssistant,
+} from './BkFieldAssistant';
 import {
   EVALUATION_JENIS_MASALAH,
   EVALUATION_TEKNIK_OPTIONS,
@@ -611,6 +615,8 @@ export const StandardBlokDTindakLanjut: React.FC<{
   isGeneratingAi?: boolean;
   onGenerateAiRecommendation: () => void;
   extraAgreementReadonlyHint?: string;
+  assistantContext?: BkAssistantContext;
+  students?: Student[];
 }> = ({
   value,
   onChange,
@@ -618,6 +624,8 @@ export const StandardBlokDTindakLanjut: React.FC<{
   isGeneratingAi = false,
   onGenerateAiRecommendation,
   extraAgreementReadonlyHint,
+  assistantContext,
+  students = [],
 }) => {
   return (
     <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-xs overflow-hidden">
@@ -657,6 +665,18 @@ export const StandardBlokDTindakLanjut: React.FC<{
             placeholder="Tuliskan komitmen / kesepakatan konkret yang disetujui dari sesi layanan ini..."
             className="w-full p-3 bg-gray-50 border border-gray-300 rounded-xl text-xs sm:text-sm font-semibold text-[#0b1c30] focus:bg-white focus:outline-none focus:border-[#00685f]"
           />
+          <BkFieldAssistant
+            fieldKind="kesepakatan"
+            value={value.kesepakatan}
+            onApply={(nextText) => onChange({ ...value, kesepakatan: nextText })}
+            context={{
+              ...(assistantContext || {}),
+              catatanLain: [assistantContext?.catatanLain, value.tindakLanjutApa]
+                .filter(Boolean)
+                .join(' | '),
+            }}
+            students={students}
+          />
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -671,6 +691,18 @@ export const StandardBlokDTindakLanjut: React.FC<{
               onChange={(e) => onChange({ ...value, tindakLanjutApa: e.target.value })}
               placeholder="Contoh: Cek kehadiran & evaluasi komitmen..."
               className="w-full px-3 py-2.5 bg-gray-50 border border-gray-300 rounded-xl text-xs font-semibold text-[#0b1c30] focus:bg-white focus:outline-none focus:border-[#00685f]"
+            />
+            <BkFieldAssistant
+              fieldKind="tindak_lanjut"
+              value={value.tindakLanjutApa}
+              onApply={(nextText) => onChange({ ...value, tindakLanjutApa: nextText })}
+              context={{
+                ...(assistantContext || {}),
+                catatanLain: [assistantContext?.catatanLain, value.kesepakatan]
+                  .filter(Boolean)
+                  .join(' | '),
+              }}
+              students={students}
             />
           </div>
 
@@ -702,30 +734,30 @@ export const StandardBlokDTindakLanjut: React.FC<{
           </div>
         </div>
 
-        {/* AI Kontekstual Otomatis */}
-        <div className="p-4 rounded-xl bg-gradient-to-br from-indigo-50 via-purple-50/60 to-teal-50 border border-indigo-200 space-y-2.5">
+        {/* Saran Tindak Lanjut Kontekstual */}
+        <div className="p-4 rounded-xl bg-[#FAF9F5] border-2 border-[#141418] shadow-[2px_2px_0px_#141418] space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Brain className="w-4 h-4 text-indigo-700" />
-              <span className="text-xs font-black text-indigo-950">
-                Rekomendasi AI Kontekstual (Blok B + Blok C + Blok D)
+              <ClipboardList className="w-4 h-4 text-[#00685f]" />
+              <span className="text-xs font-black text-[#141418]">
+                Catatan Bantu Tindak Lanjut (Blok B + C + D)
               </span>
             </div>
             <button
               type="button"
               disabled={isGeneratingAi}
               onClick={onGenerateAiRecommendation}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#00685f] hover:bg-[#005049] disabled:opacity-60 text-white rounded-xl text-xs font-black transition-all cursor-pointer"
+              className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 bg-[#00685f] hover:bg-[#005049] disabled:opacity-60 text-white border-2 border-[#141418] rounded-xl text-xs font-black transition-colors cursor-pointer"
             >
               {isGeneratingAi ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
-                <Sparkles className="w-3.5 h-3.5" />
+                <Wand2 className="w-3.5 h-3.5" />
               )}
-              <span>{isGeneratingAi ? 'Menganalisis...' : 'Perbarui Rekomendasi Cerdas'}</span>
+              <span>{isGeneratingAi ? 'Menyusun...' : 'Perbarui Catatan Bantu'}</span>
             </button>
           </div>
-          <p className="text-xs text-[#0b1c30] leading-relaxed font-semibold bg-white/80 p-3 rounded-xl border border-indigo-100">
+          <p className="text-xs text-[#141418] leading-relaxed font-semibold bg-white p-3 rounded-xl border border-[#141418]/25">
             {aiRecommendation}
           </p>
         </div>

@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import { showToast } from './toast';
 import { Student, ViolationRecord, CounselingService, ClassAttendanceRecord, StudentAttendance, StudentAchievement, Counselor, SuratPerjanjianRecord, KontrakPerilakuRecord, JurnalPembinaanDisiplinRecord, KomitmenRtlRecord, HomeVisitRecord } from '../types';
 import { getSchoolConfig, getKopSuratSchoolName, getActiveSchoolId, loadSchoolData } from './schoolConfig';
+import { getServiceSasaranDisplay, isTanpaSiswaService } from './serviceTargetHelper';
 import { uploadPdfToGoogleDrive, PdfDriveUploadOptions, uploadLayananPdfViaCloudFunction, formatLayananPdfFileName, getStudentInitials } from './googleDriveUpload';
 
 export { getSchoolConfig };
@@ -848,7 +849,7 @@ export function buildViolationPdfDoc(violation: ViolationRecord): jsPDF {
   doc.setFont('Helvetica', 'italic');
   doc.setFontSize(8);
   doc.setTextColor(120, 130, 130);
-  doc.text(`Dicetak otomatis melalui Portal BK ${schoolConfig.schoolName} pada ${new Date().toLocaleDateString('id-ID')} ${new Date().toLocaleTimeString('id-ID')}`, 15, 280);
+  doc.text(`Dicetak dari ELING BK ${schoolConfig.schoolName} pada ${new Date().toLocaleDateString('id-ID')} ${new Date().toLocaleTimeString('id-ID')}`, 15, 280);
 
   return doc;
 }
@@ -1775,7 +1776,7 @@ export function downloadAttendanceRecapPDF(
   doc.setFont('Helvetica', 'italic');
   doc.setFontSize(8);
   doc.setTextColor(120, 130, 130);
-  doc.text(`Dicetak otomatis melalui Portal BK ${config.schoolName} pada ${new Date().toLocaleDateString('id-ID')} ${new Date().toLocaleTimeString('id-ID')}`, 15, 282);
+  doc.text(`Dicetak dari ELING BK ${config.schoolName} pada ${new Date().toLocaleDateString('id-ID')} ${new Date().toLocaleTimeString('id-ID')}`, 15, 282);
 
   // Save the PDF file
   const filename = `Rekap_Absensi_BK_${className.replace(/\s+/g, '_')}_${startDate}_to_${endDate}.pdf`;
@@ -2020,7 +2021,7 @@ export function downloadJournalPDF(
   doc.setFont('Helvetica', 'italic');
   doc.setFontSize(7.5);
   doc.setTextColor(120, 130, 130);
-  doc.text(`Dicetak otomatis melalui Portal BK ${config.schoolName} pada ${formatIndonesianDate(new Date().toISOString())}`, 15, 282);
+  doc.text(`Dicetak dari ELING BK ${config.schoolName} pada ${formatIndonesianDate(new Date().toISOString())}`, 15, 282);
 
   // Save PDF file
   const filename = `Jurnal_Harian_BK_${date}_${counselor.name.replace(/\s+/g, '_')}.pdf`;
@@ -2276,7 +2277,7 @@ export function downloadJournalRangePDF(
   doc.setFont('Helvetica', 'italic');
   doc.setFontSize(7.5);
   doc.setTextColor(120, 130, 130);
-  doc.text(`Dicetak otomatis melalui Portal BK ${config.schoolName} pada ${formatIndonesianDate(new Date().toISOString())}`, 15, 282);
+  doc.text(`Dicetak dari ELING BK ${config.schoolName} pada ${formatIndonesianDate(new Date().toISOString())}`, 15, 282);
 
   // Save PDF file
   const filename = `Rekap_Jurnal_Harian_BK_${startDate}_to_${endDate}_${counselor.name.replace(/\s+/g, '_')}.pdf`;
@@ -2399,7 +2400,7 @@ export function downloadParentSummonPDF(summon: any, counselor: any) {
   doc.setFont('Helvetica', 'italic');
   doc.setFontSize(7.5);
   doc.setTextColor(120, 130, 130);
-  doc.text(`Surat Resmi ini dicetak secara digital melalui Portal BK ${schoolConfig.schoolName} pada ${formatIndonesianDate(new Date().toISOString())}`, 15, 282);
+  doc.text(`Surat resmi ini dicetak dari ELING BK ${schoolConfig.schoolName} pada ${formatIndonesianDate(new Date().toISOString())}`, 15, 282);
 
   // Save PDF
   const cleanLetterNo = String(summon.letterNumber || 'SURAT').replace(/[\/\s]/g, '_');
@@ -2914,8 +2915,8 @@ export function downloadClassAnalyticsPDF(
     })),
     ...classServices.map(s => ({
       date: s.date,
-      studentName: s.students.map(st => st.name).join(', '),
-      studentClass: s.students.map(st => st.class).join(', '),
+      studentName: getServiceSasaranDisplay(s),
+      studentClass: isTanpaSiswaService(s) ? '-' : s.students.map(st => st.class).join(', ') || '-',
       category: `[Konseling] ${s.serviceType}`,
       status: s.status,
       type: 'service'
@@ -3502,7 +3503,7 @@ export function downloadPeriodicReportPDF(options: PeriodicReportOptions) {
     currentY += 6;
 
     periodServices.slice(0, 25).forEach((srv, idx) => {
-      const stNames = srv.students.map((s) => `${s.name} (${s.class})`).join(', ');
+      const stNames = getServiceSasaranDisplay(srv);
       const nameLines = doc.splitTextToSize(stNames || '-', 46);
       const typeLines = doc.splitTextToSize(srv.serviceType || '-', 30);
       const probLines = doc.splitTextToSize(srv.problem || '-', 40);
@@ -4038,7 +4039,7 @@ export function downloadHomeVisitPDF(record: HomeVisitRecord) {
     doc.setFont('Helvetica', 'italic');
     doc.setFontSize(8);
     doc.setTextColor(120, 130, 130);
-    doc.text(`Dicetak otomatis melalui Portal BK ${schoolConfig.schoolName} pada ${new Date().toLocaleDateString('id-ID')} | Sifat: Dokumen Rahasia BK`, 15, 282);
+    doc.text(`Dicetak dari ELING BK ${schoolConfig.schoolName} pada ${new Date().toLocaleDateString('id-ID')} | Sifat: Dokumen Rahasia BK`, 15, 282);
 
     const filename = `Laporan_Home_Visit_${(record.reportNumber || 'Doc').replace(/[^a-zA-Z0-9-_]/g, '_')}_${(record.studentName || 'Siswa').replace(/\s+/g, '_')}.pdf`;
     finalizeAndSavePdf(doc, filename, {
@@ -4678,8 +4679,10 @@ export function downloadRekapLayananPDF(options: RekapLayananOptions) {
     currentY += 16;
   } else {
     services.forEach((srv, idx) => {
-      const studentNames = srv.students.map((st) => st.name).join(', ');
-      const classNames = Array.from(new Set(srv.students.map((st) => st.class))).join(', ');
+      const studentNames = getServiceSasaranDisplay(srv);
+      const classNames = isTanpaSiswaService(srv)
+        ? '-'
+        : Array.from(new Set(srv.students.map((st) => st.class))).join(', ');
       const timeStr = `${srv.startTime || '08:00'} - ${srv.endTime || '08:45'}`;
       const splitNames = doc.splitTextToSize(studentNames || '-', 36);
       const splitType = doc.splitTextToSize(srv.serviceType || '-', 30);
@@ -5051,30 +5054,6 @@ export function downloadRekapSemuaLayananPDF(options: {
 
   currentY += 10;
 
-  // AI Summary Card if present
-  if (aiSummary && aiSummary.trim()) {
-    checkPageBreak(25);
-    doc.setFillColor(238, 242, 255); // Indigo light
-    doc.setDrawColor(199, 210, 254);
-    doc.setLineWidth(0.3);
-    
-    const splitAi = doc.splitTextToSize(aiSummary.trim(), 170);
-    const boxHeight = splitAi.length * 4 + 10;
-    doc.roundedRect(15, currentY, 180, boxHeight, 2, 2, 'FD');
-
-    doc.setFont('Helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.setTextColor(67, 56, 202);
-    doc.text('✨ Ringkasan Eksekutif Bimbingan (Meta AI):', 20, currentY + 5);
-
-    doc.setFont('Helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.setTextColor(30, 41, 59);
-    doc.text(splitAi, 20, currentY + 9);
-
-    currentY += boxHeight + 4;
-  }
-
   // Table Header
   checkPageBreak(15);
   doc.setFillColor(0, 104, 95);
@@ -5289,30 +5268,6 @@ export function downloadRekapLayananPerSiswaPDF(options: {
   doc.text(`: ${formatIndonesianDate(new Date().toISOString().slice(0, 10))}`, 145, currentY + 15);
 
   currentY += 24;
-
-  // Meta AI Summary Box
-  if (aiSummary && aiSummary.trim()) {
-    checkPageBreak(25);
-    doc.setFillColor(238, 242, 255);
-    doc.setDrawColor(199, 210, 254);
-    doc.setLineWidth(0.3);
-
-    const splitAi = doc.splitTextToSize(aiSummary.trim(), 170);
-    const boxHeight = splitAi.length * 4 + 10;
-    doc.roundedRect(15, currentY, 180, boxHeight, 2, 2, 'FD');
-
-    doc.setFont('Helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.setTextColor(67, 56, 202);
-    doc.text(`✨ Ringkasan Perkembangan Siswa (${student.name}) oleh Meta AI:`, 20, currentY + 5);
-
-    doc.setFont('Helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.setTextColor(30, 41, 59);
-    doc.text(splitAi, 20, currentY + 9);
-
-    currentY += boxHeight + 4;
-  }
 
   // Table Header
   checkPageBreak(15);
@@ -5747,7 +5702,7 @@ export function downloadRekapSemesterPDF(options: RekapSemesterPDFOptions) {
 }
 
 /**
- * 📚 Export RPL Hasil Si Becik Meta AI ke Dokumen PDF Standar Resmi BK
+ * 📚 Export RPL Hasil Ngelingake ke Dokumen PDF Standar Resmi BK
  */
 export function downloadRplBecikPDF(options: {
   topic: string;

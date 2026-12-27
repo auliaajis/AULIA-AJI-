@@ -41,7 +41,7 @@ export default function PanduanGabunganModal({
                 Panduan Aplikasi &amp; BK
               </h2>
               <p className="text-xs text-teal-100 font-medium truncate">
-                Petunjuk penggunaan SIKAP-BK (langkah demi langkah) &amp; Panduan Resmi BK BSKAP 2022
+                Petunjuk penggunaan ELING BK (langkah demi langkah) &amp; Panduan Resmi BK BSKAP 2022
               </p>
             </div>
           </div>

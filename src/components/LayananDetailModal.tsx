@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { CounselingService, ProgramEvaluation } from '../types';
 import { getPilarBadge, getComponentColorConfig } from '../utils/bkKomprehensif';
+import { getServicePihakTerkait, isTanpaSiswaService } from '../utils/serviceTargetHelper';
 import { exportSingleServiceToIcs } from '../utils/calendarSync';
 import {
   downloadServicePDF,
@@ -306,38 +307,77 @@ export default function LayananDetailModal({
                 </div>
               )}
 
-              {/* Peserta Didik / Konseli */}
-              <div className="bg-white rounded-[14px] p-3 border-[1.6px] border-[#141418]">
-                <div className="flex items-center gap-1.5 mb-2">
-                  <Users className="w-3.5 h-3.5 text-[#141418]" />
-                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#141418]">
-                    Peserta Didik ({service.students?.length || 0})
-                  </span>
-                </div>
-                <div className="space-y-1.5">
-                  {(service.students || []).map((st) => (
-                    <div
-                      key={st.id || st.nisn || st.nis}
-                      className="flex items-center gap-2 bg-[#FAF9F5] px-2.5 py-1.5 rounded-[10px] border border-[#141418]/20 text-[12px]"
-                    >
-                      <div className="w-6 h-6 rounded-[7px] bg-[#FFC224] border border-[#141418] text-[#141418] flex items-center justify-center font-extrabold text-[10px] shrink-0">
-                        {st.name?.charAt(0) || 'S'}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="font-bold text-[#141418] truncate">{st.name}</div>
-                        <div className="font-mono text-[9.5px] text-[#52525B]">
-                          Kelas {st.class} • NISN: {st.nisn || st.nis || '-'}
-                        </div>
-                      </div>
+              {/* Sasaran: Peserta Didik / Pihak Terkait (Tanpa Siswa) */}
+              {isTanpaSiswaService(service) ? (
+                <div className="bg-white rounded-[14px] p-3 border-[1.6px] border-[#141418] space-y-2.5">
+                  <div>
+                    <div className="flex items-center gap-1.5 mb-1">
+                      <Users className="w-3.5 h-3.5 text-[#141418]" />
+                      <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#141418]">
+                        Pihak Terkait
+                      </span>
                     </div>
-                  ))}
-                  {(!service.students || service.students.length === 0) && (
-                    <span className="text-[11.5px] text-[#52525B] italic">
-                      Tidak ada peserta didik spesifik yang ditautkan.
-                    </span>
+                    <p className="text-[12.5px] font-bold text-[#141418]">
+                      {getServicePihakTerkait(service) || '-'}
+                    </p>
+                  </div>
+                  {(service.students || []).length > 0 && (
+                    <div className="pt-2 border-t border-[#141418]/12 space-y-1.5">
+                      <span className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#52525B] block">
+                        Siswa Terkait (Opsional • {service.students.length})
+                      </span>
+                      {service.students.map((st) => (
+                        <div
+                          key={st.id || st.nisn || st.nis}
+                          className="flex items-center gap-2 bg-[#FAF9F5] px-2.5 py-1.5 rounded-[10px] border border-[#141418]/20 text-[12px]"
+                        >
+                          <div className="w-6 h-6 rounded-[7px] bg-[#FFC224] border border-[#141418] text-[#141418] flex items-center justify-center font-extrabold text-[10px] shrink-0">
+                            {st.name?.charAt(0) || 'S'}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-bold text-[#141418] truncate">{st.name}</div>
+                            <div className="font-mono text-[9.5px] text-[#52525B]">
+                              Kelas {st.class} • NISN: {st.nisn || st.nis || '-'}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   )}
                 </div>
-              </div>
+              ) : (
+                <div className="bg-white rounded-[14px] p-3 border-[1.6px] border-[#141418]">
+                  <div className="flex items-center gap-1.5 mb-2">
+                    <Users className="w-3.5 h-3.5 text-[#141418]" />
+                    <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#141418]">
+                      Peserta Didik ({service.students?.length || 0})
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {(service.students || []).map((st) => (
+                      <div
+                        key={st.id || st.nisn || st.nis}
+                        className="flex items-center gap-2 bg-[#FAF9F5] px-2.5 py-1.5 rounded-[10px] border border-[#141418]/20 text-[12px]"
+                      >
+                        <div className="w-6 h-6 rounded-[7px] bg-[#FFC224] border border-[#141418] text-[#141418] flex items-center justify-center font-extrabold text-[10px] shrink-0">
+                          {st.name?.charAt(0) || 'S'}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-bold text-[#141418] truncate">{st.name}</div>
+                          <div className="font-mono text-[9.5px] text-[#52525B]">
+                            Kelas {st.class} • NISN: {st.nisn || st.nis || '-'}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                    {(!service.students || service.students.length === 0) && (
+                      <span className="text-[11.5px] text-[#52525B] italic">
+                        -
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Tujuan & Materi/Topik Layanan */}
               <div className="grid grid-cols-1 gap-2.5">

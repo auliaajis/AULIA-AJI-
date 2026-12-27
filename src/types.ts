@@ -290,6 +290,8 @@ export interface ServiceSpecificDetails {
   rekomendasiKonsultasi?: string; // Untuk Konsultasi
 
   // Pilar 4: Dukungan Sistem (Kegiatan Manajerial, Keprofesian & Kemitraan Non-Bidang Siswa)
+  targetScope?: 'siswa' | 'kelas' | 'tanpa_siswa';
+  pihakTerkait?: string; // Pihak terkait opsional (mis. Wali kelas 8B, Kepala Sekolah, MGBK)
   subAktivitasSistem?: string; // Manajemen Program, PKB/MGBK, Kolaborasi Guru, Kemitraan, Supervisi
   bentukKegiatan?: string; // Rapat Koordinasi, Workshop MGBK, dsb.
   mitraTerlibat?: string; // Pihak/Mitra yang terlibat
@@ -338,7 +340,7 @@ export interface CounselingService {
   startTime: string;
   endTime: string;
   attachments: { name: string; size: string }[];
-  targetType?: 'Individu' | 'Kelompok' | 'Klasikal';
+  targetType?: 'Individu' | 'Kelompok' | 'Klasikal' | 'Dukungan Sistem';
   specificDetails?: ServiceSpecificDetails;
   proofPhotoUrl?: string;
   proofPhotoName?: string;
@@ -371,7 +373,7 @@ export interface PresetServiceData {
   bkComponent?: BKComponentType;
   bidangBimbingan?: BidangBimbinganType;
   focusIssue?: string;
-  targetType?: 'Individu' | 'Kelompok' | 'Klasikal';
+  targetType?: 'Individu' | 'Kelompok' | 'Klasikal' | 'Dukungan Sistem';
   specificDetails?: ServiceSpecificDetails;
   problem?: string;
   description?: string;

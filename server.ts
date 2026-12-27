@@ -1456,7 +1456,7 @@ app.post('/api/gemini/daily-assistant', async (req, res) => {
         });
       }
 
-      const prompt = `Anda adalah "Si Becik 🦉", asisten cerdas, sahabat karib virtual, dan mood-booster bagi Guru BK: ${counselorName} (panggilan akrab: ${firstName}).
+      const prompt = `Anda adalah "Ngelingake", asisten pendamping bagi Guru BK: ${counselorName} (panggilan akrab: ${firstName}).
 Waktu saat ini: ${timeGreeting} (${todayDayName}).
 Permintaan kategori/suasana hati: ${payload?.category || 'Semua / Acak segar'}.
 
@@ -1533,7 +1533,7 @@ INSTRUKSI KHUSUS "TIDAK GARING & SANGAT VARIATIF":
         });
       }
 
-      const prompt = `Anda adalah "Si Becik 🦉", Asisten Pribadi Pakar Bimbingan Konseling (BK) Kurikulum Merdeka Indonesia.
+      const prompt = `Anda adalah "Ngelingake", asisten pendamping Guru BK Kurikulum Merdeka Indonesia.
 Tugas Anda: Memberikan panduan LANGKAH DEMI LANGKAH (Step-by-Step Workflow) yang SANGAT JELAS, PRAKTIS, TAKTIS, DAN SISTEMATIS untuk Guru BK: ${counselorName} (${firstName}).
 
 Situasi/Kebutuhan: "${situation || topic}".
@@ -1769,9 +1769,9 @@ Lakukan **Kunjungan Rumah (Home Visit)** jika siswa tidak hadir 3 hari berturut-
 Mau saya buatkan draf laporannya?`;
         }
 
-        return `Halo ${firstName}! Saya Si Becik, asisten cerdas Guru BK berbasis Meta AI. 
+        return `Halo ${firstName}! Saya Ngelingake, asisten pendamping Guru BK. 
 
-Saya siap membantu menyusun Rencana Pelaksanaan Layanan (RPL), merapikan draf laporan konseling formal, atau mendiskusikan teknik intervensi BK yang tepat bagi siswa Anda. Silakan pilih mode di atas atau ceritakan situasi yang sedang Anda hadapi (gunakan sebutan Siswa A). ✨`;
+Saya siap membantu merapikan draf laporan konseling formal atau mendiskusikan langkah pendampingan BK yang tepat bagi siswa Anda. Silakan ceritakan situasi yang sedang Anda hadapi (gunakan sebutan Siswa A).`;
       };
 
       if (!ai) {
@@ -1782,7 +1782,7 @@ Saya siap membantu menyusun Rencana Pelaksanaan Layanan (RPL), merapikan draf la
         });
       }
 
-      const metaSystemPrompt = `Anda adalah "Si Becik 🦉", Asisten Cerdas Resmi Guru BK Indonesia yang didukung oleh teknologi Meta AI (Powered by Meta AI).
+      const metaSystemPrompt = `Anda adalah "Ngelingake", asisten pendamping Guru BK Indonesia.
 Identitas Pengguna: ${counselorName} (Panggilan akrab: ${firstName}).
 
 === PEDOMAN ETIKA & ATURAN KERAS (WAJIB DIPATUHI TANPA PENGECUALIAN) ===
@@ -3846,7 +3846,7 @@ app.post('/api/gemini/prota-generate-services', async (req, res) => {
       .join('\n\n');
 
     const systemInstruction =
-      'Anda adalah konsultan Program Bimbingan dan Konseling (BK) SMP/MTs di Indonesia untuk aplikasi SIKAP-BK. ' +
+      'Anda adalah konsultan Program Bimbingan dan Konseling (BK) SMP/MTs di Indonesia untuk aplikasi ELING BK. ' +
       'Susun daftar layanan BK tahunan yang realistis dari HASIL Need Asesmen eksternal untuk SEMUA bidang yang terisi (Pribadi, Sosial, Belajar, Karir). ' +
       'Jangan membuat layanan untuk bidang yang tidak tercantum. Jangan membuat angket siswa. Untuk rencanaBulan HANYA boleh nama bulan bahasa Indonesia (Juli–Juni), dilarang memakai tanggal.';
 
@@ -4090,6 +4090,202 @@ app.post('/api/drive/generate-layanan-pdf', async (req, res) => {
   }
 });
 
+// 10b. Endpoint: Asisten AI Guru BK (Minta Saran — 3 opsi berbeda pendekatan, guru memilih)
+app.post('/api/gemini/bk-assistant', async (req, res) => {
+  try {
+    const {
+      fieldKind = 'pelaksanaan',
+      currentText = '',
+      context = {},
+      excludeTexts = [],
+      variationSeed = 0,
+    } = req.body || {};
+
+    const ai = getGeminiClient();
+    if (!ai) {
+      return res.status(503).json({
+        success: false,
+        error: 'Layanan saran belum siap di server. Silakan coba beberapa saat lagi atau tulis manual terlebih dahulu.',
+      });
+    }
+
+    const allowedFields = new Set([
+      'pelaksanaan',
+      'hasil',
+      'kesepakatan',
+      'tindak_lanjut',
+      'kesimpulan_evaluasi',
+    ]);
+    const normalizedField = allowedFields.has(String(fieldKind))
+      ? String(fieldKind)
+      : 'pelaksanaan';
+
+    const fieldLabelMap: Record<string, string> = {
+      pelaksanaan: 'Pelaksanaan',
+      hasil: 'Hasil',
+      kesepakatan: 'Kesepakatan',
+      tindak_lanjut: 'Rencana Tindak Lanjut',
+      kesimpulan_evaluasi: 'Kesimpulan Evaluasi',
+    };
+
+    const hasDraft = String(currentText || '').trim().length > 0;
+    const isStrictNoInvent = normalizedField === 'hasil' || normalizedField === 'kesepakatan';
+
+    const systemInstruction = `Anda adalah rekan sejawat Guru BK profesional Indonesia yang mendampingi penulisan laporan layanan BK.
+Bekal keahlian wajib:
+1. Program BK Komprehensif (POP BK): 4 komponen (Layanan Dasar, Layanan Responsif, Perencanaan Individual, Dukungan Sistem) dan 4 bidang (Pribadi, Sosial, Belajar, Karir). Setiap saran wajib nyambung ke komponen dan bidang yang sedang diisi.
+2. Konteks remaja SMP/SMA dan sekolah Indonesia: wali kelas, guru mapel, kesiswaan, TPPK, orang tua/wali, MGBK, dan alih tangan kasus.
+3. Teknik BK yang tepat guna: attending, empati, parafrase, refleksi perasaan, pertanyaan terbuka, konfrontasi lembut, pemecahan masalah, kontrak perilaku, restitusi, mediasi, konferensi kasus, kunjungan rumah, konsultasi kolaboratif. Bila menyebut teknik, sertakan alasan 1 kalimat mengapa teknik itu cocok.
+4. Alur berpikir berurutan: gali dulu sebelum menyimpulkan, pisahkan fakta tulisan guru dari dugaan, perhatikan pola dan pemicu, cek dukungan rumah dan sekolah, usulkan langkah terkecil yang realistis dikerjakan minggu ini. Dilarang melompat ke penyebab tunggal atau diagnosis.
+5. Bahasa laporan BK baku dan hemat: gunakan istilah pelaksanaan, hasil, kesepakatan, tindak lanjut, laiseg, laijapen, laijapang secara tepat. Hindari gaya bahasa motivasi berlebihan, jargon terapi klinis, atau label karakter negatif (malas, nakal, bandel, hiperaktif, depresi, trauma, ADHD).
+6. Jangan pernah mengaku punya pengalaman pribadi, lisensi, atau pernah menangani siswa ini. Jangan menyebut nama model AI, "Gemini", "Meta AI", "pintar", atau "ajaib".
+7. Privasi: selalu gunakan sebutan "Siswa A" / "peserta didik" apabila tidak disebutkan secara anonim; jangan membuat nama siswa atau NISN baru.
+
+Aturan ketat untuk 3 pilihan saran:
+- Berikan TEPAT 3 pilihan saran yang masing-masing berbeda pendekatan:
+  (1) Pendekatan ke siswa / pelaksanaan inti
+  (2) Kolaborasi wali kelas / orang tua / pihak sekolah terkait
+  (3) Pemantauan / tindak lanjut terukur (laiseg/laijapen/laijapang sesuai konteks)
+- DILARANG memberi 3 saran yang isinya sama hanya beda kata.
+- Panjang tiap saran: 1 sampai 2 kalimat bahasa baku BK ringkas.
+- Tiap saran wajib memiliki alasan singkat 1 baris yang merujuk langsung ke data form yang diberikan.
+- Jenis saran ("suggestionType") hanya boleh:
+  - "rapikan": merapikan tulisan guru yang sudah ada
+  - "lanjutkan": melanjutkan kalimat dari tulisan guru yang sudah ada
+  - "contoh": kerangka kalimat pembuka jika draf kosong (akan diberi label "Contoh — sesuaikan sebelum dipakai")
+- ATURAN KHUSUS FIELD "${fieldLabelMap[normalizedField]}":
+${
+  isStrictNoInvent
+    ? hasDraft
+      ? `- Karena field ini adalah ${fieldLabelMap[normalizedField]} dan guru sudah menulis draf, Anda HANYA boleh merapikan atau melanjutkan tulisan guru. DILARANG KERAS mengarang hasil capaian, angka, atau kesepakatan baru yang tidak tertulis di draf guru.`
+      : `- Karena field ini adalah ${fieldLabelMap[normalizedField]} dan draf masih KOSONG, Anda DILARANG mengarang hasil atau kesepakatan seolah sudah terjadi. Berikan 3 kerangka kalimat pembuka berjenis "contoh" dengan tanda kurung siku seperti [tuliskan ...] agar guru mengisinya sendiri.`
+    : normalizedField === 'tindak_lanjut'
+      ? `- Anda boleh mengusulkan langkah umum BK yang realistis minggu ini (1 ke siswa, 1 kolaborasi sekolah/orang tua, 1 pemantauan berkala) tanpa menetapkan tanggal pasti karena guru yang menentukan jadwal.`
+      : `- Jika draf sudah ada, tawarkan variasi "rapikan" dan "lanjutkan" berdasarkan fakta yang tertulis saja tanpa menambah fakta baru. Jika draf kosong, tawarkan 3 kerangka "contoh" berbeda pendekatan.`
+}`;
+
+    const promptPayload = {
+      field: fieldLabelMap[normalizedField],
+      fieldKind: normalizedField,
+      tulisanGuruSaatIni: String(currentText || '').trim() || '(kosong)',
+      konteksForm: {
+        komponen: context.komponen || '-',
+        bidang: context.bidang || '-',
+        teknik: context.teknik || '-',
+        jenisMasalah: context.jenisMasalah || '-',
+        tujuanLayanan: context.tujuanLayanan || '-',
+        sasaranScope: context.sasaranScope || '-',
+        pihakTerkait: context.pihakTerkait || '-',
+        layananKe: context.layananKe || 1,
+        catatanLain: String(context.catatanLain || '').slice(0, 600) || '-',
+      },
+      hindariMiripDengan: Array.isArray(excludeTexts) ? excludeTexts.slice(0, 6) : [],
+      variasiKe: Number(variationSeed) || 0,
+    };
+
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      input: `Susun 3 pilihan saran yang berbeda pendekatan berdasarkan konteks form berikut:\n${JSON.stringify(promptPayload, null, 2)}`,
+      system_instruction: systemInstruction,
+      store: false,
+      generation_config: {
+        thinking_level: 'low',
+      },
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            suggestions: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  approach: {
+                    type: 'string',
+                    description: 'Label pendek pendekatan, mis. Ke siswa / Kolaborasi wali kelas / Pemantauan',
+                  },
+                  suggestionType: {
+                    type: 'string',
+                    enum: ['rapikan', 'lanjutkan', 'contoh'],
+                  },
+                  text: {
+                    type: 'string',
+                    description: '1-2 kalimat laporan BK baku dan hemat',
+                  },
+                  reason: {
+                    type: 'string',
+                    description: 'Alasan singkat 1 baris yang merujuk data form aktif',
+                  },
+                  recommendedTechnique: {
+                    type: 'string',
+                    description: 'Opsional: nama teknik BK dan alasan 1 kalimat mengapa cocok',
+                  },
+                },
+                required: ['approach', 'suggestionType', 'text', 'reason'],
+              },
+            },
+          },
+          required: ['suggestions'],
+        },
+      },
+    });
+
+    const raw = (interaction.output_text || '').trim();
+    if (!raw) {
+      return res.status(502).json({
+        success: false,
+        error: 'Saran tidak diterima dari layanan. Silakan coba lagi.',
+      });
+    }
+
+    const parsed = JSON.parse(raw);
+    const list = Array.isArray(parsed?.suggestions) ? parsed.suggestions.slice(0, 3) : [];
+    const cleaned = list
+      .filter((s: any) => s && typeof s.text === 'string' && s.text.trim())
+      .map((s: any) => ({
+        approach: String(s.approach || 'Pendekatan BK').slice(0, 50),
+        suggestionType:
+          s.suggestionType === 'rapikan' || s.suggestionType === 'lanjutkan' || s.suggestionType === 'contoh'
+            ? s.suggestionType
+            : hasDraft
+              ? 'rapikan'
+              : 'contoh',
+        text: String(s.text)
+          .replace(/\b(Gemini|Meta AI|ChatGPT|OpenAI|LLM)\b/gi, '')
+          .replace(/\s{2,}/g, ' ')
+          .trim(),
+        reason: String(s.reason || 'Menyesuaikan komponen dan bidang yang sedang diisi.').trim(),
+        recommendedTechnique: s.recommendedTechnique ? String(s.recommendedTechnique).trim() : '',
+      }));
+
+    if (cleaned.length === 0) {
+      return res.status(502).json({
+        success: false,
+        error: 'Pilihan saran kosong. Silakan coba minta saran lagi.',
+      });
+    }
+
+    return res.json({
+      success: true,
+      suggestions: cleaned,
+    });
+  } catch (err: any) {
+    const status = Number(err?.status || err?.code);
+    if (status === 429) {
+      return res.status(429).json({
+        success: false,
+        error: 'Kuota permintaan saran sedang penuh. Coba beberapa saat lagi.',
+      });
+    }
+    return res.status(500).json({
+      success: false,
+      error: 'Gagal mengambil saran saat ini. Silakan coba lagi.',
+    });
+  }
+});
+
 // 11. Endpoint: Download compiled single-file HTML if available
 app.get('/api/get-compiled-html', (_req, res) => {
   try {
@@ -4133,13 +4329,13 @@ async function startServer() {
       if (fs.existsSync(indexPath)) {
         res.sendFile(indexPath);
       } else {
-        res.status(200).send('<!DOCTYPE html><html><head><title>SIKAP-BK</title></head><body><h3>SIKAP-BK Service Initializing...</h3></body></html>');
+        res.status(200).send('<!DOCTYPE html><html><head><title>ELING BK</title></head><body><h3>ELING BK Service Initializing...</h3></body></html>');
       }
     });
   }
 
   const server = app.listen(PORT, '0.0.0.0', () => {
-    console.log(`[SIKAP-BK System] Server successfully running on http://0.0.0.0:${PORT} (ENV: ${process.env.NODE_ENV || 'development'})`);
+    console.log(`[ELING BK System] Server successfully running on http://0.0.0.0:${PORT} (ENV: ${process.env.NODE_ENV || 'development'})`);
   });
 
   // Graceful shutdown handling for Cloud Run containers

@@ -80,7 +80,7 @@ export function showNeoAlert(message: string, options: NeoAlertOptions = {}): Pr
     queue.push({
       id: nextId++,
       kind: 'alert',
-      title: options.title || 'Informasi SIKAP-BK',
+      title: options.title || 'Informasi ELING BK',
       message,
       tone: options.tone || 'info',
       confirmLabel: 'Mengerti',

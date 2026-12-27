@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { SHAPE_MORPH_SPRING } from '../utils/shapeMorph';
 import {
   FileText,
   Sliders,
@@ -56,6 +57,10 @@ interface StudioPdfMakerViewProps {
   activeCounselor: Counselor;
   allCounselors?: Counselor[];
   onNavigateToTab?: (tab: string) => void;
+  initialTemplateId?: StudioPdfTemplateType;
+  initialClass?: string;
+  initialStartDate?: string;
+  initialEndDate?: string;
 }
 
 export default function StudioPdfMakerView({
@@ -66,7 +71,11 @@ export default function StudioPdfMakerView({
   homeVisits = [],
   activeCounselor,
   allCounselors = [],
-  onNavigateToTab
+  onNavigateToTab,
+  initialTemplateId,
+  initialClass,
+  initialStartDate,
+  initialEndDate,
 }: StudioPdfMakerViewProps) {
   const schoolConfig = getSchoolConfig(activeCounselor?.schoolId);
   const now = new Date();
@@ -96,15 +105,15 @@ export default function StudioPdfMakerView({
     const academicYear = isSemester1 ? `${currentYear}/${currentYear + 1}` : `${currentYear - 1}/${currentYear}`;
 
     return {
-      templateId: 'jurnal-agenda',
+      templateId: initialTemplateId || 'jurnal-agenda',
       paperSize: 'A4',
       orientation: 'landscape',
       margin: 'standard',
       
-      startDate: firstDayOfMonth,
-      endDate: todayStr,
+      startDate: initialStartDate || firstDayOfMonth,
+      endDate: initialEndDate || todayStr,
       dateRangeLabel: `Bulan ${now.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}`,
-      selectedClass: 'semua',
+      selectedClass: initialClass || 'semua',
       selectedCounselorId: 'semua',
       selectedBidang: 'semua',
       selectedPilar: 'semua',
@@ -453,7 +462,7 @@ export default function StudioPdfMakerView({
       `-----------------------------------------\n` +
       `Koordinator BK: ${config.counselorName}\n` +
       `NIP. ${config.counselorNip}\n` +
-      `Dibuat melalui SIKAP-BK Studio PDF Maker`;
+      `Dicetak dari ELING BK`;
 
     navigator.clipboard.writeText(text);
     setCopiedText(true);
@@ -578,7 +587,7 @@ export default function StudioPdfMakerView({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         
         {/* LEFT COLUMN: Controls & Settings (5 Cols) */}
-        <div className="lg:col-span-5 bg-white rounded-2xl border border-[#bcc9c6]/30 shadow-xs overflow-hidden">
+        <div className="lg:col-span-5 lg:sticky lg:top-[80px] bg-white rounded-2xl border border-[#bcc9c6]/30 shadow-xs overflow-hidden">
           
           {/* Settings Sub-Tab Navigation */}
           <div className="flex border-b border-gray-100 bg-[#f8faf9] p-1.5 gap-1 overflow-x-auto">
@@ -594,14 +603,22 @@ export default function StudioPdfMakerView({
                 <button
                   key={tab.id}
                   onClick={() => setActiveSettingsTab(tab.id as any)}
-                  className={`flex-1 py-2 px-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                  className={`relative flex-1 py-2 px-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                     isActive
-                      ? 'bg-white text-[#00685f] shadow-xs border border-gray-200/60'
-                      : 'text-gray-600 hover:text-gray-900'
+                      ? 'text-[#141418]'
+                      : 'text-[#52525B] hover:text-[#141418]'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{tab.label}</span>
+                  {isActive && (
+                    <motion.span
+                      layoutId="studio-pdf-tab-morph"
+                      transition={SHAPE_MORPH_SPRING}
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded-xl bg-[#FFC224] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418]"
+                    />
+                  )}
+                  <Icon className="relative z-10 w-3.5 h-3.5" />
+                  <span className="relative z-10">{tab.label}</span>
                 </button>
               );
             })}

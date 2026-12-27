@@ -63,7 +63,9 @@ import {
   Upload,
   UserPlus,
   Settings,
+  Printer,
 } from 'lucide-react';
+import type { PusatBerkasPreset } from './PusatBerkasView';
 import {
   compareClassNames,
   compareStudentNamesAZ,
@@ -112,6 +114,11 @@ interface AbsensiViewProps {
   onBackToDashboard?: () => void;
   onOpenDataSiswaAction?: (action: 'import' | 'add-student') => void;
   onOpenPengaturanKelas?: () => void;
+  onOpenPusatBerkas?: (preset: PusatBerkasPreset) => void;
+  embeddedRecapOnly?: boolean;
+  initialRecapClass?: string;
+  initialRecapStart?: string;
+  initialRecapEnd?: string;
 }
 
 // Normalization helper for robust class name comparisons
@@ -183,6 +190,11 @@ export default function AbsensiView({
   onSyncAttendanceViolations,
   onOpenDataSiswaAction,
   onOpenPengaturanKelas,
+  onOpenPusatBerkas,
+  embeddedRecapOnly = false,
+  initialRecapClass,
+  initialRecapStart,
+  initialRecapEnd,
 }: AbsensiViewProps) {
   // Navigation Tabs: 'input' | 'matrix' | 'history' | 'recap'
   const [activeTab, setActiveTab] = useState<'input' | 'matrix' | 'history' | 'recap'>('input');
@@ -677,9 +689,9 @@ export default function AbsensiView({
     return new Date(today.getTime() - tzOffset).toISOString().slice(0, 10);
   };
 
-  const [recapStartDate, setRecapStartDate] = useState<string>(getFirstDayOfMonth);
-  const [recapEndDate, setRecapEndDate] = useState<string>(getTodayDateString);
-  const [recapClass, setRecapClass] = useState<string>(() => selectedClass || availableClasses[0] || '');
+  const [recapStartDate, setRecapStartDate] = useState<string>(() => initialRecapStart || getFirstDayOfMonth());
+  const [recapEndDate, setRecapEndDate] = useState<string>(() => initialRecapEnd || getTodayDateString());
+  const [recapClass, setRecapClass] = useState<string>(() => initialRecapClass || selectedClass || availableClasses[0] || '');
 
   // Keep recapClass in sync with selectedClass or availableClasses
   useEffect(() => {
@@ -1316,9 +1328,82 @@ export default function AbsensiView({
     };
   }, [history, matrixClass, matrixMonth, effectiveRosterStudents, matrixClassStudents]);
 
+  if (embeddedRecapOnly) {
+    return (
+      <div className="bg-white border-2 border-[#141418] rounded-2xl p-4 sm:p-5 space-y-4 shadow-[3px_3px_0px_#141418]">
+        <div>
+          <h3 className="text-[16px] font-extrabold text-[#141418]">
+            Rekapitulasi Absensi Siap Cetak (PDF)
+          </h3>
+          <p className="text-[12px] text-[#52525B] font-medium mt-0.5 leading-relaxed">
+            Unduh berkas PDF resmi rekap kehadiran siswa per kelas dan rentang tanggal untuk arsip sekolah atau rapat Wali Murid.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="space-y-1">
+            <label className="text-[10.5px] font-extrabold text-[#52525B] uppercase tracking-wider block">
+              Kelas Target
+            </label>
+            <select
+              value={recapClass}
+              onChange={(e) => setRecapClass(e.target.value)}
+              className="w-full text-xs bg-[#FAF9F5] text-[#141418] border-2 border-[#141418] rounded-xl py-2.5 px-3 font-extrabold focus:outline-none cursor-pointer"
+            >
+              {availableClasses.length === 0 ? (
+                <option value="">Belum ada kelas di sekolah ini</option>
+              ) : (
+                availableClasses.map((cls) => (
+                  <option key={cls} value={cls}>
+                    {cls}
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-[10.5px] font-extrabold text-[#52525B] uppercase tracking-wider block">
+              Mulai Tanggal
+            </label>
+            <input
+              type="date"
+              value={recapStartDate}
+              onChange={(e) => setRecapStartDate(e.target.value)}
+              className="w-full text-xs bg-[#FAF9F5] text-[#141418] border-2 border-[#141418] rounded-xl py-2.5 px-3 font-extrabold focus:outline-none cursor-pointer"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-[10.5px] font-extrabold text-[#52525B] uppercase tracking-wider block">
+              Sampai Tanggal
+            </label>
+            <input
+              type="date"
+              value={recapEndDate}
+              onChange={(e) => setRecapEndDate(e.target.value)}
+              className="w-full text-xs bg-[#FAF9F5] text-[#141418] border-2 border-[#141418] rounded-xl py-2.5 px-3 font-extrabold focus:outline-none cursor-pointer"
+            />
+          </div>
+        </div>
+
+        <div className="flex justify-end pt-2 border-t-2 border-[#141418]/10">
+          <button
+            type="button"
+            onClick={handleDownloadRecap}
+            className="px-5 py-2.5 bg-[#00685f] hover:bg-[#005049] text-white border-2 border-[#141418] shadow-[2px_2px_0px_#141418] font-extrabold text-xs rounded-xl flex items-center gap-2 cursor-pointer active:translate-y-[1px] active:shadow-none"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            <span>Unduh Rekap PDF</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="space-y-4 pb-[110px]">
-      {/* Header Ringkas + Tombol Bagikan Form Absensi + Tab (Input / Matriks / Riwayat / Rekap PDF) */}
+    <div className="space-y-4 pb-[110px] md:pb-8">
+      {/* Header Ringkas + Tombol Bagikan Form Absensi + Tab (Input / Matriks / Riwayat) */}
       <div className="neo-card p-4 space-y-3">
         <div className="flex items-start justify-between gap-2.5">
           <div className="min-w-0">
@@ -1334,16 +1419,39 @@ export default function AbsensiView({
               {formatIndonesianDate(selectedDate)}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={handleManualCloudRefresh}
-            disabled={isCloudSyncing}
-            className="neo-btn-sm px-2.5 py-2 bg-[#FAF9F5] text-[#141418] text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0"
-            title="Sinkronkan data absensi dengan Cloud"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isCloudSyncing ? 'animate-spin' : ''}`} />
-            <span>{isCloudSyncing ? '...' : 'Sync'}</span>
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onOpenPusatBerkas && (
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenPusatBerkas({
+                    docId: 'rekap-absensi',
+                    className:
+                      selectedClass && selectedClass !== ALL_CLASSES_OPTION
+                        ? selectedClass
+                        : recapClass || undefined,
+                    startDate: recapStartDate,
+                    endDate: recapEndDate,
+                  })
+                }
+                className="neo-btn-sm px-2.5 py-2 bg-[#FAF9F5] text-[#141418] text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                title="Cetak Rekap Absensi di Pusat Berkas"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Cetak</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleManualCloudRefresh}
+              disabled={isCloudSyncing}
+              className="neo-btn-sm px-2.5 py-2 bg-[#FAF9F5] text-[#141418] text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0"
+              title="Sinkronkan data absensi dengan Cloud"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isCloudSyncing ? 'animate-spin' : ''}`} />
+              <span>{isCloudSyncing ? '...' : 'Sync'}</span>
+            </button>
+          </div>
         </div>
 
         <button
@@ -1355,7 +1463,7 @@ export default function AbsensiView({
           <span>Bagikan Form Absensi</span>
         </button>
 
-        <div className="grid grid-cols-4 gap-1 bg-[#ECEAE2] border-[1.6px] border-[#141418] p-1 rounded-[12px]">
+        <div className="grid grid-cols-3 gap-1 bg-[#ECEAE2] border-[1.6px] border-[#141418] p-1 rounded-[12px]">
           <button
             type="button"
             onClick={() => setActiveTab('input')}
@@ -1391,17 +1499,6 @@ export default function AbsensiView({
             }`}
           >
             Riwayat
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('recap')}
-            className={`min-h-[36px] px-1.5 py-1.5 rounded-[9px] text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
-              activeTab === 'recap'
-                ? 'bg-[#FFC224] text-[#141418] border-[1.5px] border-[#141418] shadow-[1.5px_1.5px_0px_#141418]'
-                : 'text-[#52525B] border-[1.5px] border-transparent hover:text-[#141418]'
-            }`}
-          >
-            PDF
           </button>
         </div>
       </div>
@@ -2622,83 +2719,7 @@ export default function AbsensiView({
         </div>
       )}
 
-      {/* TAB 4: CETAK & REKAP PDF */}
-      {activeTab === 'recap' && (
-        <div className="space-y-6 animate-in fade-in duration-200">
-          <div className="bg-gradient-to-r from-[#004d44] via-[#00685f] to-[#005049] rounded-2xl p-6 sm:p-8 text-white shadow-xl space-y-6">
-            <div className="flex items-center gap-3">
-              <div className="p-3 bg-white/10 rounded-2xl border border-white/20">
-                <FileSpreadsheet className="w-8 h-8 text-amber-300" />
-              </div>
-              <div>
-                <h3 className="text-xl font-black text-white">
-                  Unduh Rekapitulasi Absensi Siap Cetak (PDF)
-                </h3>
-                <p className="text-xs text-teal-100 font-medium mt-1 max-w-2xl leading-relaxed">
-                  Generasi berkas PDF resmi rekap kehadiran siswa per periode bulan atau semester untuk arsip sekolah, laporan kesiswaan, atau rapat Wali Murid.
-                </p>
-              </div>
-            </div>
-
-            <div className="bg-white/10 backdrop-blur-md p-5 rounded-2xl border border-white/15 grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-teal-200 uppercase tracking-wider block">
-                  Kelas Target
-                </label>
-                <select
-                  value={recapClass}
-                  onChange={(e) => setRecapClass(e.target.value)}
-                  className="w-full text-xs bg-white text-slate-900 border border-teal-200 rounded-xl py-2.5 px-3 font-extrabold focus:outline-none cursor-pointer"
-                >
-                  {availableClasses.length === 0 ? (
-                    <option value="">Belum ada kelas di sekolah ini</option>
-                  ) : (
-                    availableClasses.map((cls) => (
-                      <option key={cls} value={cls}>
-                        {cls}
-                      </option>
-                    ))
-                  )}
-                </select>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-teal-200 uppercase tracking-wider block">
-                  Mulai Tanggal
-                </label>
-                <input
-                  type="date"
-                  value={recapStartDate}
-                  onChange={(e) => setRecapStartDate(e.target.value)}
-                  className="w-full text-xs bg-white text-slate-900 border border-teal-200 rounded-xl py-2.5 px-3 font-extrabold focus:outline-none cursor-pointer"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-teal-200 uppercase tracking-wider block">
-                  Sampai Tanggal
-                </label>
-                <input
-                  type="date"
-                  value={recapEndDate}
-                  onChange={(e) => setRecapEndDate(e.target.value)}
-                  className="w-full text-xs bg-white text-slate-900 border border-teal-200 rounded-xl py-2.5 px-3 font-extrabold focus:outline-none cursor-pointer"
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-end">
-              <button
-                onClick={handleDownloadRecap}
-                className="px-6 py-3 bg-amber-400 hover:bg-amber-300 text-slate-900 font-black text-xs rounded-xl transition-all shadow-lg hover:shadow-amber-400/20 flex items-center gap-2 cursor-pointer active:scale-95"
-              >
-                <FileSpreadsheet className="w-4 h-4 text-slate-900" />
-                <span>Unduh Rekap PDF Sekarang</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Tab 4 Rekap PDF dipusatkan ke Pusat Berkas */}
 
       {/* DETAIL INSPECTION MODAL FOR PAST ATTENDANCE RECORD */}
       {detailModalRecord && (

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import {
   Eye,
   EyeOff,
+  ArrowLeft,
   Lock,
   User,
   CheckCircle2,
@@ -61,12 +62,16 @@ import {
 import { isSuperAdminIdentity, SUPER_ADMIN_EMAILS, getEffectiveCounselorId } from '../utils/superAdminConfig';
 import { showToast } from '../utils/toast';
 
+import appLogo from '../assets/images/eling_bk_mark.png';
+
 interface LoginViewProps {
   allCounselors?: Counselor[];
   externalAuthMessage?: string | null;
   onClearExternalAuthMessage?: () => void;
   onLoginSuccess: (counselor: Counselor) => void;
   onCreateNewCounselor?: (newCounselor: Counselor, makeActive?: boolean) => void;
+  onBackToLanding?: () => void;
+  initialRegisterMode?: 'existing' | 'new_school' | null;
 }
 
 function mapFirebaseAuthError(err: any): string {
@@ -210,7 +215,9 @@ function buildCounselorFromUserDoc(uid: string, userDoc: UserAccountDoc, fallbac
 export default function LoginView({
   externalAuthMessage,
   onClearExternalAuthMessage,
-  onLoginSuccess
+  onLoginSuccess,
+  onBackToLanding,
+  initialRegisterMode = null,
 }: LoginViewProps) {
   const [currentSchool, setCurrentSchool] = useState<SchoolConfig>(() => {
     enforceCanonicalSchoolCacheRepair();
@@ -354,6 +361,12 @@ export default function LoginView({
     setShowSchoolModal(false);
     setShowRegisterModal(true);
   };
+
+  useEffect(() => {
+    if (initialRegisterMode === 'new_school' || initialRegisterMode === 'existing') {
+      openRegisterModal(initialRegisterMode);
+    }
+  }, [initialRegisterMode]);
 
   const proceedWithUserDoc = async (uid: string, userDoc: UserAccountDoc, userEmail?: string | null, displayName?: string | null) => {
     const repaired = await ensureUserDocSchoolFields({
@@ -801,23 +814,40 @@ export default function LoginView({
   }, [registeredSchools, schoolSearch]);
 
   return (
-    <div className="neo-outer-bg font-sans">
-      <div className="neo-phone-shell flex flex-col justify-between p-4 gap-4">
-        {/* Top Bar: Identitas Sekolah */}
-        <header className="w-full flex items-center justify-between gap-2.5 px-3.5 py-3 rounded-[16px] bg-white border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418]">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex items-center gap-1.5 shrink-0">
-              <KabupatenLogo size={34} className="border border-[#141418] bg-white rounded-lg" />
-              <SchoolLogo size={34} className="border border-[#141418] rounded-lg" />
+    <div className="neo-auth-bg font-sans">
+      <div className="neo-auth-shell flex flex-col justify-between p-4 sm:p-6 gap-4">
+        {/* Top Bar: Identitas Sekolah & Kembali */}
+        <header className="w-full flex items-center justify-between gap-2 px-3 py-3 rounded-[16px] bg-white border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418]">
+          <div className="flex items-center gap-2 min-w-0">
+            {onBackToLanding && (
+              <button
+                type="button"
+                onClick={onBackToLanding}
+                aria-label="Kembali ke halaman pembuka"
+                title="Kembali"
+                className="w-8 h-8 rounded-[9px] bg-[#FAF9F5] hover:bg-[#F3F1EA] text-[#141418] border-[1.6px] border-[#141418] flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" strokeWidth={2.4} />
+              </button>
+            )}
+            <div className="w-9 h-9 rounded-[10px] bg-white border-[1.5px] border-[#141418] overflow-hidden flex items-center justify-center p-0.5 shrink-0">
+              <img
+                src={appLogo}
+                alt="ELING BK"
+                className="w-full h-full object-contain"
+              />
             </div>
             <div className="min-w-0">
               <h1
                 className="text-[20px] font-extrabold text-[#141418] tracking-[-0.04em] leading-none"
                 style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
               >
-                SIKAP-BK<span className="text-[#FF5C35]">.</span>
+                ELING BK<span className="text-[#FF5C35]">.</span>
               </h1>
-              <p className="font-mono text-[9.5px] text-[#52525B] font-bold mt-1 truncate">
+              <p className="text-[9.5px] text-[#52525B] font-semibold mt-1 truncate">
+                elektronik layanan, informasi, lan ngelingake guru bk
+              </p>
+              <p className="font-mono text-[9px] text-[#52525B]/80 font-bold mt-0.5 truncate">
                 {currentSchool.schoolName} {currentSchool.npsn ? `• NPSN ${currentSchool.npsn}` : ''}
               </p>
             </div>
@@ -884,7 +914,7 @@ export default function LoginView({
                     setError(null);
                     onClearExternalAuthMessage?.();
                   }}
-                  className="block w-full pl-10 pr-3 py-2.5 bg-white/65 backdrop-blur-md border border-white/80 rounded-xl text-xs text-[#0b1c30] placeholder-gray-400 focus:outline-none focus:bg-white/90 focus:ring-2 focus:ring-[#00685f]/25 focus:border-[#00685f]/60 shadow-[inset_0_1px_2px_rgba(11,28,48,0.05)] transition-all"
+                  className="block w-full pl-10 pr-3 py-2.5 bg-white border-[1.8px] border-[#141418] rounded-[12px] text-sm text-[#141418] placeholder-[#52525B]/60 focus:outline-none focus:border-[#2D6BFF] focus:shadow-[2px_2px_0px_#2D6BFF] transition-all"
                   placeholder="Masukkan username"
                 />
               </div>
@@ -919,7 +949,7 @@ export default function LoginView({
                     setError(null);
                     onClearExternalAuthMessage?.();
                   }}
-                  className="block w-full pl-10 pr-10 py-2.5 bg-white/65 backdrop-blur-md border border-white/80 rounded-xl text-xs text-[#0b1c30] placeholder-gray-400 focus:outline-none focus:bg-white/90 focus:ring-2 focus:ring-[#00685f]/25 focus:border-[#00685f]/60 shadow-[inset_0_1px_2px_rgba(11,28,48,0.05)] transition-all"
+                  className="block w-full pl-10 pr-10 py-2.5 bg-white border-[1.8px] border-[#141418] rounded-[12px] text-sm text-[#141418] placeholder-[#52525B]/60 focus:outline-none focus:border-[#2D6BFF] focus:shadow-[2px_2px_0px_#2D6BFF] transition-all"
                   placeholder="Masukkan kata sandi"
                 />
                 <button
@@ -937,7 +967,7 @@ export default function LoginView({
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full flex justify-center items-center gap-2 py-2.5 px-4 rounded-xl text-xs font-bold text-white liquid-glass-primary focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#00685f] cursor-pointer disabled:opacity-50"
+                className="w-full flex justify-center items-center gap-2 py-2.5 px-4 rounded-[12px] text-sm font-extrabold text-white liquid-glass-primary focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#141418] cursor-pointer disabled:opacity-50"
               >
                 {loading ? (
                   <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -966,15 +996,24 @@ export default function LoginView({
             </div>
           </form>
 
-          <div className="pt-4 border-t border-[#bcc9c6]/30 flex items-center justify-between text-xs text-[#3d4947]">
-            <span className="text-gray-500 text-[11px]">Belum memiliki akun?</span>
+          <div className="pt-4 border-t border-[#bcc9c6]/30 flex flex-col items-center gap-1.5 text-center">
+            <div className="w-full flex items-center justify-between text-xs text-[#3d4947]">
+              <span className="text-gray-500 text-[11px]">Belum memiliki akun?</span>
+              <button
+                type="button"
+                onClick={() => openRegisterModal('existing')}
+                className="inline-flex items-center gap-1 font-bold text-[#00685f] hover:underline cursor-pointer text-xs"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>Daftar Guru BK</span>
+              </button>
+            </div>
             <button
               type="button"
-              onClick={() => openRegisterModal('existing')}
-              className="inline-flex items-center gap-1 font-bold text-[#00685f] hover:underline cursor-pointer text-xs"
+              onClick={() => openRegisterModal('new_school')}
+              className="text-[11px] font-semibold text-[#52525B] hover:text-[#00685f] hover:underline cursor-pointer"
             >
-              <UserPlus className="w-3.5 h-3.5" />
-              <span>Daftar Guru / Sekolah Baru</span>
+              Daftar Sekolah Baru
             </button>
           </div>
 
@@ -985,8 +1024,8 @@ export default function LoginView({
         </div>
       </main>
 
-      <footer className="w-full text-center text-[11px] text-[#3d4947]/70 font-semibold pt-4">
-        SIKAP-BK • Sistem Informasi Konseling &amp; Bimbingan Konseling Sekolah
+      <footer className="w-full text-center text-[11px] text-[#3d4947]/80 font-semibold pt-4">
+        ELING BK • Eling layanane, rapi laporane.
       </footer>
 
       {/* Modal Lupa Sandi */}

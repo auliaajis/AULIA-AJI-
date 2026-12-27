@@ -52,6 +52,8 @@ import {
 } from '../utils/evaluationHelpers';
 import { getActiveSchoolId, getSchoolConfig } from '../utils/schoolConfig';
 import { showToast } from '../utils/toast';
+import { BkFieldAssistant, BkReminderStrip } from './BkFieldAssistant';
+import { BkReminderItem, evaluateBkFormReminders } from '../utils/bkAssistantRules';
 
 interface EvaluasiWizardModalProps {
   isOpen: boolean;
@@ -89,6 +91,8 @@ export default function EvaluasiWizardModal({
     resolvedInitialService?.id || initialEvaluation?.serviceId || ''
   );
   const [serviceSearch, setServiceSearch] = useState('');
+  const [evalReminders, setEvalReminders] = useState<BkReminderItem[]>([]);
+  const [evalRemindersBypassed, setEvalRemindersBypassed] = useState(false);
 
   const selectedService = useMemo(
     () => services.find((s) => s.id === selectedServiceId) || resolvedInitialService || null,
@@ -345,6 +349,23 @@ export default function EvaluasiWizardModal({
       setStep('B');
       return;
     }
+
+    if (!evalRemindersBypassed) {
+      const checked = evaluateBkFormReminders({
+        stage: 'save',
+        bidang,
+        komponen: selectedService?.bkComponent || 'Layanan Responsif',
+        hasil: hasilSingkat,
+        tindakLanjut: tindakLanjutApa,
+        kesimpulanEvaluasi: kendala,
+      });
+      if (checked.length > 0) {
+        setEvalReminders(checked);
+        return;
+      }
+    }
+    setEvalReminders([]);
+    setEvalRemindersBypassed(false);
 
     const sDate = selectedService?.date || initialEvaluation?.tanggal || todayIso;
     const nowIso = new Date().toISOString();
@@ -907,10 +928,24 @@ export default function EvaluasiWizardModal({
                     placeholder="Contoh: Siswa sepakat hadir tepat waktu."
                     className="w-full px-3 py-2 text-[12px]"
                   />
+                  <BkFieldAssistant
+                    fieldKind="hasil"
+                    value={hasilSingkat}
+                    onApply={setHasilSingkat}
+                    context={{
+                      komponen: selectedService?.bkComponent || 'Layanan Responsif',
+                      bidang,
+                      teknik: teknikDipakai,
+                      jenisMasalah,
+                      tujuanLayanan,
+                      layananKe: layananKeBerapa,
+                      catatanLain: kendala,
+                    }}
+                  />
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold text-[#141418] mb-1">
-                    Kendala Singkat (Opsional)
+                    Kendala / Kesimpulan Evaluasi (Opsional)
                   </label>
                   <input
                     type="text"
@@ -918,6 +953,20 @@ export default function EvaluasiWizardModal({
                     onChange={(e) => setKendala(e.target.value)}
                     placeholder="Contoh: Orang tua belum terhubung."
                     className="w-full px-3 py-2 text-[12px]"
+                  />
+                  <BkFieldAssistant
+                    fieldKind="kesimpulan_evaluasi"
+                    value={kendala}
+                    onApply={setKendala}
+                    context={{
+                      komponen: selectedService?.bkComponent || 'Layanan Responsif',
+                      bidang,
+                      teknik: teknikDipakai,
+                      jenisMasalah,
+                      tujuanLayanan,
+                      layananKe: layananKeBerapa,
+                      catatanLain: hasilSingkat,
+                    }}
                   />
                 </div>
               </div>
@@ -1036,6 +1085,24 @@ export default function EvaluasiWizardModal({
             </div>
           ) : (
             <div className="space-y-2">
+              {evalReminders.length > 0 && (
+                <BkReminderStrip
+                  reminders={evalReminders}
+                  onDismiss={(id) => setEvalReminders((prev) => prev.filter((r) => r.id !== id))}
+                  onApplyFix={(item) => {
+                    if (item.fixType === 'change_bidang' && item.fixValue) {
+                      setBidang(item.fixValue);
+                    }
+                    setEvalReminders((prev) => prev.filter((r) => r.id !== item.id));
+                  }}
+                  onContinueAnyway={() => {
+                    setEvalRemindersBypassed(true);
+                    setEvalReminders([]);
+                    showToast('Klik Simpan sekali lagi untuk menyimpan evaluasi apa adanya.', 'info');
+                  }}
+                  continueLabel="Tetap Simpan"
+                />
+              )}
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"

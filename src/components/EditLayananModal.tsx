@@ -3,6 +3,12 @@ import { Student, CounselingService, BKServiceType, BKComponentType, ServiceSpec
 import { addToGoogleCalendar } from '../utils/calendarSync';
 import GoogleDrivePhotoUploader from './GoogleDrivePhotoUploader';
 import ServiceSpecificFields from './ServiceSpecificFields';
+import { BkFieldAssistant, BkReminderStrip } from './BkFieldAssistant';
+import {
+  BkReminderItem,
+  evaluateBkFormReminders,
+  maskStudentNamesAndNisn,
+} from '../utils/bkAssistantRules';
 import {
   BK_COMPONENTS_DATA,
   FOKUS_ISU_LIST,
@@ -12,6 +18,7 @@ import {
   getComponentColorConfig,
   getServiceFormConfig
 } from '../utils/bkKomprehensif';
+import { isTanpaSiswaService } from '../utils/serviceTargetHelper';
 import { TemplatePicker } from './TemplatePicker';
 import {
   DEFAULT_PROBLEM_TEMPLATES,
@@ -41,7 +48,6 @@ import {
   XCircle,
   FileText,
   Search,
-  Sparkles,
   ChevronDown,
   SlidersHorizontal as Sliders,
   Layers,
@@ -70,7 +76,7 @@ export default function EditLayananModal({
     service?.bidangBimbingan || (service?.specificDetails?.bidangBimbingan as any) || 'Pribadi'
   );
   const [focusIssue, setFocusIssue] = useState<string>(service?.focusIssue || '');
-  const [targetType, setTargetType] = useState<'Individu' | 'Kelompok' | 'Klasikal'>(
+  const [targetType, setTargetType] = useState<'Individu' | 'Kelompok' | 'Klasikal' | 'Dukungan Sistem'>(
     service?.targetType || 'Individu'
   );
   const [selectedStudents, setSelectedStudents] = useState<
@@ -92,6 +98,8 @@ export default function EditLayananModal({
   const [showOptionalFields, setShowOptionalFields] = useState(
     Boolean(service?.output || service?.followUp || service?.proofPhotoUrl)
   );
+  const [bkReminders, setBkReminders] = useState<BkReminderItem[]>([]);
+  const [remindersBypassed, setRemindersBypassed] = useState(false);
 
   const formConfig = useMemo(() => {
     return getServiceFormConfig(serviceType, bkComponent);
@@ -217,7 +225,13 @@ export default function EditLayananModal({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (selectedStudents.length === 0) {
+    const isTanpaSiswa = isTanpaSiswaService({
+      serviceType,
+      bkComponent,
+      targetType,
+      specificDetails,
+    });
+    if (!isTanpaSiswa && selectedStudents.length === 0) {
       showToast('Harap pilih minimal 1 siswa peserta konseling.', 'error');
       return;
     }
@@ -232,6 +246,26 @@ export default function EditLayananModal({
       showToast('Rencana tindak lanjut masih kosong. Klik Simpan lagi jika tetap ingin menandai Selesai.', 'info');
       return;
     }
+
+    if (!remindersBypassed) {
+      const checked = evaluateBkFormReminders({
+        stage: 'save',
+        bidang: isBidangBimbinganApplicable(bkComponent) ? bidangBimbingan : undefined,
+        komponen: bkComponent,
+        sasaranScope: isTanpaSiswa ? 'tanpa_siswa' : targetType === 'Klasikal' ? 'kelas' : 'siswa',
+        status,
+        pelaksanaan: description,
+        hasil: output,
+        tindakLanjut: followUp,
+        students,
+      });
+      if (checked.length > 0) {
+        setBkReminders(checked);
+        return;
+      }
+    }
+    setBkReminders([]);
+    setRemindersBypassed(false);
 
     const normalizedStudents = selectedStudents.map((st) => {
       const stNisn = String(st.nisn || st.nis || '').trim();
@@ -277,47 +311,48 @@ export default function EditLayananModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 animate-in fade-in duration-200">
-      <div className="bg-white rounded-3xl max-w-2xl w-full overflow-hidden border border-[#bcc9c6]/30 shadow-2xl animate-in zoom-in-95 duration-200 flex flex-col max-h-[90vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#141418]/65 p-4 animate-in fade-in duration-150">
+      <div className="bg-[#FAF9F5] rounded-2xl max-w-2xl w-full overflow-hidden border-2 border-[#141418] shadow-[6px_6px_0px_#141418] flex flex-col max-h-[90vh]">
         {/* Header */}
-        <div className="p-5 border-b border-[#bcc9c6]/20 bg-[#f8fafa] flex justify-between items-center flex-shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-[#00685f]/10 text-[#00685f] rounded-2xl">
-              <HeartHandshake className="w-6 h-6" />
+        <div className="p-4 sm:p-5 border-b-2 border-[#141418] bg-[#00685f] text-white flex justify-between items-center flex-shrink-0 gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2.5 bg-[#FFC224] text-[#141418] border-2 border-[#141418] rounded-xl shrink-0">
+              <HeartHandshake className="w-5 h-5" />
             </div>
-            <div>
-              <h3 className="font-extrabold text-[#0b1c30] text-lg leading-tight">
-                Edit & Kelola Layanan BK
+            <div className="min-w-0">
+              <h3 className="font-extrabold text-white text-base sm:text-lg leading-tight truncate">
+                Edit &amp; Kelola Layanan BK
               </h3>
-              <p className="text-xs text-[#3d4947]/70 font-semibold mt-0.5">
-                Perbarui status, pilar bimbingan, fokus isu, waktu, pembahasan, atau peserta sesi.
+              <p className="text-xs text-white/85 font-semibold mt-0.5 truncate">
+                Perbarui status, pilar bimbingan, waktu, pembahasan, atau peserta sesi.
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-2 hover:bg-gray-200/60 rounded-full transition-colors cursor-pointer text-gray-500"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center bg-white text-[#141418] border-2 border-[#141418] hover:bg-[#FFC224] rounded-xl transition-colors cursor-pointer shrink-0"
             title="Tutup"
+            aria-label="Tutup"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Scrollable Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-5 overflow-y-auto flex-1 text-xs">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-5 overflow-y-auto flex-1 text-xs">
           {/* Status Quick Selection Bar */}
-          <div className="bg-[#eff4ff]/60 border border-[#bcc9c6]/30 rounded-2xl p-3.5 space-y-2">
-            <label className="text-[10px] font-extrabold text-[#00685f] uppercase tracking-wider block">
+          <div className="bg-white border-2 border-[#141418] rounded-2xl p-3.5 space-y-2 shadow-[2px_2px_0px_#141418]">
+            <label className="text-[10px] font-extrabold text-[#141418] uppercase tracking-wider block">
               Status Sesi Layanan
             </label>
             <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => setStatus('Terjadwal')}
-                className={`py-2 px-3 rounded-xl font-extrabold text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer border ${
+                className={`min-h-[42px] py-2 px-3 rounded-xl font-extrabold text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer border-2 ${
                   status === 'Terjadwal'
-                    ? 'bg-amber-500 text-white border-amber-600 shadow-sm'
-                    : 'bg-white text-gray-600 border-gray-200 hover:bg-amber-50'
+                    ? 'bg-[#FFC224] text-[#141418] border-[#141418]'
+                    : 'bg-[#FAF9F5] text-[#141418] border-[#141418]/25 hover:border-[#141418]'
                 }`}
               >
                 <Clock className="w-3.5 h-3.5" />
@@ -327,10 +362,10 @@ export default function EditLayananModal({
               <button
                 type="button"
                 onClick={() => setStatus('Selesai')}
-                className={`py-2 px-3 rounded-xl font-extrabold text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer border ${
+                className={`min-h-[42px] py-2 px-3 rounded-xl font-extrabold text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer border-2 ${
                   status === 'Selesai'
-                    ? 'bg-[#00685f] text-white border-[#005049] shadow-sm'
-                    : 'bg-white text-gray-600 border-gray-200 hover:bg-[#00685f]/10'
+                    ? 'bg-[#00685f] text-white border-[#141418]'
+                    : 'bg-[#FAF9F5] text-[#141418] border-[#141418]/25 hover:border-[#141418]'
                 }`}
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
@@ -340,10 +375,10 @@ export default function EditLayananModal({
               <button
                 type="button"
                 onClick={() => setStatus('Dibatalkan')}
-                className={`py-2 px-3 rounded-xl font-extrabold text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer border ${
+                className={`min-h-[42px] py-2 px-3 rounded-xl font-extrabold text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer border-2 ${
                   status === 'Dibatalkan'
-                    ? 'bg-[#ba1a1a] text-white border-red-700 shadow-sm'
-                    : 'bg-white text-gray-600 border-gray-200 hover:bg-red-50'
+                    ? 'bg-[#ba1a1a] text-white border-[#141418]'
+                    : 'bg-[#FAF9F5] text-[#141418] border-[#141418]/25 hover:border-[#141418]'
                 }`}
               >
                 <XCircle className="w-3.5 h-3.5" />
@@ -431,6 +466,7 @@ export default function EditLayananModal({
                   <option value="Individu">Individu (Perorangan)</option>
                   <option value="Kelompok">Kelompok (Beberapa Siswa)</option>
                   <option value="Klasikal">Klasikal (Satu Kelas)</option>
+                  <option value="Dukungan Sistem">Dukungan Sistem (Tanpa Siswa Wajib)</option>
                 </select>
               </div>
             </div>
@@ -701,6 +737,20 @@ export default function EditLayananModal({
               placeholder={formConfig.descriptionPlaceholder}
               className="w-full bg-gray-50 border border-gray-200 rounded-xl p-3.5 text-xs font-medium text-[#3d4947] focus:outline-none focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] leading-relaxed"
             />
+            <BkFieldAssistant
+              fieldKind="pelaksanaan"
+              value={description}
+              onApply={setDescription}
+              context={{
+                komponen: bkComponent,
+                bidang: isBidangBimbinganApplicable(bkComponent) ? bidangBimbingan : 'Dukungan Sistem',
+                teknik: serviceType,
+                jenisMasalah: focusIssue || problem,
+                sasaranScope: targetType,
+                catatanLain: [problem, output, followUp].filter(Boolean).join(' | '),
+              }}
+              students={students}
+            />
           </div>
 
           {/* Progressive Disclosure: Collapsible Section for Optional Fields */}
@@ -751,6 +801,20 @@ export default function EditLayananModal({
                     placeholder={formConfig.outputPlaceholder}
                     className="w-full bg-gray-50 border border-gray-200 rounded-xl p-3.5 text-xs font-medium text-[#3d4947] focus:outline-none focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] leading-relaxed"
                   />
+                  <BkFieldAssistant
+                    fieldKind="hasil"
+                    value={output}
+                    onApply={setOutput}
+                    context={{
+                      komponen: bkComponent,
+                      bidang: isBidangBimbinganApplicable(bkComponent) ? bidangBimbingan : 'Dukungan Sistem',
+                      teknik: serviceType,
+                      jenisMasalah: focusIssue || problem,
+                      sasaranScope: targetType,
+                      catatanLain: [problem, description].filter(Boolean).join(' | '),
+                    }}
+                    students={students}
+                  />
                 </div>
 
                 {/* Follow Up Plan */}
@@ -779,6 +843,20 @@ export default function EditLayananModal({
                     onChange={(e) => setFollowUp(e.target.value)}
                     placeholder={formConfig.followUpPlaceholder}
                     className="w-full bg-gray-50 border border-gray-200 rounded-xl p-3.5 text-xs font-medium text-[#3d4947] focus:outline-none focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] leading-relaxed"
+                  />
+                  <BkFieldAssistant
+                    fieldKind="tindak_lanjut"
+                    value={followUp}
+                    onApply={setFollowUp}
+                    context={{
+                      komponen: bkComponent,
+                      bidang: isBidangBimbinganApplicable(bkComponent) ? bidangBimbingan : 'Dukungan Sistem',
+                      teknik: serviceType,
+                      jenisMasalah: focusIssue || problem,
+                      sasaranScope: targetType,
+                      catatanLain: [problem, description, output].filter(Boolean).join(' | '),
+                    }}
+                    students={students}
                   />
                 </div>
 
@@ -866,29 +944,56 @@ export default function EditLayananModal({
                     students: selectedStudents,
                     targetType
                   })}
-                  className="py-2.5 px-3.5 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-300 font-extrabold rounded-xl transition-all shadow-xs cursor-pointer text-xs flex items-center gap-1.5"
+                  className="min-h-[44px] py-2.5 px-3.5 bg-white hover:bg-[#FFC224]/25 text-[#141418] border-2 border-[#141418] font-extrabold rounded-xl transition-colors cursor-pointer text-xs flex items-center gap-1.5"
                   title="Tambah ke Google Calendar"
                 >
-                  <Calendar className="w-4 h-4 text-teal-700" />
+                  <Calendar className="w-4 h-4 text-[#00685f]" />
                   <span>+ Google Calendar</span>
                 </button>
               )}
               <button
                 type="button"
                 onClick={onClose}
-                className="py-2.5 px-4 bg-gray-100 hover:bg-gray-200 text-gray-700 font-extrabold rounded-xl transition-colors cursor-pointer text-xs"
+                className="min-h-[44px] py-2.5 px-4 bg-white hover:bg-gray-100 text-[#141418] border-2 border-[#141418] font-extrabold rounded-xl transition-colors cursor-pointer text-xs"
               >
                 Batal
               </button>
               <button
                 type="submit"
-                className="py-2.5 px-5 bg-[#00685f] hover:bg-[#005049] text-white font-extrabold rounded-xl transition-all shadow-md active:scale-97 cursor-pointer text-xs flex items-center gap-1.5"
+                className="min-h-[44px] py-2.5 px-5 bg-[#00685f] hover:bg-[#005049] text-white border-2 border-[#141418] shadow-[3px_3px_0px_#141418] font-extrabold rounded-xl transition-colors cursor-pointer text-xs flex items-center gap-1.5"
               >
                 <CheckCircle2 className="w-4 h-4" />
                 <span>Simpan Perubahan</span>
               </button>
             </div>
           </div>
+
+          {bkReminders.length > 0 && (
+            <BkReminderStrip
+              reminders={bkReminders}
+              onDismiss={(id) => setBkReminders((prev) => prev.filter((r) => r.id !== id))}
+              onApplyFix={(item) => {
+                if (item.fixType === 'change_bidang' && item.fixValue) {
+                  setBidangBimbingan(item.fixValue as BidangBimbinganType);
+                } else if (item.fixType === 'mask_privacy') {
+                  if (item.fixValue === 'pelaksanaan') {
+                    setDescription((prev) => maskStudentNamesAndNisn(prev, students).maskedText);
+                  } else if (item.fixValue === 'hasil') {
+                    setOutput((prev) => maskStudentNamesAndNisn(prev, students).maskedText);
+                  } else if (item.fixValue === 'tindak_lanjut') {
+                    setFollowUp((prev) => maskStudentNamesAndNisn(prev, students).maskedText);
+                  }
+                }
+                setBkReminders((prev) => prev.filter((r) => r.id !== item.id));
+              }}
+              onContinueAnyway={() => {
+                setRemindersBypassed(true);
+                setBkReminders([]);
+                showToast('Klik Simpan Perubahan sekali lagi untuk menyimpan apa adanya.', 'info');
+              }}
+              continueLabel="Tetap Simpan"
+            />
+          )}
         </form>
       </div>
     </div>

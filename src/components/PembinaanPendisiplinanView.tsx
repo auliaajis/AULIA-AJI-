@@ -1448,48 +1448,6 @@ export default function PembinaanPendisiplinanView({
         )}
       </div>
 
-      {/* 5. AI Assistant Banner (Controlled by Config) */}
-      {disciplineConfig.showAiBanner && (
-        <div className="bg-gradient-to-r from-teal-900 via-[#0b1c30] to-slate-900 text-white p-4 sm:p-5 rounded-2xl shadow-sm border border-teal-500/30 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-teal-500/20 text-teal-300 flex items-center justify-center font-black shrink-0 border border-teal-400/30">
-              <Sparkles className="w-5 h-5 text-amber-300 animate-spin" style={{ animationDuration: '4s' }} />
-            </div>
-            <div>
-              <h3 className="text-xs font-black text-white flex items-center gap-2">
-                <span>Asisten AI Khusus Bimbingan & Konseling</span>
-                {aiActiveSource && (
-                  <span className="text-[9px] bg-teal-500/30 text-teal-200 border border-teal-400/30 px-2 py-0.5 rounded-full">
-                    {aiActiveSource}
-                  </span>
-                )}
-              </h3>
-              <p className="text-[11px] text-gray-300 font-medium">
-                Analisis otomatis rekam medis karakter ({activeTab.toUpperCase()}) & hasilkan draf instrumen konseling BK standar.
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => handleTriggerFormAi(activeTab)}
-            disabled={isAiGenerating}
-            className="w-full sm:w-auto px-5 py-2.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-98 disabled:opacity-50 shrink-0"
-          >
-            {isAiGenerating ? (
-              <>
-                <RefreshCw className="w-4 h-4 animate-spin" />
-                <span>Memproses Rekomendasi AI BK...</span>
-              </>
-            ) : (
-              <>
-                <Bot className="w-4 h-4 text-slate-950" />
-                <span>✨ Generasi Draf AI BK ({activeTab.toUpperCase()})</span>
-              </>
-            )}
-          </button>
-        </div>
-      )}
 
       {/* ============================================================ */}
       {/* TAB 1: FORM SURAT PERJANJIAN SISWA */}

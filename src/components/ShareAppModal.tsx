@@ -33,8 +33,8 @@ export default function ShareAppModal({ isOpen, onClose }: ShareAppModalProps) {
     {
       label: 'Rekomendasi Utama (s.id)',
       service: 's.id',
-      suggestedUrl: 'https://s.id/sikap-bk',
-      displayUrl: 's.id/sikap-bk',
+      suggestedUrl: 'https://s.id/eling-bk',
+      displayUrl: 's.id/eling-bk',
       desc: 'Penyingkat tautan resmi & cepat Indonesia, gratis kustom alias nama sekolah',
       createUrl: `https://s.id/`,
     },
@@ -49,16 +49,16 @@ export default function ShareAppModal({ isOpen, onClose }: ShareAppModalProps) {
     {
       label: 'Alternatif Global (Bitly)',
       service: 'Bitly',
-      suggestedUrl: 'https://bit.ly/sikap-bk-app',
-      displayUrl: 'bit.ly/sikap-bk-app',
+      suggestedUrl: 'https://bit.ly/eling-bk-app',
+      displayUrl: 'bit.ly/eling-bk-app',
       desc: 'Layanan tautan pendek internasional terpercaya',
       createUrl: 'https://bitly.com/',
     },
     {
       label: 'Alternatif Cepat (TinyURL)',
       service: 'TinyURL',
-      suggestedUrl: 'https://tinyurl.com/sikap-bk',
-      displayUrl: 'tinyurl.com/sikap-bk',
+      suggestedUrl: 'https://tinyurl.com/eling-bk',
+      displayUrl: 'tinyurl.com/eling-bk',
       desc: 'Langsung buat alias tanpa perlu login',
       createUrl: `https://tinyurl.com/create.php?url=${encodeURIComponent(currentUrl)}`,
     }
@@ -73,7 +73,7 @@ export default function ShareAppModal({ isOpen, onClose }: ShareAppModalProps) {
   };
 
   const handleShareWhatsApp = (urlToShare: string) => {
-    const text = `Halo Bapak/Ibu Guru & Rekan Pendidik,\n\nBerikut adalah link akses Aplikasi *SIKAP-BK* (${schoolName}):\n🔗 ${urlToShare}\n\nSilakan klik tautan di atas untuk masuk ke sistem administrasi & layanan BK. Terima kasih!`;
+    const text = `Halo Bapak/Ibu Guru & Rekan Pendidik,\n\nBerikut adalah link akses Aplikasi *ELING BK* (${schoolName}):\n🔗 ${urlToShare}\n\nSilakan klik tautan di atas untuk masuk ke sistem administrasi & layanan BK. Terima kasih!`;
     const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
     window.open(waUrl, '_blank');
   };
@@ -103,7 +103,7 @@ export default function ShareAppModal({ isOpen, onClose }: ShareAppModalProps) {
                     Tautan & Bagikan Aplikasi
                   </h3>
                   <span className="text-[10px] font-bold bg-emerald-400/20 text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-400/30">
-                    SIKAP-BK
+                    ELING BK
                   </span>
                 </div>
                 <p className="text-xs text-teal-100 font-medium mt-0.5">
@@ -297,7 +297,7 @@ export default function ShareAppModal({ isOpen, onClose }: ShareAppModalProps) {
               <ol className="list-decimal list-inside space-y-1 text-[11px] text-gray-700 font-medium pl-1">
                 <li>Klik tombol <strong>Salin</strong> pada Tautan Asli Aplikasi di atas.</li>
                 <li>Buka situs <a href="https://s.id" target="_blank" rel="noreferrer" className="text-[#00685f] font-bold underline hover:text-[#005049]">s.id</a> di browser Anda.</li>
-                <li>Tempel (Paste) link dan ubah alias sesuai keinginan (contoh: <code>s.id/bksmp2susukan</code> atau <code>s.id/sikap-bk</code>), lalu simpan!</li>
+                <li>Tempel (Paste) link dan ubah alias sesuai keinginan (contoh: <code>s.id/bksmp2susukan</code> atau <code>s.id/eling-bk</code>), lalu simpan!</li>
               </ol>
             </div>
           </div>

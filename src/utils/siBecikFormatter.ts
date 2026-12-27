@@ -349,7 +349,7 @@ export function sanitizePrivacyNotes(rawText: string, students: Student[] = []):
 /**
  * Mengubah kata ganti lisan menjadi bahasa laporan formal BK ringkas tanpa mengubah makna atau menambah fakta.
  */
-function formalizeIndonesianClause(text: string): string {
+export function formalizeIndonesianClause(text: string): string {
   let s = text.trim();
   if (!s) return '';
 

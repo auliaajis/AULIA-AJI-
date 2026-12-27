@@ -727,7 +727,7 @@ const ProtaView: React.FC<ProtaViewProps> = ({
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-lg bg-[#EEF3FF] text-[#1843A8] border border-[#2D6BFF]">
-                  SIKAP-BK
+                  ELING BK
                 </span>
                 <span className="text-[10px] font-bold text-[#5C5C66] truncate">
                   NPSN {npsn}
@@ -1159,7 +1159,7 @@ const ProtaView: React.FC<ProtaViewProps> = ({
             <Info className="w-4 h-4 text-[#141418] shrink-0 mt-0.5" strokeWidth={2.5} />
             <div className="text-[11px] font-semibold text-[#141418] leading-snug">
               <strong>Asesmen awal dikerjakan di platform lain</strong> (Google Form,
-              Quizizz, dll.), bukan di SIKAP-BK. Tidak ada form angket siswa di sini —
+              Quizizz, dll.), bukan di ELING BK. Tidak ada form angket siswa di sini —
               cukup masukkan <strong>hasil rekapnya</strong> saja untuk diubah menjadi
               daftar pengingat layanan.
             </div>
@@ -1338,7 +1338,7 @@ const ProtaView: React.FC<ProtaViewProps> = ({
                     <div className="bg-[#E7FBF0] border-2 border-[#141418] rounded-xl p-3 space-y-2">
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-[#141418] text-[#00C875]">
-                          Rekap SIKAP-BK Tersedia
+                          Rekap ELING BK Tersedia
                         </span>
                         <span className="text-[10px] font-bold text-[#05603A]">
                           {attendanceViolationRecap.recordedDays} hari absensi &bull; {attendanceViolationRecap.violationsCount} catatan disiplin
@@ -1403,7 +1403,7 @@ const ProtaView: React.FC<ProtaViewProps> = ({
                             });
                           }
                           updateAssessment(na.id, {
-                            platform: 'Rekap Internal SIKAP-BK',
+                            platform: 'Rekap Internal ELING BK',
                             targetClasses: 'Semua Kelas',
                             respondentCount: r.totalStudents > 0 ? r.totalStudents : na.respondentCount,
                             ...(pribadiRows.length > 0 ? { kebutuhanPribadi: pribadiRows.slice(0, 5) } : {}),

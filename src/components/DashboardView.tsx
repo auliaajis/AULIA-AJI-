@@ -38,6 +38,7 @@ import {
   Check,
   AlertTriangle,
   User,
+  FileText,
 } from 'lucide-react';
 import {
   isAdministrator,
@@ -834,15 +835,15 @@ export default function DashboardView({
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <span className="font-mono text-[11px] font-bold uppercase tracking-[0.08em] text-[#52525B]">
-            MENU SIKAP-BK
+            MENU ELING BK
           </span>
           <span className="px-2.5 py-0.5 rounded-full bg-white border-[1.4px] border-[#141418]/25 font-mono text-[10.5px] font-bold text-[#141418]">
             8 Modul
           </span>
         </div>
 
-        {/* 2-COLUMN TACTILE MODULE GRID */}
-        <div className="grid grid-cols-2 gap-3">
+        {/* ADAPTIVE TACTILE MODULE GRID (HP: 2 col, Tablet: 3 col, Laptop: 4 col) */}
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
           {mainMenuItems.map((item) => {
             const IconComp = item.icon;
             return (
@@ -877,7 +878,35 @@ export default function DashboardView({
           })}
         </div>
 
-        {/* MENU LAINNYA (Berisi Prota, RPL, Sosiometri, Diagnosa Data & Pengaturan) */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        {/* PUSAT BERKAS (Semua dokumen resmi PDF di satu tempat) */}
+        <button
+          type="button"
+          onClick={() => onNavigateToTab('pusat-berkas')}
+          className="neo-card-interactive w-full p-3 bg-[#FFFFFF] flex items-center justify-between gap-2.5 text-left cursor-pointer"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="w-10 h-10 rounded-[12px] bg-[#00685f] text-white border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center shrink-0">
+              <FileText className="w-5 h-5 stroke-[2.2]" />
+            </span>
+            <div className="min-w-0">
+              <h3
+                className="text-[14px] font-extrabold text-[#141418] leading-tight truncate"
+                style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+              >
+                Pusat Berkas
+              </h3>
+              <p className="text-[11px] font-semibold text-[#52525B] truncate mt-0.5">
+                Semua dokumen resmi di satu tempat
+              </p>
+            </div>
+          </div>
+          <span className="w-8 h-8 rounded-[10px] bg-[#FAF9F5] border-[1.5px] border-[#141418] flex items-center justify-center shrink-0">
+            <ChevronRight className="w-4 h-4 text-[#141418]" />
+          </span>
+        </button>
+
+        {/* MENU LAINNYA (Berisi Prota, Evaluasi, Surat Panggilan, Diagnosa Data & Pengaturan) */}
         <button
           type="button"
           onClick={() => onNavigateToTab('lainnya')}
@@ -895,7 +924,7 @@ export default function DashboardView({
                 Menu Lainnya
               </h3>
               <p className="text-[11px] font-semibold text-[#52525B] truncate mt-0.5">
-                Prota, RPL, Sosiometri, Diagnosa Data &amp; Pengaturan
+                Prota, Evaluasi, Surat Panggilan, Diagnosa Data &amp; Pengaturan
               </p>
             </div>
           </div>
@@ -903,6 +932,7 @@ export default function DashboardView({
             <ChevronRight className="w-4 h-4 text-[#141418]" />
           </span>
         </button>
+        </div>
       </section>
 
       {/* 4. KARTU PRIORITAS SISWA BERISIKO + SATU KETUK TINDAK LANJUT */}
