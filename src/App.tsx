@@ -88,6 +88,7 @@ import {
   ensureUserDocSchoolFields,
   clearSessionMemoryCaches,
   cleanResetBeforeAccountSwitch,
+  clearSharedDeviceSchoolData,
   getCachedServerSchoolCounts,
   syncViewDataFromServer,
   triggerManualCloudRefresh,
@@ -104,13 +105,14 @@ import KelolaGuruPiketView from './components/KelolaGuruPiketView';
 import SuperAdminSchoolsView from './components/SuperAdminSchoolsView';
 import DiagnosaDataView from './components/DiagnosaDataView';
 import { isSuperAdmin, isSuperAdminIdentity, getEffectiveCounselorId } from './utils/superAdminConfig';
-import { getActiveSchoolId, setActiveSchoolId, isValidSchoolId, getSchoolConfig, loadSchoolData, saveSchoolData, sanitizeSchoolId, resolveImmutableSchoolId, switchSchoolWorkspace, getRegisteredSchools, getValidatedSchoolIdentity, buildSchoolStamp, enforceCanonicalSchoolCacheRepair, recordSchoolLoginHistory } from './utils/schoolConfig';
+import { getActiveSchoolId, setActiveSchoolId, isValidSchoolId, getSchoolConfig, loadSchoolData, saveSchoolData, sanitizeSchoolId, resolveImmutableSchoolId, switchSchoolWorkspace, getRegisteredSchools, getValidatedSchoolIdentity, buildSchoolStamp, enforceCanonicalSchoolCacheRepair, recordSchoolLoginHistory, DEFAULT_SCHOOL_CONFIG } from './utils/schoolConfig';
 import { runStartupStorageCheck } from './utils/storageQuota';
 import { purgeDummyData, purgeDummyStudents, isDummyStudent, deduplicateAndPurgeAllData, isRealNonDummyViolation } from './utils/purgeDummyData';
 import { applyTheme, getIsDarkMode } from './utils/theme';
 import { ensureSchoolDocumentExists, autoMigrateLegacyServicesIfNeeded } from './utils/multiSchoolMigration';
 
-import { Student, ViolationRecord, CounselingService, BKComponentType, BKJournalEntry, ActivityLog, Counselor, StudentAchievement, PresetServiceData, ProgramEvaluation, ActiveRoleMode, AttendanceStatusCode, CaseAiAdvice } from './types';
+import { Student, ViolationRecord, CounselingService, BKComponentType, BKJournalEntry, ActivityLog, Counselor, StudentAchievement, PresetServiceData, ProgramEvaluation, ActiveRoleMode, AttendanceStatusCode, CaseAiAdvice, CaseDelegationHistoryEntry } from './types';
+import { DelegationActionPayload } from './components/CaseAiAdvisorCard';
 import { HeartHandshake, Calendar, Clock, Plus, UserCheck, Download, Edit2, Trash2, CheckCircle2, Search, Filter, Home, Mail, Layers, Info, BookOpen, Target, ShieldAlert, Settings, FileText, Printer, ArrowLeft, AlertTriangle, RefreshCw } from 'lucide-react';
 import { filterStudents, filterViolations, filterServices, filterAchievements, filterHomeVisits, filterLogs, canAccessLayananBK, isAdministrator, getAssignedRombelList, shouldFilterByAssignedClasses } from './utils/accessControl';
 import { BK_COMPONENTS_DATA, getBKComponentForService, getComponentColorConfig, getPilarBadge, SIKLUS_LAYANAN_TERPADU } from './utils/bkKomprehensif';
@@ -417,6 +419,7 @@ function AuthenticatedBkApp() {
   const [authChecked, setAuthChecked] = useState<boolean>(false);
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
   const [authBlockedMessage, setAuthBlockedMessage] = useState<string | null>(null);
+  const [loginSchoolNotice, setLoginSchoolNotice] = useState<string | null>(null);
   const activeSessionUidRef = useRef<string | null>(null);
   const purgedTestDataRef = useRef<boolean>(false);
 
@@ -1292,10 +1295,17 @@ function AuthenticatedBkApp() {
           setCurrentAuthCounselorProfile(null);
           setActiveCounselor(null);
           setIsLoggedIn(false);
+          const pendingSchoolLabel = String(
+            userDoc?.schoolName ||
+            (userDoc?.schoolId ? getSchoolConfig(sanitizeSchoolId(userDoc.schoolId)).schoolName : '') ||
+            'sekolah Anda'
+          ).trim();
           setAuthBlockedMessage(
             userDoc?.pendingSchoolRequestId
-              ? 'Pendaftaran sekolah Anda sedang menunggu verifikasi Super Admin. Anda akan bisa login setelah disetujui.'
-              : 'Akun kamu masih menunggu persetujuan Admin Sekolah.'
+              ? `Akun Anda menunggu persetujuan Super Admin untuk sekolah ${pendingSchoolLabel}.`
+              : userDoc
+                ? `Akun Anda masih menunggu persetujuan admin ${pendingSchoolLabel}.`
+                : 'Email Google ini belum terdaftar. Silakan gunakan Daftar Guru BK atau Daftar Sekolah Baru.'
           );
           setAuthChecked(true);
           return;
@@ -1307,7 +1317,12 @@ function AuthenticatedBkApp() {
           setCurrentAuthCounselorProfile(null);
           setActiveCounselor(null);
           setIsLoggedIn(false);
-          setAuthBlockedMessage('Pendaftaran akun Anda ditolak oleh Admin.');
+          const rejSchoolLabel = String(
+            userDoc.schoolName ||
+            (userDoc.schoolId ? getSchoolConfig(sanitizeSchoolId(userDoc.schoolId)).schoolName : '') ||
+            'sekolah Anda'
+          ).trim();
+          setAuthBlockedMessage(`Pendaftaran akun Anda ditolak oleh admin ${rejSchoolLabel}.`);
           setAuthChecked(true);
           return;
         }
@@ -1318,7 +1333,12 @@ function AuthenticatedBkApp() {
           setCurrentAuthCounselorProfile(null);
           setActiveCounselor(null);
           setIsLoggedIn(false);
-          setAuthBlockedMessage('Akun Anda dinonaktifkan oleh Admin.');
+          const blkSchoolLabel = String(
+            userDoc.schoolName ||
+            (userDoc.schoolId ? getSchoolConfig(sanitizeSchoolId(userDoc.schoolId)).schoolName : '') ||
+            'sekolah Anda'
+          ).trim();
+          setAuthBlockedMessage(`Akun Anda dinonaktifkan oleh admin ${blkSchoolLabel}.`);
           setAuthChecked(true);
           return;
         }
@@ -1515,6 +1535,7 @@ function AuthenticatedBkApp() {
     };
 
     const handleSchoolChanged = (e: any) => {
+      if (!activeCounselorRef.current) return;
       if (!activeCounselorRef.current?.schoolId && (isSuperAdmin(activeCounselorRef.current) || isSuperAdminIdentity(activeCounselorRef.current))) return;
       const newSchoolId = e.detail?.schoolId || getActiveSchoolId();
       setStudents(getCloudCollectionData<Student>('bk_students', newSchoolId));
@@ -2632,6 +2653,123 @@ function AuthenticatedBkApp() {
     saveToFirestore('bk_violations', updatedViolation, currentSchoolId);
   };
 
+  const handleOpenPengaturanKelas = () => {
+    setPembinaanTargetViolation(null);
+    try {
+      sessionStorage.setItem('bk_settings_subtab', 'kelas');
+    } catch {}
+    setCurrentView('pengaturan');
+    window.setTimeout(() => {
+      window.dispatchEvent(new CustomEvent('bk_switch_settings_tab', { detail: { tab: 'kelas' } }));
+    }, 60);
+  };
+
+  const handleCaseDelegationAction = (payload: DelegationActionPayload) => {
+    const currentSchoolId = getActiveSchoolId();
+    const target = violations.find((v) => v.id === payload.violationId);
+    if (!target) return;
+
+    const nowIso = new Date().toISOString();
+    const actorName = activeCounselor?.name || 'Guru BK';
+    const existingHistory = Array.isArray(target.delegationHistory) ? target.delegationHistory : [];
+    const newEntry: CaseDelegationHistoryEntry = {
+      id: `del-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      action: payload.action,
+      at: nowIso,
+      byName: actorName,
+      byRole: effectiveActiveRole === 'admin_sekolah' ? 'Admin Sekolah' : 'Guru BK',
+      waliName: payload.waliName || target.delegation?.waliName,
+      waliClass: payload.waliClass || target.delegation?.waliClass || target.studentClass,
+      message: payload.message,
+      note: payload.note,
+      reason: payload.reason,
+    };
+
+    let updated: ViolationRecord = {
+      ...target,
+      schoolId: target.schoolId || currentSchoolId,
+      counselorId: target.counselorId || activeCounselor?.id,
+      delegationHistory: [...existingHistory, newEntry],
+      updatedAt: nowIso,
+    };
+
+    if (payload.action === 'dilimpahkan') {
+      const isCollab = target.aiCaseAdvice?.ranahPenanganan === 'Kolaborasi Wali Kelas dan Guru BK';
+      updated = {
+        ...updated,
+        handledBy: isCollab ? 'Wali Kelas & Guru BK' : 'Wali Kelas',
+        pembinaanStatus: 'Proses',
+        handlingProgress: `Dilimpahkan ke Wali Kelas ${payload.waliClass || target.studentClass}: ${payload.waliName || ''}`,
+        delegation: {
+          status: 'aktif',
+          waliName: payload.waliName || '',
+          waliPhone: payload.waliPhone || '',
+          waliEmail: payload.waliEmail || '',
+          waliClass: payload.waliClass || target.studentClass,
+          delegatedAt: nowIso,
+          delegatedBy: actorName,
+          message: payload.message || '',
+          batasWaktuLapor: payload.batasWaktuLapor,
+        },
+      };
+      showToast(`Kasus dilimpahkan ke Wali Kelas ${payload.waliClass || target.studentClass}: ${payload.waliName || ''}.`, 'success');
+    } else if (payload.action === 'ditarik') {
+      updated = {
+        ...updated,
+        handledBy: 'Guru BK',
+        pembinaanStatus: 'Proses',
+        handlingProgress: 'Pelimpahan ditarik kembali oleh Guru BK (status kembali Proses).',
+        delegation: target.delegation
+          ? {
+              ...target.delegation,
+              status: 'ditarik',
+              recalledAt: nowIso,
+            }
+          : null,
+      };
+      showToast('Pelimpahan ditarik kembali. Status kasus kembali Proses.', 'info');
+    } else if (payload.action === 'selesai_wali') {
+      updated = {
+        ...updated,
+        pembinaanStatus: 'Selesai',
+        restitutionStatus: 'Selesai / Dipantau',
+        handlingProgress: payload.note || 'Diselesaikan oleh Wali Kelas.',
+        pembinaanResult: payload.note || target.pembinaanResult,
+        delegation: target.delegation
+          ? {
+              ...target.delegation,
+              status: 'selesai_wali',
+              reportNote: payload.note,
+              reportedAt: nowIso,
+            }
+          : null,
+      };
+      showToast('Laporan wali kelas tersimpan dan kasus ditandai Selesai.', 'success');
+    } else if (payload.action === 'dikembalikan_bk') {
+      updated = {
+        ...updated,
+        handledBy: 'Guru BK',
+        pembinaanStatus: 'Proses',
+        restitutionStatus: 'Proses Restitusi',
+        handlingProgress: `Dikembalikan wali kelas: ${payload.reason || 'Perlu penanganan Guru BK.'}`,
+        delegation: target.delegation
+          ? {
+              ...target.delegation,
+              status: 'dikembalikan_bk',
+              reportNote: payload.note,
+              returnReason: payload.reason,
+              returnedAt: nowIso,
+            }
+          : null,
+      };
+      showToast('Kasus dikembalikan ke BK dengan alasan tercatat.', 'info');
+    }
+
+    setViolations((prev) => prev.map((v) => (v.id === payload.violationId ? updated : v)));
+    setPembinaanTargetViolation((prev) => (prev && prev.id === payload.violationId ? updated : prev));
+    saveToFirestore('bk_violations', updated, currentSchoolId);
+  };
+
   // Simpan Pembinaan 3 Langkah dari FormPembinaanModal (tetap menjaga seluruh field asal rujukan Piket / data lama)
   const handleSavePembinaan = (payload: PembinaanSubmitPayload) => {
     const currentSchoolId = getActiveSchoolId();
@@ -3735,6 +3873,8 @@ function AuthenticatedBkApp() {
             onBulkMarkAlpaDone={handleBulkMarkAlpaDone}
             onArchiveAllDataLama={handleArchiveAllDataLama}
             onSaveCaseAiAdvice={handleSaveCaseAiAdvice}
+            onDelegationAction={handleCaseDelegationAction}
+            onOpenPengaturanKelas={handleOpenPengaturanKelas}
           />
         );
       case 'arsip-pembinaan':
@@ -4516,41 +4656,21 @@ function AuthenticatedBkApp() {
   };
 
   const handleLogout = async () => {
-    const curCounselor = activeCounselorRef.current;
-    if (curCounselor?.schoolId || getActiveSchoolId()) {
-      const sid = curCounselor?.schoolId || getActiveSchoolId();
-      const cfg = getSchoolConfig(sid);
-      recordSchoolLoginHistory({
-        schoolId: sid,
-        npsn: curCounselor?.schoolNpsn || cfg.npsn,
-        schoolName: curCounselor?.schoolName || cfg.schoolName,
-        email: curCounselor?.email,
-        counselorName: curCounselor?.name
-      });
-    }
     activeSessionUidRef.current = null;
     clearExpiredGoogleToken();
     await cleanResetBeforeAccountSwitch(500);
     try {
-      if (auth.currentUser && !auth.currentUser.isAnonymous) {
-        await signOut(auth);
-      }
+      await signOut(auth);
     } catch {}
-    try {
-      sessionStorage.removeItem('bk_active_tab_uid');
-      sessionStorage.removeItem('bk_session_logged_in');
-      localStorage.removeItem('bk_is_logged_in');
-      localStorage.removeItem('bk_active_counselor_id');
-      localStorage.removeItem('bk_active_counselor');
-      localStorage.removeItem(SIKAP_ACTIVE_ROLE_KEY);
-      localStorage.removeItem(SIKAP_ROLE_EXPLICIT_KEY);
-      localStorage.removeItem('sikap_viewMode');
-    } catch (e) {}
+    // Perangkat bersama: bersihkan seluruh sesi, pilihan sekolah, & cache data sekolah sebelumnya
+    clearSharedDeviceSchoolData();
+    switchSchoolWorkspace(DEFAULT_SCHOOL_CONFIG, { skipReconnectEvent: true });
     setActiveRole('admin_sekolah');
     setActiveCounselor(null);
     activeCounselorRef.current = null;
     setIsLoggedIn(false);
     setAuthBlockedMessage(null);
+    setLoginSchoolNotice(null);
     pendingDeepLinkRef.current = null;
     setPendingDeepLinkView(null);
     clearLandingFadeTimers();
@@ -4558,6 +4678,10 @@ function AuthenticatedBkApp() {
     setLoginFadeActive(false);
     setUnauthPhase('landing');
     setCurrentView('dashboard');
+    setSelectedAbsensiClass(undefined);
+    setSearchQuery('');
+    setServerCounts(null);
+    setHasLoadedServerCounts(false);
     try {
       if (typeof window !== 'undefined' && window.location.pathname !== '/') {
         window.history.replaceState(null, '', '/');
@@ -4572,7 +4696,7 @@ function AuthenticatedBkApp() {
     setProgramEvaluations([]);
     setServiceEvaluations([]);
     setAllCounselors([]);
-    showToast('Sesi & cache dibersihkan. Silakan masuk ke akun atau sekolah tujuan.', 'info');
+    showToast('Anda telah keluar. Sesi dan data perangkat telah dibersihkan.', 'info');
   };
 
   if (!authChecked && hasStoredSessionHint()) {
@@ -4644,7 +4768,8 @@ function AuthenticatedBkApp() {
                 setLoginFadeActive(false);
                 setUnauthPhase('landing');
               }}
-              onLoginSuccess={(counselor) => {
+              onLoginSuccess={(counselor, schoolMismatchNotice) => {
+                setLoginSchoolNotice(schoolMismatchNotice || null);
                 void activateAuthenticatedSession(counselor);
               }}
             />
@@ -4781,6 +4906,21 @@ function AuthenticatedBkApp() {
 
         {/* Central Workspace with padding-bottom 96px for fixed 4-item BottomNavBar */}
         <main className="flex-1 app-workspace">
+          {loginSchoolNotice && (
+            <div className="max-w-7xl mx-auto mb-3 bg-[#FFF8E1] text-[#141418] px-4 py-2.5 rounded-2xl border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs sm:text-[13px] font-bold min-w-0">
+                <Info className="w-4 h-4 text-[#B45309] shrink-0" />
+                <span>{loginSchoolNotice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLoginSchoolNotice(null)}
+                className="px-2.5 py-1 rounded-lg bg-white border border-[#141418]/25 text-[11px] font-extrabold text-[#141418] cursor-pointer shrink-0 hover:bg-gray-50"
+              >
+                Mengerti
+              </button>
+            </div>
+          )}
           {firebaseConnectionError && (
             <div className="max-w-7xl mx-auto mb-4 bg-red-600 text-white px-4 py-3 rounded-2xl shadow-md flex flex-wrap items-center justify-between gap-3 border border-red-700">
               <div className="flex items-center gap-2.5 text-xs sm:text-sm font-extrabold">
@@ -4935,6 +5075,8 @@ function AuthenticatedBkApp() {
         allViolations={filteredViolations}
         schoolId={getActiveSchoolId()}
         onSaveCaseAiAdvice={handleSaveCaseAiAdvice}
+        onDelegationAction={handleCaseDelegationAction}
+        onOpenPengaturanKelas={handleOpenPengaturanKelas}
       />
 
       {/* Edit Scheduled Service Modal */}

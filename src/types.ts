@@ -99,6 +99,36 @@ export interface CaseAiAdvice {
   attendanceIncluded?: boolean;
 }
 
+export interface CaseDelegationHistoryEntry {
+  id: string;
+  action: 'dilimpahkan' | 'ditarik' | 'laporan_wali' | 'selesai_wali' | 'dikembalikan_bk';
+  at: string;
+  byName: string;
+  byRole: string;
+  waliName?: string;
+  waliClass?: string;
+  message?: string;
+  note?: string;
+  reason?: string;
+}
+
+export interface CaseDelegationInfo {
+  status: 'aktif' | 'ditarik' | 'selesai_wali' | 'dikembalikan_bk';
+  waliName: string;
+  waliPhone?: string;
+  waliEmail?: string;
+  waliClass: string;
+  delegatedAt: string;
+  delegatedBy: string;
+  message: string;
+  batasWaktuLapor?: string;
+  reportNote?: string;
+  reportedAt?: string;
+  returnReason?: string;
+  returnedAt?: string;
+  recalledAt?: string;
+}
+
 export interface ViolationRecord {
   id: string;
   ticketId: string;
@@ -151,6 +181,8 @@ export interface ViolationRecord {
   pembinaanStatus?: 'Proses' | 'Selesai';
   pembinaanCounselor?: string;
   aiCaseAdvice?: CaseAiAdvice | null;
+  delegation?: CaseDelegationInfo | null;
+  delegationHistory?: CaseDelegationHistoryEntry[];
   migratedAt?: string | null;
   archivedFromRujukan?: boolean;
   createdAt?: string | number;

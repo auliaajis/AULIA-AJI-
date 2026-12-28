@@ -33,10 +33,11 @@ import {
   fetchSchoolsCollection,
   listenToSchoolsCollection,
   submitNewSchoolRegistrationInFirestore,
-  createUserRegistrationInFirestore,
   registerUsernameAccountInFirestore,
   verifyUsernamePasswordInFirestore,
   findUserAccountByUsernameOrEmail,
+  checkGlobalUsernameEmailConflict,
+  checkSchoolExistsByNpsn,
   getUserDocFromFirestore,
   setAuthRegistrationInProgress,
   ensureFirebaseAuth,
@@ -68,7 +69,7 @@ interface LoginViewProps {
   allCounselors?: Counselor[];
   externalAuthMessage?: string | null;
   onClearExternalAuthMessage?: () => void;
-  onLoginSuccess: (counselor: Counselor) => void;
+  onLoginSuccess: (counselor: Counselor, schoolMismatchNotice?: string | null) => void;
   onCreateNewCounselor?: (newCounselor: Counselor, makeActive?: boolean) => void;
   onBackToLanding?: () => void;
   initialRegisterMode?: 'existing' | 'new_school' | null;
@@ -243,6 +244,7 @@ export default function LoginView({
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [unregisteredGooglePrompt, setUnregisteredGooglePrompt] = useState(false);
   const [loading, setLoading] = useState(false);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
 
@@ -253,10 +255,10 @@ export default function LoginView({
   const [showRegisterModal, setShowRegisterModal] = useState(false);
   const [showRegPassword, setShowRegPassword] = useState(false);
 
-  // Form registrasi akun guru / sekolah baru (kosong saat dibuka)
-  const [regSchoolId, setRegSchoolId] = useState<string>(() => currentSchool.schoolId || 'sch_20320262');
-  const [regSchoolNpsn, setRegSchoolNpsn] = useState<string>(() => currentSchool.npsn || '20320262');
-  const [regSchoolName, setRegSchoolName] = useState<string>(() => currentSchool.schoolName || 'SMP Negeri 2 Susukan');
+  // Form registrasi akun guru / sekolah baru (NPSN Guru BK selalu kosong agar tidak mengikuti pilihan layar)
+  const [regSchoolNpsn, setRegSchoolNpsn] = useState<string>('');
+  const [regSchoolName, setRegSchoolName] = useState<string>('');
+  const [regNpsnStatus, setRegNpsnStatus] = useState<'idle' | 'checking' | 'found' | 'not_found' | 'deprecated'>('idle');
   const [newSchoolNameInput, setNewSchoolNameInput] = useState('');
   const [newSchoolNpsnInput, setNewSchoolNpsnInput] = useState('');
   const [newSchoolAddressInput, setNewSchoolAddressInput] = useState('');
@@ -330,19 +332,77 @@ export default function LoginView({
     };
     const switched = switchSchoolWorkspace(targetSchool, { skipReconnectEvent: true });
     setCurrentSchool(switched);
-    setRegSchoolId(switched.schoolId || targetSchoolId);
-    setRegSchoolNpsn(switched.npsn || '');
-    setRegSchoolName(switched.schoolName || '');
     setShowSchoolModal(false);
     setError(null);
+    setUnregisteredGooglePrompt(false);
     setUsername('');
     setPassword('');
     setSuccessNotice(
-      `Sekolah aktif diatur ke ${switched.schoolName}${switched.npsn ? ` (NPSN: ${switched.npsn})` : ''}.`
+      `Tampilan & halaman publik diatur ke ${switched.schoolName}${switched.npsn ? ` (NPSN: ${switched.npsn})` : ''}. Setelah login, data tetap mengikuti sekolah akun Anda.`
     );
   };
 
-  const openRegisterModal = (mode: 'existing' | 'new_school' = 'existing') => {
+  const lookupRegistrationNpsn = async (rawNpsn: string) => {
+    const clean = rawNpsn.replace(/[^0-9]/g, '').trim();
+    if (!clean) {
+      setRegSchoolName('');
+      setRegNpsnStatus('idle');
+      return;
+    }
+    if (DEPRECATED_SUSUKAN_NPSNS.has(clean)) {
+      setRegSchoolName('');
+      setRegNpsnStatus('deprecated');
+      return;
+    }
+    if (clean.length < 6) {
+      setRegSchoolName('');
+      setRegNpsnStatus('idle');
+      return;
+    }
+
+    const localMatch = registeredSchools.find(
+      (s) =>
+        String(s.npsn || '').replace(/[^0-9]/g, '') === clean ||
+        sanitizeSchoolId(s.schoolId || '') === `sch_${clean}`
+    );
+    if (localMatch) {
+      setRegSchoolName(localMatch.schoolName || localMatch.namaSekolah || `Sekolah NPSN ${clean}`);
+      setRegNpsnStatus('found');
+      return;
+    }
+
+    setRegNpsnStatus('checking');
+    try {
+      const res = await checkSchoolExistsByNpsn(clean);
+      if (res.exists && res.school) {
+        setRegSchoolName(res.school.schoolName || res.school.namaSekolah || `Sekolah NPSN ${clean}`);
+        setRegNpsnStatus('found');
+      } else {
+        setRegSchoolName('');
+        setRegNpsnStatus('not_found');
+      }
+    } catch {
+      setRegSchoolName('');
+      setRegNpsnStatus('not_found');
+    }
+  };
+
+  useEffect(() => {
+    if (!showRegisterModal || regMode !== 'existing') return;
+    const clean = regSchoolNpsn.replace(/[^0-9]/g, '').trim();
+    if (clean.length < 6 && !DEPRECATED_SUSUKAN_NPSNS.has(clean)) {
+      setRegSchoolName('');
+      setRegNpsnStatus('idle');
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void lookupRegistrationNpsn(clean);
+    }, 300);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [regSchoolNpsn, regMode, showRegisterModal]);
+
+  const openRegisterModal = (mode: 'existing' | 'new_school' = 'existing', prefillNpsn = '') => {
     setRegMode(mode);
     setRegName('');
     setRegNip('');
@@ -352,12 +412,14 @@ export default function LoginView({
     setRegPassword('');
     setRegClasses('');
     setNewSchoolNameInput('');
-    setNewSchoolNpsnInput('');
+    setNewSchoolNpsnInput(mode === 'new_school' ? prefillNpsn.replace(/[^0-9]/g, '') : '');
     setNewSchoolAddressInput('');
     setNewPrincipalNameInput('');
-    setRegSchoolId(currentSchool.schoolId || 'sch_20320262');
-    setRegSchoolNpsn(currentSchool.npsn || '20320262');
-    setRegSchoolName(currentSchool.schoolName || 'SMP Negeri 2 Susukan');
+    // Daftar Guru BK wajib mengisi NPSN sekolahnya sendiri (tidak pernah pre-fill dari sekolah layar)
+    setRegSchoolNpsn('');
+    setRegSchoolName('');
+    setRegNpsnStatus('idle');
+    setUnregisteredGooglePrompt(false);
     setShowSchoolModal(false);
     setShowRegisterModal(true);
   };
@@ -369,6 +431,11 @@ export default function LoginView({
   }, [initialRegisterMode]);
 
   const proceedWithUserDoc = async (uid: string, userDoc: UserAccountDoc, userEmail?: string | null, displayName?: string | null) => {
+    // Catat sekolah yang sedang tampil di layar login SEBELUM dialihkan ke sekolah milik akun
+    const displayedSchoolId = sanitizeSchoolId(currentSchool.schoolId || currentSchool.npsn || '');
+    const displayedSchoolName =
+      currentSchool.schoolName || getSchoolConfig(displayedSchoolId).schoolName || 'sekolah sebelumnya';
+
     const repaired = await ensureUserDocSchoolFields({
       uid,
       userDoc,
@@ -403,6 +470,16 @@ export default function LoginView({
         counselorName: counselor.name
       });
     }
+
+    const schoolMismatchNotice =
+      sid && displayedSchoolId && sanitizeSchoolId(sid) !== displayedSchoolId
+        ? `Anda masuk sebagai guru ${resolvedName}, bukan ${displayedSchoolName}.`
+        : null;
+
+    if (schoolMismatchNotice) {
+      showToast(schoolMismatchNotice, 'info');
+    }
+
     // Saat pertama login, default activeRole = 'guru_bk' untuk akun multi-peran yang punya sekolah
     if (isSuperAdminIdentity(counselor)) {
       try {
@@ -410,17 +487,25 @@ export default function LoginView({
         localStorage.removeItem('sikap_viewMode');
       } catch {}
     }
-    onLoginSuccess({
-      ...counselor,
-      schoolId: sid,
-      schoolNpsn: canonicalNpsn,
-      schoolName: resolvedName,
-    });
+    onLoginSuccess(
+      {
+        ...counselor,
+        schoolId: sid,
+        schoolNpsn: canonicalNpsn,
+        schoolName: resolvedName,
+      },
+      schoolMismatchNotice
+    );
   };
 
-  const verifyUserDocAndProceed = async (uid: string, userEmail?: string | null, displayName?: string | null) => {
+  const verifyUserDocAndProceed = async (
+    uid: string,
+    userEmail?: string | null,
+    displayName?: string | null,
+    preloadedDoc?: UserAccountDoc | null
+  ) => {
     const isHardcodedSuperAdmin = isSuperAdminIdentity({ uid, email: userEmail || undefined });
-    const userDoc = await getUserDocFromFirestore(uid);
+    const userDoc = preloadedDoc || (await getUserDocFromFirestore(uid));
 
     if (isHardcodedSuperAdmin) {
       const saDoc = await ensureDefaultSuperAdminDoc(
@@ -435,23 +520,30 @@ export default function LoginView({
 
     if (!userDoc) {
       await signOut(auth).catch(() => {});
-      setError('Akun kamu masih menunggu persetujuan Admin Sekolah. Hubungi Koordinator BK.');
+      setUnregisteredGooglePrompt(true);
+      setError('Email Google ini belum terdaftar. Silakan gunakan Daftar Guru BK atau Daftar Sekolah Baru.');
       return;
     }
+
+    const accountSchoolLabel = String(
+      userDoc.schoolName ||
+      (userDoc.schoolId ? getSchoolConfig(sanitizeSchoolId(userDoc.schoolId)).schoolName : '') ||
+      'sekolah Anda'
+    ).trim();
 
     if (userDoc.status === 'rejected' || userDoc.approvalStatus === 'rejected') {
       await signOut(auth).catch(() => {});
       setError(
         userDoc.rejectionReason
           ? `Pendaftaran Anda ditolak: ${userDoc.rejectionReason}`
-          : 'Pendaftaran akun Anda ditolak oleh Admin. Hubungi Koordinator BK.'
+          : `Pendaftaran akun Anda ditolak oleh admin ${accountSchoolLabel}.`
       );
       return;
     }
 
     if (userDoc.isBlocked === true) {
       await signOut(auth).catch(() => {});
-      setError('Akun Anda dinonaktifkan oleh Admin. Hubungi Koordinator BK.');
+      setError(`Akun Anda dinonaktifkan oleh admin ${accountSchoolLabel}.`);
       return;
     }
 
@@ -464,25 +556,26 @@ export default function LoginView({
       await signOut(auth).catch(() => {});
       setError(
         userDoc.pendingSchoolRequestId
-          ? 'Menunggu persetujuan Super Admin. Sekolah Anda akan aktif setelah disetujui.'
-          : 'Akun kamu masih menunggu persetujuan Admin Sekolah. Hubungi Koordinator BK.'
+          ? `Akun Anda menunggu persetujuan Super Admin untuk sekolah ${accountSchoolLabel}.`
+          : `Akun Anda masih menunggu persetujuan admin ${accountSchoolLabel}.`
       );
       return;
     }
 
-    await proceedWithUserDoc(uid, userDoc, userEmail, displayName);
+    await proceedWithUserDoc(userDoc.uid || userDoc.id || uid, userDoc, userEmail, displayName);
   };
 
-  // Submit Login dengan Username + Kata Sandi
+  // Submit Login dengan Username/Email + Kata Sandi (GLOBAL — mengabaikan pilihan sekolah di layar)
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setUnregisteredGooglePrompt(false);
     setSuccessNotice(null);
     onClearExternalAuthMessage?.();
 
     const rawInput = username.trim();
     if (!rawInput || !password) {
-      setError('Silakan masukkan Username dan Kata Sandi.');
+      setError('Silakan masukkan Username atau Email dan Kata Sandi.');
       return;
     }
 
@@ -490,10 +583,9 @@ export default function LoginView({
     setAuthRegistrationInProgress(true);
     try {
       const cleanInput = rawInput.toLowerCase();
-      const preferredSchoolId = currentSchool.schoolId || 'sch_20320262';
 
-      // 1. Cek kecocokan akun di Firestore `users` / `counselors` via username atau email
-      const firestoreCheck = await verifyUsernamePasswordInFirestore(cleanInput, password, preferredSchoolId);
+      // 1. Cari akun secara GLOBAL di Firestore `users` / `counselors` (tidak memfilter sekolah layar)
+      const firestoreCheck = await verifyUsernamePasswordInFirestore(cleanInput, password);
       if (firestoreCheck.status === 'ok') {
         const matched = firestoreCheck.userDoc;
         const candidateAuthEmail = matched.authEmail || matched.email || usernameToSyntheticEmail(cleanInput);
@@ -523,7 +615,7 @@ export default function LoginView({
       }
 
       // 2. Fallback: coba Firebase Auth langsung jika akun terdaftar lewat Firebase Email/Password tanpa hash lokal
-      const matchedDoc = firestoreCheck.userDoc || (await findUserAccountByUsernameOrEmail(cleanInput, preferredSchoolId));
+      const matchedDoc = firestoreCheck.userDoc || (await findUserAccountByUsernameOrEmail(cleanInput));
       const isSuperAdminAttempt = isSuperAdminIdentity({ email: cleanInput, username: cleanInput });
       const candidateEmails = Array.from(
         new Set(
@@ -556,7 +648,7 @@ export default function LoginView({
         } else if (lastAuthErr && lastAuthErr?.code !== 'auth/operation-not-allowed' && lastAuthErr?.code !== 'auth/user-not-found') {
           setError(mapFirebaseAuthError(lastAuthErr).replace('Email atau kata sandi salah', 'Username atau kata sandi salah'));
         } else {
-          setError('Username atau kata sandi salah. Jika belum memiliki akun, silakan klik "Daftar Guru / Sekolah Baru".');
+          setError('Username atau kata sandi salah. Jika belum memiliki akun, silakan klik "Daftar Guru BK" atau "Daftar Sekolah Baru".');
         }
       }
     } catch (err: any) {
@@ -567,9 +659,10 @@ export default function LoginView({
     }
   };
 
-  // Login / Registrasi dengan Google
+  // Login dengan Google (mencocokkan email/UID ke akun terdaftar — TIDAK membuat pendaftaran otomatis)
   const handleGoogleLogin = async () => {
     setError(null);
+    setUnregisteredGooglePrompt(false);
     setSuccessNotice(null);
     onClearExternalAuthMessage?.();
     setLoading(true);
@@ -581,34 +674,27 @@ export default function LoginView({
       const result = await signInWithPopup(auth, googleProvider);
       const fbUser = result.user;
 
-      // Cek SUPER_ADMIN terlebih dahulu sebelum membuat akun guru pending
+      // Cek SUPER_ADMIN terlebih dahulu
       if (isSuperAdminIdentity({ uid: fbUser.uid, email: fbUser.email || undefined })) {
         const saDoc = await ensureDefaultSuperAdminDoc(fbUser.uid, fbUser.email, fbUser.displayName);
         await proceedWithUserDoc(fbUser.uid, saDoc, fbUser.email, fbUser.displayName);
         return;
       }
 
-      const existingDoc = await getUserDocFromFirestore(fbUser.uid);
-      if (!existingDoc) {
-        const targetSchoolId = sanitizeSchoolId(currentSchool.schoolId || currentSchool.npsn || 'sch_20320262');
-        await createUserRegistrationInFirestore({
-          uid: fbUser.uid,
-          name: fbUser.displayName || fbUser.email?.split('@')[0] || 'Guru BK',
-          email: fbUser.email || '',
-          jabatan: 'Guru Pembimbing BK',
-          role: 'GURU_BK',
-          allowedClasses: [],
-          schoolId: targetSchoolId,
-          schoolName: currentSchool.schoolName || 'SMP N 2 Susukan',
-          schoolNpsn: currentSchool.npsn || '20320262'
-        });
+      // Cari akun yang sudah terdaftar: utamakan UID, lalu cocokkan email secara GLOBAL di seluruh sekolah
+      let existingDoc = await getUserDocFromFirestore(fbUser.uid);
+      if (!existingDoc && fbUser.email) {
+        existingDoc = await findUserAccountByUsernameOrEmail(fbUser.email);
+      }
 
-        await signOut(auth);
-        setSuccessNotice('Pendaftaran berhasil! Akun guru Anda menunggu persetujuan Admin Sekolah.');
+      if (!existingDoc) {
+        await signOut(auth).catch(() => {});
+        setUnregisteredGooglePrompt(true);
+        setError('Email Google ini belum terdaftar. Silakan gunakan Daftar Guru BK atau Daftar Sekolah Baru.');
         return;
       }
 
-      await verifyUserDocAndProceed(fbUser.uid, fbUser.email, fbUser.displayName);
+      await verifyUserDocAndProceed(existingDoc.uid || existingDoc.id || fbUser.uid, fbUser.email, fbUser.displayName, existingDoc);
     } catch (err: any) {
       setError(mapFirebaseAuthError(err));
     } finally {
@@ -649,9 +735,57 @@ export default function LoginView({
     setIsSubmittingReg(true);
     setAuthRegistrationInProgress(true);
     try {
-      const existingGlobalUser = await findUserAccountByUsernameOrEmail(cleanUsername);
-      if (existingGlobalUser && normalizeUsername(existingGlobalUser.username || '') === cleanUsername) {
-        showToast('Username ini sudah terdaftar. Silakan gunakan username lain.', 'error');
+      // Validasi NPSN sekolah tujuan SEBELUM membuat akun di Firebase Auth
+      let verifiedTargetSchoolId = '';
+      let verifiedTargetSchoolName = '';
+      let verifiedTargetSchoolNpsn = '';
+
+      if (regMode === 'existing') {
+        const typedNpsn = regSchoolNpsn.trim().replace(/[^0-9]/g, '');
+        if (typedNpsn.length < 6) {
+          showToast('Wajib mengisi NPSN sekolah Anda (minimal 6 digit angka).', 'error');
+          return;
+        }
+        if (DEPRECATED_SUSUKAN_NPSNS.has(typedNpsn)) {
+          showToast('NPSN 20320123 sudah digabung ke NPSN resmi 20320262 (SMP Negeri 2 Susukan).', 'error');
+          return;
+        }
+        const localMatch = registeredSchools.find(
+          (s) =>
+            String(s.npsn || '').replace(/[^0-9]/g, '') === typedNpsn ||
+            sanitizeSchoolId(s.schoolId || '') === `sch_${typedNpsn}`
+        );
+        if (localMatch) {
+          verifiedTargetSchoolId = sanitizeSchoolId(localMatch.schoolId || `sch_${typedNpsn}`);
+          verifiedTargetSchoolName = localMatch.schoolName || localMatch.namaSekolah || `Sekolah NPSN ${typedNpsn}`;
+          verifiedTargetSchoolNpsn = String(localMatch.npsn || typedNpsn).replace(/[^0-9]/g, '');
+        } else {
+          const remoteCheck = await checkSchoolExistsByNpsn(typedNpsn);
+          if (!remoteCheck.exists || !remoteCheck.school) {
+            setRegNpsnStatus('not_found');
+            showToast(
+              `NPSN ${typedNpsn} belum terdaftar. Silakan ajukan lewat Daftar Sekolah Baru.`,
+              'error'
+            );
+            return;
+          }
+          verifiedTargetSchoolId = sanitizeSchoolId(remoteCheck.schoolId || `sch_${typedNpsn}`);
+          verifiedTargetSchoolName = remoteCheck.school.schoolName || remoteCheck.school.namaSekolah || `Sekolah NPSN ${typedNpsn}`;
+          verifiedTargetSchoolNpsn = String(remoteCheck.npsn || typedNpsn).replace(/[^0-9]/g, '');
+        }
+      }
+
+      // Wajib unik global: cek username DAN email di seluruh sekolah sebelum menulis apa pun
+      const dupCheck = await checkGlobalUsernameEmailConflict({
+        username: cleanUsername,
+        email: cleanEmail
+      });
+      if (dupCheck.usernameTaken) {
+        showToast('Username ini sudah terdaftar di ELING BK. Silakan gunakan username lain.', 'error');
+        return;
+      }
+      if (dupCheck.emailTaken) {
+        showToast('Email ini sudah terdaftar di ELING BK. Silakan gunakan email lain.', 'error');
         return;
       }
 
@@ -678,14 +812,11 @@ export default function LoginView({
         }
 
         if (DEPRECATED_SUSUKAN_NPSNS.has(cleanNewNpsn)) {
-          const canonicalSusukan = registeredSchools.find((s) => s.schoolId === 'sch_20320262' || s.npsn === '20320262');
           setRegMode('existing');
-          setRegSchoolId('sch_20320262');
           setRegSchoolNpsn('20320262');
-          setRegSchoolName(canonicalSusukan?.schoolName || 'SMP Negeri 2 Susukan');
           setRegJabatan('Guru Pembimbing BK');
           showToast(
-            'NPSN 20320123 sudah digabung ke NPSN resmi 20320262 (SMP Negeri 2 Susukan). Dialihkan ke tab Sekolah Sudah Ada.',
+            'NPSN 20320123 sudah digabung ke NPSN resmi 20320262 (SMP Negeri 2 Susukan). Dialihkan ke Daftar Guru BK.',
             'error'
           );
           return;
@@ -703,12 +834,10 @@ export default function LoginView({
         });
         if (dupSchool) {
           setRegMode('existing');
-          setRegSchoolId(dupSchool.schoolId || `sch_${cleanNewNpsn}`);
-          setRegSchoolNpsn(dupSchool.npsn || cleanNewNpsn);
-          setRegSchoolName(dupSchool.schoolName);
+          setRegSchoolNpsn(String(dupSchool.npsn || cleanNewNpsn).replace(/[^0-9]/g, ''));
           setRegJabatan('Guru Pembimbing BK');
           showToast(
-            `Sekolah "${dupSchool.schoolName}" (NPSN ${dupSchool.npsn || cleanNewNpsn}) sudah terdaftar. Dialihkan ke tab Sekolah Sudah Ada untuk bergabung.`,
+            `Sekolah "${dupSchool.schoolName}" (NPSN ${dupSchool.npsn || cleanNewNpsn}) sudah terdaftar. Dialihkan ke Daftar Guru BK untuk bergabung.`,
             'error'
           );
           return;
@@ -736,20 +865,12 @@ export default function LoginView({
           await signOut(auth).catch(() => {});
         }
         setSuccessNotice(
-          'Menunggu persetujuan Super Admin. Pengajuan sekolah baru Anda telah dikirim dan akan aktif setelah disetujui.'
+          `Menunggu persetujuan Super Admin untuk sekolah ${cleanNewSchoolName}. Pengajuan sekolah baru Anda akan aktif setelah disetujui.`
         );
         return;
       }
 
-      // Mode: Bergabung ke sekolah yang sudah aktif terdaftar
-      const cleanNpsn = regSchoolNpsn.trim().replace(/[^0-9a-zA-Z]/g, '');
-      if (!cleanNpsn && !regSchoolId) {
-        showToast('Sekolah / NPSN wajib dipilih.', 'error');
-        return;
-      }
-
-      const targetSchoolId = sanitizeSchoolId(regSchoolId || cleanNpsn);
-      const targetSchoolName = regSchoolName.trim() || currentSchool.schoolName || 'Sekolah Terdaftar';
+      // Mode: Daftar Guru BK — selalu kirim ke admin sekolah dari NPSN yang diisi (BUKAN sekolah layar)
       const parsedClasses = regClasses
         .split(',')
         .map((c) => c.trim().toUpperCase())
@@ -765,9 +886,9 @@ export default function LoginView({
         nip: regNip.trim() || '-',
         jabatan: regJabatan.trim() || 'Guru Pembimbing BK',
         allowedClasses: parsedClasses,
-        schoolId: targetSchoolId,
-        schoolName: targetSchoolName,
-        schoolNpsn: cleanNpsn
+        schoolId: verifiedTargetSchoolId,
+        schoolName: verifiedTargetSchoolName,
+        schoolNpsn: verifiedTargetSchoolNpsn
       });
 
       setUsername('');
@@ -776,7 +897,9 @@ export default function LoginView({
       if (auth.currentUser && !auth.currentUser.isAnonymous) {
         await signOut(auth).catch(() => {});
       }
-      setSuccessNotice('Pendaftaran berhasil! Akun guru Anda menunggu persetujuan Admin Sekolah.');
+      setSuccessNotice(
+        `Pendaftaran berhasil! Akun guru Anda menunggu persetujuan admin ${verifiedTargetSchoolName}.`
+      );
     } catch (err: any) {
       showToast(err?.message || 'Gagal mendaftarkan akun baru.', 'error');
     } finally {
@@ -877,9 +1000,29 @@ export default function LoginView({
           </div>
 
           {error && (
-            <div className="p-3 bg-red-50/80 backdrop-blur-md border border-red-200/80 rounded-2xl text-xs text-red-800 font-semibold flex gap-2 items-center">
-              <ShieldAlert className="w-4 h-4 text-red-600 shrink-0" />
-              <span>{error}</span>
+            <div className="p-3 bg-red-50/80 backdrop-blur-md border border-red-200/80 rounded-2xl text-xs text-red-800 font-semibold space-y-2">
+              <div className="flex gap-2 items-start">
+                <ShieldAlert className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                <span>{error}</span>
+              </div>
+              {unregisteredGooglePrompt && (
+                <div className="flex flex-wrap gap-2 pl-6">
+                  <button
+                    type="button"
+                    onClick={() => openRegisterModal('existing')}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#00685f] text-white text-[11px] font-bold cursor-pointer hover:bg-[#005049]"
+                  >
+                    Daftar Guru BK
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openRegisterModal('new_school')}
+                    className="px-2.5 py-1.5 rounded-lg bg-white text-[#141418] border border-[#141418]/25 text-[11px] font-bold cursor-pointer hover:bg-gray-50"
+                  >
+                    Daftar Sekolah Baru
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -912,10 +1055,11 @@ export default function LoginView({
                   onChange={(e) => {
                     setUsername(e.target.value);
                     setError(null);
+                    setUnregisteredGooglePrompt(false);
                     onClearExternalAuthMessage?.();
                   }}
                   className="block w-full pl-10 pr-3 py-2.5 bg-white border-[1.8px] border-[#141418] rounded-[12px] text-sm text-[#141418] placeholder-[#52525B]/60 focus:outline-none focus:border-[#2D6BFF] focus:shadow-[2px_2px_0px_#2D6BFF] transition-all"
-                  placeholder="Masukkan username"
+                  placeholder="Masukkan username atau email"
                 />
               </div>
             </div>
@@ -1093,7 +1237,7 @@ export default function LoginView({
                 </div>
                 <div>
                   <h3 className="font-bold text-sm text-[#0b1c30]">Pilih Sekolah</h3>
-                  <p className="text-[10px] text-gray-400">Hanya sekolah yang telah diverifikasi Admin Utama</p>
+                  <p className="text-[10px] text-gray-500">Hanya mengganti tampilan &amp; halaman publik sebelum login</p>
                 </div>
               </div>
               <button
@@ -1235,38 +1379,85 @@ export default function LoginView({
 
             <form onSubmit={handleSaveNewAccount} className="space-y-3" autoComplete="off">
               {regMode === 'existing' ? (
-                <div className="space-y-1.5 p-3 bg-teal-500/8 backdrop-blur-sm rounded-2xl border border-teal-500/20">
+                <div className="space-y-2 p-3 bg-teal-500/8 backdrop-blur-sm rounded-2xl border border-teal-500/20">
                   <label className="text-[11px] font-bold text-gray-800 block">
-                    Pilih Sekolah Aktif <span className="text-red-500">*</span>
+                    NPSN Sekolah Anda <span className="text-red-500">*</span>
                   </label>
-                  <select
-                    required
-                    value={regSchoolId}
-                    onChange={(e) => {
-                      const chosen = e.target.value;
-                      setRegSchoolId(chosen);
-                      const matched = registeredSchools.find((s) => (s.schoolId || s.npsn) === chosen);
-                      if (matched) {
-                        setRegSchoolName(matched.schoolName);
-                        setRegSchoolNpsn(matched.npsn || '');
-                      }
-                    }}
-                    className="w-full text-xs p-2.5 bg-white/75 border border-white/80 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] font-semibold text-[#0b1c30]"
-                  >
-                    <option value="" disabled>-- Pilih Sekolah --</option>
-                    {registeredSchools.map((s) => (
-                      <option key={s.schoolId || s.npsn} value={s.schoolId || s.npsn}>
-                        {s.schoolName} {s.npsn ? `(NPSN: ${s.npsn})` : ''}
-                      </option>
-                    ))}
-                  </select>
-                  <div className="flex items-center justify-between text-[10px] text-gray-500 px-0.5">
-                    <span>Nama: <strong className="text-[#00685f]">{regSchoolName}</strong></span>
-                    <span>NPSN: <strong className="font-mono text-gray-700">{regSchoolNpsn || '-'}</strong></span>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      required
+                      inputMode="numeric"
+                      autoComplete="off"
+                      value={regSchoolNpsn}
+                      onChange={(e) => {
+                        const cleaned = e.target.value.replace(/[^0-9]/g, '');
+                        setRegSchoolNpsn(cleaned);
+                      }}
+                      placeholder="Masukkan 8 digit NPSN sekolah Anda"
+                      className="flex-1 text-xs p-2.5 bg-white/85 border border-white/90 rounded-xl focus:ring-2 focus:ring-[#00685f]/20 focus:border-[#00685f] font-mono font-bold text-[#0b1c30]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void lookupRegistrationNpsn(regSchoolNpsn)}
+                      disabled={regNpsnStatus === 'checking' || regSchoolNpsn.length < 6}
+                      className="px-3 py-2 rounded-xl bg-[#00685f] text-white text-[11px] font-bold cursor-pointer disabled:opacity-50 shrink-0"
+                    >
+                      {regNpsnStatus === 'checking' ? 'Cek...' : 'Cek'}
+                    </button>
                   </div>
-                  <p className="text-[10px] text-amber-800 font-semibold pt-1">
-                    Pendaftar guru baru akan berstatus menunggu persetujuan Admin Sekolah terkait.
-                  </p>
+
+                  {regNpsnStatus === 'found' && regSchoolName && (
+                    <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-900 space-y-0.5">
+                      <p className="font-bold flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>{regSchoolName}</span>
+                      </p>
+                      <p className="text-[10px] text-emerald-800 pl-5">
+                        NPSN <span className="font-mono font-bold">{regSchoolNpsn}</span> • Pendaftaran akan dikirim ke admin <strong>{regSchoolName}</strong> untuk disetujui.
+                      </p>
+                    </div>
+                  )}
+
+                  {regNpsnStatus === 'deprecated' && (
+                    <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-[11px] text-amber-900 space-y-1.5">
+                      <p className="font-semibold">
+                        NPSN 20320123 sudah digabung ke NPSN resmi 20320262 (SMP Negeri 2 Susukan).
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setRegSchoolNpsn('20320262')}
+                        className="px-2.5 py-1 rounded-lg bg-[#00685f] text-white text-[10px] font-bold cursor-pointer"
+                      >
+                        Gunakan 20320262
+                      </button>
+                    </div>
+                  )}
+
+                  {regNpsnStatus === 'not_found' && (
+                    <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-[11px] text-amber-900 space-y-1.5">
+                      <p className="font-semibold">
+                        NPSN <span className="font-mono">{regSchoolNpsn}</span> belum terdaftar. Silakan ajukan lewat Daftar Sekolah Baru.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewSchoolNpsnInput(regSchoolNpsn);
+                          setRegMode('new_school');
+                          setRegJabatan('Admin Sekolah & Koordinator BK');
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-[#141418] text-white text-[10px] font-bold cursor-pointer"
+                      >
+                        Buka Daftar Sekolah Baru
+                      </button>
+                    </div>
+                  )}
+
+                  {regNpsnStatus === 'idle' && (
+                    <p className="text-[10px] text-gray-500">
+                      Pendaftaran dikirim ke admin sekolah sesuai NPSN yang Anda isi, bukan sekolah yang sedang tampil di layar.
+                    </p>
+                  )}
                 </div>
               ) : (
                 <div className="space-y-2.5 p-3 bg-amber-50/70 backdrop-blur-sm rounded-2xl border border-amber-300/60">

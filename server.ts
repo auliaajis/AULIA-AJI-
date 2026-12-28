@@ -4340,6 +4340,9 @@ app.post('/api/gemini/case-advisor', async (req, res) => {
         kasusSebelumnya: Number(h.previousCasesCount || 0) || 0,
         jumlahKategoriSerupa: Number(h.sameCategoryCount || 0) || 0,
         akumulasiPoin: Number(h.totalPoints || 0) || 0,
+        jumlahPelimpahanWaliSebelumnya: Number(h.previousDelegationsCount || 0) || 0,
+        jumlahDikembalikanWaliKelas: Number(h.returnedByWaliCount || 0) || 0,
+        pernahDilimpahkanKeWaliKelas: Boolean(h.hasPriorWaliDelegation),
         daftarSingkatKasusSebelumnya: Array.isArray(h.recentCases)
           ? h.recentCases.slice(0, 10).map((r: any) => ({
               tanggal: clampStr(r?.date, 20),
@@ -4349,6 +4352,8 @@ app.post('/api/gemini/case-advisor', async (req, res) => {
                 : [],
               poin: Number(r?.pointsAdded || 0) || 0,
               status: clampStr(r?.status, 40),
+              pernahDilimpahkan: Boolean(r?.wasDelegatedToWali),
+              dikembalikanWali: Boolean(r?.wasReturnedByWali),
             }))
           : [],
       },
@@ -4382,6 +4387,9 @@ ATURAN RANAH PENANGANAN (pilih TEPAT SATU dari 4 string berikut):
 2. "Guru BK": berulang, menyangkut emosi, keluarga, pertemanan berat, trauma, atau perubahan perilaku.
 3. "Kolaborasi Wali Kelas dan Guru BK": butuh pantauan harian wali kelas sekaligus sesi layanan BK.
 4. "Rujuk Pihak Lain": di luar kewenangan sekolah (mis. kekerasan berat/kriminal, dugaan pelecehan/kekerasan seksual, krisis psikologis klinis/medis berat, ancaman keselamatan).
+ATURAN ESKALASI BERULANG (WAJIB):
+- Jika riwayatKasusSiswa.pernahDilimpahkanKeWaliKelas === true ATAU jumlahDikembalikanWaliKelas > 0, JANGAN PERNAH mengembalikan ranah "Wali Kelas" saja dengan cara yang sama. WAJIB naikkan ranah menjadi "Kolaborasi Wali Kelas dan Guru BK" atau "Guru BK" (atau "Rujuk Pihak Lain" bila krisis) dan sebutkan pertimbangan riwayat pelimpahan sebelumnya pada alasanSingkat.
+- JANGAN menebak atau mengarang nama wali kelas. Cukup sebut "Wali Kelas" bila perlu.
 
 ATURAN REKOMENDASI PENANGANAN:
 - Jika ranah = "Guru BK" atau "Kolaborasi Wali Kelas dan Guru BK":
@@ -4512,12 +4520,66 @@ Berikan 3 sampai 5 pertanyaan terbuka, empatik, dan tidak menghakimi untuk digal
       },
     });
 
-    const rawText = interaction.output_text?.trim();
+    const rawText = String(interaction.output_text || '').trim();
     if (!rawText) {
       throw new Error('Model tidak mengembalikan teks saran.');
     }
 
-    const parsed = JSON.parse(rawText);
+    // Automatic JSON extraction & repair so minor format drifts never fail for the teacher
+    const repairAndParseJson = (txt: string): any => {
+      try {
+        return JSON.parse(txt);
+      } catch {}
+      const withoutFences = txt
+        .replace(/```(?:json)?/gi, '')
+        .replace(/```/g, '')
+        .trim();
+      try {
+        return JSON.parse(withoutFences);
+      } catch {}
+      const startIdx = withoutFences.indexOf('{');
+      const endIdx = withoutFences.lastIndexOf('}');
+      if (startIdx !== -1 && endIdx > startIdx) {
+        const sliced = withoutFences
+          .slice(startIdx, endIdx + 1)
+          .replace(/,\s*([}\]])/g, '$1');
+        try {
+          return JSON.parse(sliced);
+        } catch {}
+      }
+      // Best-effort key/value fallback extraction from text instead of erroring out
+      return {
+        urgensi: /darurat/i.test(withoutFences)
+          ? 'Darurat'
+          : /tinggi/i.test(withoutFences)
+          ? 'Tinggi'
+          : /rendah/i.test(withoutFences)
+          ? 'Rendah'
+          : 'Sedang',
+        ranahPenanganan: /rujuk pihak lain/i.test(withoutFences)
+          ? 'Rujuk Pihak Lain'
+          : /kolaborasi/i.test(withoutFences)
+          ? 'Kolaborasi Wali Kelas dan Guru BK'
+          : /wali kelas/i.test(withoutFences) && !/guru bk/i.test(withoutFences)
+          ? 'Wali Kelas'
+          : 'Guru BK',
+        alasanSingkat: withoutFences.slice(0, 450),
+        isPelanggaranTataTertib: true,
+        rekomendasiPenanganan: {
+          jenisLayanan: 'konseling individu',
+          alasanLayanan: 'Diperlukan pendampingan langsung oleh Guru BK untuk mengklarifikasi akar masalah.',
+          langkahPertama: 'Ajak siswa berdialog tenang secara empatik dan klarifikasi peristiwa bersama.',
+          targetTindakLanjut: 'Tentukan kesepakatan perilaku konkret dan evaluasi dalam 1 minggu.',
+        },
+        pertanyaanPendalaman: [
+          'Apa yang sebenarnya terjadi menurut sudut pandangmu saat kejadian tersebut?',
+          'Apa yang sedang kamu rasakan atau pikirkan sebelum peristiwa itu terjadi?',
+          'Menurutmu, siapa saja yang terdampak dan bagaimana kita bisa memperbaikinya?',
+        ],
+      };
+    };
+
+    const parsed = repairAndParseJson(rawText);
 
     const validUrgency = ['Rendah', 'Sedang', 'Tinggi', 'Darurat'];
     const validDomains = [
@@ -4527,26 +4589,64 @@ Berikan 3 sampai 5 pertanyaan terbuka, empatik, dan tidak menghakimi untuk digal
       'Rujuk Pihak Lain',
     ];
 
-    const urgensi = validUrgency.includes(parsed?.urgensi) ? parsed.urgensi : 'Sedang';
-    const ranahPenanganan = validDomains.includes(parsed?.ranahPenanganan)
+    const hasPriorDelegation =
+      Boolean(h.hasPriorWaliDelegation) || Number(h.returnedByWaliCount || 0) > 0;
+
+    let urgensi = validUrgency.includes(parsed?.urgensi) ? parsed.urgensi : 'Sedang';
+    let ranahPenanganan = validDomains.includes(parsed?.ranahPenanganan)
       ? parsed.ranahPenanganan
       : 'Guru BK';
-    const isPelanggaran = Boolean(parsed?.isPelanggaranTataTertib);
+    let alasanSingkat = clampStr(parsed?.alasanSingkat, 800) ||
+      'Perlu klarifikasi dan pendampingan bertahap sesuai konteks kasus.';
 
-    const rp = parsed?.rekomendasiPenanganan && typeof parsed.rekomendasiPenanganan === 'object'
-      ? parsed.rekomendasiPenanganan
-      : {};
+    // Deterministic escalation safeguard: never repeat plain Wali Kelas delegation after prior delegation
+    if (hasPriorDelegation && ranahPenanganan === 'Wali Kelas') {
+      ranahPenanganan = 'Kolaborasi Wali Kelas dan Guru BK';
+      if (urgensi === 'Rendah') urgensi = 'Sedang';
+      alasanSingkat =
+        `Kasus dinaikkan ke Kolaborasi karena sebelumnya sudah pernah dilimpahkan ke Wali Kelas. ${alasanSingkat}`.slice(
+          0,
+          800
+        );
+    }
+
+    const isPelanggaran =
+      typeof parsed?.isPelanggaranTataTertib === 'boolean'
+        ? parsed.isPelanggaranTataTertib
+        : !/korban|keluarga|trauma|cemas|duka|depresi/i.test(
+            `${sanitizedPayload.dataKasus.kategori} ${sanitizedPayload.dataKasus.catatanKasus}`
+          );
+
+    const rp =
+      parsed?.rekomendasiPenanganan && typeof parsed.rekomendasiPenanganan === 'object'
+        ? parsed.rekomendasiPenanganan
+        : {};
+
+    const needsBkService =
+      ranahPenanganan === 'Guru BK' || ranahPenanganan === 'Kolaborasi Wali Kelas dan Guru BK';
 
     const advice = {
       urgensi,
       ranahPenanganan,
-      alasanSingkat: clampStr(parsed?.alasanSingkat, 800),
+      alasanSingkat,
       isPelanggaranTataTertib: isPelanggaran,
       rekomendasiPenanganan: {
-        jenisLayanan: clampStr(rp.jenisLayanan, 200) || undefined,
-        alasanLayanan: clampStr(rp.alasanLayanan, 600) || undefined,
-        langkahPertama: clampStr(rp.langkahPertama, 700),
-        targetTindakLanjut: clampStr(rp.targetTindakLanjut, 600),
+        jenisLayanan:
+          clampStr(rp.jenisLayanan, 200) ||
+          (needsBkService ? 'konseling individu' : undefined),
+        alasanLayanan:
+          clampStr(rp.alasanLayanan, 600) ||
+          (needsBkService
+            ? hasPriorDelegation
+              ? 'Karena kasus berulang setelah pelimpahan ke Wali Kelas, diperlukan pendampingan BK langsung.'
+              : 'Membantu siswa memahami akar masalah dan menyusun langkah perbaikan terukur.'
+            : undefined),
+        langkahPertama:
+          clampStr(rp.langkahPertama, 700) ||
+          'Lakukan dialog awal yang tenang bersama siswa untuk mengklarifikasi kronologi dan kebutuhan.',
+        targetTindakLanjut:
+          clampStr(rp.targetTindakLanjut, 600) ||
+          'Pantau perkembangan selama 1 minggu dan tinjau kembali status penanganan.',
         pesanWaliKelas: clampStr(rp.pesanWaliKelas, 1200) || undefined,
         batasWaktuLapor: clampStr(rp.batasWaktuLapor, 200) || undefined,
         pihakRujukan: clampStr(rp.pihakRujukan, 250) || undefined,
@@ -4555,9 +4655,13 @@ Berikan 3 sampai 5 pertanyaan terbuka, empatik, dan tidak menghakimi untuk digal
       konsekuensiEdukatif:
         isPelanggaran && parsed?.konsekuensiEdukatif && typeof parsed.konsekuensiEdukatif === 'object'
           ? {
-              tingkat: clampStr(parsed.konsekuensiEdukatif.tingkat, 200),
-              alasan: clampStr(parsed.konsekuensiEdukatif.alasan, 700),
-              tindakan: clampStr(parsed.konsekuensiEdukatif.tindakan, 800),
+              tingkat: clampStr(parsed.konsekuensiEdukatif.tingkat, 200) || 'Teguran dan pembinaan',
+              alasan:
+                clampStr(parsed.konsekuensiEdukatif.alasan, 700) ||
+                'Disesuaikan secara proporsional dengan perilaku dan riwayat pengulangan siswa.',
+              tindakan:
+                clampStr(parsed.konsekuensiEdukatif.tindakan, 800) ||
+                'Refleksi singkat dan kesepakatan perbaikan perilaku terkait kejadian.',
               acuanTataTertib: clampStr(parsed.konsekuensiEdukatif.acuanTataTertib, 300) || undefined,
               catatanKepalaSekolah:
                 clampStr(parsed.konsekuensiEdukatif.catatanKepalaSekolah, 400) || undefined,
@@ -4566,22 +4670,27 @@ Berikan 3 sampai 5 pertanyaan terbuka, empatik, dan tidak menghakimi untuk digal
       pendampingan:
         !isPelanggaran && parsed?.pendampingan && typeof parsed.pendampingan === 'object'
           ? {
-              fokus: clampStr(parsed.pendampingan.fokus, 400),
+              fokus: clampStr(parsed.pendampingan.fokus, 400) || 'Penguatan rasa aman dan dukungan emosional',
               langkah: Array.isArray(parsed.pendampingan.langkah)
                 ? parsed.pendampingan.langkah
                     .slice(0, 6)
                     .map((l: unknown) => clampStr(l, 350))
                     .filter(Boolean)
                 : [],
-              peranPendukung: clampStr(parsed.pendampingan.peranPendukung, 400),
+              peranPendukung: clampStr(parsed.pendampingan.peranPendukung, 400) || 'Wali Kelas dan Orang Tua/Wali',
             }
           : null,
-      pertanyaanPendalaman: Array.isArray(parsed?.pertanyaanPendalaman)
-        ? parsed.pertanyaanPendalaman
-            .slice(0, 6)
-            .map((q: unknown) => clampStr(q, 350))
-            .filter(Boolean)
-        : [],
+      pertanyaanPendalaman:
+        Array.isArray(parsed?.pertanyaanPendalaman) && parsed.pertanyaanPendalaman.length > 0
+          ? parsed.pertanyaanPendalaman
+              .slice(0, 6)
+              .map((q: unknown) => clampStr(q, 350))
+              .filter(Boolean)
+          : [
+              'Apa yang terjadi saat peristiwa tersebut menurut ceritamu?',
+              'Apa yang sedang kamu rasakan atau hadapi akhir-akhir ini?',
+              'Langkah perbaikan apa yang menurutmu paling realistis untuk dilakukan?',
+            ],
     };
 
     return res.json({
@@ -4589,24 +4698,10 @@ Berikan 3 sampai 5 pertanyaan terbuka, empatik, dan tidak menghakimi untuk digal
       advice,
     });
   } catch (err: any) {
-    const errStr = String(err?.message || err || '');
-    const status = Number(err?.status || err?.code || 0);
-    if (status === 429 || errStr.includes('429') || errStr.includes('RESOURCE_EXHAUSTED')) {
-      return res.status(429).json({
-        success: false,
-        error: 'Kuota permintaan AI sedang penuh. Coba beberapa saat lagi atau periksa paket kunci API di Settings > Secrets.',
-      });
-    }
-    if (status === 403 || errStr.includes('PERMISSION_DENIED') || errStr.includes('API_KEY_INVALID')) {
-      return res.status(403).json({
-        success: false,
-        error: 'Kunci API Gemini belum valid atau tidak diizinkan. Periksa Settings > Secrets.',
-      });
-    }
     console.warn('[Gemini Case Advisor Error]:', err?.message || err);
     return res.status(500).json({
       success: false,
-      error: 'Gagal menganalisis kasus saat ini. Silakan coba lagi.',
+      error: 'Saran AI belum bisa dibuat, coba lagi nanti.',
     });
   }
 });
@@ -4629,6 +4724,14 @@ app.get('/api/get-compiled-html', (_req, res) => {
   } catch (err: any) {
     return res.status(500).type('text/plain').send('Error serving compiled HTML: ' + (err?.message || err));
   }
+});
+
+// Ensure unknown /api/* routes always return JSON instead of SPA HTML
+app.use('/api', (_req, res) => {
+  res.status(404).json({
+    success: false,
+    error: 'Endpoint tidak ditemukan.',
+  });
 });
 
 // Start Express + Vite Middleware setup

@@ -1395,6 +1395,7 @@ if (typeof window !== 'undefined') {
 
   // Listen to school switch events cleanly
   window.addEventListener('bk_school_changed', () => {
+    if (!currentAuthCounselorProfile) return;
     void reconnectRealtimeFirestoreSync(150);
   });
 }
@@ -5309,6 +5310,18 @@ export async function submitNewSchoolRegistrationInFirestore(payload: {
     throw new Error('NPSN 20320123 merupakan data lama SMP Negeri 2 Susukan yang sudah digabung ke NPSN 20320262. Silakan pilih tab "Sekolah Sudah Ada" -> SMP Negeri 2 Susukan.');
   }
 
+  // Enforce global uniqueness for username & email across all schools
+  const dupCheck = await checkGlobalUsernameEmailConflict({
+    username: cleanUsername,
+    email: cleanEmail
+  });
+  if (dupCheck.usernameTaken) {
+    throw new Error('Username ini sudah terdaftar di ELING BK. Silakan gunakan username lain.');
+  }
+  if (dupCheck.emailTaken) {
+    throw new Error('Email ini sudah terdaftar di ELING BK. Silakan gunakan email lain.');
+  }
+
   // Strictly derive schoolId from the registrant's OWN NPSN (e.g. 20320280 -> sch_20320280)
   const schoolId = deriveSchoolIdFromNpsn(cleanNpsn);
   if (!schoolId) {
@@ -5843,16 +5856,71 @@ export async function purgeTestHihuuData(): Promise<{ removedCount: number }> {
 }
 
 /**
- * Cari akun user di Firestore (`users` / `counselors`) berdasarkan username atau email
+ * Cek keunikan username dan email secara GLOBAL di seluruh sekolah (`users` & `counselors`).
+ * Tidak boleh ada dua akun dengan username atau email yang sama di sekolah berbeda.
+ */
+export async function checkGlobalUsernameEmailConflict(params: {
+  username?: string;
+  email?: string;
+  excludeUid?: string;
+}): Promise<{ usernameTaken: boolean; emailTaken: boolean; conflictDoc?: UserAccountDoc }> {
+  const cleanUser = params.username ? normalizeUsername(params.username) : '';
+  const cleanEmail = params.email ? String(params.email).trim().toLowerCase() : '';
+  const excludeUid = params.excludeUid ? String(params.excludeUid).trim() : '';
+
+  if (!cleanUser && !cleanEmail) {
+    return { usernameTaken: false, emailTaken: false };
+  }
+
+  let usernameTaken = false;
+  let emailTaken = false;
+  let conflictDoc: UserAccountDoc | undefined;
+
+  const inspectRecord = (id: string, d: any) => {
+    const recUid = String(d?.uid || id || '').trim();
+    if (excludeUid && (id === excludeUid || recUid === excludeUid)) return;
+    if (d?.status === 'rejected' || d?.approvalStatus === 'rejected') return;
+
+    const uName = normalizeUsername(d?.username || '');
+    const uEmail = String(d?.email || '').trim().toLowerCase();
+
+    if (cleanUser && uName && uName === cleanUser) {
+      usernameTaken = true;
+      if (!conflictDoc) conflictDoc = { id, uid: recUid, ...d } as UserAccountDoc;
+    }
+    if (cleanEmail && uEmail && uEmail === cleanEmail) {
+      emailTaken = true;
+      if (!conflictDoc) conflictDoc = { id, uid: recUid, ...d } as UserAccountDoc;
+    }
+  };
+
+  try {
+    const usersSnap = await getDocs(collection(db, 'users'));
+    usersSnap.forEach((docSnap) => inspectRecord(docSnap.id, docSnap.data()));
+  } catch {}
+
+  if (!usernameTaken || !emailTaken) {
+    try {
+      const counselorsSnap = await getDocs(collection(db, 'counselors'));
+      counselorsSnap.forEach((docSnap) => inspectRecord(docSnap.id, docSnap.data()));
+    } catch {}
+  }
+
+  return { usernameTaken, emailTaken, conflictDoc };
+}
+
+/**
+ * Cari akun user di Firestore (`users` / `counselors`) berdasarkan username atau email secara GLOBAL.
+ * Sengaja TIDAK memprioritaskan sekolah yang sedang terpilih di layar login agar setiap akun
+ * selalu mengarah permanen ke sekolah miliknya sendiri.
  */
 export async function findUserAccountByUsernameOrEmail(
   identifier: string,
-  preferredSchoolId?: string
+  _ignoredPreferredSchoolId?: string
 ): Promise<UserAccountDoc | null> {
   const raw = String(identifier || '').trim().toLowerCase();
   if (!raw) return null;
   const cleanUser = normalizeUsername(raw);
-  const targetSchool = preferredSchoolId ? sanitizeSchoolId(preferredSchoolId) : '';
 
   const candidates: UserAccountDoc[] = [];
 
@@ -5897,29 +5965,39 @@ export async function findUserAccountByUsernameOrEmail(
   }
 
   if (candidates.length === 0) return null;
-  if (targetSchool) {
-    const sameSchool = candidates.find((c) => sanitizeSchoolId(c.schoolId || '') === targetSchool);
-    if (sameSchool) return sameSchool;
-  }
+
+  // Prioritaskan kecocokan eksak (email penuh atau username penuh), lalu akun aktif/disetujui
+  const score = (c: UserAccountDoc): number => {
+    let s = 0;
+    const uName = normalizeUsername(c.username || '');
+    const uEmail = String(c.email || '').trim().toLowerCase();
+    if (raw.includes('@') && uEmail === raw) s += 100;
+    if (!raw.includes('@') && uName === cleanUser) s += 100;
+    if (c.isApproved === true && c.isActive !== false && c.status !== 'pending' && c.status !== 'rejected') s += 20;
+    if (c.passwordHash) s += 10;
+    if (c.status !== 'rejected' && c.approvalStatus !== 'rejected') s += 5;
+    return s;
+  };
+  candidates.sort((a, b) => score(b) - score(a));
   return candidates[0];
 }
 
 /**
- * Verifikasi login Username + Kata Sandi terhadap koleksi `users` / `counselors`
+ * Verifikasi login Username + Kata Sandi terhadap koleksi `users` / `counselors` secara GLOBAL.
  */
 export async function verifyUsernamePasswordInFirestore(
   identifier: string,
   plainPassword: string,
-  preferredSchoolId?: string
+  _ignoredPreferredSchoolId?: string
 ): Promise<
   | { status: 'ok'; userDoc: UserAccountDoc }
   | { status: 'not_found' | 'wrong_password' | 'pending' | 'rejected' | 'blocked'; userDoc?: UserAccountDoc; message: string }
 > {
-  const matched = await findUserAccountByUsernameOrEmail(identifier, preferredSchoolId);
+  const matched = await findUserAccountByUsernameOrEmail(identifier);
   if (!matched) {
     return {
       status: 'not_found',
-      message: 'Username tidak ditemukan. Periksa kembali atau daftar akun baru.'
+      message: 'Username atau email tidak ditemukan. Periksa kembali atau daftar akun baru.'
     };
   }
 
@@ -5932,13 +6010,19 @@ export async function verifyUsernamePasswordInFirestore(
     };
   }
 
+  const accountSchoolLabel = String(
+    matched.schoolName ||
+    (matched.schoolId ? getSchoolConfig(sanitizeSchoolId(matched.schoolId)).schoolName : '') ||
+    'sekolah Anda'
+  ).trim();
+
   if (matched.status === 'rejected' || matched.approvalStatus === 'rejected') {
     return {
       status: 'rejected',
       userDoc: matched,
       message: matched.rejectionReason
         ? `Pendaftaran Anda ditolak: ${matched.rejectionReason}`
-        : 'Pendaftaran akun Anda ditolak oleh Admin. Hubungi Koordinator BK.'
+        : `Pendaftaran akun Anda ditolak oleh admin ${accountSchoolLabel}.`
     };
   }
 
@@ -5946,7 +6030,7 @@ export async function verifyUsernamePasswordInFirestore(
     return {
       status: 'blocked',
       userDoc: matched,
-      message: 'Akun Anda dinonaktifkan oleh Admin. Hubungi Koordinator BK.'
+      message: `Akun Anda dinonaktifkan oleh admin ${accountSchoolLabel}.`
     };
   }
 
@@ -5960,8 +6044,8 @@ export async function verifyUsernamePasswordInFirestore(
       status: 'pending',
       userDoc: matched,
       message: matched.pendingSchoolRequestId
-        ? 'Pendaftaran sekolah Anda sedang menunggu verifikasi Admin Utama. Anda akan bisa login setelah disetujui.'
-        : 'Akun kamu masih menunggu persetujuan Admin Sekolah. Hubungi Koordinator BK.'
+        ? `Akun Anda menunggu persetujuan Super Admin untuk sekolah ${accountSchoolLabel}.`
+        : `Akun Anda masih menunggu persetujuan admin ${accountSchoolLabel}.`
     };
   }
 
@@ -6002,8 +6086,22 @@ export async function registerUsernameAccountInFirestore(userData: {
   }
   const currentSchoolId = sanitizeSchoolId(userData.schoolId || getActiveSchoolId());
   const cleanUsername = normalizeUsername(userData.username);
+  const cleanEmail = (userData.email || '').trim().toLowerCase();
   const uid = userData.uid || `usr_${cleanUsername}_${Date.now()}`;
   const isForceActive = Boolean(userData.forceActiveRole);
+
+  // Enforce global uniqueness across all schools
+  const dupCheck = await checkGlobalUsernameEmailConflict({
+    username: cleanUsername,
+    email: cleanEmail,
+    excludeUid: userData.uid
+  });
+  if (dupCheck.usernameTaken) {
+    throw new Error('Username ini sudah terdaftar di ELING BK. Gunakan username lain.');
+  }
+  if (dupCheck.emailTaken) {
+    throw new Error('Email ini sudah terdaftar di ELING BK. Gunakan email lain.');
+  }
 
   const { passwordHash, passwordSalt } = await hashPassword(userData.password);
   const role: string = userData.forceActiveRole || 'GURU_BK';
@@ -8096,6 +8194,71 @@ export async function cleanResetBeforeAccountSwitch(waitMs = 500): Promise<void>
   if (waitMs > 0) {
     await new Promise((resolve) => setTimeout(resolve, waitMs));
   }
+}
+
+/**
+ * Bersihkan seluruh cache data sekolah & pilihan sekolah di perangkat (khusus Logout perangkat bersama).
+ * Data asli tetap aman di Cloud Firestore dan dimuat ulang saat guru login berikutnya.
+ */
+export function clearSharedDeviceSchoolData(): void {
+  if (typeof localStorage === 'undefined') return;
+  const prefixesToRemove = [
+    'bk_students_',
+    'bk_violations_',
+    'bk_services_',
+    'bk_logs_',
+    'bk_home_visits_',
+    'bk_achievements_',
+    'bk_program_evaluations_',
+    'bk_service_evaluations_',
+    'bk_counselors_',
+    'bk_attendance_',
+    'bk_daily_journals_',
+    'bk_parent_summons_',
+    'bk_sticky_notes_',
+    'bk_walikelas_config_',
+    'bk_cached_server_counts',
+    'bk_school_config_',
+    'bk_cleared_'
+  ];
+  const exactKeysToRemove = [
+    'bk_active_school_id',
+    'activeSchool',
+    'bk_school_config',
+    'bk_previous_school_id',
+    'bk_school_login_history',
+    'bk_manual_school_override',
+    'bk_login_school_notice',
+    'bk_filter_scope_pref',
+    'bk_google_access_token',
+    'bk_google_access_token_acquired_at',
+    'sikap_activeRole',
+    'sikap_role_explicit',
+    'sikap_viewMode',
+    'bk_is_logged_in',
+    'bk_active_counselor_id',
+    'bk_active_counselor',
+    'bk_custom_school_logo',
+    'bk_custom_kabupaten_logo'
+  ];
+  try {
+    exactKeysToRemove.forEach((k) => localStorage.removeItem(k));
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k) continue;
+      if (prefixesToRemove.some((p) => k.startsWith(p))) {
+        keys.push(k);
+      }
+    }
+    keys.forEach((k) => localStorage.removeItem(k));
+  } catch {}
+  try {
+    sessionStorage.removeItem('bk_active_tab_uid');
+    sessionStorage.removeItem('bk_session_logged_in');
+    sessionStorage.removeItem('bk_settings_subtab');
+    sessionStorage.removeItem('bk_login_school_notice');
+  } catch {}
 }
 
 /**

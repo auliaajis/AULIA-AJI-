@@ -24,7 +24,7 @@ import { purgeDummyData } from '../utils/purgeDummyData';
 import { restoreOriginalUserData } from '../utils/multiSchoolMigration';
 import { isAdministrator, getRoleDisplayLabel, isSchoolAdmin, getAssignedRombelList, getClassStudentCountMap, normalizeRombelCode } from '../utils/accessControl';
 import { isSuperAdmin, getSafeUserDisplayName } from '../utils/superAdminConfig';
-import { normalizeCanonicalClassName, compareClassNames } from '../utils/classNormalizer';
+import { normalizeCanonicalClassName, compareClassNames, getNormalizedClassKey } from '../utils/classNormalizer';
 import {
   buildSchoolClassGroups,
   useSchoolCustomClasses,
@@ -56,7 +56,7 @@ import {
   updateUserDocInFirestore,
   registerUsernameAccountInFirestore,
   updateUserPasswordHashInFirestore,
-  findUserAccountByUsernameOrEmail,
+  checkGlobalUsernameEmailConflict,
   formatTanggalPengajuan,
   syncSettingsToPengaturan,
   broadcastRealtimeChange,
@@ -650,11 +650,23 @@ export default function PengaturanView({
     }
   };
 
-  const handleSavePersonalProfile = (e: React.FormEvent) => {
+  const handleSavePersonalProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profileName.trim()) {
       showToast('Nama tidak boleh kosong.', 'error');
       return;
+    }
+    const cleanNextEmail = profileEmail.trim().toLowerCase();
+    const currentEmail = String(activeCounselor?.email || '').trim().toLowerCase();
+    if (cleanNextEmail && cleanNextEmail !== currentEmail) {
+      const dup = await checkGlobalUsernameEmailConflict({
+        email: cleanNextEmail,
+        excludeUid: activeCounselor?.uid || activeCounselor?.id
+      });
+      if (dup.emailTaken) {
+        showToast('Email ini sudah dipakai akun lain di ELING BK. Gunakan email lain.', 'error');
+        return;
+      }
     }
     let parsedClasses: string[] = [];
     if (classFilterMode === 'all') {
@@ -1211,6 +1223,12 @@ export default function PengaturanView({
   const [editEmail, setEditEmail] = useState('');
   const [editPhone, setEditPhone] = useState('');
 
+  // Inline Wali Kelas editor inside Pengaturan Kelas tab
+  const [editingClassWaliLabel, setEditingClassWaliLabel] = useState<string | null>(null);
+  const [classWaliName, setClassWaliName] = useState('');
+  const [classWaliPhone, setClassWaliPhone] = useState('');
+  const [classWaliEmail, setClassWaliEmail] = useState('');
+
   const [isAdding, setIsAdding] = useState(false);
   const [newClass, setNewClass] = useState('');
   const [newName, setNewName] = useState('');
@@ -1248,8 +1266,8 @@ export default function PengaturanView({
   };
 
   const handleSaveEdit = (index: number) => {
-    if (!editClass.trim() || !editName.trim() || !editEmail.trim()) {
-      showToast('Semua data wali kelas wajib diisi!', 'error');
+    if (!editClass.trim() || !editName.trim()) {
+      showToast('Nama kelas dan nama wali kelas wajib diisi!', 'error');
       return;
     }
     const updated = [...waliKelasList];
@@ -1261,6 +1279,44 @@ export default function PengaturanView({
     };
     handleSaveWaliKelasList(updated);
     setEditingIndex(null);
+  };
+
+  const handleSaveClassWali = (classLabel: string) => {
+    const cleanName = classWaliName.trim();
+    const cleanPhone = classWaliPhone.trim();
+    const cleanEmail = classWaliEmail.trim();
+    if (!cleanName) {
+      showToast('Nama wali kelas wajib diisi.', 'error');
+      return;
+    }
+    const targetKey = getNormalizedClassKey(classLabel);
+    const existingIdx = waliKelasList.findIndex(
+      (item) => getNormalizedClassKey(item?.class || '') === targetKey
+    );
+    let updated: WaliKelasConfig[];
+    if (existingIdx >= 0) {
+      updated = [...waliKelasList];
+      updated[existingIdx] = {
+        ...updated[existingIdx],
+        class: updated[existingIdx].class || `Kelas ${classLabel}`,
+        name: cleanName,
+        phone: cleanPhone,
+        email: cleanEmail,
+      };
+    } else {
+      updated = [
+        ...waliKelasList,
+        {
+          class: `Kelas ${classLabel}`,
+          name: cleanName,
+          phone: cleanPhone,
+          email: cleanEmail,
+        },
+      ].sort((a, b) => compareClassNames(a.class, b.class));
+    }
+    handleSaveWaliKelasList(updated);
+    setEditingClassWaliLabel(null);
+    showToast(`Data wali kelas ${classLabel} berhasil disimpan.`, 'success');
   };
 
   const handleDelete = (index: number) => {
@@ -1277,8 +1333,8 @@ export default function PengaturanView({
 
   const handleAddNew = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newClass.trim() || !newName.trim() || !newEmail.trim()) {
-      showToast('Semua data wali kelas wajib diisi!', 'error');
+    if (!newClass.trim() || !newName.trim()) {
+      showToast('Nama kelas dan nama wali kelas wajib diisi!', 'error');
       return;
     }
     const normNew = normalizeCanonicalClassName(newClass.trim()).toLowerCase();
@@ -1840,14 +1896,30 @@ export default function PengaturanView({
               </div>
             </div>
 
-            {!isSuperAdminViewActive && (
-              <div className="rounded-[11px] bg-[#FAF9F5] border border-[#141418]/25 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
-                <span className="font-semibold text-[#52525B] truncate">{userSchoolLabel}</span>
-                <span className="font-mono text-[9.5px] font-bold text-[#141418] shrink-0">
-                  NPSN {config.npsn || '20320262'}
-                </span>
+            <div className="rounded-[12px] bg-[#FAF9F5] border-[1.5px] border-[#141418]/25 p-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11.5px]">
+              <div className="min-w-0">
+                <p className="font-mono text-[9px] font-bold uppercase text-[#52525B]">Nama Guru</p>
+                <p className="font-extrabold text-[#141418] truncate mt-0.5">{safeDisplayName}</p>
               </div>
-            )}
+              <div className="min-w-0">
+                <p className="font-mono text-[9px] font-bold uppercase text-[#52525B]">Jabatan</p>
+                <p className="font-bold text-[#141418] truncate mt-0.5">
+                  {activeCounselor?.jabatan || profileRole || (isSuperAdminViewActive ? 'Super Admin' : isUserAdmin ? 'Admin Sekolah & Koordinator BK' : 'Guru Pembimbing BK')}
+                </p>
+              </div>
+              <div className="min-w-0">
+                <p className="font-mono text-[9px] font-bold uppercase text-[#52525B]">Sekolah</p>
+                <p className="font-extrabold text-[#00685f] truncate mt-0.5">
+                  {activeCounselor?.schoolName || userSchoolLabel}
+                </p>
+              </div>
+              <div className="min-w-0">
+                <p className="font-mono text-[9px] font-bold uppercase text-[#52525B]">NPSN</p>
+                <p className="font-mono text-[12px] font-bold text-[#141418] mt-0.5">
+                  {activeCounselor?.schoolNpsn || (activeSchoolIdResolved === 'sch_20320262' ? '20320262' : config.npsn || '-')}
+                </p>
+              </div>
+            </div>
 
             {isUserSuperAdmin && onSwitchActiveRole && (
               <div className="pt-2 border-t border-[#141418]/15 space-y-2">
@@ -3104,115 +3176,208 @@ export default function PengaturanView({
                 {schoolClassGroups.allClasses.map((cls) => {
                   const isRenaming = renamingClassLabel === cls.label;
                   const isConfirmingDelete = confirmDeleteClassLabel === cls.label;
+                  const isEditingWali = editingClassWaliLabel === cls.label;
                   const canDelete = cls.total === 0;
+                  const matchedWali = waliKelasList.find(
+                    (w) => getNormalizedClassKey(w?.class || '') === getNormalizedClassKey(cls.label)
+                  );
+                  const hasValidWali = Boolean(matchedWali?.name?.trim() && matchedWali.name.trim() !== '-');
                   return (
-                    <div key={cls.key} className="p-3.5 flex flex-wrap items-center justify-between gap-3 hover:bg-gray-50/70">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span
-                          className={`px-3 py-1.5 rounded-xl border-[1.6px] border-[#141418] font-extrabold text-sm ${
-                            cls.total > 0 ? 'bg-[#E7FBF0] text-[#05603A]' : 'bg-[#FFF5D6] text-[#7A5300]'
-                          }`}
-                        >
-                          {cls.label}
-                        </span>
-                        <div className="min-w-0">
-                          <p className="text-xs font-extrabold text-[#0b1c30]">
-                            {cls.total} Siswa{' '}
-                            <span className="font-mono text-[10.5px] font-semibold text-[#52525B]">
-                              (L:{cls.male} P:{cls.female})
-                            </span>
-                          </p>
-                          <p className="text-[10.5px] font-semibold text-[#52525B]">
-                            {cls.total > 0 ? 'Kelas aktif berisi siswa' : 'Kelas kosong (dibuat admin)'}
-                          </p>
+                    <div key={cls.key} className="p-3.5 space-y-2.5 hover:bg-gray-50/70">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span
+                            className={`px-3 py-1.5 rounded-xl border-[1.6px] border-[#141418] font-extrabold text-sm shrink-0 ${
+                              cls.total > 0 ? 'bg-[#E7FBF0] text-[#05603A]' : 'bg-[#FFF5D6] text-[#7A5300]'
+                            }`}
+                          >
+                            {cls.label}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-xs font-extrabold text-[#0b1c30]">
+                              {cls.total} Siswa{' '}
+                              <span className="font-mono text-[10.5px] font-semibold text-[#52525B]">
+                                (L:{cls.male} P:{cls.female})
+                              </span>
+                            </p>
+                            <p className="text-[11px] font-semibold text-[#3d4947] mt-0.5">
+                              {hasValidWali ? (
+                                <>
+                                  Wali Kelas: <strong className="text-[#0b1c30]">{matchedWali!.name}</strong>
+                                  {matchedWali!.phone && matchedWali!.phone !== '-' ? (
+                                    <span className="font-mono text-[10.5px] text-[#00685f]"> · WA: {matchedWali!.phone}</span>
+                                  ) : (
+                                    <span className="text-[10.5px] text-amber-700"> · No. WA belum diisi</span>
+                                  )}
+                                </>
+                              ) : (
+                                <span className="text-amber-700">Wali kelas belum diatur</span>
+                              )}
+                            </p>
+                          </div>
                         </div>
+
+                        {isUserAdmin && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            {isRenaming ? (
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="text"
+                                  value={renameClassValue}
+                                  onChange={(e) => setRenameClassValue(e.target.value)}
+                                  placeholder="Nama baru (mis. 7B)"
+                                  className="w-28 px-2.5 py-1.5 border border-[#00685f] rounded-lg text-xs font-bold text-[#141418]"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={isSavingClassTab}
+                                  onClick={() => handleConfirmRenameClass(cls.label)}
+                                  className="p-1.5 rounded-lg bg-[#00685f] text-white cursor-pointer disabled:opacity-50"
+                                  title="Simpan nama kelas"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRenamingClassLabel(null);
+                                    setRenameClassValue('');
+                                  }}
+                                  className="p-1.5 rounded-lg bg-gray-100 text-gray-600 cursor-pointer"
+                                  title="Batal"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            ) : isConfirmingDelete ? (
+                              <div className="flex items-center gap-1.5 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-xl">
+                                <span className="text-[11px] font-bold text-rose-800">Hapus {cls.label}?</span>
+                                <button
+                                  type="button"
+                                  disabled={isSavingClassTab}
+                                  onClick={() => handleConfirmDeleteEmptyClass(cls.label)}
+                                  className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold cursor-pointer"
+                                >
+                                  Ya
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteClassLabel(null)}
+                                  className="px-2 py-1 rounded-lg bg-white border border-gray-200 text-gray-700 text-[11px] font-bold cursor-pointer"
+                                >
+                                  Batal
+                                </button>
+                              </div>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRenamingClassLabel(null);
+                                    setConfirmDeleteClassLabel(null);
+                                    if (isEditingWali) {
+                                      setEditingClassWaliLabel(null);
+                                    } else {
+                                      setEditingClassWaliLabel(cls.label);
+                                      setClassWaliName(hasValidWali ? matchedWali!.name : '');
+                                      setClassWaliPhone(matchedWali?.phone && matchedWali.phone !== '-' ? matchedWali.phone : '');
+                                      setClassWaliEmail(matchedWali?.email || '');
+                                    }
+                                  }}
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer ${
+                                    hasValidWali
+                                      ? 'border-[#00685f]/35 bg-[#e6f4f1] hover:bg-[#d5ece7] text-[#005049]'
+                                      : 'border-[#141418] bg-[#FFC224] hover:bg-[#f2b316] text-[#141418]'
+                                  }`}
+                                >
+                                  <UserCheck className="w-3 h-3" />
+                                  <span>{isEditingWali ? 'Tutup' : hasValidWali ? 'Edit Wali Kelas' : 'Atur Wali Kelas'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingClassWaliLabel(null);
+                                    setConfirmDeleteClassLabel(null);
+                                    setRenamingClassLabel(cls.label);
+                                    setRenameClassValue(cls.label);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-xs font-bold text-[#0b1c30] cursor-pointer"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                  <span>Ubah Nama</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!canDelete}
+                                  onClick={() => {
+                                    if (!canDelete) return;
+                                    setEditingClassWaliLabel(null);
+                                    setRenamingClassLabel(null);
+                                    setConfirmDeleteClassLabel(cls.label);
+                                  }}
+                                  title={canDelete ? `Hapus kelas kosong ${cls.label}` : 'Kelas yang masih memiliki siswa tidak dapat dihapus'}
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-bold ${
+                                    canDelete
+                                      ? 'border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer'
+                                      : 'border-gray-200 bg-gray-100 text-gray-400 cursor-not-allowed'
+                                  }`}
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>Hapus</span>
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        )}
                       </div>
 
-                      {isUserAdmin && (
-                        <div className="flex flex-wrap items-center gap-2">
-                          {isRenaming ? (
-                            <div className="flex items-center gap-1.5">
-                              <input
-                                type="text"
-                                value={renameClassValue}
-                                onChange={(e) => setRenameClassValue(e.target.value)}
-                                placeholder="Nama baru (mis. 7B)"
-                                className="w-28 px-2.5 py-1.5 border border-[#00685f] rounded-lg text-xs font-bold text-[#141418]"
-                              />
-                              <button
-                                type="button"
-                                disabled={isSavingClassTab}
-                                onClick={() => handleConfirmRenameClass(cls.label)}
-                                className="p-1.5 rounded-lg bg-[#00685f] text-white cursor-pointer disabled:opacity-50"
-                                title="Simpan nama kelas"
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setRenamingClassLabel(null);
-                                  setRenameClassValue('');
-                                }}
-                                className="p-1.5 rounded-lg bg-gray-100 text-gray-600 cursor-pointer"
-                                title="Batal"
-                              >
-                                <X className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          ) : isConfirmingDelete ? (
-                            <div className="flex items-center gap-1.5 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-xl">
-                              <span className="text-[11px] font-bold text-rose-800">Hapus {cls.label}?</span>
-                              <button
-                                type="button"
-                                disabled={isSavingClassTab}
-                                onClick={() => handleConfirmDeleteEmptyClass(cls.label)}
-                                className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold cursor-pointer"
-                              >
-                                Ya
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteClassLabel(null)}
-                                className="px-2 py-1 rounded-lg bg-white border border-gray-200 text-gray-700 text-[11px] font-bold cursor-pointer"
-                              >
-                                Batal
-                              </button>
-                            </div>
-                          ) : (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setConfirmDeleteClassLabel(null);
-                                  setRenamingClassLabel(cls.label);
-                                  setRenameClassValue(cls.label);
-                                }}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-xs font-bold text-[#0b1c30] cursor-pointer"
-                              >
-                                <Pencil className="w-3 h-3" />
-                                <span>Ubah Nama</span>
-                              </button>
-                              <button
-                                type="button"
-                                disabled={!canDelete}
-                                onClick={() => {
-                                  if (!canDelete) return;
-                                  setRenamingClassLabel(null);
-                                  setConfirmDeleteClassLabel(cls.label);
-                                }}
-                                title={canDelete ? `Hapus kelas kosong ${cls.label}` : 'Kelas yang masih memiliki siswa tidak dapat dihapus'}
-                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-bold ${
-                                  canDelete
-                                    ? 'border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer'
-                                    : 'border-gray-200 bg-gray-100 text-gray-400 cursor-not-allowed'
-                                }`}
-                              >
-                                <Trash2 className="w-3 h-3" />
-                                <span>Hapus</span>
-                              </button>
-                            </>
-                          )}
+                      {isUserAdmin && isEditingWali && (
+                        <div className="p-3 rounded-xl bg-[#FAF9F5] border border-[#141418]/20 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                          <div className="sm:col-span-4 space-y-1">
+                            <label className="text-[10px] font-bold text-[#3d4947] uppercase tracking-wider block">
+                              Nama Wali Kelas {cls.label}
+                            </label>
+                            <input
+                              type="text"
+                              value={classWaliName}
+                              onChange={(e) => setClassWaliName(e.target.value)}
+                              placeholder="Contoh: Ibu Siti Aminah, S.Pd."
+                              className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-xs font-semibold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                            />
+                          </div>
+                          <div className="sm:col-span-3 space-y-1">
+                            <label className="text-[10px] font-bold text-[#3d4947] uppercase tracking-wider block">
+                              No. WhatsApp
+                            </label>
+                            <input
+                              type="text"
+                              value={classWaliPhone}
+                              onChange={(e) => setClassWaliPhone(e.target.value)}
+                              placeholder="081234567890"
+                              className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-xs font-mono font-semibold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                            />
+                          </div>
+                          <div className="sm:col-span-3 space-y-1">
+                            <label className="text-[10px] font-bold text-[#3d4947] uppercase tracking-wider block">
+                              Email Akun (opsional)
+                            </label>
+                            <input
+                              type="email"
+                              value={classWaliEmail}
+                              onChange={(e) => setClassWaliEmail(e.target.value)}
+                              placeholder="wali@sekolah.sch.id"
+                              className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-xs text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                            />
+                          </div>
+                          <div className="sm:col-span-2 flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleSaveClassWali(cls.label)}
+                              className="flex-1 px-3 py-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-lg text-xs font-extrabold cursor-pointer"
+                            >
+                              Simpan
+                            </button>
+                          </div>
                         </div>
                       )}
                     </div>
@@ -3338,10 +3503,9 @@ export default function PengaturanView({
                   />
                 </div>
                 <div className="md:col-span-3 space-y-1.5">
-                  <label className="text-[10px] font-bold text-gray-700 block uppercase tracking-wider">Alamat Email Wali Kelas</label>
+                  <label className="text-[10px] font-bold text-gray-700 block uppercase tracking-wider">Alamat Email (Opsional)</label>
                   <input
                     type="email"
-                    required
                     placeholder="Contoh: wali.kelas.7a@sekolah.sch.id"
                     value={newEmail}
                     onChange={(e) => setNewEmail(e.target.value)}
@@ -5328,9 +5492,9 @@ export default function PengaturanView({
                 const curSchoolId = config.schoolId ? sanitizeSchoolId(config.schoolId) : getActiveSchoolId();
                 setIsCreatingUser(true);
                 try {
-                  const existing = await findUserAccountByUsernameOrEmail(cleanUsername, curSchoolId);
-                  if (existing && normalizeUsername(existing.username || '') === cleanUsername) {
-                    showToast('Username sudah terdaftar.', 'error');
+                  const dup = await checkGlobalUsernameEmailConflict({ username: cleanUsername });
+                  if (dup.usernameTaken) {
+                    showToast('Username sudah terdaftar di ELING BK. Gunakan username lain.', 'error');
                     setIsCreatingUser(false);
                     return;
                   }

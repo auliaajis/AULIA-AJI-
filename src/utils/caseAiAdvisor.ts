@@ -54,12 +54,17 @@ export interface SanitizedCaseAdvisorRequest {
     previousCasesCount: number;
     sameCategoryCount: number;
     totalPoints: number;
+    previousDelegationsCount: number;
+    returnedByWaliCount: number;
+    hasPriorWaliDelegation: boolean;
     recentCases: Array<{
       date: string;
       category: string;
       behaviors: string[];
       pointsAdded: number;
       status: string;
+      wasDelegatedToWali?: boolean;
+      wasReturnedByWali?: boolean;
     }>;
   };
   attendanceSummary: AttendanceBriefSummary;
@@ -398,8 +403,13 @@ export function buildCaseFingerprint(
     pRes: String(violation.pembinaanResult || '').trim(),
     pPlan: String(violation.pembinaanFollowUpPlan || '').trim(),
     pStat: String(violation.pembinaanStatus || ''),
+    delStatus: String(violation.delegation?.status || ''),
+    delHistLen: Array.isArray(violation.delegationHistory) ? violation.delegationHistory.length : 0,
+    delRetReason: String(violation.delegation?.returnReason || '').trim(),
     relCount: related.length,
-    relKeys: related.slice(0, 15).map((r) => `${r.id}:${r.date}:${r.category}:${getRujukanItemStatus(r)}`),
+    relKeys: related
+      .slice(0, 15)
+      .map((r) => `${r.id}:${r.date}:${r.category}:${getRujukanItemStatus(r)}:${r.delegation?.status || ''}`),
     att: `${att.alpa}:${att.izin}:${att.sakit}:${att.hadir}`,
   });
 
@@ -443,6 +453,22 @@ export function buildSanitizedCasePayload(
 
   const fingerprint = buildCaseFingerprint(violation, allViolations, student, sid);
 
+  const previousDelegationsCount = related.reduce((sum, r) => {
+    const histCount = Array.isArray(r.delegationHistory)
+      ? r.delegationHistory.filter((h) => h.action === 'dilimpahkan').length
+      : 0;
+    return sum + Math.max(histCount, r.delegation ? 1 : 0);
+  }, 0);
+
+  const returnedByWaliCount = related.reduce((sum, r) => {
+    const retCount = Array.isArray(r.delegationHistory)
+      ? r.delegationHistory.filter((h) => h.action === 'dikembalikan_bk').length
+      : 0;
+    return sum + Math.max(retCount, r.delegation?.status === 'dikembalikan_bk' ? 1 : 0);
+  }, 0);
+
+  const hasPriorWaliDelegation = previousDelegationsCount > 0 || returnedByWaliCount > 0;
+
   const payload: SanitizedCaseAdvisorRequest = {
     studentInitials: pii.initials,
     studentClass: String(student?.class || violation.studentClass || '-').trim() || '-',
@@ -472,12 +498,17 @@ export function buildSanitizedCasePayload(
       previousCasesCount: otherCases.length,
       sameCategoryCount,
       totalPoints,
+      previousDelegationsCount,
+      returnedByWaliCount,
+      hasPriorWaliDelegation,
       recentCases: otherCases.slice(0, 10).map((r) => ({
         date: String(r.date || '').slice(0, 10),
         category: getRujukanCategoryLabel(r),
         behaviors: getRujukanSpecificBehaviors(r).map((b) => redactPiiText(b, pii)).filter(Boolean).slice(0, 3),
         pointsAdded: Number(r.pointsAdded || 0),
         status: getRujukanItemStatus(r),
+        wasDelegatedToWali: Boolean(r.delegation),
+        wasReturnedByWali: r.delegation?.status === 'dikembalikan_bk',
       })),
     },
     attendanceSummary,
@@ -500,21 +531,29 @@ export async function requestCaseAiAdvice(
 ): Promise<CaseAiAdvice> {
   const { payload, fingerprint } = buildSanitizedCasePayload(violation, allViolations, student, schoolId);
 
-  const response = await fetch('/api/gemini/case-advisor', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
+  let response: Response;
+  try {
+    response = await fetch('/api/gemini/case-advisor', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    throw new Error('Saran AI belum bisa dibuat, coba lagi nanti.');
+  }
 
   let data: any = null;
   try {
-    data = await response.json();
+    const rawText = await response.text();
+    if (rawText && rawText.trim().startsWith('{')) {
+      data = JSON.parse(rawText);
+    }
   } catch {
-    throw new Error('Respon server tidak dapat dibaca. Silakan coba lagi.');
+    data = null;
   }
 
   if (!response.ok || !data?.success || !data?.advice) {
-    throw new Error(data?.error || 'Gagal mendapatkan saran asisten AI saat ini. Silakan coba lagi.');
+    throw new Error(data?.error || 'Saran AI belum bisa dibuat, coba lagi nanti.');
   }
 
   return {

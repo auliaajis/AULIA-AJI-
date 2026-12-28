@@ -18,7 +18,7 @@ import {
 import { isRealNonDummyViolation } from '../utils/purgeDummyData';
 import { isAttendanceViolation } from './CatatPelanggaranForm';
 import RujukanCard from './RujukanCard';
-import CaseAiAdvisorCard from './CaseAiAdvisorCard';
+import CaseAiAdvisorCard, { DelegationActionPayload } from './CaseAiAdvisorCard';
 import {
   formatCompactRujukanDate,
   getPiketLinkUrl,
@@ -27,10 +27,13 @@ import {
   getRujukanReporterName,
   getRujukanSpecificBehaviors,
   getViolationSortMs,
+  isCaseDelegatedToWali,
+  isCaseReturnedByWali,
   isDataLamaViolation,
   isRujukanBaruPiket,
   sortRujukanList,
 } from '../utils/rujukanHelper';
+import { isCurrentUserWaliKelasFor } from '../utils/waliKelasHelper';
 import { showToast } from '../utils/toast';
 
 interface RujukanPiketViewProps {
@@ -50,9 +53,11 @@ interface RujukanPiketViewProps {
   onBulkMarkAlpaDone?: (items: ViolationRecord[]) => Promise<void> | void;
   onArchiveAllDataLama?: (items: ViolationRecord[]) => Promise<void> | void;
   onSaveCaseAiAdvice?: (violationId: string, advice: CaseAiAdvice) => void;
+  onDelegationAction?: (payload: DelegationActionPayload) => void;
+  onOpenPengaturanKelas?: () => void;
 }
 
-type MonitorFilterTab = 'Semua' | 'Baru' | 'Proses' | 'Selesai' | 'Data Lama';
+type MonitorFilterTab = 'Semua' | 'Baru' | 'Proses' | 'Selesai' | 'Data Lama' | 'Limpahan Saya';
 type TableStatusLabel = 'Baru' | 'Sudah Ditindaklanjuti' | 'Selesai' | 'Data Lama';
 
 interface StudentReferralGroup {
@@ -72,6 +77,8 @@ interface StudentReferralGroup {
   statusLabel: TableStatusLabel;
   latestDateText: string;
   latestMs: number;
+  delegatedWaliName?: string;
+  isReturnedByWali?: boolean;
 }
 
 function getStatusBadgeClasses(status: TableStatusLabel): string {
@@ -159,6 +166,9 @@ function buildStudentGroupsFromList(
     const latestBehaviors = getRujukanSpecificBehaviors(latest);
     const problemSummary = latestBehaviors[0] || categoryLabel;
 
+    const activeDelegatedItem = items.find((it) => isCaseDelegatedToWali(it));
+    const returnedItem = items.find((it) => isCaseReturnedByWali(it));
+
     groups.push({
       key,
       studentId: latest.studentId || '',
@@ -176,6 +186,8 @@ function buildStudentGroupsFromList(
       statusLabel,
       latestDateText: formatCompactRujukanDate(latest.date),
       latestMs: getViolationSortMs(latest),
+      delegatedWaliName: activeDelegatedItem?.delegation?.waliName,
+      isReturnedByWali: Boolean(returnedItem && !activeDelegatedItem),
     });
   });
 
@@ -191,6 +203,7 @@ export default function RujukanPiketView({
   violations = [],
   students = [],
   activeSchoolId,
+  activeCounselor,
   initialSearch = '',
   onTindakLanjuti,
   onNavigateToProfile,
@@ -198,6 +211,8 @@ export default function RujukanPiketView({
   onBulkMarkAlpaDone,
   onArchiveAllDataLama,
   onSaveCaseAiAdvice,
+  onDelegationAction,
+  onOpenPengaturanKelas,
 }: RujukanPiketViewProps) {
   const [searchTerm, setSearchTerm] = useState(initialSearch);
   const [statusFilter, setStatusFilter] = useState<MonitorFilterTab>('Semua');
@@ -280,6 +295,18 @@ export default function RujukanPiketView({
     [sortedDataLamaList, studentNisnLookup]
   );
 
+  const myDelegatedGroups = useMemo(
+    () =>
+      allActiveStudentGroups.filter((g) =>
+        g.items.some(
+          (it) =>
+            isCaseDelegatedToWali(it) &&
+            isCurrentUserWaliKelasFor(it, activeCounselor, activeSchoolId)
+        )
+      ),
+    [allActiveStudentGroups, activeCounselor, activeSchoolId]
+  );
+
   const studentCounts = useMemo(() => {
     let baru = 0;
     let proses = 0;
@@ -295,8 +322,9 @@ export default function RujukanPiketView({
       Proses: proses,
       Selesai: selesai,
       'Data Lama': allDataLamaStudentGroups.length,
+      'Limpahan Saya': myDelegatedGroups.length,
     };
-  }, [allActiveStudentGroups, allDataLamaStudentGroups]);
+  }, [allActiveStudentGroups, allDataLamaStudentGroups, myDelegatedGroups.length]);
 
   // Filter student groups by status tab (per student) & search query
   const studentGroups = useMemo<StudentReferralGroup[]>(() => {
@@ -304,6 +332,8 @@ export default function RujukanPiketView({
     const baseGroups =
       statusFilter === 'Data Lama'
         ? allDataLamaStudentGroups
+        : statusFilter === 'Limpahan Saya'
+        ? myDelegatedGroups
         : allActiveStudentGroups.filter((g) => {
             if (statusFilter === 'Semua') return true;
             if (statusFilter === 'Baru') return g.statusLabel === 'Baru';
@@ -401,6 +431,9 @@ export default function RujukanPiketView({
   };
 
   const filterTabs: { id: MonitorFilterTab; label: string; dotColor: string }[] = [
+    ...(myDelegatedGroups.length > 0
+      ? [{ id: 'Limpahan Saya' as const, label: 'Limpahan Saya', dotColor: 'bg-[#2D6BFF]' }]
+      : []),
     { id: 'Semua', label: 'Semua', dotColor: 'bg-[#141418]' },
     { id: 'Baru', label: 'Baru', dotColor: 'bg-[#FF5C35]' },
     { id: 'Proses', label: 'Proses', dotColor: 'bg-[#FFC224]' },
@@ -676,13 +709,33 @@ export default function RujukanPiketView({
                       {group.studentClass}
                     </td>
                     <td className="px-2.5 py-2 whitespace-nowrap">
-                      <span
-                        className={`inline-block px-2 py-0.5 rounded-full border-[1.4px] font-mono text-[9.5px] font-bold uppercase leading-tight whitespace-nowrap ${getStatusBadgeClasses(
-                          group.statusLabel
-                        )}`}
-                      >
-                        {getStatusDisplayLabel(group.statusLabel)}
-                      </span>
+                      <div className="flex flex-col items-start gap-0.5">
+                        {group.delegatedWaliName ? (
+                          <>
+                            <span className="inline-block px-2 py-0.5 rounded-full border-[1.4px] border-[#141418] bg-[#E8F0FF] text-[#143B9E] font-mono text-[9.5px] font-bold uppercase leading-tight whitespace-nowrap">
+                              Dilimpahkan
+                            </span>
+                            <span className="text-[9.5px] font-bold text-[#143B9E] max-w-[130px] truncate">
+                              {group.delegatedWaliName}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded-full border-[1.4px] font-mono text-[9.5px] font-bold uppercase leading-tight whitespace-nowrap ${getStatusBadgeClasses(
+                                group.statusLabel
+                              )}`}
+                            >
+                              {getStatusDisplayLabel(group.statusLabel)}
+                            </span>
+                            {group.isReturnedByWali && (
+                              <span className="text-[9.5px] font-extrabold text-[#B42318] whitespace-nowrap">
+                                Dikembalikan wali kelas
+                              </span>
+                            )}
+                          </>
+                        )}
+                      </div>
                     </td>
                     <td
                       className="px-2.5 py-2 text-[#3F3F46] max-w-[190px] truncate whitespace-nowrap"
@@ -875,7 +928,10 @@ export default function RujukanPiketView({
                           allViolations={realViolations}
                           student={matchedStudent}
                           schoolId={activeSchoolId}
+                          activeCounselor={activeCounselor}
                           onSaveAdvice={onSaveCaseAiAdvice}
+                          onDelegationAction={onDelegationAction}
+                          onOpenPengaturanKelas={onOpenPengaturanKelas}
                           compact
                         />
                       ) : undefined

@@ -16,7 +16,7 @@ import {
   Layers,
 } from 'lucide-react';
 import { ViolationRecord, Counselor, Student, CaseAiAdvice } from '../types';
-import CaseAiAdvisorCard from './CaseAiAdvisorCard';
+import CaseAiAdvisorCard, { DelegationActionPayload } from './CaseAiAdvisorCard';
 import { formatCardDate } from '../utils/dateFormatter';
 import {
   getRujukanCategoryLabel,
@@ -55,6 +55,8 @@ interface FormPembinaanModalProps {
   allViolations?: ViolationRecord[];
   schoolId?: string;
   onSaveCaseAiAdvice?: (violationId: string, advice: CaseAiAdvice) => void;
+  onDelegationAction?: (payload: DelegationActionPayload) => void;
+  onOpenPengaturanKelas?: () => void;
 }
 
 const KRONOLOGI_TEMPLATES = [
@@ -97,6 +99,8 @@ export default function FormPembinaanModal({
   allViolations = [],
   schoolId,
   onSaveCaseAiAdvice,
+  onDelegationAction,
+  onOpenPengaturanKelas,
 }: FormPembinaanModalProps) {
   const todayStr = new Date().toISOString().slice(0, 10);
 
@@ -290,7 +294,10 @@ export default function FormPembinaanModal({
               allViolations={allViolations.length > 0 ? allViolations : [violation]}
               student={student}
               schoolId={schoolId || violation.schoolId}
+              activeCounselor={activeCounselor}
               onSaveAdvice={onSaveCaseAiAdvice}
+              onDelegationAction={onDelegationAction}
+              onOpenPengaturanKelas={onOpenPengaturanKelas}
             />
           )}
 

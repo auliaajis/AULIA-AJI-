@@ -81,8 +81,18 @@ export function formatCompactRujukanDate(dateStr?: string): string {
 }
 
 export function getRujukanItemStatus(v: ViolationRecord): RujukanItemStatus {
+  if (v.delegation?.status === 'dikembalikan_bk') {
+    return 'Sudah Ditindaklanjuti';
+  }
+  if (v.delegation?.status === 'aktif' || v.delegation?.status === 'ditarik') {
+    return 'Sudah Ditindaklanjuti';
+  }
   const restStatus = getViolationRestitutionStatus(v);
-  if (restStatus === 'Selesai / Dipantau' || v.pembinaanStatus === 'Selesai') {
+  if (
+    v.delegation?.status === 'selesai_wali' ||
+    restStatus === 'Selesai / Dipantau' ||
+    v.pembinaanStatus === 'Selesai'
+  ) {
     return 'Selesai';
   }
   if (
@@ -94,6 +104,20 @@ export function getRujukanItemStatus(v: ViolationRecord): RujukanItemStatus {
     return 'Sudah Ditindaklanjuti';
   }
   return 'Baru';
+}
+
+export function isCaseDelegatedToWali(v: ViolationRecord): boolean {
+  return v?.delegation?.status === 'aktif';
+}
+
+export function isCaseReturnedByWali(v: ViolationRecord): boolean {
+  return v?.delegation?.status === 'dikembalikan_bk';
+}
+
+export function getRujukanDisplayStatusLabel(v: ViolationRecord): string {
+  if (isCaseDelegatedToWali(v)) return 'Dilimpahkan ke Wali Kelas';
+  const base = getRujukanItemStatus(v);
+  return base === 'Sudah Ditindaklanjuti' ? 'Proses' : base;
 }
 
 export function getRujukanCategoryLabel(v: ViolationRecord): string {
