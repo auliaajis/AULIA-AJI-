@@ -465,7 +465,7 @@ export default function PusatBerkasView({
         {/* Grouped Tight Row Lists */}
         <div className="space-y-4">
           {visibleGroups.map((group) => (
-            <section key={group.key} className="space-y-1.5">
+            <section key={group.key} data-aos="fade-up" data-aos-duration="600" className="space-y-1.5">
               <h2 className="font-mono text-[10.5px] font-bold uppercase tracking-[0.08em] text-[#52525B] px-1">
                 {group.label}
               </h2>
@@ -482,6 +482,7 @@ export default function PusatBerkasView({
                     <button
                       key={item.id}
                       type="button"
+                      data-gsap-card
                       onClick={() => handleOpenDoc(item.id)}
                       className={`w-full px-3.5 py-3 flex items-center gap-3 text-left bg-white hover:bg-[#FAF9F5] active:bg-[#FFF4CC] transition-colors cursor-pointer ${
                         group.items.length > 1

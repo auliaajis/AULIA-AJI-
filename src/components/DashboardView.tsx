@@ -643,7 +643,7 @@ export default function DashboardView({
   return (
     <div className="space-y-4 pb-4">
       {/* 1. SAPAAN + AVATAR INITIALS */}
-      <section className="flex items-start justify-between gap-3 pt-1">
+      <section data-aos="fade-up" data-aos-duration="600" className="flex items-start justify-between gap-3 pt-1">
         <div className="min-w-0">
           <h1
             className="text-[26px] font-extrabold text-[#141418] leading-[1.08] tracking-[-0.03em] break-words"
@@ -669,7 +669,7 @@ export default function DashboardView({
 
       {/* 1B. PANDUAN LANGKAH AWAL SEKOLAH BARU (Muncul saat data kelas/siswa masih kosong) */}
       {showOnboardingGuide && (
-        <section className="neo-card overflow-hidden">
+        <section data-aos="fade-up" data-aos-duration="600" data-aos-delay="50" className="neo-card overflow-hidden">
           <div className="px-4 py-3 bg-[#FFF3CC] border-b-[1.8px] border-[#141418] flex items-center justify-between gap-2">
             <div className="min-w-0">
               <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#7A5300]">
@@ -766,7 +766,7 @@ export default function DashboardView({
       )}
 
       {/* 2. BLACK CARD: MONITOR PENANGANAN SISWA */}
-      <section className="neo-card-dark p-4 space-y-3">
+      <section data-aos="fade-up" data-aos-duration="600" data-aos-delay="60" className="neo-card-dark p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <span
@@ -832,7 +832,7 @@ export default function DashboardView({
       </section>
 
       {/* 3. MENU UTAMA HEADER */}
-      <section className="space-y-3">
+      <section data-aos="fade-up" data-aos-duration="600" data-aos-delay="80" className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <span className="font-mono text-[11px] font-bold uppercase tracking-[0.08em] text-[#52525B]">
             MENU ELING BK
@@ -850,6 +850,7 @@ export default function DashboardView({
               <button
                 key={item.id}
                 type="button"
+                data-gsap-card
                 onClick={() => onNavigateToTab(item.target)}
                 className="neo-card-interactive p-3.5 text-left flex flex-col justify-between min-h-[144px] cursor-pointer"
               >
@@ -882,6 +883,7 @@ export default function DashboardView({
         {/* PUSAT BERKAS (Semua dokumen resmi PDF di satu tempat) */}
         <button
           type="button"
+          data-gsap-card
           onClick={() => onNavigateToTab('pusat-berkas')}
           className="neo-card-interactive w-full p-3 bg-[#FFFFFF] flex items-center justify-between gap-2.5 text-left cursor-pointer"
         >
@@ -909,6 +911,7 @@ export default function DashboardView({
         {/* MENU LAINNYA (Berisi Prota, Evaluasi, Surat Panggilan, Diagnosa Data & Pengaturan) */}
         <button
           type="button"
+          data-gsap-card
           onClick={() => onNavigateToTab('lainnya')}
           className="neo-card-interactive w-full p-3 bg-[#FFFFFF] flex items-center justify-between gap-2.5 text-left cursor-pointer"
         >
@@ -936,7 +939,7 @@ export default function DashboardView({
       </section>
 
       {/* 4. KARTU PRIORITAS SISWA BERISIKO + SATU KETUK TINDAK LANJUT */}
-      <section className="neo-card overflow-hidden">
+      <section data-aos="fade-up" data-aos-duration="600" data-aos-delay="100" className="neo-card overflow-hidden">
         <div className="px-4 py-3 border-b-[1.8px] border-[#141418] bg-[#FAF9F5] flex items-center justify-between gap-2">
           <div className="min-w-0">
             <h2
@@ -1026,7 +1029,7 @@ export default function DashboardView({
       </section>
 
       {/* 5. PERLU DIBINA HARI INI (REAL DATA ONLY) */}
-      <section className="neo-card overflow-hidden">
+      <section data-aos="fade-up" data-aos-duration="600" data-aos-delay="120" className="neo-card overflow-hidden">
         <div className="px-3.5 py-3 border-b-[1.8px] border-[#141418] bg-[#141418] text-white flex items-center justify-between gap-2">
           <span className="font-mono text-[11px] font-bold uppercase tracking-[0.05em]">
             Perlu Dibina Hari Ini
@@ -1084,7 +1087,7 @@ export default function DashboardView({
 
       {/* 5. TIPS BK HARIAN */}
       {showTipBanner && (
-        <section className="neo-card bg-[#FFF8E1] p-3.5 flex items-start justify-between gap-2.5">
+        <section data-aos="fade-up" data-aos-duration="600" data-aos-delay="120" className="neo-card bg-[#FFF8E1] p-3.5 flex items-start justify-between gap-2.5">
           <div className="min-w-0">
             <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#7A5300]">
               Tips BK Hari Ini

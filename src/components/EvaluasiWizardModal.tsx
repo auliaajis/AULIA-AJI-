@@ -11,7 +11,7 @@ import {
   Printer,
   Save,
   Search,
-  Sparkles,
+  Lightbulb,
   UserCheck,
   X,
 } from 'lucide-react';
@@ -996,7 +996,7 @@ export default function EvaluasiWizardModal({
                   {isAnalyzingAi ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   ) : (
-                    <Sparkles className="w-3.5 h-3.5" />
+                    <Lightbulb className="w-3.5 h-3.5" />
                   )}
                   <span>{isAnalyzingAi ? 'Menganalisis...' : 'Analisis Konselor AI'}</span>
                 </button>

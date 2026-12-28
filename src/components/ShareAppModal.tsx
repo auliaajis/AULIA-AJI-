@@ -7,7 +7,7 @@ import {
   Check,
   ExternalLink,
   QrCode,
-  Sparkles,
+  Lightbulb,
   MessageCircle,
   Globe,
   Smartphone
@@ -163,7 +163,7 @@ export default function ShareAppModal({ isOpen, onClose }: ShareAppModalProps) {
             <div>
               <div className="flex items-center justify-between mb-2.5">
                 <span className="text-xs font-black text-[#0b1c30] flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-amber-500" />
+                  <Lightbulb className="w-4 h-4 text-amber-500" />
                   Rekomendasi Link Pendek & Mudah Dihafal
                 </span>
                 <span className="text-[10px] text-gray-500 font-medium">

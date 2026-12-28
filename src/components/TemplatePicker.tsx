@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bookmark, Plus, Trash2, Check, Sparkles, X, ChevronDown, BookOpen } from 'lucide-react';
+import { Bookmark, Plus, Trash2, Check, X, ChevronDown, BookOpen } from 'lucide-react';
 import { LayananTemplateItem } from '../utils/layananTemplates';
 
 interface TemplatePickerProps {

@@ -359,6 +359,45 @@
     box-shadow: 3px 3px 0px #141418 !important;
   }
 
+  @keyframes neo-popup-morph-dialog {
+    0% {
+      opacity: 0;
+      transform: translateY(10px) scale(0.88);
+      border-radius: 36px;
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      border-radius: 20px;
+    }
+  }
+
+  @keyframes neo-popup-morph-sheet {
+    0% {
+      opacity: 0;
+      transform: translateY(28px) scale(0.96);
+      border-radius: 36px 36px 0 0;
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      border-radius: 24px 24px 0 0;
+    }
+  }
+
+  @keyframes neo-backdrop-fade {
+    0% {
+      opacity: 0;
+    }
+    100% {
+      opacity: 1;
+    }
+  }
+
+  div.fixed.inset-0.flex.items-center.justify-center[class*="bg-"]:not([data-no-sheet]) {
+    animation: neo-backdrop-fade 0.18s ease-out;
+  }
+
   /* Crisp flat Neo-Swiss styling on modal dialog panels (mobile bottom-sheet, laptop comfortable width) */
   .fixed.inset-0 > div.bg-white,
   .fixed.inset-0 > div > div.bg-white,
@@ -371,6 +410,7 @@
     box-shadow: 4px 4px 0px #141418 !important;
     max-height: 90dvh !important;
     overflow-y: auto;
+    animation: neo-popup-morph-dialog 0.28s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   /* Form controls across workspace, login, public pages, and modals */
@@ -625,6 +665,7 @@
       border-bottom-left-radius: 0 !important;
       border-bottom-right-radius: 0 !important;
       overflow-y: auto;
+      animation: neo-popup-morph-sheet 0.28s cubic-bezier(0.22, 1, 0.36, 1);
     }
   }
 
@@ -695,9 +736,22 @@
   .neo-btn,
   .neo-btn-sm,
   .liquid-glass-primary,
-  .liquid-glass-btn {
+  .liquid-glass-btn,
+  .fixed.inset-0 > div.bg-white,
+  .fixed.inset-0 > div > div.bg-white,
+  .fixed.inset-0 [role="dialog"],
+  div.fixed.inset-0.flex.items-center.justify-center[class*="bg-"]:not([data-no-sheet]),
+  div.fixed.inset-0.flex.items-center.justify-center[class*="bg-"]:not([data-no-sheet]) > div {
     transition: none !important;
     transform: none !important;
+    animation: none !important;
+  }
+
+  [data-aos],
+  [data-gsap-card] {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
   }
 }
 
@@ -765,6 +819,16 @@
     margin: 0 !important;
     box-shadow: none !important;
     background: #FFFFFF !important;
+  }
+
+  [data-aos],
+  [data-gsap-card],
+  .neo-card,
+  .neo-card-dark,
+  .neo-card-interactive {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
   }
 
   table {

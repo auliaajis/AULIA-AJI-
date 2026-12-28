@@ -7,7 +7,7 @@ import {
   ChevronUp,
   Clock,
   RefreshCw,
-  Sparkles,
+  Lightbulb,
 } from 'lucide-react';
 import {
   ProtaKetercapaianNarrative,
@@ -363,7 +363,7 @@ export default function EvaluasiProtaSection({
             onClick={onSendToNextYearProta}
             className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#FFC224] text-[#141418] text-xs font-extrabold border-2 border-[#141418] shadow-[2px_2px_0_#141418] active:translate-y-0.5 active:shadow-none transition-all"
           >
-            <Sparkles className="w-4 h-4" strokeWidth={2.4} />
+            <Lightbulb className="w-4 h-4" strokeWidth={2.4} />
             <span>
               {sentToNextYear
                 ? `Perbarui Masukan Prota TA ${nextTa}`

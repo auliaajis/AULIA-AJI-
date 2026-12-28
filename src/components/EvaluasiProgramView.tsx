@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { motion } from 'motion/react';
+import { SHAPE_MORPH_SPRING } from '../utils/shapeMorph';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -17,7 +19,7 @@ import {
   RefreshCw,
   Save,
   Search,
-  Sparkles,
+  Lightbulb,
   Trash2,
   TrendingDown,
   TrendingUp,
@@ -1075,14 +1077,21 @@ export default function EvaluasiProgramView({
         <button
           type="button"
           onClick={() => setActiveTab('layanan')}
-          className={`min-h-[42px] px-2.5 py-2 rounded-[10px] text-[12px] font-extrabold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+          className={`relative min-h-[42px] px-2.5 py-2 rounded-[10px] text-[12px] font-extrabold transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
             activeTab === 'layanan'
-              ? 'bg-[#FFC224] text-[#141418] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418]'
-              : 'text-[#52525B] border-[1.6px] border-transparent hover:text-[#141418]'
+              ? 'text-[#141418]'
+              : 'text-[#52525B] hover:text-[#141418]'
           }`}
         >
-          <Layers className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">Eval. Layanan ({aggregation.totalLayanan})</span>
+          {activeTab === 'layanan' && (
+            <motion.span
+              layoutId="evaluasi-tab-morph"
+              transition={SHAPE_MORPH_SPRING}
+              className="absolute inset-0 bg-[#FFC224] rounded-[10px] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418]"
+            />
+          )}
+          <Layers className="relative z-10 w-3.5 h-3.5 shrink-0" />
+          <span className="relative z-10 truncate">Eval. Layanan ({aggregation.totalLayanan})</span>
         </button>
 
         <button
@@ -1094,16 +1103,23 @@ export default function EvaluasiProgramView({
               ? 'Belum ada layanan yang dievaluasi di periode ini. Isi Evaluasi Layanan dulu.'
               : 'Buka ringkasan agregasi otomatis, grafik, Saran AI, & Cetak PDF'
           }
-          className={`min-h-[42px] px-2.5 py-2 rounded-[10px] text-[12px] font-extrabold transition-all flex items-center justify-center gap-1.5 ${
+          className={`relative min-h-[42px] px-2.5 py-2 rounded-[10px] text-[12px] font-extrabold transition-colors flex items-center justify-center gap-1.5 ${
             !canOpenProgramTab
-              ? 'opacity-45 cursor-not-allowed text-[#52525B] border-[1.6px] border-transparent'
+              ? 'opacity-45 cursor-not-allowed text-[#52525B]'
               : activeTab === 'program'
-                ? 'bg-[#FFC224] text-[#141418] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] cursor-pointer'
-                : 'text-[#52525B] border-[1.6px] border-transparent hover:text-[#141418] cursor-pointer'
+                ? 'text-[#141418] cursor-pointer'
+                : 'text-[#52525B] hover:text-[#141418] cursor-pointer'
           }`}
         >
-          <BarChart3 className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">Program &amp; PDF</span>
+          {activeTab === 'program' && canOpenProgramTab && (
+            <motion.span
+              layoutId="evaluasi-tab-morph"
+              transition={SHAPE_MORPH_SPRING}
+              className="absolute inset-0 bg-[#FFC224] rounded-[10px] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418]"
+            />
+          )}
+          <BarChart3 className="relative z-10 w-3.5 h-3.5 shrink-0" />
+          <span className="relative z-10 truncate">Program &amp; PDF</span>
         </button>
       </div>
 
@@ -1555,7 +1571,7 @@ export default function EvaluasiProgramView({
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b-2 border-[#141418]/12">
               <div className="flex items-start gap-3">
                 <div className="w-10 h-10 rounded-xl bg-[#141418] text-[#FFC224] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center shrink-0">
-                  <Sparkles className="w-5 h-5" />
+                  <Lightbulb className="w-5 h-5" />
                 </div>
                 <div>
                   <h3 className="text-base font-black text-[#141418]">
@@ -1579,7 +1595,7 @@ export default function EvaluasiProgramView({
                       {isGeneratingAi ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
                       ) : (
-                        <Sparkles className="w-4 h-4" />
+                        <Lightbulb className="w-4 h-4" />
                       )}
                       <span>{isGeneratingAi ? 'Menyusun Naskah Dinas AI...' : 'Generate Saran AI'}</span>
                     </button>

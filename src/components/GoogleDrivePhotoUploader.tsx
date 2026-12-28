@@ -10,7 +10,6 @@ import {
   RefreshCw, 
   Image as ImageIcon,
   FolderOpen,
-  Sparkles,
   Zap,
   Info
 } from 'lucide-react';

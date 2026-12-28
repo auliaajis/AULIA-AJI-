@@ -15,7 +15,7 @@ import {
   Edit2,
   CheckCircle2,
   UserCheck,
-  Sparkles,
+  Lightbulb,
   Download,
   Share2
 } from 'lucide-react';
@@ -502,7 +502,7 @@ export default function CalendarModal({
 
             {/* Calendar Footer Tip */}
             <div className="pt-2 border-t border-gray-200/80 text-[10px] text-gray-500 flex items-center gap-1.5 font-semibold">
-              <Sparkles className="w-3.5 h-3.5 text-[#00685f] shrink-0" />
+              <Lightbulb className="w-3.5 h-3.5 text-[#00685f] shrink-0" />
               <span>Klik tanggal mana saja di kalender untuk melihat seluruh agenda BK.</span>
             </div>
           </div>

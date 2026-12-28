@@ -16,7 +16,6 @@ import {
   UserPlus,
   HelpCircle,
   Network,
-  Sparkles,
   Layers,
   FileCheck,
   Check

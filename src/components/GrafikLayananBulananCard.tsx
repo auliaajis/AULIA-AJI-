@@ -18,7 +18,6 @@ import {
   ArrowUpRight,
   Info,
   TrendingUp,
-  Sparkles,
   SlidersHorizontal,
   Check
 } from 'lucide-react';

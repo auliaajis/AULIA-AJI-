@@ -44,6 +44,7 @@ import { showToast } from './utils/toast';
 import { isValidDeleteId, safeFilterSingleDelete, generateUniqueId } from './utils/safeDelete';
 import { motion, AnimatePresence, MotionConfig } from 'motion/react';
 import { PAGE_SHAPE_MORPH_VARIANTS, SHAPE_MORPH_EASE } from './utils/shapeMorph';
+import { useLenisSmoothScroll, useScrollRevealEffects } from './utils/scrollEffects';
 import { downloadServicePDF, generateServicePDF, autoArchiveServiceToDrive, autoArchiveViolationToDrive } from './utils/pdfGenerator';
 import { formatCardDateTime, formatCardDate, formatCardTime } from './utils/dateFormatter';
 import { exportSingleServiceToIcs, exportServicesToIcs } from './utils/calendarSync';
@@ -110,7 +111,7 @@ import { applyTheme, getIsDarkMode } from './utils/theme';
 import { ensureSchoolDocumentExists, autoMigrateLegacyServicesIfNeeded } from './utils/multiSchoolMigration';
 
 import { Student, ViolationRecord, CounselingService, BKComponentType, BKJournalEntry, ActivityLog, Counselor, StudentAchievement, PresetServiceData, ProgramEvaluation, ActiveRoleMode, AttendanceStatusCode } from './types';
-import { HeartHandshake, Calendar, Clock, Plus, UserCheck, Download, Edit2, Trash2, CheckCircle2, Search, Filter, Home, Mail, Layers, Info, Sparkles, BookOpen, Target, ShieldAlert, Settings, FileText, Printer, ArrowLeft, AlertTriangle, RefreshCw } from 'lucide-react';
+import { HeartHandshake, Calendar, Clock, Plus, UserCheck, Download, Edit2, Trash2, CheckCircle2, Search, Filter, Home, Mail, Layers, Info, BookOpen, Target, ShieldAlert, Settings, FileText, Printer, ArrowLeft, AlertTriangle, RefreshCw } from 'lucide-react';
 import { filterStudents, filterViolations, filterServices, filterAchievements, filterHomeVisits, filterLogs, canAccessLayananBK, isAdministrator, getAssignedRombelList, shouldFilterByAssignedClasses } from './utils/accessControl';
 import { BK_COMPONENTS_DATA, getBKComponentForService, getComponentColorConfig, getPilarBadge, SIKLUS_LAYANAN_TERPADU } from './utils/bkKomprehensif';
 import { syncCloudBehaviorUsageFromViolations } from './utils/violationRulesConfig';
@@ -3359,6 +3360,10 @@ function AuthenticatedBkApp() {
     ? activeRole
     : (isAdministrator(activeCounselor) ? 'admin_sekolah' : 'guru_bk');
   const isSuperAdminViewActive = isUserSuperAdmin && effectiveActiveRole === 'super_admin';
+
+  // Global Lenis smooth scroll + GSAP ScrollTrigger staggered cards + AOS fade-up (600ms) sections
+  useLenisSmoothScroll();
+  useScrollRevealEffects(`${isLoggedIn ? 'in' : 'out'}_${effectiveActiveRole}_${currentView}`);
 
   // Selalu tampilkan seluruh siswa sekolah sch_20320262 tanpa terpotong filter Rombel Ampu
   useEffect(() => {

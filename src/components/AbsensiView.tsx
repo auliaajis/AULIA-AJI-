@@ -1,4 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { motion } from 'motion/react';
+import { SHAPE_MORPH_SPRING } from '../utils/shapeMorph';
 import {
   Student,
   ClassAttendanceRecord,
@@ -1467,38 +1469,62 @@ export default function AbsensiView({
           <button
             type="button"
             onClick={() => setActiveTab('input')}
-            className={`min-h-[36px] px-1.5 py-1.5 rounded-[9px] text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+            className={`relative min-h-[36px] px-1.5 py-1.5 rounded-[9px] text-[11px] font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
               activeTab === 'input'
-                ? 'bg-[#FFC224] text-[#141418] border-[1.5px] border-[#141418] shadow-[1.5px_1.5px_0px_#141418]'
-                : 'text-[#52525B] border-[1.5px] border-transparent hover:text-[#141418]'
+                ? 'text-[#141418]'
+                : 'text-[#52525B] hover:text-[#141418]'
             }`}
           >
-            Input
+            {activeTab === 'input' && (
+              <motion.span
+                layoutId="absensi-tab-morph"
+                transition={SHAPE_MORPH_SPRING}
+                aria-hidden="true"
+                className="absolute inset-0 rounded-[9px] bg-[#FFC224] border-[1.5px] border-[#141418] shadow-[1.5px_1.5px_0px_#141418]"
+              />
+            )}
+            <span className="relative z-10">Input</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('matrix')}
-            className={`min-h-[36px] px-1.5 py-1.5 rounded-[9px] text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap inline-flex items-center justify-center gap-1 ${
+            className={`relative min-h-[36px] px-1.5 py-1.5 rounded-[9px] text-[11px] font-extrabold transition-colors cursor-pointer whitespace-nowrap inline-flex items-center justify-center gap-1 ${
               activeTab === 'matrix'
-                ? 'bg-[#FFC224] text-[#141418] border-[1.5px] border-[#141418] shadow-[1.5px_1.5px_0px_#141418]'
-                : 'text-[#52525B] border-[1.5px] border-transparent hover:text-[#141418]'
+                ? 'text-[#141418]'
+                : 'text-[#52525B] hover:text-[#141418]'
             }`}
           >
-            <span>Matriks</span>
+            {activeTab === 'matrix' && (
+              <motion.span
+                layoutId="absensi-tab-morph"
+                transition={SHAPE_MORPH_SPRING}
+                aria-hidden="true"
+                className="absolute inset-0 rounded-[9px] bg-[#FFC224] border-[1.5px] border-[#141418] shadow-[1.5px_1.5px_0px_#141418]"
+              />
+            )}
+            <span className="relative z-10">Matriks</span>
             {matrixData.alertStudents.length > 0 && (
-              <span className="w-2 h-2 rounded-full bg-[#FF5C35] border border-[#141418] shrink-0" />
+              <span className="relative z-10 w-2 h-2 rounded-full bg-[#FF5C35] border border-[#141418] shrink-0" />
             )}
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('history')}
-            className={`min-h-[36px] px-1.5 py-1.5 rounded-[9px] text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+            className={`relative min-h-[36px] px-1.5 py-1.5 rounded-[9px] text-[11px] font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
               activeTab === 'history'
-                ? 'bg-[#FFC224] text-[#141418] border-[1.5px] border-[#141418] shadow-[1.5px_1.5px_0px_#141418]'
-                : 'text-[#52525B] border-[1.5px] border-transparent hover:text-[#141418]'
+                ? 'text-[#141418]'
+                : 'text-[#52525B] hover:text-[#141418]'
             }`}
           >
-            Riwayat
+            {activeTab === 'history' && (
+              <motion.span
+                layoutId="absensi-tab-morph"
+                transition={SHAPE_MORPH_SPRING}
+                aria-hidden="true"
+                className="absolute inset-0 rounded-[9px] bg-[#FFC224] border-[1.5px] border-[#141418] shadow-[1.5px_1.5px_0px_#141418]"
+              />
+            )}
+            <span className="relative z-10">Riwayat</span>
           </button>
         </div>
       </div>

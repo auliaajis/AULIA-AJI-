@@ -6,7 +6,7 @@ import { getActiveSchoolId } from '../utils/schoolConfig';
 import { getDeletedIds, registerDeletedId } from '../utils/deletionTracker';
 import { showToast } from '../utils/toast';
 import { isValidDeleteId, safeFilterSingleDelete, generateUniqueId } from '../utils/safeDelete';
-import { Pin, Plus, Trash2, CheckCircle2, Circle, Edit3, X, StickyNote as StickyNoteIcon, Sparkles, ChevronDown, ChevronUp } from 'lucide-react';
+import { Pin, Plus, Trash2, CheckCircle2, Circle, Edit3, X, StickyNote as StickyNoteIcon, Lightbulb, ChevronDown, ChevronUp } from 'lucide-react';
 
 const COLOR_MAP = {
   yellow: {
@@ -282,7 +282,7 @@ export const StickyNotesWidget: React.FC<StickyNotesWidgetProps> = ({ activeCoun
         <div className="max-h-60 overflow-y-auto pr-1 space-y-2">
           {sortedNotes.length === 0 ? (
             <div className="text-center py-5 border border-dashed border-gray-200 rounded-xl bg-gray-50/50 space-y-1">
-              <Sparkles className="w-6 h-6 text-amber-400 mx-auto" />
+              <Lightbulb className="w-6 h-6 text-amber-400 mx-auto" />
               <p className="text-xs font-medium text-gray-600">Belum ada catatan cepat.</p>
               <button
                 onClick={handleOpenAdd}

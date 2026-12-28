@@ -10,7 +10,7 @@ import {
   HelpCircle, 
   AlertTriangle,
   ArrowRight,
-  Sparkles,
+  Lightbulb,
   LogIn,
   LogOut,
   User,
@@ -1034,7 +1034,7 @@ function readTab(ss, tabName, headers) {
           {activeTab === 'webapp' && (
             <div className="bg-white rounded-2xl p-6 border-2 border-[#00685f]/30 shadow-md space-y-6 relative overflow-hidden animate-in fade-in duration-200">
               <div className="absolute top-0 right-0 bg-[#00685f] text-white text-[10px] font-extrabold px-3 py-1 rounded-bl-xl tracking-wider uppercase flex items-center gap-1">
-                <Sparkles className="w-3 h-3 animate-pulse" />
+                <Lightbulb className="w-3 h-3" />
                 <span>Disarankan untuk Multi-Guru & Beda Email</span>
               </div>
 
@@ -1141,7 +1141,7 @@ function readTab(ss, tabName, headers) {
                 <div className="p-5 rounded-2xl border bg-[#fbfdff] border-[#bcc9c6]/30 space-y-4 animate-in slide-in-from-top-3">
                   <div className="flex items-center justify-between border-b border-[#bcc9c6]/20 pb-3">
                     <h4 className="font-extrabold text-sm text-[#0b1c30] flex items-center gap-2">
-                      <Sparkles className="w-4 h-4 text-[#00685f]" />
+                      <Lightbulb className="w-4 h-4 text-[#00685f]" />
                       <span>Hasil Diagnostik Koneksi Apps Script</span>
                     </h4>
                     <span className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${
@@ -1376,7 +1376,7 @@ function readTab(ss, tabName, headers) {
                             if (res.success) {
                               setFoldersVerifiedTime(new Date().toISOString());
                               showNeoAlert(
-                                `Struktur folder Google Drive siap!\n\nFolder Induk: ${res.rootFolderName || 'SIKAP-BK'}\n\nSubfolder Aktif:\n• SIKAP-BK/Laporan_Layanan\n• SIKAP-BK/Pelanggaran\n• SIKAP-BK/Jurnal\n• SIKAP-BK/Panggilan_Ortu\n• SIKAP-BK/Home_Visit\n• SIKAP-BK/Perjanjian_Kontrak\n• SIKAP-BK/Rekap_Analitik\n\nSemua ekspor PDF otomatis tersimpan rapi.`,
+                                `Struktur folder Google Drive siap!\n\nFolder Induk: ${res.rootFolderName || 'ELING BK'}\n\nSubfolder Aktif:\n• ELING BK/Laporan_Layanan\n• ELING BK/Pelanggaran\n• ELING BK/Jurnal\n• ELING BK/Panggilan_Ortu\n• ELING BK/Home_Visit\n• ELING BK/Perjanjian_Kontrak\n• ELING BK/Rekap_Analitik\n\nSemua ekspor PDF otomatis tersimpan rapi.`,
                                 { title: 'Folder Drive Terverifikasi', tone: 'success' }
                               );
                             } else {
@@ -1427,43 +1427,43 @@ function readTab(ss, tabName, headers) {
                         <div className="flex items-center gap-1.5 text-[#00685f]">
                           <span>📁</span> <span className="font-bold">Laporan_Layanan</span>
                         </div>
-                        <span className="text-[10px] text-gray-500 font-normal">SIKAP-BK/Laporan_Layanan</span>
+                        <span className="text-[10px] text-gray-500 font-normal">ELING BK/Laporan_Layanan</span>
                       </div>
                       <div className="p-2 bg-white/95 rounded-xl border border-teal-100 flex flex-col gap-0.5 font-semibold text-[#0b1c30] shadow-2xs">
                         <div className="flex items-center gap-1.5 text-[#00685f]">
                           <span>📁</span> <span className="font-bold">Pelanggaran</span>
                         </div>
-                        <span className="text-[10px] text-gray-500 font-normal">SIKAP-BK/Pelanggaran</span>
+                        <span className="text-[10px] text-gray-500 font-normal">ELING BK/Pelanggaran</span>
                       </div>
                       <div className="p-2 bg-white/95 rounded-xl border border-teal-100 flex flex-col gap-0.5 font-semibold text-[#0b1c30] shadow-2xs">
                         <div className="flex items-center gap-1.5 text-[#00685f]">
                           <span>📁</span> <span className="font-bold">Jurnal</span>
                         </div>
-                        <span className="text-[10px] text-gray-500 font-normal">SIKAP-BK/Jurnal</span>
+                        <span className="text-[10px] text-gray-500 font-normal">ELING BK/Jurnal</span>
                       </div>
                       <div className="p-2 bg-white/95 rounded-xl border border-teal-100 flex flex-col gap-0.5 font-semibold text-[#0b1c30] shadow-2xs">
                         <div className="flex items-center gap-1.5 text-[#00685f]">
                           <span>📁</span> <span className="font-bold">Panggilan_Ortu</span>
                         </div>
-                        <span className="text-[10px] text-gray-500 font-normal">SIKAP-BK/Panggilan_Ortu</span>
+                        <span className="text-[10px] text-gray-500 font-normal">ELING BK/Panggilan_Ortu</span>
                       </div>
                       <div className="p-2 bg-white/95 rounded-xl border border-teal-100 flex flex-col gap-0.5 font-semibold text-[#0b1c30] shadow-2xs">
                         <div className="flex items-center gap-1.5 text-[#00685f]">
                           <span>📁</span> <span className="font-bold">Home_Visit</span>
                         </div>
-                        <span className="text-[10px] text-gray-500 font-normal">SIKAP-BK/Home_Visit</span>
+                        <span className="text-[10px] text-gray-500 font-normal">ELING BK/Home_Visit</span>
                       </div>
                       <div className="p-2 bg-white/95 rounded-xl border border-teal-100 flex flex-col gap-0.5 font-semibold text-[#0b1c30] shadow-2xs">
                         <div className="flex items-center gap-1.5 text-[#00685f]">
                           <span>📁</span> <span className="font-bold">Perjanjian_Kontrak</span>
                         </div>
-                        <span className="text-[10px] text-gray-500 font-normal">SIKAP-BK/Perjanjian_Kontrak</span>
+                        <span className="text-[10px] text-gray-500 font-normal">ELING BK/Perjanjian_Kontrak</span>
                       </div>
                       <div className="p-2 bg-white/95 rounded-xl border border-teal-100 flex flex-col gap-0.5 font-semibold text-[#0b1c30] shadow-2xs">
                         <div className="flex items-center gap-1.5 text-[#00685f]">
                           <span>📁</span> <span className="font-bold">Rekap_Analitik</span>
                         </div>
-                        <span className="text-[10px] text-gray-500 font-normal">SIKAP-BK/Rekap_Analitik</span>
+                        <span className="text-[10px] text-gray-500 font-normal">ELING BK/Rekap_Analitik</span>
                       </div>
                     </div>
                   </div>
@@ -1573,7 +1573,7 @@ function readTab(ss, tabName, headers) {
             <div className="space-y-5 text-xs text-[#3d4947] font-semibold leading-relaxed">
               <div className="p-3 bg-teal-50 border border-teal-100 rounded-xl space-y-1.5">
                 <h4 className="font-extrabold text-[#00685f] text-xs flex items-center gap-1">
-                  <Sparkles className="w-4 h-4 shrink-0" />
+                  <Lightbulb className="w-4 h-4 shrink-0" />
                   <span>Backup Satu Arah (Kirim ke Drive)</span>
                 </h4>
                 <p className="text-[#3d4947]/90 text-[11px]">

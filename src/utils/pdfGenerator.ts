@@ -105,7 +105,7 @@ export async function autoArchiveDocToDrive(
       date: new Date().toISOString().split('T')[0],
     });
     if (result.success && !options?.silent) {
-      showToast(`☁️ Salinan PDF otomatis tersimpan di Google Drive (SIKAP-BK/${result.folderName || 'Arsip'})`, 'info');
+      showToast(`Salinan PDF otomatis tersimpan di Google Drive (ELING BK/${result.folderName || 'Arsip'})`, 'info');
     }
     return result;
   } catch (err) {

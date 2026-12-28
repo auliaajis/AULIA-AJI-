@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { motion } from 'motion/react';
+import { SHAPE_MORPH_SPRING } from '../utils/shapeMorph';
 import { Counselor, BKJournalEntry, CounselingService, ViolationRecord, Student, AttendanceDoc, ActiveRoleMode } from '../types';
 import { 
   Calendar, 
@@ -11,7 +13,7 @@ import {
   Trash2, 
   Edit3, 
   AlertCircle, 
-  Sparkles, 
+  Lightbulb, 
   ChevronRight,
   ClipboardList,
   Camera,
@@ -1116,26 +1118,42 @@ export default function JurnalHarianView({
       <div className="grid grid-cols-2 gap-1.5 bg-[#ECEAE2] border-[1.8px] border-[#141418] p-1.5 rounded-[14px]">
         <button
           onClick={() => setViewMode('daily')}
-          className={`min-h-[42px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-[10px] text-[11.5px] font-extrabold transition-all cursor-pointer ${
+          className={`relative min-h-[42px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-[10px] text-[11.5px] font-extrabold transition-colors cursor-pointer ${
             viewMode === 'daily'
-              ? 'bg-[#FFC224] text-[#141418] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418]'
-              : 'text-[#52525B] border-[1.6px] border-transparent hover:text-[#141418]'
+              ? 'text-[#141418]'
+              : 'text-[#52525B] hover:text-[#141418]'
           }`}
         >
-          <Calendar className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">Catat Hari Ini</span>
+          {viewMode === 'daily' && (
+            <motion.span
+              layoutId="jurnal-tab-morph"
+              transition={SHAPE_MORPH_SPRING}
+              aria-hidden="true"
+              className="absolute inset-0 rounded-[10px] bg-[#FFC224] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418]"
+            />
+          )}
+          <Calendar className="relative z-10 w-3.5 h-3.5 shrink-0" />
+          <span className="relative z-10 truncate">Catat Hari Ini</span>
         </button>
 
         <button
           onClick={() => setViewMode('history')}
-          className={`min-h-[42px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-[10px] text-[11.5px] font-extrabold transition-all cursor-pointer ${
+          className={`relative min-h-[42px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-[10px] text-[11.5px] font-extrabold transition-colors cursor-pointer ${
             viewMode === 'history'
-              ? 'bg-[#FFC224] text-[#141418] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418]'
-              : 'text-[#52525B] border-[1.6px] border-transparent hover:text-[#141418]'
+              ? 'text-[#141418]'
+              : 'text-[#52525B] hover:text-[#141418]'
           }`}
         >
-          <History className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">Riwayat ({allHistoryEntries.length})</span>
+          {viewMode === 'history' && (
+            <motion.span
+              layoutId="jurnal-tab-morph"
+              transition={SHAPE_MORPH_SPRING}
+              aria-hidden="true"
+              className="absolute inset-0 rounded-[10px] bg-[#FFC224] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418]"
+            />
+          )}
+          <History className="relative z-10 w-3.5 h-3.5 shrink-0" />
+          <span className="relative z-10 truncate">Riwayat ({allHistoryEntries.length})</span>
         </button>
       </div>
 
@@ -1502,7 +1520,7 @@ export default function JurnalHarianView({
                 <div className="neo-card p-3.5 bg-[#E7FBF0] flex flex-col gap-3">
                   <div className="flex items-start gap-2.5">
                     <span className="p-2 bg-[#141418] text-[#00C875] rounded-xl shrink-0">
-                      <Sparkles className="w-4 h-4" />
+                      <Lightbulb className="w-4 h-4" />
                     </span>
                     <div className="min-w-0">
                       <h4 className="text-xs font-extrabold text-[#141418]">
@@ -1701,7 +1719,7 @@ export default function JurnalHarianView({
             <div className="flex justify-between items-start">
               <div>
                 <h3 className="font-extrabold text-[#0b1c30] text-sm flex items-center gap-1.5">
-                  <Sparkles className="w-4.5 h-4.5 text-[#6b38d4]" />
+                  <Lightbulb className="w-4.5 h-4.5 text-[#6b38d4]" />
                   <span>Analisis Solusi Strategis Hari Ini</span>
                 </h3>
                 <p className="text-[10px] text-gray-500 font-semibold mt-0.5">
@@ -1835,7 +1853,7 @@ export default function JurnalHarianView({
                   onClick={handleAnalyzeDay}
                   className="mx-auto flex items-center gap-1.5 px-4 py-2 bg-[#6b38d4] hover:bg-[#6b38d4]/90 text-white rounded-xl text-xs font-black tracking-wider shadow-xs transition-all active:scale-95 cursor-pointer"
                 >
-                  <Sparkles className="w-3.5 h-3.5" />
+                  <Lightbulb className="w-3.5 h-3.5" />
                   <span>Analisis Jurnal Hari Ini</span>
                 </button>
               </div>
@@ -1846,7 +1864,7 @@ export default function JurnalHarianView({
             <div className="border-b border-gray-100 pb-3 flex justify-between items-center">
               <div>
                 <h3 className="font-extrabold text-[#0b1c30] text-sm flex items-center gap-1.5">
-                  <Sparkles className="w-4.5 h-4.5 text-[#00685f]" />
+                  <Lightbulb className="w-4.5 h-4.5 text-[#00685f]" />
                   <span>Sesi Otomatis Hari Ini</span>
                 </h3>
                 <p className="text-[10px] text-[#3d4947]/70 font-semibold mt-0.5">

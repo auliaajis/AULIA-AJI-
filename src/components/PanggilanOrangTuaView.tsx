@@ -21,7 +21,7 @@ import {
   RefreshCw,
   PenTool,
   Check,
-  Sparkles,
+  Lightbulb,
   Copy,
   ExternalLink,
   MessageSquare,
@@ -1102,7 +1102,7 @@ _{NAMA_SEKOLAH}_`);
                 transition={{ type: 'spring', stiffness: 450, damping: 32 }}
               />
             )}
-            <Sparkles className="w-3.5 h-3.5 text-amber-300 relative z-10" />
+            <Lightbulb className="w-3.5 h-3.5 text-amber-300 relative z-10" />
             <span className="relative z-10">Templat Surat & Pesan ({templates.length})</span>
           </button>
           <button
@@ -1163,7 +1163,7 @@ _{NAMA_SEKOLAH}_`);
           <div className="bg-white rounded-2xl p-5 border border-[#bcc9c6]/30 shadow-xs flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
             <div>
               <h3 className="font-extrabold text-[#0b1c30] text-base flex items-center gap-2">
-                <Sparkles className="w-5 h-5 text-[#00685f]" />
+                <Lightbulb className="w-5 h-5 text-[#00685f]" />
                 <span>Bank Templat Surat Resmi & Format Pesan WhatsApp</span>
               </h3>
               <p className="text-xs text-[#3d4947]/70 font-semibold mt-1">
@@ -1299,7 +1299,7 @@ _{NAMA_SEKOLAH}_`);
                     onClick={() => handleUseTemplate(tpl)}
                     className="w-full py-2 px-3 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-extrabold transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer active:scale-97"
                   >
-                    <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                    <Lightbulb className="w-3.5 h-3.5 text-amber-300" />
                     <span>Gunakan Templat Ini</span>
                   </button>
 
@@ -1383,7 +1383,7 @@ _{NAMA_SEKOLAH}_`);
             <div className="bg-teal-50/60 p-3.5 rounded-xl border border-[#00685f]/20 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-extrabold text-[#00685f] uppercase tracking-wide flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-[#00685f]" />
+                  <Lightbulb className="w-3.5 h-3.5 text-[#00685f]" />
                   <span>Pilih Cepat dari Templat Surat & Pesan:</span>
                 </span>
                 <button
@@ -1750,7 +1750,7 @@ _{NAMA_SEKOLAH}_`);
             <div className="space-y-2 bg-teal-50/70 p-4 rounded-xl border border-teal-200 shadow-2xs">
               <div className="flex items-center justify-between">
                 <label className="text-[11px] font-black text-[#00685f] uppercase tracking-wide flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-[#00685f]" />
+                  <Lightbulb className="w-3.5 h-3.5 text-[#00685f]" />
                   <span>⚡ Draf Cepat Berita Acara & Kesepakatan (1-Klik Isi Otomatis)</span>
                 </label>
                 <span className="text-[10px] text-gray-500 font-semibold">Dapat diedit & disesuaikan kembali</span>
@@ -2067,7 +2067,7 @@ _{NAMA_SEKOLAH}_`);
                 onClick={() => setActiveTab('templat')}
                 className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-teal-50 hover:bg-teal-100 text-[#00685f] border border-[#00685f]/30 rounded-xl text-xs font-extrabold transition-all cursor-pointer"
               >
-                <Sparkles className="w-3.5 h-3.5 text-[#00685f]" />
+                <Lightbulb className="w-3.5 h-3.5 text-[#00685f]" />
                 <span>Templat Surat & Pesan</span>
               </button>
               <button
@@ -2106,7 +2106,7 @@ _{NAMA_SEKOLAH}_`);
                     onClick={() => setActiveTab('templat')}
                     className="px-4 py-2.5 bg-teal-50 hover:bg-teal-100 text-[#00685f] border border-[#00685f]/30 text-xs font-extrabold rounded-xl shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
                   >
-                    <Sparkles className="w-4 h-4" />
+                    <Lightbulb className="w-4 h-4" />
                     <span>Buka Bank Templat</span>
                   </button>
                 </div>
@@ -2459,7 +2459,7 @@ _{NAMA_SEKOLAH}_`);
             <div className="flex items-center justify-between border-b pb-3">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-xl bg-teal-100 flex items-center justify-center text-[#00685f]">
-                  <Sparkles className="w-4.5 h-4.5" />
+                  <Lightbulb className="w-4.5 h-4.5" />
                 </div>
                 <div>
                   <h3 className="font-extrabold text-base text-[#0b1c30]">
@@ -2735,7 +2735,7 @@ _{NAMA_SEKOLAH}_`);
               <div className="space-y-1.5 bg-teal-50/70 p-3.5 rounded-xl border border-teal-200 shadow-2xs">
                 <div className="flex items-center justify-between">
                   <label className="text-[11px] font-black text-[#00685f] uppercase tracking-wide flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-[#00685f]" />
+                    <Lightbulb className="w-3.5 h-3.5 text-[#00685f]" />
                     <span>⚡ Draf Cepat Berita Acara (Klik untuk Isi Otomatis)</span>
                   </label>
                   <span className="text-[10px] text-gray-500 font-semibold">Dapat disesuaikan</span>

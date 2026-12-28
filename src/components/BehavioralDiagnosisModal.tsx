@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Sparkles, Brain, AlertTriangle, CheckCircle, Copy, Check, Mail, X, RefreshCw, ArrowRight } from 'lucide-react';
+import { Lightbulb, Brain, AlertTriangle, CheckCircle, Copy, Check, Mail, X, RefreshCw, ArrowRight } from 'lucide-react';
 import { fetchBehavioralDiagnosis, BehavioralDiagnosisResult } from '../utils/geminiBehaviorService';
 
 interface BehavioralDiagnosisModalProps {
@@ -146,7 +146,7 @@ ${diagnosis.suggestedInterventionType}`;
               {/* Main Problem Trend */}
               <div className="p-4 bg-teal-50/60 rounded-xl border border-teal-200 space-y-1">
                 <div className="flex items-center gap-1.5 text-[#00685f] font-bold text-xs">
-                  <Sparkles className="w-4 h-4" />
+                  <Lightbulb className="w-4 h-4" />
                   <span>Tren Masalah Utama Siswa</span>
                 </div>
                 <p className="font-extrabold text-sm text-[#0b1c30]">{diagnosis.primaryProblemTrend}</p>

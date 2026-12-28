@@ -29,7 +29,7 @@ import {
   Layers,
   ChevronRight,
   ChevronDown,
-  Sparkles,
+  Lightbulb,
   Info,
   ShieldCheck,
   CheckCircle2,
@@ -893,7 +893,7 @@ export default function DashboardStatsView({
 
               {/* Status Badge */}
               <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200/60 flex items-center gap-1 shrink-0">
-                <Sparkles className="w-3 h-3 text-purple-600" />
+                <Lightbulb className="w-3 h-3 text-purple-600" />
                 Kredit Karakter
               </span>
             </div>
@@ -1073,7 +1073,7 @@ export default function DashboardStatsView({
         {/* Quick Insight Banner */}
         <div className="bg-[#e6f4f1] border border-[#00685f]/25 rounded-xl p-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 text-xs">
           <div className="flex items-center gap-2 flex-wrap">
-            <Sparkles className="w-4 h-4 text-[#00685f] shrink-0 animate-pulse" />
+            <Lightbulb className="w-4 h-4 text-[#00685f] shrink-0" />
             <span className="font-extrabold text-[#0b1c30]">Sorotan Kinerja:</span>
             <span className="text-[#3d4947]">
               Bidang teraktif: <strong className="text-[#00685f]">{dominantBidang.name}</strong> ({dominantBidang.percent}%)
@@ -1484,7 +1484,7 @@ export default function DashboardStatsView({
 
                             {/* Practical positive discipline tip */}
                             <div className="text-[11px] text-[#3d4947]/80 flex items-start gap-1.5 bg-[#f8faf9] p-2 rounded-lg">
-                              <Sparkles className="w-3.5 h-3.5 text-[#00685f] shrink-0 mt-0.5" />
+                              <Lightbulb className="w-3.5 h-3.5 text-[#00685f] shrink-0 mt-0.5" />
                               <span><strong>Saran Restitusi:</strong> {issue.restitutionTip}</span>
                             </div>
                           </div>

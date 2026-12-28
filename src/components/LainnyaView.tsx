@@ -23,7 +23,7 @@ import {
   Activity,
   Image as ImageIcon,
   Gavel,
-  Sparkles,
+  Lightbulb,
   ShieldCheck,
 } from 'lucide-react';
 import { Counselor, CounselingService, Student, ViolationRecord } from '../types';
@@ -365,7 +365,7 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
       id: 'cfg-otomatisasi',
       title: 'Otomatisasi Jurnal',
       desc: 'Atur pencatatan otomatis ke Jurnal Harian dari layanan, pelanggaran, & apresiasi',
-      icon: <Sparkles className="w-5 h-5 text-[#141418]" strokeWidth={2.2} />,
+      icon: <Lightbulb className="w-5 h-5 text-[#141418]" strokeWidth={2.2} />,
       iconBg: 'bg-[#FFC224]',
       tag: 'Otomatis',
       tagBg: 'bg-[#FFF5D6]',
@@ -460,7 +460,7 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
   ];
 
   const renderSection = (title: string, dotClass: string, items: MenuItemCard[]) => (
-    <section className="space-y-2.5">
+    <section data-aos="fade-up" data-aos-duration="600" className="space-y-2.5">
       <div className="flex items-center justify-between gap-2 px-0.5">
         <div className="flex items-center gap-2 min-w-0">
           <span className={`w-2.5 h-2.5 rounded-[4px] border-[1.5px] border-[#141418] shrink-0 ${dotClass}`} />
@@ -478,6 +478,7 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
           <button
             key={item.id}
             type="button"
+            data-gsap-card
             onClick={item.action}
             className="neo-card-interactive w-full flex items-center gap-3 p-3.5 text-left cursor-pointer group"
           >

@@ -24,7 +24,7 @@ import {
   Search,
   CheckCircle2,
   AlertTriangle,
-  Sparkles,
+  Lightbulb,
   Layers,
   ChevronDown,
   ChevronUp,
@@ -458,7 +458,7 @@ export default function PengaturanTataTertibPelanggaran({
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-xs font-bold text-[#00685f]">
-              <Sparkles className="w-4 h-4" />
+              <Lightbulb className="w-4 h-4" />
               <span>Ganti Standar Cepat (1-Klik Preset)</span>
             </div>
             <p className="text-xs text-[#3d4947]">
@@ -480,7 +480,7 @@ export default function PengaturanTataTertibPelanggaran({
                   }`}
                   title={item.description}
                 >
-                  {isRecommended && <Sparkles className="w-3.5 h-3.5 shrink-0" />}
+                  {isRecommended && <Lightbulb className="w-3.5 h-3.5 shrink-0" />}
                   <span>{item.label.split('(')[0].trim()}</span>
                   {isRecommended && (
                     <span className="text-[10px] bg-[#00685f] text-white px-1.5 py-0.2 rounded font-black">

@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Menu,
@@ -17,6 +17,7 @@ import {
   ClipboardCheck,
   FileSpreadsheet,
   Share2,
+  Search,
 } from 'lucide-react';
 import { Counselor, CounselingService, ViolationRecord, Student, ActiveRoleMode } from '../types';
 import { triggerManualCloudRefresh } from '../utils/firestoreSync';
@@ -24,7 +25,7 @@ import { getActiveSchoolId, getSchoolConfig } from '../utils/schoolConfig';
 import { isAdministrator } from '../utils/accessControl';
 import { isSuperAdmin } from '../utils/superAdminConfig';
 import { showToast } from '../utils/toast';
-import { MENU_POP_MORPH_VARIANTS, SHAPE_MORPH_EASE } from '../utils/shapeMorph';
+import { MENU_POP_MORPH_VARIANTS, SHAPE_MORPH_EASE, SHAPE_MORPH_SPRING } from '../utils/shapeMorph';
 import ShareAppModal from './ShareAppModal';
 
 interface HeaderProps {
@@ -59,16 +60,25 @@ const formatShortIndoDate = (d: Date): string => {
 
 export default function Header({
   activeCounselor,
+  searchQuery,
+  onSearchChange,
+  onNavigateToStudent,
+  services = [],
+  students = [],
   onNavigateToTab,
+  onEditService,
   onLogout,
   activeRole,
   onSwitchActiveRole,
 }: HeaderProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [todayLabel, setTodayLabel] = useState(() => formatShortIndoDate(new Date()));
   const menuRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const timer = window.setInterval(() => setTodayLabel(formatShortIndoDate(new Date())), 60000);
@@ -76,13 +86,26 @@ export default function Header({
   }, []);
 
   useEffect(() => {
+    if (searchOpen) {
+      const id = window.setTimeout(() => searchInputRef.current?.focus(), 60);
+      return () => window.clearTimeout(id);
+    }
+  }, [searchOpen]);
+
+  useEffect(() => {
     const onOutside = (e: MouseEvent | TouchEvent) => {
       if (menuOpen && menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setMenuOpen(false);
       }
+      if (searchOpen && searchRef.current && !searchRef.current.contains(e.target as Node)) {
+        setSearchOpen(false);
+      }
     };
     const onEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenuOpen(false);
+      if (e.key === 'Escape') {
+        setMenuOpen(false);
+        setSearchOpen(false);
+      }
     };
     document.addEventListener('mousedown', onOutside);
     document.addEventListener('touchstart', onOutside);
@@ -92,7 +115,26 @@ export default function Header({
       document.removeEventListener('touchstart', onOutside);
       document.removeEventListener('keydown', onEsc);
     };
-  }, [menuOpen]);
+  }, [menuOpen, searchOpen]);
+
+  const trimmedQuery = searchQuery.trim().toLowerCase();
+  const matchedStudents = useMemo(() => {
+    if (!trimmedQuery) return [];
+    return (students || [])
+      .filter((s) => !s.isDeleted)
+      .filter((s) => `${s.name || ''} ${s.class || ''} ${s.nisn || ''}`.toLowerCase().includes(trimmedQuery))
+      .slice(0, 5);
+  }, [students, trimmedQuery]);
+
+  const matchedServices = useMemo(() => {
+    if (!trimmedQuery) return [];
+    return (services || [])
+      .filter((srv) => {
+        const hay = `${srv.serviceType || ''} ${srv.problem || ''} ${(srv.students || []).map((st) => st.name).join(' ')}`.toLowerCase();
+        return hay.includes(trimmedQuery);
+      })
+      .slice(0, 4);
+  }, [services, trimmedQuery]);
 
   const isUserSuperAdmin = isSuperAdmin(activeCounselor);
   const effectiveActiveRole: ActiveRoleMode = isUserSuperAdmin ? (activeRole || 'guru_bk') : 'guru_bk';
@@ -155,9 +197,142 @@ export default function Header({
           </span>
         </div>
 
-        {/* Right: Date pill + compact drawer menu */}
+        {/* Right: Morphing quick search + Date pill + compact drawer menu */}
         <div className="flex items-center gap-2 shrink-0" ref={menuRef}>
-          <span className="px-2.5 py-1.5 rounded-[10px] bg-white border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] font-mono text-[10.5px] font-bold text-[#141418] leading-none whitespace-nowrap">
+          <div className="relative" ref={searchRef}>
+            <AnimatePresence mode="wait" initial={false}>
+              {!searchOpen ? (
+                <motion.button
+                  key="header-search-btn"
+                  type="button"
+                  layoutId="header-search-morph"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setSearchOpen(true);
+                  }}
+                  transition={SHAPE_MORPH_SPRING}
+                  aria-label="Cari siswa atau layanan"
+                  title="Cari cepat"
+                  className="w-9 h-9 rounded-[10px] bg-white border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center text-[#141418] cursor-pointer active:translate-y-[1.5px] active:shadow-none"
+                >
+                  <Search className="w-4 h-4 stroke-[2.4]" />
+                </motion.button>
+              ) : (
+                <motion.div
+                  key="header-search-box"
+                  layoutId="header-search-morph"
+                  transition={SHAPE_MORPH_SPRING}
+                  className="flex items-center gap-1.5 h-9 w-[180px] sm:w-[240px] md:w-[260px] px-2.5 bg-white border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] rounded-full"
+                >
+                  <Search className="w-3.5 h-3.5 text-[#52525B] shrink-0" strokeWidth={2.4} />
+                  <input
+                    ref={searchInputRef}
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => onSearchChange(e.target.value)}
+                    placeholder="Cari siswa / layanan..."
+                    className="w-full min-w-0 bg-transparent border-0 text-[12px] font-semibold text-[#141418] placeholder-[#52525B]/60 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (searchQuery) {
+                        onSearchChange('');
+                        searchInputRef.current?.focus();
+                      } else {
+                        setSearchOpen(false);
+                      }
+                    }}
+                    aria-label={searchQuery ? 'Hapus pencarian' : 'Tutup pencarian'}
+                    className="p-0.5 rounded-full hover:bg-[#ECEAE2] text-[#141418] cursor-pointer shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5 stroke-[2.4]" />
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            <AnimatePresence>
+              {searchOpen && trimmedQuery.length > 0 && (
+                <motion.div
+                  variants={MENU_POP_MORPH_VARIANTS}
+                  initial="initial"
+                  animate="animate"
+                  exit="exit"
+                  transition={{ duration: 0.18, ease: SHAPE_MORPH_EASE }}
+                  style={{ transformOrigin: 'top right' }}
+                  className="absolute right-0 mt-2 w-[280px] sm:w-[320px] bg-white border-[1.8px] border-[#141418] rounded-[16px] shadow-[4px_4px_0px_#141418] p-2.5 z-50 space-y-2 max-h-[65dvh] overflow-y-auto custom-scrollbar"
+                >
+                  {matchedStudents.length === 0 && matchedServices.length === 0 ? (
+                    <p className="text-[11.5px] font-semibold text-[#52525B] px-2 py-3 text-center">
+                      Tidak ditemukan untuk &ldquo;{searchQuery.trim()}&rdquo;
+                    </p>
+                  ) : (
+                    <>
+                      {matchedStudents.length > 0 && (
+                        <div className="space-y-1">
+                          <p className="px-2 font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#52525B]">
+                            Siswa
+                          </p>
+                          {matchedStudents.map((st) => (
+                            <button
+                              key={st.id}
+                              type="button"
+                              onClick={() => {
+                                setSearchOpen(false);
+                                onSearchChange(st.name);
+                                onNavigateToStudent();
+                              }}
+                              className="w-full px-2.5 py-2 rounded-[10px] hover:bg-[#FFF4CC] text-left flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                            >
+                              <span className="text-[12.5px] font-extrabold text-[#141418] truncate">
+                                {st.name}
+                              </span>
+                              <span className="font-mono text-[10px] font-bold text-[#52525B] bg-[#FAF9F5] border border-[#141418]/25 px-1.5 py-0.5 rounded shrink-0">
+                                {st.class}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {matchedServices.length > 0 && (
+                        <div className="space-y-1 pt-1 border-t border-[#141418]/10">
+                          <p className="px-2 font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#52525B]">
+                            Layanan
+                          </p>
+                          {matchedServices.map((srv) => (
+                            <button
+                              key={srv.id}
+                              type="button"
+                              onClick={() => {
+                                setSearchOpen(false);
+                                if (onEditService) {
+                                  onEditService(srv);
+                                } else {
+                                  onNavigateToTab?.('riwayat-layanan');
+                                }
+                              }}
+                              className="w-full px-2.5 py-2 rounded-[10px] hover:bg-[#FFF4CC] text-left cursor-pointer transition-colors"
+                            >
+                              <p className="text-[12px] font-extrabold text-[#141418] truncate">
+                                {srv.serviceType}
+                              </p>
+                              <p className="text-[10.5px] font-medium text-[#52525B] truncate">
+                                {srv.problem || srv.date}
+                              </p>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
+          <span className="hidden sm:inline-flex px-2.5 py-1.5 rounded-[10px] bg-white border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] font-mono text-[10.5px] font-bold text-[#141418] leading-none whitespace-nowrap">
             {todayLabel}
           </span>
 

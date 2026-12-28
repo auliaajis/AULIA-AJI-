@@ -8,7 +8,7 @@ import {
   Trash2,
   Edit3,
   UserCheck,
-  Sparkles,
+  Lightbulb,
   Filter,
   X,
   FileText,
@@ -491,7 +491,7 @@ export default function CatatApresiasiForm({
           {/* Step 2: Kategori, Template & Kredit */}
           <div className="neo-card p-3.5 space-y-3">
             <div className="flex items-center gap-1.5">
-              <Sparkles className="w-4 h-4 text-[#05603A]" />
+              <Lightbulb className="w-4 h-4 text-[#05603A]" />
               <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#141418]">
                 2. Kategori &amp; Bentuk Apresiasi
               </span>

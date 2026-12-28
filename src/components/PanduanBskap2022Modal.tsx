@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import {
   BookOpen,
   Award,
-  Sparkles,
+  Lightbulb,
   Target,
   ShieldAlert,
   Users,
@@ -318,7 +318,7 @@ export default function PanduanBskap2022Modal({ isOpen, onClose, embedded = fals
             className="flex items-center gap-1.5 px-3 py-1.5 bg-[#00685f] hover:bg-[#005049] active:scale-97 text-white rounded-xl text-xs font-black transition-all shadow-xs cursor-pointer disabled:opacity-50"
             title="Terapkan Preset Tata Tertib & Bobot Kurikulum Merdeka ke sekolah ini"
           >
-            <Sparkles className="w-3.5 h-3.5" />
+            <Lightbulb className="w-3.5 h-3.5" />
             <span>{isApplyingPreset ? 'Menerapkan...' : 'Terapkan Standar ke Sekolah'}</span>
           </button>
         </div>
@@ -349,7 +349,7 @@ export default function PanduanBskap2022Modal({ isOpen, onClose, embedded = fals
               className="flex items-center gap-1.5 px-3 py-1.5 bg-teal-500 hover:bg-teal-400 active:scale-97 text-white rounded-xl text-xs font-black transition-all shadow-sm cursor-pointer disabled:opacity-50"
               title="Terapkan Preset Tata Tertib & Bobot Kurikulum Merdeka ke sekolah ini"
             >
-              <Sparkles className="w-3.5 h-3.5" />
+              <Lightbulb className="w-3.5 h-3.5" />
               <span>{isApplyingPreset ? 'Menerapkan...' : 'Terapkan Standar ke Sekolah'}</span>
             </button>
             <button
@@ -367,7 +367,7 @@ export default function PanduanBskap2022Modal({ isOpen, onClose, embedded = fals
           {[
             { id: 'filosofi', label: '1. Filosofi & 4 Pilar', icon: Compass },
             { id: 'riasec', label: '2. Tes RIASEC (Minat Karir)', icon: Brain },
-            { id: 'restitusi', label: '3. Segitiga Restitusi & Posisi Kontrol', icon: Sparkles },
+            { id: 'restitusi', label: '3. Segitiga Restitusi & Posisi Kontrol', icon: Lightbulb },
             { id: 'analisis_responsif', label: '4. Bagan Analisis Kasus (Lampiran 7)', icon: FileText },
             { id: 'triase_situasi', label: '5. Triase Masalah (Hijau/Kuning/Merah)', icon: Target },
             { id: 'ppksp', label: '6. PPKSP (Permendikbud 46/2023) & TPPK', icon: ShieldAlert },
@@ -703,7 +703,7 @@ export default function PanduanBskap2022Modal({ isOpen, onClose, embedded = fals
               <div className="bg-gradient-to-r from-teal-50 to-emerald-50 border border-teal-200 rounded-2xl p-5">
                 <div className="flex items-start gap-3">
                   <div className="p-2.5 bg-[#00685f] text-white rounded-xl shrink-0 mt-0.5">
-                    <Sparkles className="w-5 h-5" />
+                    <Lightbulb className="w-5 h-5" />
                   </div>
                   <div>
                     <h3 className="text-base font-black text-[#0b1c30]">

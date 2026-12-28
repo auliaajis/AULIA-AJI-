@@ -16,7 +16,6 @@ import {
   ArrowRight,
   ShieldCheck,
   HeartHandshake,
-  Sparkles,
   BookOpen,
   Share2,
   FileCheck,

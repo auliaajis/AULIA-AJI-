@@ -13,7 +13,7 @@ import {
   AlertTriangle,
   FileText,
   Building2,
-  Sparkles,
+  Lightbulb,
   Layers,
   ChevronRight
 } from 'lucide-react';
@@ -315,7 +315,7 @@ export default function RekapSemesterView({
               }}
               className="w-full py-2.5 px-4 bg-[#0b1c30] hover:bg-slate-800 text-white rounded-xl text-xs sm:text-sm font-black flex items-center justify-center gap-2 shadow-xs transition-all cursor-pointer active:scale-95"
             >
-              <Sparkles className="w-4 h-4 text-teal-300" />
+              <Lightbulb className="w-4 h-4 text-teal-300" />
               <span>Buat Rekap</span>
             </button>
           </div>

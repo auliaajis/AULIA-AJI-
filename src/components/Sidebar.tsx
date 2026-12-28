@@ -29,7 +29,6 @@ import {
   BarChart3,
   ShieldAlert,
   Sliders,
-  Sparkles,
   ShieldCheck,
   KeyRound,
   Eye,

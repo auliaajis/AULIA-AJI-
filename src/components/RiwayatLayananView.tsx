@@ -9,7 +9,6 @@ import {
   Edit2,
   X,
   CheckCircle2,
-  Sparkles,
   UserCheck,
   Tag,
   Plus,
@@ -193,8 +192,6 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
   const [showStudentPdfModal, setShowStudentPdfModal] = useState(false);
   const [selectedStudentForPdf, setSelectedStudentForPdf] = useState<Student | null>(null);
   const [studentSearchForPdf, setStudentSearchForPdf] = useState('');
-  const [aiStudentSummary, setAiStudentSummary] = useState('');
-  const [isGeneratingAiSummary, setIsGeneratingAiSummary] = useState(false);
 
   // Perbaiki Klasifikasi Modal State
   const [fixClassifyTarget, setFixClassifyTarget] = useState<CounselingService | null>(null);
@@ -435,32 +432,6 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
       })
       .sort((a, b) => getSortScore(b).localeCompare(getSortScore(a)));
   }, [baseScopedServices, scopeFilter, kindFilter]);
-
-  // Helper for Meta AI Student Summary
-  const handleGenerateStudentAiSummary = (st: Student) => {
-    setIsGeneratingAiSummary(true);
-    const stServices = services.filter((srv) =>
-      (srv.students || []).some((s) => s.id === st.id || s.name.toLowerCase() === st.name.toLowerCase())
-    );
-
-    const total = stServices.length;
-    const latestService = stServices[0];
-    const topProblems = Array.from(new Set(stServices.map((s) => s.problem).filter(Boolean)))
-      .slice(0, 3)
-      .join(', ');
-
-    setTimeout(() => {
-      let summary = '';
-      if (total === 0) {
-        summary = `Peserta didik ${st.name} (Kelas ${st.class}) memiliki rekam jejak bimbingan yang bersih tanpa catatan kasus maupun masalah perilaku yang memerlukan penanganan khusus.`;
-      } else {
-        const monthName = new Date().toLocaleString('id-ID', { month: 'long', year: 'numeric' });
-        summary = `Berdasarkan rekam jejak bimbingan per ${monthName}, ${st.name} (Kelas ${st.class}) telah menerima ${total} kali layanan bimbingan dan konseling, terutama berfokus pada topik "${topProblems || 'pengembangan disiplin & belajar'}". Siswa menunjukkan respon reflektif positif (${latestService?.followUp || 'pemantauan berkala'}).`;
-      }
-      setAiStudentSummary(summary);
-      setIsGeneratingAiSummary(false);
-    }, 300);
-  };
 
   const filteredStudentsForPdf = useMemo(() => {
     const q = studentSearchForPdf.trim().toLowerCase();
@@ -1016,7 +987,6 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
                         type="button"
                         onClick={() => {
                           setSelectedStudentForPdf(st);
-                          handleGenerateStudentAiSummary(st);
                         }}
                         className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
                           isSelected

@@ -5,7 +5,7 @@ import {
   Download,
   X,
   CheckCircle2,
-  Sparkles,
+  Lightbulb,
   FileText,
   Users,
   ShieldAlert,
@@ -63,7 +63,7 @@ export default function UserManualModal({ isOpen, onClose, embedded = false }: U
       num: '03',
       title: 'Dashboard & Early Warning System',
       desc: 'Indikator KPI, grafik tren, notifikasi siswa berisiko tinggi (≥30 poin), dan sticky notes.',
-      icon: Sparkles,
+      icon: Lightbulb,
     },
     {
       num: '04',
@@ -135,7 +135,7 @@ export default function UserManualModal({ isOpen, onClose, embedded = false }: U
       num: '15',
       title: 'Asisten Cerdas Gemini AI',
       desc: 'Analisis psikopedagogis otomatis untuk diagnosa akar masalah dan rekomendasi intervensi.',
-      icon: Sparkles,
+      icon: Lightbulb,
     },
     {
       num: '16',

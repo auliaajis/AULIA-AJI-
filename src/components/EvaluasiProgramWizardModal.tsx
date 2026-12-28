@@ -15,7 +15,7 @@ import {
   Printer,
   RefreshCw,
   Save,
-  Sparkles,
+  Lightbulb,
   Star,
   Trash2,
   TrendingUp,
@@ -2213,7 +2213,7 @@ export default function EvaluasiProgramWizardModal({
                   {isDraftingStep2 ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin text-[#00685f]" />
                   ) : (
-                    <Sparkles className="w-3.5 h-3.5 text-[#00685f]" />
+                    <Lightbulb className="w-3.5 h-3.5 text-[#00685f]" />
                   )}
                   <span>Buat Ulang Semua Draf AI</span>
                 </button>
@@ -2261,7 +2261,7 @@ export default function EvaluasiProgramWizardModal({
                     {isAnalyzingAi ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     ) : (
-                      <Sparkles className="w-3.5 h-3.5" />
+                      <Lightbulb className="w-3.5 h-3.5" />
                     )}
                     <span>{isAnalyzingAi ? 'Menganalisis...' : 'Analisis AI per Jenis Masalah'}</span>
                   </button>

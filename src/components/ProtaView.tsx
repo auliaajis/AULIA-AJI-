@@ -14,7 +14,7 @@ import {
   Pencil,
   Plus,
   Search,
-  Sparkles,
+  Lightbulb,
   Trash2,
   X,
 } from 'lucide-react';
@@ -1618,7 +1618,7 @@ const ProtaView: React.FC<ProtaViewProps> = ({
                     </>
                   ) : (
                     <>
-                      <Sparkles className="w-4 h-4" strokeWidth={2.5} />
+                      <Lightbulb className="w-4 h-4" strokeWidth={2.5} />
                       Generate Daftar Layanan (AI)
                     </>
                   )}

@@ -5,7 +5,7 @@ import {
   Target,
   Briefcase,
   GraduationCap,
-  Sparkles,
+  Lightbulb,
   ShieldAlert,
   HeartHandshake,
   MessageSquare,
@@ -99,7 +99,7 @@ export const BK_COMPONENTS_DATA: BKComponentDefinition[] = [
         type: 'Layanan Informasi',
         label: 'Layanan Informasi',
         shortDesc: 'Pemberian informasi pendidikan, sosial, dan wawasan diri',
-        icon: Sparkles,
+        icon: Lightbulb,
         defaultTarget: 'Klasikal',
       },
       {
@@ -168,7 +168,7 @@ export const BK_COMPONENTS_DATA: BKComponentDefinition[] = [
         type: 'Eksplorasi Bakat & Potensi',
         label: 'Eksplorasi Bakat & Potensi',
         shortDesc: 'Identifikasi kecerdasan majemuk dan keunikan pribadi',
-        icon: Sparkles,
+        icon: Lightbulb,
         defaultTarget: 'Individu',
       },
       {

@@ -9,7 +9,7 @@ import {
   Check,
   Calendar,
   Layers,
-  Sparkles,
+  Lightbulb,
   Users,
   ShieldAlert,
   HeartHandshake,
@@ -531,7 +531,7 @@ export default function StudioPdfMakerView({
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-5">
           <div>
             <div className="inline-flex items-center gap-2 px-3 py-1 bg-white/10 backdrop-blur-xs rounded-full text-xs font-bold text-teal-100 mb-2.5">
-              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+              <Lightbulb className="w-3.5 h-3.5 text-amber-300" />
               <span>Studio PDF Maker Standar Dinas Pendidikan</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-black tracking-tight">

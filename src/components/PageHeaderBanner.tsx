@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sparkles, Info } from 'lucide-react';
+import { Info } from 'lucide-react';
 
 export interface PageHeaderBannerProps {
   title: string;

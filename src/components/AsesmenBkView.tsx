@@ -13,7 +13,6 @@ import {
   Plus,
   Download,
   Search,
-  Sparkles,
   HelpCircle,
   Brain,
   Printer,
@@ -1088,7 +1087,7 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
         <div className="relative z-10 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
           <div>
             <div className="flex items-center gap-2 text-teal-200 text-xs font-bold uppercase tracking-widest mb-1">
-              <Sparkles className="w-4 h-4 text-amber-300 animate-pulse" />
+              <Lightbulb className="w-4 h-4 text-amber-300" />
               <span>Kurikulum Merdeka Bimbingan Konseling & Gemini AI Assistant</span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight flex items-center gap-2">
@@ -1539,7 +1538,7 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
                   <div className="space-y-4 text-xs leading-relaxed">
                     <div className="p-4 bg-white/10 backdrop-blur-md rounded-2xl border border-white/15">
                       <h4 className="font-extrabold text-amber-300 uppercase tracking-wider text-[11px] mb-1 flex items-center gap-1.5">
-                        <Sparkles className="w-4 h-4" />
+                        <Lightbulb className="w-4 h-4" />
                         Ringkasan Kebutuhan Kelas:
                       </h4>
                       <p className="text-teal-50 font-medium">{akpdAiAnalysis.summary}</p>
@@ -1653,7 +1652,7 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
                             }}
                             className="mt-1 text-[10px] font-extrabold text-[#00685f] hover:underline flex items-center gap-1 cursor-pointer"
                           >
-                            <Sparkles className="w-3 h-3 text-amber-500" />
+                            <Lightbulb className="w-3 h-3 text-amber-500" />
                             <span>Buat RPL AI</span>
                           </button>
                         </div>
@@ -1666,7 +1665,7 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
                 <div className="bg-gradient-to-br from-teal-50 to-emerald-50 rounded-2xl border border-teal-200 p-6 space-y-4 flex flex-col justify-between">
                   <div>
                     <div className="w-10 h-10 rounded-xl bg-[#00685f] text-white flex items-center justify-center mb-3">
-                      <Sparkles className="w-5 h-5 text-amber-300" />
+                      <Lightbulb className="w-5 h-5 text-amber-300" />
                     </div>
                     <h3 className="text-base font-extrabold text-[#00685f]">
                       Program BK Berbasis Data AKPD Nyata
@@ -1986,7 +1985,7 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
                           className="px-3 py-2 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
                           title="Salin Prompt untuk notebookLM Google AI"
                         >
-                          <Sparkles className="w-3.5 h-3.5 text-purple-600" />
+                          <Lightbulb className="w-3.5 h-3.5 text-purple-600" />
                           <span>NotebookLM Prompt</span>
                         </button>
                       )}
@@ -2303,7 +2302,7 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
                         <div className="p-4 bg-gradient-to-r from-purple-900 to-indigo-900 text-white rounded-2xl shadow-md space-y-3">
                           <div className="flex justify-between items-center gap-2">
                             <div className="flex items-center gap-2">
-                              <Sparkles className="w-5 h-5 text-amber-300 animate-pulse" />
+                              <Lightbulb className="w-5 h-5 text-amber-300" />
                               <span className="font-black text-sm tracking-wide text-amber-200">
                                 Integrasi NotebookLM (Google AI Audio Podcast)
                               </span>
@@ -2447,7 +2446,7 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
                   </>
                 ) : (
                   <>
-                    <Sparkles className="w-4 h-4 text-amber-300" />
+                    <Lightbulb className="w-4 h-4 text-amber-300" />
                     <span>Hasilkan Skrip Konseling Empatik</span>
                   </>
                 )}
@@ -2552,7 +2551,7 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
               }}
               className="px-4.5 py-3 bg-white text-[#00685f] hover:bg-teal-50 active:scale-97 rounded-xl text-xs font-black transition-all shadow-md cursor-pointer shrink-0 flex items-center gap-2 self-start md:self-center"
             >
-              <Sparkles className="w-4 h-4 text-[#00685f]" />
+              <Lightbulb className="w-4 h-4 text-[#00685f]" />
               <span>Terapkan Standar ke Sekolah Ini</span>
             </button>
           </div>
@@ -2607,7 +2606,7 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
           {/* Segitiga Restitusi & Posisi Kontrol Glasser */}
           <div className="bg-white rounded-2xl p-6 border border-gray-200 shadow-sm space-y-5">
             <div className="flex items-center gap-2 pb-3 border-b border-gray-100">
-              <Sparkles className="w-5 h-5 text-[#00685f]" />
+              <Lightbulb className="w-5 h-5 text-[#00685f]" />
               <div>
                 <h3 className="text-sm font-black text-[#0b1c30]">
                   Segitiga Restitusi & 5 Posisi Kontrol Guru BK (Dr. William Glasser)

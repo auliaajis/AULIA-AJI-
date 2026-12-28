@@ -17,7 +17,6 @@ import {
   Brain,
   Mail,
   Home,
-  Sparkles,
   BarChart3,
   FileSpreadsheet,
   BookOpen,

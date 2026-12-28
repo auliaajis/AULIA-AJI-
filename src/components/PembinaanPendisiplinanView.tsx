@@ -28,7 +28,7 @@ import {
   ShieldCheck,
   Award,
   RefreshCw,
-  Sparkles,
+  Lightbulb,
   Filter,
   Check,
   BookOpen,
@@ -994,7 +994,7 @@ export default function PembinaanPendisiplinanView({
                   : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
               }`}
             >
-              <Sparkles className="w-3 h-3" />
+              <Lightbulb className="w-3 h-3" />
               <span>Rekomendasi Pembinaan ({recCount})</span>
             </button>
 
@@ -1308,7 +1308,7 @@ export default function PembinaanPendisiplinanView({
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center font-black shrink-0">
-              <Sparkles className="w-4 h-4 text-amber-600 animate-pulse" />
+              <Lightbulb className="w-4 h-4 text-amber-600" />
             </div>
             <div>
               <h3 className="text-xs sm:text-sm font-extrabold text-[#0b1c30] flex items-center gap-2">
@@ -2084,7 +2084,7 @@ export default function PembinaanPendisiplinanView({
             {/* Counseling Approach */}
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-[#0b1c30] flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4 text-[#00685f]" />
+                <Lightbulb className="w-4 h-4 text-[#00685f]" />
                 <span>2. Pendekatan Konseling BK & Strategi Restitusi</span>
               </label>
               <textarea
