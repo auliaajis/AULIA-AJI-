@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import { ViolationRecord, Counselor, ActiveRoleMode, Student } from '../types';
+import { ViolationRecord, Counselor, ActiveRoleMode, Student, CaseAiAdvice } from '../types';
 import {
   Search,
   Copy,
@@ -18,6 +18,7 @@ import {
 import { isRealNonDummyViolation } from '../utils/purgeDummyData';
 import { isAttendanceViolation } from './CatatPelanggaranForm';
 import RujukanCard from './RujukanCard';
+import CaseAiAdvisorCard from './CaseAiAdvisorCard';
 import {
   formatCompactRujukanDate,
   getPiketLinkUrl,
@@ -48,6 +49,7 @@ interface RujukanPiketViewProps {
   onOpenArsip?: () => void;
   onBulkMarkAlpaDone?: (items: ViolationRecord[]) => Promise<void> | void;
   onArchiveAllDataLama?: (items: ViolationRecord[]) => Promise<void> | void;
+  onSaveCaseAiAdvice?: (violationId: string, advice: CaseAiAdvice) => void;
 }
 
 type MonitorFilterTab = 'Semua' | 'Baru' | 'Proses' | 'Selesai' | 'Data Lama';
@@ -195,6 +197,7 @@ export default function RujukanPiketView({
   onOpenArsip,
   onBulkMarkAlpaDone,
   onArchiveAllDataLama,
+  onSaveCaseAiAdvice,
 }: RujukanPiketViewProps) {
   const [searchTerm, setSearchTerm] = useState(initialSearch);
   const [statusFilter, setStatusFilter] = useState<MonitorFilterTab>('Semua');
@@ -805,7 +808,7 @@ export default function RujukanPiketView({
           onClick={() => setSelectedGroupKey(null)}
         >
           <div
-            className="bg-white rounded-[20px] max-w-[392px] w-full max-h-[88dvh] flex flex-col overflow-hidden border-[2px] border-[#141418] shadow-[4px_4px_0px_#141418]"
+            className="bg-white rounded-[20px] max-w-[420px] sm:max-w-[540px] w-full max-h-[88dvh] flex flex-col overflow-hidden border-[2px] border-[#141418] shadow-[4px_4px_0px_#141418]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-4 py-3 bg-[#FAF9F5] border-b-[1.8px] border-[#141418] flex items-start justify-between gap-2.5 shrink-0">
@@ -840,24 +843,46 @@ export default function RujukanPiketView({
             </div>
 
             <div className="p-3.5 overflow-y-auto space-y-2.5 flex-1 bg-[#FAF9F5]">
-              {selectedGroup.items.map((v) => (
-                <RujukanCard
-                  key={v.id}
-                  violation={v}
-                  onTindakLanjuti={(item) => {
-                    setSelectedGroupKey(null);
-                    onTindakLanjuti(item);
-                  }}
-                  onOpenProfile={
-                    onNavigateToProfile
-                      ? () => {
-                          handleOpenProfileByNisn(selectedGroup);
-                          setSelectedGroupKey(null);
-                        }
-                      : undefined
-                  }
-                />
-              ))}
+              {selectedGroup.items.map((v) => {
+                const matchedStudent =
+                  (students || []).find(
+                    (s) =>
+                      (v.studentId && s.id === v.studentId) ||
+                      (v.studentName &&
+                        s.name &&
+                        s.name.trim().toLowerCase() === v.studentName.trim().toLowerCase())
+                  ) || null;
+                return (
+                  <RujukanCard
+                    key={v.id}
+                    violation={v}
+                    onTindakLanjuti={(item) => {
+                      setSelectedGroupKey(null);
+                      onTindakLanjuti(item);
+                    }}
+                    onOpenProfile={
+                      onNavigateToProfile
+                        ? () => {
+                            handleOpenProfileByNisn(selectedGroup);
+                            setSelectedGroupKey(null);
+                          }
+                        : undefined
+                    }
+                    footerSlot={
+                      onSaveCaseAiAdvice ? (
+                        <CaseAiAdvisorCard
+                          violation={v}
+                          allViolations={realViolations}
+                          student={matchedStudent}
+                          schoolId={activeSchoolId}
+                          onSaveAdvice={onSaveCaseAiAdvice}
+                          compact
+                        />
+                      ) : undefined
+                    }
+                  />
+                );
+              })}
             </div>
 
             {onNavigateToProfile && (

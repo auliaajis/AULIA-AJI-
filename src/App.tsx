@@ -110,7 +110,7 @@ import { purgeDummyData, purgeDummyStudents, isDummyStudent, deduplicateAndPurge
 import { applyTheme, getIsDarkMode } from './utils/theme';
 import { ensureSchoolDocumentExists, autoMigrateLegacyServicesIfNeeded } from './utils/multiSchoolMigration';
 
-import { Student, ViolationRecord, CounselingService, BKComponentType, BKJournalEntry, ActivityLog, Counselor, StudentAchievement, PresetServiceData, ProgramEvaluation, ActiveRoleMode, AttendanceStatusCode } from './types';
+import { Student, ViolationRecord, CounselingService, BKComponentType, BKJournalEntry, ActivityLog, Counselor, StudentAchievement, PresetServiceData, ProgramEvaluation, ActiveRoleMode, AttendanceStatusCode, CaseAiAdvice } from './types';
 import { HeartHandshake, Calendar, Clock, Plus, UserCheck, Download, Edit2, Trash2, CheckCircle2, Search, Filter, Home, Mail, Layers, Info, BookOpen, Target, ShieldAlert, Settings, FileText, Printer, ArrowLeft, AlertTriangle, RefreshCw } from 'lucide-react';
 import { filterStudents, filterViolations, filterServices, filterAchievements, filterHomeVisits, filterLogs, canAccessLayananBK, isAdministrator, getAssignedRombelList, shouldFilterByAssignedClasses } from './utils/accessControl';
 import { BK_COMPONENTS_DATA, getBKComponentForService, getComponentColorConfig, getPilarBadge, SIKLUS_LAYANAN_TERPADU } from './utils/bkKomprehensif';
@@ -2612,6 +2612,26 @@ function AuthenticatedBkApp() {
     pushActivityLog(newLog);
   };
 
+  // Simpan saran AI pada kasus tertentu (hanya saran, tidak mengubah status/keputusan Guru BK)
+  const handleSaveCaseAiAdvice = (violationId: string, advice: CaseAiAdvice) => {
+    const currentSchoolId = getActiveSchoolId();
+    const target = violations.find((v) => v.id === violationId);
+    if (!target) return;
+
+    const updatedViolation: ViolationRecord = {
+      ...target,
+      aiCaseAdvice: advice,
+      schoolId: target.schoolId || currentSchoolId,
+      counselorId: target.counselorId || activeCounselor?.id,
+    };
+
+    setViolations((prev) => prev.map((v) => (v.id === violationId ? updatedViolation : v)));
+    setPembinaanTargetViolation((prev) =>
+      prev && prev.id === violationId ? updatedViolation : prev
+    );
+    saveToFirestore('bk_violations', updatedViolation, currentSchoolId);
+  };
+
   // Simpan Pembinaan 3 Langkah dari FormPembinaanModal (tetap menjaga seluruh field asal rujukan Piket / data lama)
   const handleSavePembinaan = (payload: PembinaanSubmitPayload) => {
     const currentSchoolId = getActiveSchoolId();
@@ -3714,6 +3734,7 @@ function AuthenticatedBkApp() {
             onOpenArsip={() => setCurrentView('arsip-pembinaan')}
             onBulkMarkAlpaDone={handleBulkMarkAlpaDone}
             onArchiveAllDataLama={handleArchiveAllDataLama}
+            onSaveCaseAiAdvice={handleSaveCaseAiAdvice}
           />
         );
       case 'arsip-pembinaan':
@@ -4148,6 +4169,7 @@ function AuthenticatedBkApp() {
             onBack={() => setCurrentView('lainnya')}
           />
         );
+      case 'dokumen-bk':
       case 'pusat-berkas':
       case 'studio-pdf':
       case 'pdf-maker':
@@ -4165,7 +4187,7 @@ function AuthenticatedBkApp() {
             allCounselors={allCounselors}
             activeRole={effectiveActiveRole}
             preset={
-              currentView === 'pusat-berkas'
+              currentView === 'dokumen-bk' || currentView === 'pusat-berkas'
                 ? pusatBerkasPreset
                 : { docId: 'studio-laporan' }
             }
@@ -4705,11 +4727,12 @@ function AuthenticatedBkApp() {
       case 'pembinaan':
       case 'pendisiplinan':
         return 'Pembinaan & Pendisiplinan Positif';
+      case 'dokumen-bk':
       case 'pusat-berkas':
       case 'studio-pdf':
       case 'pdf-maker':
       case 'studio-pdf-maker':
-        return 'Pusat Berkas';
+        return 'Dokumen BK';
       case 'apresiasi':
       case 'catat-apresiasi':
         return 'Apresiasi & Prestasi Siswa';
@@ -4909,6 +4932,9 @@ function AuthenticatedBkApp() {
         onSubmit={handleSavePembinaan}
         prefillDraft={pembinaanPrefillDraft}
         onClearPrefillDraft={() => setPembinaanPrefillDraft(null)}
+        allViolations={filteredViolations}
+        schoolId={getActiveSchoolId()}
+        onSaveCaseAiAdvice={handleSaveCaseAiAdvice}
       />
 
       {/* Edit Scheduled Service Modal */}

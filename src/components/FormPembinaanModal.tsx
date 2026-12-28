@@ -15,7 +15,8 @@ import {
   Zap,
   Layers,
 } from 'lucide-react';
-import { ViolationRecord, Counselor, Student } from '../types';
+import { ViolationRecord, Counselor, Student, CaseAiAdvice } from '../types';
+import CaseAiAdvisorCard from './CaseAiAdvisorCard';
 import { formatCardDate } from '../utils/dateFormatter';
 import {
   getRujukanCategoryLabel,
@@ -51,6 +52,9 @@ interface FormPembinaanModalProps {
   onSubmit: (payload: PembinaanSubmitPayload) => void;
   prefillDraft?: PembinaanPrefillDraft | null;
   onClearPrefillDraft?: () => void;
+  allViolations?: ViolationRecord[];
+  schoolId?: string;
+  onSaveCaseAiAdvice?: (violationId: string, advice: CaseAiAdvice) => void;
 }
 
 const KRONOLOGI_TEMPLATES = [
@@ -90,6 +94,9 @@ export default function FormPembinaanModal({
   onSubmit,
   prefillDraft,
   onClearPrefillDraft,
+  allViolations = [],
+  schoolId,
+  onSaveCaseAiAdvice,
 }: FormPembinaanModalProps) {
   const todayStr = new Date().toISOString().slice(0, 10);
 
@@ -275,6 +282,17 @@ export default function FormPembinaanModal({
               {piketNotes && piketNotes !== '-' ? ` · "${piketNotes}"` : ''}
             </p>
           </div>
+
+          {/* Asisten AI Konselor (Hanya saat diminta oleh Guru BK) */}
+          {onSaveCaseAiAdvice && (
+            <CaseAiAdvisorCard
+              violation={violation}
+              allViolations={allViolations.length > 0 ? allViolations : [violation]}
+              student={student}
+              schoolId={schoolId || violation.schoolId}
+              onSaveAdvice={onSaveCaseAiAdvice}
+            />
+          )}
 
           {/* Mode Toggle: Mode Cepat vs 3 Langkah */}
           <div className="grid grid-cols-2 gap-1.5 bg-white p-1.5 rounded-xl border-2 border-[#141418]">

@@ -1427,7 +1427,7 @@ export default function AbsensiView({
                 type="button"
                 onClick={() =>
                   onOpenPusatBerkas({
-                    docId: 'rekap-absensi',
+                    docId: 'rekap-absensi-kelas',
                     className:
                       selectedClass && selectedClass !== ALL_CLASSES_OPTION
                         ? selectedClass
@@ -1437,7 +1437,7 @@ export default function AbsensiView({
                   })
                 }
                 className="neo-btn-sm px-2.5 py-2 bg-[#FAF9F5] text-[#141418] text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer"
-                title="Cetak Rekap Absensi di Pusat Berkas"
+                title="Cetak Rekap Absensi di Dokumen BK"
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>Cetak</span>

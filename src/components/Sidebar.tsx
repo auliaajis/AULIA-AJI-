@@ -678,11 +678,11 @@ export default function Sidebar({
                   </span>
                 </button>
 
-                {/* 4.1a Pusat Berkas */}
+                {/* 4.1a Dokumen BK */}
                 <button
                   onClick={() => onNavigate('pusat-berkas')}
                   className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-left transition-all cursor-pointer ${
-                    currentView === 'pusat-berkas' || currentView === 'studio-pdf'
+                    currentView === 'dokumen-bk' || currentView === 'pusat-berkas' || currentView === 'studio-pdf'
                       ? 'bg-[#00685f] text-white shadow-2xs font-extrabold'
                       : 'text-[#3d4947] hover:bg-gray-100/80 hover:text-[#0b1c30]'
                   }`}
@@ -690,9 +690,9 @@ export default function Sidebar({
                   <div className="flex items-center gap-2.5 min-w-0">
                     <FileText className="w-4 h-4 shrink-0" />
                     <div className="min-w-0">
-                      <span className="text-xs font-bold block leading-tight">Pusat Berkas</span>
-                      <span className={`text-[10px] block leading-tight truncate ${currentView === 'pusat-berkas' || currentView === 'studio-pdf' ? 'text-teal-100 font-medium' : 'text-gray-400'}`}>
-                        Semua dokumen resmi PDF
+                      <span className="text-xs font-bold block leading-tight">Dokumen BK</span>
+                      <span className={`text-[10px] block leading-tight truncate ${currentView === 'dokumen-bk' || currentView === 'pusat-berkas' || currentView === 'studio-pdf' ? 'text-teal-100 font-medium' : 'text-gray-400'}`}>
+                        Buat dan cetak rekap, laporan, dan surat
                       </span>
                     </div>
                   </div>

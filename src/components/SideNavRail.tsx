@@ -124,6 +124,7 @@ export default function SideNavRail({
     }
     if (key === 'pusat-berkas') {
       return [
+        'dokumen-bk',
         'pusat-berkas',
         'studio-pdf',
         'pdf-maker',
@@ -199,7 +200,7 @@ export default function SideNavRail({
         {
           key: 'pusat-berkas',
           target: 'pusat-berkas',
-          label: 'Pusat Berkas',
+          label: 'Dokumen BK',
           icon: FileText,
           hasDot: false,
         },

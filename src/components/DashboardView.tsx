@@ -888,7 +888,7 @@ export default function DashboardView({
           className="neo-card-interactive w-full p-3 bg-[#FFFFFF] flex items-center justify-between gap-2.5 text-left cursor-pointer"
         >
           <div className="flex items-center gap-3 min-w-0">
-            <span className="w-10 h-10 rounded-[12px] bg-[#00685f] text-white border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center shrink-0">
+            <span className="w-10 h-10 rounded-[12px] bg-[#FFC224] text-[#141418] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center shrink-0">
               <FileText className="w-5 h-5 stroke-[2.2]" />
             </span>
             <div className="min-w-0">
@@ -896,10 +896,10 @@ export default function DashboardView({
                 className="text-[14px] font-extrabold text-[#141418] leading-tight truncate"
                 style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
               >
-                Pusat Berkas
+                Dokumen BK
               </h3>
               <p className="text-[11px] font-semibold text-[#52525B] truncate mt-0.5">
-                Semua dokumen resmi di satu tempat
+                Buat dan cetak rekap, laporan, dan surat.
               </p>
             </div>
           </div>

@@ -4286,6 +4286,331 @@ ${
   }
 });
 
+// 10b. Endpoint: Asisten AI Konselor Profesional untuk Tindak Lanjut Kasus
+app.post('/api/gemini/case-advisor', async (req, res) => {
+  try {
+    const ai = getGeminiClient();
+    if (!ai) {
+      return res.status(503).json({
+        success: false,
+        error: 'Layanan AI belum aktif karena kunci API belum tersedia di server (Settings > Secrets).',
+      });
+    }
+
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const clampStr = (v: unknown, max = 1200) => String(v ?? '').trim().slice(0, max);
+
+    // Explicitly pick allowlisted de-identified fields only (never pass studentName/NISN/parentName)
+    const rawInitials = clampStr(body.studentInitials, 12).replace(/[^a-zA-Z.]/g, '') || 'S.';
+    const studentClass = clampStr(body.studentClass, 40) || '-';
+    const c = body.caseData && typeof body.caseData === 'object' ? body.caseData : {};
+    const h = body.historySummary && typeof body.historySummary === 'object' ? body.historySummary : {};
+    const a = body.attendanceSummary && typeof body.attendanceSummary === 'object' ? body.attendanceSummary : {};
+    const rawRules = Array.isArray(body.schoolRules) ? body.schoolRules.slice(0, 15) : [];
+    const hasCustomSchoolRules = Boolean(body.hasCustomSchoolRules) && rawRules.length > 0;
+
+    const sanitizedPayload = {
+      inisialSiswa: rawInitials,
+      kelas: studentClass,
+      dataKasus: {
+        kategori: clampStr(c.category, 120) || 'Umum',
+        perilakuSpesifik: Array.isArray(c.behaviors)
+          ? c.behaviors.slice(0, 12).map((x: unknown) => clampStr(x, 120)).filter(Boolean)
+          : [],
+        poinTercatat: Number(c.pointsAdded || 0) || 0,
+        tanggal: clampStr(c.date, 20),
+        waktu: clampStr(c.time, 20),
+        lokasi: clampStr(c.location, 120),
+        peranPelapor: clampStr(c.reporterRole, 80),
+        catatanKasus: clampStr(c.notes, 1500),
+        catatanPiket: clampStr(c.piketNotes, 1500),
+        statusSaatIni: clampStr(c.currentStatus, 60),
+        ditanganiOleh: clampStr(c.handledBy, 80),
+        progresPenanganan: clampStr(c.handlingProgress, 1200),
+        statusRestitusi: clampStr(c.restitutionStatus, 80),
+        kesepakatanRestitusi: clampStr(c.restitutionAgreement, 1000),
+        tanggalPembinaan: clampStr(c.pembinaanDate, 20),
+        kronologiPembinaan: clampStr(c.pembinaanKronologi, 1500),
+        hasilPembinaan: clampStr(c.pembinaanResult, 1200),
+        rencanaTindakLanjut: clampStr(c.pembinaanFollowUpPlan, 1200),
+        statusPembinaan: clampStr(c.pembinaanStatus, 40),
+      },
+      riwayatKasusSiswa: {
+        totalKasus: Number(h.totalCases || 0) || 0,
+        kasusSebelumnya: Number(h.previousCasesCount || 0) || 0,
+        jumlahKategoriSerupa: Number(h.sameCategoryCount || 0) || 0,
+        akumulasiPoin: Number(h.totalPoints || 0) || 0,
+        daftarSingkatKasusSebelumnya: Array.isArray(h.recentCases)
+          ? h.recentCases.slice(0, 10).map((r: any) => ({
+              tanggal: clampStr(r?.date, 20),
+              kategori: clampStr(r?.category, 100),
+              perilaku: Array.isArray(r?.behaviors)
+                ? r.behaviors.slice(0, 4).map((b: unknown) => clampStr(b, 80)).filter(Boolean)
+                : [],
+              poin: Number(r?.pointsAdded || 0) || 0,
+              status: clampStr(r?.status, 40),
+            }))
+          : [],
+      },
+      rekapAbsensiTerkait: {
+        totalHariTercatat: Number(a.totalRecorded || 0) || 0,
+        hadir: Number(a.hadir || 0) || 0,
+        izin: Number(a.izin || 0) || 0,
+        sakit: Number(a.sakit || 0) || 0,
+        alpa: Number(a.alpa || 0) || 0,
+        alpa30HariTerakhir: Number(a.recentAlpaCount30Days || 0) || 0,
+      },
+      aturanTataTertibSekolah: rawRules.map((r: any) => ({
+        kategori: clampStr(r?.category, 80),
+        uraian: clampStr(r?.label, 180),
+        poin: Number(r?.points || 0) || 0,
+      })),
+    };
+
+    const systemInstruction = `Anda adalah Asisten Konselor Sekolah Profesional (Guru BK) di Indonesia yang berpegang pada kode etik BK, pendekatan Disiplin Positif / Segitiga Restitusi, dan Permendikbudristek 46/2023.
+Peran Anda HANYA memberikan saran pertimbangan profesional kepada Guru BK. Keputusan akhir dan perubahan status tetap di tangan Guru BK.
+Gunakan Bahasa Indonesia yang jelas, empatik, praktis, profesional, dan bebas jargon berlebihan.
+
+ATURAN TINGKAT URGENSI (pilih tepat satu):
+- "Rendah": kejadian tunggal ringan, ketertiban/atribut sederhana, tidak ada risiko keselamatan atau dampak emosional berat.
+- "Sedang": mulai berulang ringan, mengganggu proses belajar, atau memerlukan klarifikasi/pendampingan terencana.
+- "Tinggi": berulang kali terjadi, konflik/perundungan aktif, masalah keluarga/emosi signifikan, alpa tinggi, atau perusakan serius.
+- "Darurat": ancaman keselamatan fisik/psikologis, kekerasan berat, dugaan kekerasan seksual, pikiran menyakiti diri, kriminalitas, atau krisis mendesak.
+
+ATURAN RANAH PENANGANAN (pilih TEPAT SATU dari 4 string berikut):
+1. "Wali Kelas": kejadian pertama, ringan, dan soal ketertiban atau akademik kelas.
+2. "Guru BK": berulang, menyangkut emosi, keluarga, pertemanan berat, trauma, atau perubahan perilaku.
+3. "Kolaborasi Wali Kelas dan Guru BK": butuh pantauan harian wali kelas sekaligus sesi layanan BK.
+4. "Rujuk Pihak Lain": di luar kewenangan sekolah (mis. kekerasan berat/kriminal, dugaan pelecehan/kekerasan seksual, krisis psikologis klinis/medis berat, ancaman keselamatan).
+
+ATURAN REKOMENDASI PENANGANAN:
+- Jika ranah = "Guru BK" atau "Kolaborasi Wali Kelas dan Guru BK":
+  * WAJIB isi "jenisLayanan" dengan salah satu layanan spesifik yang ada di aplikasi: "konseling individu", "konseling kelompok", "bimbingan kelompok", "layanan klasikal", "mediasi", "konsultasi orang tua", "home visit", atau "konferensi kasus" (boleh kombinasi bila sangat perlu, sebut yang utama).
+  * WAJIB isi "alasanLayanan" (kenapa layanan itu tepat), "langkahPertama", dan "targetTindakLanjut".
+- Jika ranah = "Wali Kelas":
+  * WAJIB isi "pesanWaliKelas": pesan siap kirim yang sopan dan singkat berisi ringkasan masalah TANPA detail sensitif, tindakan yang diminta dari wali kelas, dan batas waktu lapor kembali ke BK bila berulang.
+  * WAJIB isi "batasWaktuLapor" (contoh: "1 minggu ke depan / segera bila terulang").
+  * Isi "langkahPertama" dan "targetTindakLanjut".
+- Jika ranah = "Rujuk Pihak Lain":
+  * WAJIB isi "pihakRujukan" (contoh: Puskesmas/Psikolog Klinis/TPPK/UPTD PPA/Polsek sesuai konteks), "alasanRujukan", "langkahPertama" (pengamanan awal siswa & koordinasi Kepala Sekolah), dan "targetTindakLanjut".
+
+ATURAN KONSEKUENSI EDUKATIF VS PENDAMPINGAN:
+- Set "isPelanggaranTataTertib": true HANYA bila kasus merupakan pelanggaran tata tertib yang dilakukan siswa (mis. terlambat, membolos, atribut, merusak fasilitas, menyontek, pelaku perundungan, berkata kasar, dll.).
+- Set "isPelanggaranTataTertib": false bila kasus BUKAN pelanggaran (mis. masalah keluarga, kondisi emosi/stres/cemas, duka, korban perundungan, kendala pribadi/sosial).
+- Bila "isPelanggaranTataTertib" = true:
+  * Isi "konsekuensiEdukatif", dan set "pendampingan" ke null.
+  * Pilih "tingkat" secara proporsional & bertingkat sesuai berat dan riwayat pengulangan dari tangga ini:
+    1) Teguran dan pembinaan
+    2) Refleksi tertulis
+    3) Permintaan maaf dan pemulihan kepada pihak yang dirugikan
+    4) Memperbaiki atau mengganti kerusakan
+    5) Tugas layanan untuk sekolah yang berhubungan dengan perbuatannya
+    6) Perjanjian tertulis diketahui orang tua
+    7) Pemanggilan orang tua
+    8) Konferensi kasus
+  * "alasan" wajib menyebut riwayat pengulangan (atau pertama kali) dan kaitannya dengan berat perbuatan.
+  * "tindakan" WAJIB berhubungan langsung secara logis dengan perbuatannya (contoh: merusak fasilitas -> memperbaiki/merawat fasilitas tersebut; terlambat berulang -> perjanjian jam berangkat dipantau wali kelas dan orang tua). DILARANG mengusulkan konsekuensi asal berat yang tidak berhubungan.
+  * Bila data aturanTataTertibSekolah tersedia dan relevan, isi "acuanTataTertib" dengan nama aturan dan poinnya dari sekolah tersebut.
+  * Skorsing atau sanksi berat lain HANYA boleh disebut sebagai bahan pertimbangan Kepala Sekolah di field "catatanKepalaSekolah" bila kasus sangat berat/berulang ekstrem, BUKAN sebagai rekomendasi AI. Jika tidak diperlukan, kosongkan "".
+- Bila "isPelanggaranTataTertib" = false:
+  * Set "konsekuensiEdukatif" ke null.
+  * Isi "pendampingan" (fokus pendampingan emosional/rasa aman, langkah-langkah konkret, dan peran pendukung orang tua/wali kelas/ahli).
+
+LARANGAN KERAS (NEVER VIOLATE):
+Dilarang merekomendasikan: hukuman fisik, mempermalukan siswa di depan umum, memotong rambut, menyita barang pribadi sebagai hukuman, hukuman kolektif satu kelas, mengurangi nilai akademik, atau mengeluarkan siswa dari pelajaran.
+
+PERTANYAAN PENDALAMAN:
+Berikan 3 sampai 5 pertanyaan terbuka, empatik, dan tidak menghakimi untuk digali Guru BK saat berdialog dengan siswa (gunakan sapaan netral seperti "kamu" atau merujuk inisial ${rawInitials} bila perlu; jangan mengarang nama siswa/orang tua).`;
+
+    const responseSchema = {
+      type: 'object',
+      properties: {
+        urgensi: {
+          type: 'string',
+          enum: ['Rendah', 'Sedang', 'Tinggi', 'Darurat'],
+        },
+        ranahPenanganan: {
+          type: 'string',
+          enum: [
+            'Wali Kelas',
+            'Guru BK',
+            'Kolaborasi Wali Kelas dan Guru BK',
+            'Rujuk Pihak Lain',
+          ],
+        },
+        alasanSingkat: { type: 'string' },
+        isPelanggaranTataTertib: { type: 'boolean' },
+        rekomendasiPenanganan: {
+          type: 'object',
+          properties: {
+            jenisLayanan: { type: 'string' },
+            alasanLayanan: { type: 'string' },
+            langkahPertama: { type: 'string' },
+            targetTindakLanjut: { type: 'string' },
+            pesanWaliKelas: { type: 'string' },
+            batasWaktuLapor: { type: 'string' },
+            pihakRujukan: { type: 'string' },
+            alasanRujukan: { type: 'string' },
+          },
+          required: ['langkahPertama', 'targetTindakLanjut'],
+        },
+        konsekuensiEdukatif: {
+          type: 'object',
+          description: 'Isi hanya jika isPelanggaranTataTertib bernilai true.',
+          properties: {
+            tingkat: { type: 'string' },
+            alasan: { type: 'string' },
+            tindakan: { type: 'string' },
+            acuanTataTertib: { type: 'string' },
+            catatanKepalaSekolah: { type: 'string' },
+          },
+          required: ['tingkat', 'alasan', 'tindakan'],
+        },
+        pendampingan: {
+          type: 'object',
+          description: 'Isi hanya jika isPelanggaranTataTertib bernilai false.',
+          properties: {
+            fokus: { type: 'string' },
+            langkah: {
+              type: 'array',
+              items: { type: 'string' },
+            },
+            peranPendukung: { type: 'string' },
+          },
+          required: ['fokus', 'langkah', 'peranPendukung'],
+        },
+        pertanyaanPendalaman: {
+          type: 'array',
+          items: { type: 'string' },
+        },
+      },
+      required: [
+        'urgensi',
+        'ranahPenanganan',
+        'alasanSingkat',
+        'isPelanggaranTataTertib',
+        'rekomendasiPenanganan',
+        'pertanyaanPendalaman',
+      ],
+    };
+
+    const userPrompt = `Analisis data kasus anonim berikut dan susun kartu Saran Asisten AI sesuai aturan sistem. ${
+      hasCustomSchoolRules
+        ? 'Sekolah sudah mengisi tata tertib dan poin pelanggaran; sesuaikan acuanTataTertib dengan aturan yang relevan.'
+        : 'Sekolah belum memiliki aturan khusus tambahan; gunakan prinsip disiplin positif proporsional.'
+    }\n\nDATA KASUS (ANONIM):\n${JSON.stringify(sanitizedPayload, null, 2)}`;
+
+    const interaction = await ai.interactions.create({
+      model: 'gemini-4-hydrogen',
+      system_instruction: systemInstruction,
+      input: userPrompt,
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: responseSchema,
+      },
+    });
+
+    const rawText = interaction.output_text?.trim();
+    if (!rawText) {
+      throw new Error('Model tidak mengembalikan teks saran.');
+    }
+
+    const parsed = JSON.parse(rawText);
+
+    const validUrgency = ['Rendah', 'Sedang', 'Tinggi', 'Darurat'];
+    const validDomains = [
+      'Wali Kelas',
+      'Guru BK',
+      'Kolaborasi Wali Kelas dan Guru BK',
+      'Rujuk Pihak Lain',
+    ];
+
+    const urgensi = validUrgency.includes(parsed?.urgensi) ? parsed.urgensi : 'Sedang';
+    const ranahPenanganan = validDomains.includes(parsed?.ranahPenanganan)
+      ? parsed.ranahPenanganan
+      : 'Guru BK';
+    const isPelanggaran = Boolean(parsed?.isPelanggaranTataTertib);
+
+    const rp = parsed?.rekomendasiPenanganan && typeof parsed.rekomendasiPenanganan === 'object'
+      ? parsed.rekomendasiPenanganan
+      : {};
+
+    const advice = {
+      urgensi,
+      ranahPenanganan,
+      alasanSingkat: clampStr(parsed?.alasanSingkat, 800),
+      isPelanggaranTataTertib: isPelanggaran,
+      rekomendasiPenanganan: {
+        jenisLayanan: clampStr(rp.jenisLayanan, 200) || undefined,
+        alasanLayanan: clampStr(rp.alasanLayanan, 600) || undefined,
+        langkahPertama: clampStr(rp.langkahPertama, 700),
+        targetTindakLanjut: clampStr(rp.targetTindakLanjut, 600),
+        pesanWaliKelas: clampStr(rp.pesanWaliKelas, 1200) || undefined,
+        batasWaktuLapor: clampStr(rp.batasWaktuLapor, 200) || undefined,
+        pihakRujukan: clampStr(rp.pihakRujukan, 250) || undefined,
+        alasanRujukan: clampStr(rp.alasanRujukan, 600) || undefined,
+      },
+      konsekuensiEdukatif:
+        isPelanggaran && parsed?.konsekuensiEdukatif && typeof parsed.konsekuensiEdukatif === 'object'
+          ? {
+              tingkat: clampStr(parsed.konsekuensiEdukatif.tingkat, 200),
+              alasan: clampStr(parsed.konsekuensiEdukatif.alasan, 700),
+              tindakan: clampStr(parsed.konsekuensiEdukatif.tindakan, 800),
+              acuanTataTertib: clampStr(parsed.konsekuensiEdukatif.acuanTataTertib, 300) || undefined,
+              catatanKepalaSekolah:
+                clampStr(parsed.konsekuensiEdukatif.catatanKepalaSekolah, 400) || undefined,
+            }
+          : null,
+      pendampingan:
+        !isPelanggaran && parsed?.pendampingan && typeof parsed.pendampingan === 'object'
+          ? {
+              fokus: clampStr(parsed.pendampingan.fokus, 400),
+              langkah: Array.isArray(parsed.pendampingan.langkah)
+                ? parsed.pendampingan.langkah
+                    .slice(0, 6)
+                    .map((l: unknown) => clampStr(l, 350))
+                    .filter(Boolean)
+                : [],
+              peranPendukung: clampStr(parsed.pendampingan.peranPendukung, 400),
+            }
+          : null,
+      pertanyaanPendalaman: Array.isArray(parsed?.pertanyaanPendalaman)
+        ? parsed.pertanyaanPendalaman
+            .slice(0, 6)
+            .map((q: unknown) => clampStr(q, 350))
+            .filter(Boolean)
+        : [],
+    };
+
+    return res.json({
+      success: true,
+      advice,
+    });
+  } catch (err: any) {
+    const errStr = String(err?.message || err || '');
+    const status = Number(err?.status || err?.code || 0);
+    if (status === 429 || errStr.includes('429') || errStr.includes('RESOURCE_EXHAUSTED')) {
+      return res.status(429).json({
+        success: false,
+        error: 'Kuota permintaan AI sedang penuh. Coba beberapa saat lagi atau periksa paket kunci API di Settings > Secrets.',
+      });
+    }
+    if (status === 403 || errStr.includes('PERMISSION_DENIED') || errStr.includes('API_KEY_INVALID')) {
+      return res.status(403).json({
+        success: false,
+        error: 'Kunci API Gemini belum valid atau tidak diizinkan. Periksa Settings > Secrets.',
+      });
+    }
+    console.warn('[Gemini Case Advisor Error]:', err?.message || err);
+    return res.status(500).json({
+      success: false,
+      error: 'Gagal menganalisis kasus saat ini. Silakan coba lagi.',
+    });
+  }
+});
+
 // 11. Endpoint: Download compiled single-file HTML if available
 app.get('/api/get-compiled-html', (_req, res) => {
   try {

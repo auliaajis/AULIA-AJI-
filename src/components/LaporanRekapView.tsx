@@ -873,7 +873,7 @@ ${
             </div>
           </div>
 
-          {/* Single Small Action: Cetak -> Pusat Berkas */}
+          {/* Single Small Action: Cetak -> Dokumen BK */}
           <button
             type="button"
             onClick={() => {
@@ -883,9 +883,11 @@ ${
                     ? 'rekap-semester'
                     : activeTab === 'disiplin' && disiplinSection === 'home-visit'
                       ? 'rekap-home-visit'
-                      : activeTab === 'layanan'
-                        ? 'rekap-layanan'
-                        : 'studio-laporan';
+                      : activeTab === 'disiplin'
+                        ? 'daftar-siswa-kasus'
+                        : activeTab === 'layanan'
+                          ? 'rekap-layanan'
+                          : 'studio-laporan';
                 onOpenPusatBerkas({
                   docId: targetDoc,
                   className: selectedClass !== 'semua' ? selectedClass : undefined,
@@ -897,7 +899,7 @@ ${
               }
             }}
             className="min-h-[38px] px-3 rounded-[10px] bg-[#FAF9F5] hover:bg-[#FFF4CC] text-[#141418] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] text-[12px] font-extrabold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 active:translate-y-[1px] active:shadow-none"
-            title="Buka Pusat Berkas untuk mencetak dokumen ini"
+            title="Buka Dokumen BK untuk mencetak dokumen ini"
           >
             <Printer className="w-3.5 h-3.5" />
             <span>Cetak</span>

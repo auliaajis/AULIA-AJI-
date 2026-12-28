@@ -428,8 +428,19 @@ export default function HomeVisitView({ students, activeCounselor, onOpenPusatBe
     });
   }, [searchQuery, visits, activeCounselor]);
 
-  // PDF Generator for Home Visit Record
+  // Route per-visit PDF to unified Dokumen BK studio with student & record pre-selected
   const handleDownloadPDF = (record: HomeVisitRecord) => {
+    if (onOpenPusatBerkas) {
+      onOpenPusatBerkas({
+        docId: 'rekap-home-visit',
+        mode: 'single',
+        studentId: record.studentId || undefined,
+        recordId: record.id,
+        className: record.studentClass || undefined,
+        searchQuery: record.studentName || undefined,
+      });
+      return;
+    }
     downloadHomeVisitPDF(record);
   };
 
@@ -766,7 +777,7 @@ export default function HomeVisitView({ students, activeCounselor, onOpenPusatBe
               type="button"
               onClick={() => {
                 if (onOpenPusatBerkas) {
-                  onOpenPusatBerkas({ docId: 'rekap-home-visit' });
+                  onOpenPusatBerkas({ docId: 'rekap-home-visit', mode: 'rekap' });
                   return;
                 }
                 const now = new Date();
@@ -781,7 +792,7 @@ export default function HomeVisitView({ students, activeCounselor, onOpenPusatBe
                 });
               }}
               className="px-3 py-2 bg-[#FAF9F5] hover:bg-[#FFF4CC] text-[#141418] border-2 border-[#141418] rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-              title="Cetak Rekap Home Visit di Pusat Berkas"
+              title="Cetak Rekap Home Visit di Dokumen BK"
             >
               <Printer className="w-3.5 h-3.5" />
               <span>Cetak</span>

@@ -2169,15 +2169,15 @@ export default function PengaturanView({
               className="neo-card-interactive w-full p-3.5 bg-white flex items-center justify-between gap-2.5 text-left cursor-pointer"
             >
               <div className="flex items-center gap-3 min-w-0">
-                <span className="w-10 h-10 rounded-[12px] bg-[#00685f] text-white border-[1.6px] border-[#141418] flex items-center justify-center shrink-0">
+                <span className="w-10 h-10 rounded-[12px] bg-[#FFC224] text-[#141418] border-[1.6px] border-[#141418] flex items-center justify-center shrink-0">
                   <FileText className="w-5 h-5" />
                 </span>
                 <div className="min-w-0">
                   <p className="font-display text-[13.5px] font-extrabold text-[#141418] leading-tight">
-                    Pusat Berkas
+                    Dokumen BK
                   </p>
                   <p className="text-[11px] font-medium text-[#52525B] mt-0.5 leading-snug">
-                    Semua dokumen resmi di satu tempat.
+                    Buat dan cetak rekap, laporan, dan surat.
                   </p>
                 </div>
               </div>

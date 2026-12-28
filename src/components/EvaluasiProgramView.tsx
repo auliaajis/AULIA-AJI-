@@ -595,6 +595,14 @@ export default function EvaluasiProgramView({
   };
 
   const handlePrintOfficialPdf = () => {
+    if (onOpenPusatBerkas) {
+      onOpenPusatBerkas({
+        docId: 'evaluasi-program',
+        semester: aggregation.periode.semester === 'Genap' ? 'Genap' : 'Ganjil',
+        tahunAjaran: aggregation.periode.tahunAjaran,
+      });
+      return;
+    }
     if (!aiDraft && !protaReport.hasProtaData) {
       showToast('Klik "Generate Saran AI" terlebih dahulu sebelum mencetak Laporan Evaluasi Program.', 'warning');
       return;
@@ -975,8 +983,15 @@ export default function EvaluasiProgramView({
           {onOpenPusatBerkas && (
             <button
               type="button"
-              onClick={() => onOpenPusatBerkas({ docId: 'evaluasi-program' })}
+              onClick={() =>
+                onOpenPusatBerkas({
+                  docId: 'evaluasi-program',
+                  semester: aggregation.periode.semester === 'Genap' ? 'Genap' : 'Ganjil',
+                  tahunAjaran: aggregation.periode.tahunAjaran,
+                })
+              }
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FAF9F5] hover:bg-[#FFF4CC] border-2 border-[#141418] text-xs font-extrabold text-[#141418] cursor-pointer"
+              title="Buka Evaluasi Program di Dokumen BK"
             >
               <Printer className="w-3.5 h-3.5" />
               <span>Cetak</span>

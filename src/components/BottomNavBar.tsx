@@ -5,6 +5,7 @@ import {
   UserCheck,
   User,
   Building2,
+  FileText,
   LogOut,
 } from 'lucide-react';
 import { motion } from 'motion/react';
@@ -152,6 +153,15 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
     if (key === 'absensi') {
       return ['absensi'].includes(currentView);
     }
+    if (key === 'dokumen-bk') {
+      return [
+        'dokumen-bk',
+        'pusat-berkas',
+        'studio-pdf',
+        'pdf-maker',
+        'studio-pdf-maker',
+      ].includes(currentView);
+    }
     if (key === 'profil') {
       return [
         'pengaturan',
@@ -190,6 +200,13 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
       hasDot: false,
     },
     {
+      key: 'dokumen-bk',
+      target: 'pusat-berkas',
+      label: 'Dokumen BK',
+      icon: FileText,
+      hasDot: false,
+    },
+    {
       key: 'profil',
       target: 'pengaturan',
       label: 'Profil',
@@ -202,9 +219,9 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
     <nav
       data-component="bottom-nav"
       aria-label="Navigasi Utama ELING BK"
-      className="neo-bottom-nav bottom-nav-bar md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t-[1.8px] border-[#141418] px-3 pt-2 pb-2.5"
+      className="neo-bottom-nav bottom-nav-bar md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t-[1.8px] border-[#141418] px-2 pt-2 pb-2.5"
     >
-      <div className="grid grid-cols-4 gap-1.5 items-center">
+      <div className="grid grid-cols-5 gap-1 items-center">
         {navItems.map((item) => {
           const active = isNavActive(item.key);
           const IconComponent = item.icon;

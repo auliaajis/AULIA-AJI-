@@ -16,6 +16,7 @@ interface RujukanCardProps {
   onTindakLanjuti: (violation: ViolationRecord) => void;
   onOpenProfile?: (studentIdOrName: string) => void;
   compact?: boolean;
+  footerSlot?: React.ReactNode;
 }
 
 const CATEGORY_BADGE_MAP: Record<string, string> = {
@@ -32,6 +33,7 @@ export default function RujukanCard({
   onTindakLanjuti,
   onOpenProfile,
   compact = false,
+  footerSlot,
 }: RujukanCardProps) {
   const status = getRujukanItemStatus(violation);
   const categoryLabel = getRujukanCategoryLabel(violation);
@@ -60,7 +62,8 @@ export default function RujukanCard({
     CATEGORY_BADGE_MAP[categoryLabel] || 'bg-gray-100 text-gray-800 border-gray-200';
 
   return (
-    <div className="bg-white border border-[#bcc9c6]/45 hover:border-[#00685f]/50 rounded-2xl p-4 sm:p-4.5 shadow-2xs transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+    <div className="bg-white border border-[#bcc9c6]/45 hover:border-[#00685f]/50 rounded-2xl p-4 sm:p-4.5 shadow-2xs transition-all space-y-2.5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
       <div className="min-w-0 flex-1 space-y-2">
         {/* Baris 1: Nama Siswa + Kelas + Status */}
         <div className="flex flex-wrap items-center gap-2">
@@ -156,6 +159,8 @@ export default function RujukanCard({
           <ArrowRight className="w-4 h-4" />
         </button>
       </div>
+      </div>
+      {footerSlot}
     </div>
   );
 }

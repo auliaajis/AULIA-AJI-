@@ -505,7 +505,10 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
                   type="button"
                   onClick={() => {
                     if (onOpenPusatBerkas) {
-                      onOpenPusatBerkas({ docId: 'rekap-layanan' });
+                      onOpenPusatBerkas({
+                        docId: 'rekap-layanan',
+                        searchQuery: searchTerm.trim() || undefined,
+                      });
                       return;
                     }
                     if (filteredServices.length === 0) {
@@ -519,7 +522,7 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
                     });
                   }}
                   className="min-h-[38px] inline-flex items-center justify-center gap-1 px-2 bg-[#FAF9F5] text-[#141418] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] rounded-[10px] text-[11px] font-extrabold cursor-pointer active:translate-y-[1px] active:shadow-none whitespace-nowrap"
-                  title="Cetak rekap layanan di Pusat Berkas"
+                  title="Cetak rekap layanan di Dokumen BK"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>Cetak</span>
@@ -1028,7 +1031,17 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
                 type="button"
                 onClick={() => {
                   if (!selectedStudentForPdf) {
-                    showToast('⚠️ Silakan pilih nama siswa terlebih dahulu.', 'warning');
+                    showToast('Silakan pilih nama siswa terlebih dahulu.', 'warning');
+                    return;
+                  }
+                  if (onOpenPusatBerkas) {
+                    setShowStudentPdfModal(false);
+                    onOpenPusatBerkas({
+                      docId: 'rekap-layanan-siswa',
+                      mode: 'single',
+                      studentId: selectedStudentForPdf.id,
+                      searchQuery: selectedStudentForPdf.name,
+                    });
                     return;
                   }
                   const stServices = services.filter((srv) =>
@@ -1047,7 +1060,7 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
                 className="px-5 py-2.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs sm:text-sm font-black flex items-center gap-2 cursor-pointer shadow-sm"
               >
                 <Download className="w-4 h-4 text-white" />
-                <span>Unduh PDF Siswa Ini</span>
+                <span>Buka di Dokumen BK</span>
               </button>
             </div>
           </div>

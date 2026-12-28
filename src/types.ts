@@ -57,6 +57,48 @@ export interface ViolationCategory {
   points: number;
 }
 
+export type CaseAiUrgency = 'Rendah' | 'Sedang' | 'Tinggi' | 'Darurat';
+
+export type CaseAiDomain =
+  | 'Wali Kelas'
+  | 'Guru BK'
+  | 'Kolaborasi Wali Kelas dan Guru BK'
+  | 'Rujuk Pihak Lain';
+
+export interface CaseAiAdvice {
+  urgensi: CaseAiUrgency;
+  ranahPenanganan: CaseAiDomain;
+  alasanSingkat: string;
+  isPelanggaranTataTertib: boolean;
+  rekomendasiPenanganan: {
+    jenisLayanan?: string;
+    alasanLayanan?: string;
+    langkahPertama: string;
+    targetTindakLanjut: string;
+    pesanWaliKelas?: string;
+    batasWaktuLapor?: string;
+    pihakRujukan?: string;
+    alasanRujukan?: string;
+  };
+  konsekuensiEdukatif?: {
+    tingkat: string;
+    alasan: string;
+    tindakan: string;
+    acuanTataTertib?: string;
+    catatanKepalaSekolah?: string;
+  } | null;
+  pendampingan?: {
+    fokus: string;
+    langkah: string[];
+    peranPendukung: string;
+  } | null;
+  pertanyaanPendalaman: string[];
+  fingerprint: string;
+  generatedAt: string;
+  usedRulesCount?: number;
+  attendanceIncluded?: boolean;
+}
+
 export interface ViolationRecord {
   id: string;
   ticketId: string;
@@ -108,6 +150,7 @@ export interface ViolationRecord {
   pembinaanFollowUpPlan?: string;
   pembinaanStatus?: 'Proses' | 'Selesai';
   pembinaanCounselor?: string;
+  aiCaseAdvice?: CaseAiAdvice | null;
   migratedAt?: string | null;
   archivedFromRujukan?: boolean;
   createdAt?: string | number;
