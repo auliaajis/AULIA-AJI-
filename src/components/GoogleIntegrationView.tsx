@@ -1333,7 +1333,7 @@ function readTab(ss, tabName, headers) {
                   )}
 
                   {/* Google Drive Folder Hierarchy Status Card */}
-                  <div className="p-4.5 bg-gradient-to-r from-teal-50/70 to-emerald-50/40 border border-teal-200/60 rounded-2xl space-y-3">
+                  <div className="p-4.5 bg-[#E7FBF0] border border-teal-200/60 rounded-2xl space-y-3">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                       <div className="flex items-center gap-2">
                         <div className="p-2 bg-[#00685f] text-white rounded-xl shadow-xs">

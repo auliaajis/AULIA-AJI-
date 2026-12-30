@@ -1215,7 +1215,7 @@ export default function DataSiswaView({
                   <button
                     type="button"
                     onClick={() => setDiagnosisStudent(currentStudent)}
-                    className="px-2.5 py-1 bg-gradient-to-r from-[#0b1c30] to-[#00685f] text-white text-[10px] font-bold rounded-lg hover:opacity-90 transition-all flex items-center gap-1 cursor-pointer shadow-xs"
+                    className="px-2.5 py-1 bg-[#141418] text-white text-[10px] font-bold rounded-lg hover:opacity-90 transition-all flex items-center gap-1 cursor-pointer shadow-xs"
                   >
                     <Brain className="w-3 h-3 text-teal-300" />
                     <span>Diagnosa AI Gemini</span>
@@ -1259,8 +1259,8 @@ export default function DataSiswaView({
                 onClick={() => setActiveDossierTab('rekomendasi')}
                 className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
                   activeDossierTab === 'rekomendasi'
-                    ? 'bg-white text-violet-700 shadow-sm'
-                    : 'text-gray-500 hover:text-violet-600'
+                    ? 'bg-white text-[#143B9E] shadow-sm'
+                    : 'text-gray-500 hover:text-[#143B9E]'
                 }`}
               >
                 <Lightbulb className="w-4 h-4 text-amber-500" />
@@ -1323,7 +1323,7 @@ export default function DataSiswaView({
                     : currentStudentPoints.netPoints <= 50
                       ? 'bg-amber-50 text-amber-700 border-amber-100'
                       : currentStudentPoints.netPoints <= 75
-                        ? 'bg-purple-50 text-purple-700 border-purple-100'
+                        ? 'bg-[#EEF3FF] text-[#143B9E] border-[#141418]/20'
                         : 'bg-red-50 text-red-700 border-red-100'
                 }`}>
                   {currentStudentPoints.netPoints <= 20 ? 'Pembinaan Wali Kelas' :
@@ -1391,7 +1391,7 @@ export default function DataSiswaView({
                 <div className="flex gap-3">
                   <div className="flex flex-col items-center flex-shrink-0">
                     <div className={`w-5.5 h-5.5 rounded-full flex items-center justify-center text-[10px] font-extrabold ${
-                      currentStudentPoints.netPoints > 50 ? 'bg-purple-600 text-white shadow-sm' : 'bg-gray-200 text-gray-400'
+                      currentStudentPoints.netPoints > 50 ? 'bg-[#2D6BFF] text-white shadow-sm' : 'bg-gray-200 text-gray-400'
                     }`}>
                       3
                     </div>
@@ -1403,7 +1403,7 @@ export default function DataSiswaView({
                       {currentStudentPoints.netPoints > 75 ? (
                         <span className="text-[10px] font-bold text-emerald-600">Terlewati</span>
                       ) : currentStudentPoints.netPoints > 50 ? (
-                        <span className="text-[10px] font-bold text-purple-600 bg-purple-50 px-1.5 py-0.2 rounded border border-purple-100">Aktif</span>
+                        <span className="text-[10px] font-bold text-[#143B9E] bg-[#EEF3FF] px-1.5 py-0.2 rounded border border-[#141418]/20">Aktif</span>
                       ) : (
                         <span className="text-[10px] font-bold text-gray-400">Belum Aktif</span>
                       )}
@@ -2030,14 +2030,14 @@ export default function DataSiswaView({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 text-xs bg-white/70 p-3 rounded-xl border border-violet-500/10">
+              <div className="grid grid-cols-2 gap-3 text-xs bg-white/70 p-3 rounded-xl border border-[#2D6BFF]">
                 <div>
                   <span className="text-[9px] text-gray-400 uppercase font-bold block">Rekomendasi Layanan</span>
-                  <span className="font-extrabold text-violet-900">{recommendation.method}</span>
+                  <span className="font-extrabold text-[#141418]">{recommendation.method}</span>
                 </div>
                 <div>
                   <span className="text-[9px] text-gray-400 uppercase font-bold block">Teknik Terapi Pendekatan</span>
-                  <span className="font-extrabold text-indigo-900">{recommendation.technique}</span>
+                  <span className="font-extrabold text-[#141418]">{recommendation.technique}</span>
                 </div>
               </div>
 
@@ -2048,10 +2048,10 @@ export default function DataSiswaView({
                 </p>
               </div>
 
-              <div className="flex items-center gap-2 text-xs font-extrabold text-violet-800 bg-violet-100/60 p-2.5 rounded-xl border border-violet-200">
-                <span className="flex h-2 w-2 rounded-full bg-violet-600 animate-ping"></span>
+              <div className="flex items-center gap-2 text-xs font-extrabold text-[#141418] bg-[#E8F0FF]/60 p-2.5 rounded-xl border border-[#141418]/20">
+                <span className="flex h-2 w-2 rounded-full bg-[#2D6BFF] animate-ping"></span>
                 <span>Target Eksekusi Tindakan:</span>
-                <span className="text-violet-950 underline decoration-amber-500 decoration-2">{recommendation.duration}</span>
+                <span className="text-[#141418] underline decoration-amber-500 decoration-2">{recommendation.duration}</span>
               </div>
             </div>
 
@@ -2066,10 +2066,10 @@ export default function DataSiswaView({
                     <input
                       type="checkbox"
                       id={`step-${idx}`}
-                      className="w-4.5 h-4.5 mt-0.5 text-violet-600 border-gray-300 rounded focus:ring-violet-500 accent-violet-600 cursor-pointer"
+                      className="w-4.5 h-4.5 mt-0.5 text-[#143B9E] border-gray-300 rounded focus:ring-[#2D6BFF]/35 accent-[#2D6BFF] cursor-pointer"
                     />
-                    <label htmlFor={`step-${idx}`} className="text-xs font-semibold text-gray-700 leading-relaxed cursor-pointer select-none group-hover:text-violet-800 transition-colors">
-                      <span className="font-bold text-violet-600 mr-1">Langkah {idx + 1}:</span>
+                    <label htmlFor={`step-${idx}`} className="text-xs font-semibold text-gray-700 leading-relaxed cursor-pointer select-none group-hover:text-[#141418] transition-colors">
+                      <span className="font-bold text-[#143B9E] mr-1">Langkah {idx + 1}:</span>
                       {step}
                     </label>
                   </div>

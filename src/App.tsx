@@ -107,7 +107,7 @@ import DiagnosaDataView from './components/DiagnosaDataView';
 import { isSuperAdmin, isSuperAdminIdentity, getEffectiveCounselorId } from './utils/superAdminConfig';
 import { getActiveSchoolId, setActiveSchoolId, isValidSchoolId, getSchoolConfig, loadSchoolData, saveSchoolData, sanitizeSchoolId, resolveImmutableSchoolId, switchSchoolWorkspace, getRegisteredSchools, getValidatedSchoolIdentity, buildSchoolStamp, enforceCanonicalSchoolCacheRepair, recordSchoolLoginHistory, DEFAULT_SCHOOL_CONFIG } from './utils/schoolConfig';
 import { runStartupStorageCheck } from './utils/storageQuota';
-import { purgeDummyData, purgeDummyStudents, isDummyStudent, deduplicateAndPurgeAllData, isRealNonDummyViolation } from './utils/purgeDummyData';
+import { purgeDummyData, purgeDummyStudents, isDummyStudent, deduplicateAndPurgeAllData, isRealNonDummyViolation, isRealNonDummyService } from './utils/purgeDummyData';
 import { applyTheme, getIsDarkMode } from './utils/theme';
 import { ensureSchoolDocumentExists, autoMigrateLegacyServicesIfNeeded } from './utils/multiSchoolMigration';
 
@@ -259,6 +259,10 @@ function hasStoredSessionHint(): boolean {
   }
 }
 
+const DEFAULT_STUDIO_LAPORAN_PRESET: PusatBerkasPreset = {
+  docId: 'studio-laporan',
+};
+
 export default function App() {
   const [isPiketRoute, setIsPiketRoute] = useState<boolean>(() => isPiketPublicPath());
   const [tatibRoute, setTatibRoute] = useState<{ isTatib: boolean; schoolCode: string | null }>(() =>
@@ -375,6 +379,24 @@ function AuthenticatedBkApp() {
     }, 500);
   }, [unauthPhase, clearLandingFadeTimers]);
   const [currentView, setCurrentView] = useState<string>('dashboard');
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('bk_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const handleToggleSidebarCollapse = useCallback(() => {
+    setIsSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('bk_sidebar_collapsed', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
   const [peringatanFilter, setPeringatanFilter] = useState<PeringatanFilterTab>('semua');
   const [preSelectedStudentId, setPreSelectedStudentId] = useState<string | undefined>(undefined);
   const [violationInitialTab, setViolationInitialTab] = useState<'input' | 'arsip'>('input');
@@ -2728,6 +2750,22 @@ function AuthenticatedBkApp() {
           : null,
       };
       showToast('Pelimpahan ditarik kembali. Status kasus kembali Proses.', 'info');
+    } else if (payload.action === 'laporan_wali') {
+      const cleanedNote = String(payload.note || '').trim();
+      updated = {
+        ...updated,
+        handlingProgress: cleanedNote
+          ? `Umpan balik wali kelas (${actorName}): ${cleanedNote}`
+          : target.handlingProgress,
+        delegation: target.delegation
+          ? {
+              ...target.delegation,
+              reportNote: cleanedNote || target.delegation.reportNote,
+              reportedAt: nowIso,
+            }
+          : null,
+      };
+      showToast('Catatan umpan balik wali kelas tersimpan.', 'success');
     } else if (payload.action === 'selesai_wali') {
       updated = {
         ...updated,
@@ -3615,6 +3653,58 @@ function AuthenticatedBkApp() {
     [filteredViolations]
   );
 
+  const pendingRemindersCount = useMemo(() => {
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+    const overdueReferrals = filteredViolations.filter(
+      (v) =>
+        v &&
+        v.isDeleted !== true &&
+        isRealNonDummyViolation(v) &&
+        isRujukanBaruPiket(v) &&
+        !v.archivedFromRujukan &&
+        getRujukanItemStatus(v) === 'Baru' &&
+        Boolean(String(v.date || '').slice(0, 10) && String(v.date || '').slice(0, 10) < todayStr)
+    ).length;
+
+    const realSrvs = filteredServices.filter(
+      (s) => s && s.isDeleted !== true && isRealNonDummyService(s)
+    );
+
+    const pendingServices = realSrvs.filter((s) => {
+      const st = String(s.status || '').trim().toLowerCase();
+      return st !== 'selesai' && st !== 'tuntas' && st !== 'batal' && st !== 'dibatalkan';
+    }).length;
+
+    const activeProg = (programEvaluations || []).filter(
+      (e) => e && e.isDeleted !== true && e.evaluationScope !== 'prota-dinamis'
+    );
+    const programOnly = activeProg.filter(
+      (e) =>
+        e.evaluationScope === 'program' ||
+        e.evaluationScope === 'rencana-tahunan' ||
+        e.evaluationScope === 'kebutuhan-awal' ||
+        !e.serviceId
+    );
+    let pendingEvaluations = 0;
+    if (programOnly.length > 0) {
+      pendingEvaluations = programOnly.filter(
+        (e) => e.statusTindakLanjut !== 'Selesai' && e.statusKetercapaian !== 'Tercapai'
+      ).length;
+    } else {
+      const evalServiceIds = new Set<string>();
+      [...activeProg, ...(serviceEvaluations || [])].forEach((e) => {
+        if (e && e.isDeleted !== true && e.serviceId) {
+          evalServiceIds.add(String(e.serviceId).trim());
+        }
+      });
+      pendingEvaluations = realSrvs.filter((s) => !evalServiceIds.has(String(s.id).trim())).length;
+    }
+
+    return overdueReferrals + pendingServices + pendingEvaluations;
+  }, [filteredViolations, filteredServices, programEvaluations, serviceEvaluations]);
+
   // Otomatis masukkan guru tamu (+ Nama Lain) ke koleksi `teachers` jika sudah dipakai >= 3x di laporan Piket
   useEffect(() => {
     if (!isLoggedIn || (isSuperAdmin(activeCounselor) && !activeCounselor?.schoolId) || filteredViolations.length === 0) return;
@@ -3644,7 +3734,7 @@ function AuthenticatedBkApp() {
     }
   };
 
-  const handleWorkspaceRestoredOrSwitched = (info: { schoolId: string; npsn: string; schoolName: string }) => {
+  const handleWorkspaceRestoredOrSwitched = useCallback((info: { schoolId: string; npsn: string; schoolName: string }) => {
     const sid = sanitizeSchoolId(info.schoolId);
     if (activeCounselorRef.current) {
       const nextCounselor: Counselor = {
@@ -3669,7 +3759,7 @@ function AuthenticatedBkApp() {
     if (Array.isArray(loadedCounselors) && loadedCounselors.length > 0) {
       setAllCounselors(loadedCounselors);
     }
-  };
+  }, []);
 
   // Render individual view layout switch
   const renderMainView = () => {
@@ -4329,7 +4419,7 @@ function AuthenticatedBkApp() {
             preset={
               currentView === 'dokumen-bk' || currentView === 'pusat-berkas'
                 ? pusatBerkasPreset
-                : { docId: 'studio-laporan' }
+                : DEFAULT_STUDIO_LAPORAN_PRESET
             }
             onClearPreset={() => setPusatBerkasPreset(null)}
             liveBackupState={{
@@ -4881,7 +4971,10 @@ function AuthenticatedBkApp() {
 
   return (
     <MotionConfig reducedMotion="user">
-    <div className="neo-outer-bg app-root">
+    <div
+      className="neo-outer-bg app-root"
+      data-sidebar-collapsed={isSidebarCollapsed ? 'true' : 'false'}
+    >
       <div className="neo-phone-shell flex flex-col app-main-column">
         {/* Top Header bar: SIKAP-BK. + Role Pill + Date Pill + Menu */}
         <Header
@@ -4907,7 +5000,7 @@ function AuthenticatedBkApp() {
         {/* Central Workspace with padding-bottom 96px for fixed 4-item BottomNavBar */}
         <main className="flex-1 app-workspace">
           {loginSchoolNotice && (
-            <div className="max-w-7xl mx-auto mb-3 bg-[#FFF8E1] text-[#141418] px-4 py-2.5 rounded-2xl border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-between gap-3">
+            <div className="max-w-[1280px] mx-auto mb-3 bg-[#FFF8E1] text-[#141418] px-4 py-2.5 rounded-2xl border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-xs sm:text-[13px] font-bold min-w-0">
                 <Info className="w-4 h-4 text-[#B45309] shrink-0" />
                 <span>{loginSchoolNotice}</span>
@@ -4922,7 +5015,7 @@ function AuthenticatedBkApp() {
             </div>
           )}
           {firebaseConnectionError && (
-            <div className="max-w-7xl mx-auto mb-4 bg-red-600 text-white px-4 py-3 rounded-2xl shadow-md flex flex-wrap items-center justify-between gap-3 border border-red-700">
+            <div className="max-w-[1280px] mx-auto mb-4 bg-red-600 text-white px-4 py-3 rounded-2xl shadow-md flex flex-wrap items-center justify-between gap-3 border border-red-700">
               <div className="flex items-center gap-2.5 text-xs sm:text-sm font-extrabold">
                 <AlertTriangle className="w-5 h-5 shrink-0" />
                 <span>GAGAL KONEK FIREBASE: {firebaseConnectionError}</span>
@@ -4979,7 +5072,7 @@ function AuthenticatedBkApp() {
               </div>
             </div>
           )}
-          <div className="max-w-[1100px] mx-auto app-content-container">
+          <div className="max-w-[1280px] mx-auto app-content-container">
             {/* Tombol Kembali & Judul Halaman Aktif (Neo-Swiss Compact Bar) */}
             {currentView !== 'dashboard' && currentView !== 'persetujuan-sekolah' && currentView !== 'lainnya' && currentView !== 'tambah-layanan' && currentView !== 'input-konseling' && currentView !== 'layanan-konseling' && currentView !== 'konseling' && currentView !== 'form-layanan' && (
               <div className="mb-3.5 neo-card p-3 flex items-center justify-between gap-2.5">
@@ -5029,15 +5122,18 @@ function AuthenticatedBkApp() {
       {/* Global Toast Notifications Banner */}
       <ToastContainer />
 
-      {/* Adaptive Left Sidebar (Tablet: icon rail, Laptop: full labels) */}
+      {/* Adaptive Left Sidebar (Tablet: compact icon+label rail, Laptop: full collapsible sidebar) */}
       <SideNavRail
         currentView={currentView}
         onNavigate={handleNavigateToTab}
         activeCounselor={activeCounselor}
         activeRole={effectiveActiveRole}
         rujukanBaruCount={rujukanBaruCount}
+        pendingRemindersCount={pendingRemindersCount}
         isSuperAdminView={isSuperAdminViewActive}
         onLogout={handleLogout}
+        collapsed={isSidebarCollapsed}
+        onToggleCollapse={handleToggleSidebarCollapse}
       />
 
       {/* Mobile Bottom Navigation Bar (< 768px only) */}
@@ -5047,6 +5143,7 @@ function AuthenticatedBkApp() {
         studentCount={effectiveNavStudentCount}
         isLoadingStudentCount={isLoadingCounts}
         rujukanBaruCount={rujukanBaruCount}
+        pendingRemindersCount={pendingRemindersCount}
         isSuperAdmin={isSuperAdminViewActive}
         activeRole={effectiveActiveRole}
         onLogout={handleLogout}

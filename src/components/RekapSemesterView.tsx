@@ -238,7 +238,7 @@ export default function RekapSemesterView({
         <button
           type="button"
           onClick={handleDownloadPDF}
-          className="px-5 py-3.5 bg-gradient-to-r from-teal-600 to-[#00685f] hover:from-teal-700 hover:to-[#005049] text-white rounded-xl text-sm font-black flex items-center justify-center gap-2.5 shadow-md hover:shadow-lg transition-all cursor-pointer active:scale-95 shrink-0"
+          className="px-5 py-3.5 bg-[#141418] hover:bg-[#27272A] border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#00C875] text-white rounded-xl text-sm font-black flex items-center justify-center gap-2.5 shadow-md hover:shadow-lg transition-all cursor-pointer active:scale-95 shrink-0"
         >
           <Download className="w-4 h-4 text-white" />
           <span>Download PDF Rekap Semester</span>
@@ -349,13 +349,13 @@ export default function RekapSemesterView({
             </div>
 
             <div className="p-4 bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-xs flex items-center gap-3">
-              <div className="w-11 h-11 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center font-black shrink-0">
+              <div className="w-11 h-11 rounded-xl bg-[#E8F0FF] text-[#143B9E] flex items-center justify-center font-black shrink-0">
                 <Users className="w-6 h-6" />
               </div>
               <div>
                 <span className="text-[10px] font-bold text-gray-500 uppercase block">Jumlah Siswa Dilayani</span>
-                <p className="text-xl font-black text-indigo-950">{semesterData.totalUniqueStudents} Siswa</p>
-                <p className="text-[10px] text-indigo-600 font-semibold">Total siswa unik</p>
+                <p className="text-xl font-black text-[#141418]">{semesterData.totalUniqueStudents} Siswa</p>
+                <p className="text-[10px] text-[#143B9E] font-semibold">Total siswa unik</p>
               </div>
             </div>
 
@@ -435,10 +435,10 @@ export default function RekapSemesterView({
               </div>
 
               {/* Rapat Kasus */}
-              <div className="p-3.5 bg-purple-50/70 rounded-xl border border-purple-200 text-center space-y-1">
-                <span className="text-[10px] font-bold uppercase text-purple-800 block">Rapat Kasus</span>
-                <p className="text-2xl font-black text-purple-700">{semesterData.serviceCounts.konferensiKasus}</p>
-                <p className="text-[10px] text-purple-600 font-medium">Konferensi Kasus</p>
+              <div className="p-3.5 bg-[#EEF3FF]/70 rounded-xl border border-[#141418]/20 text-center space-y-1">
+                <span className="text-[10px] font-bold uppercase text-[#141418] block">Rapat Kasus</span>
+                <p className="text-2xl font-black text-[#143B9E]">{semesterData.serviceCounts.konferensiKasus}</p>
+                <p className="text-[10px] text-[#143B9E] font-medium">Konferensi Kasus</p>
               </div>
             </div>
           </div>
@@ -447,7 +447,7 @@ export default function RekapSemesterView({
           <div className="bg-white p-5 sm:p-6 rounded-2xl border border-[#bcc9c6]/40 shadow-xs space-y-4">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
               <div className="flex items-center gap-2.5">
-                <Users className="w-5 h-5 text-indigo-600" />
+                <Users className="w-5 h-5 text-[#143B9E]" />
                 <div>
                   <h3 className="text-sm sm:text-base font-black text-[#0b1c30]">
                     3. Daftar 10 Siswa Paling Sering Ditangani
@@ -561,7 +561,7 @@ export default function RekapSemesterView({
           </div>
 
           {/* Bottom PDF Action Banner */}
-          <div className="bg-gradient-to-r from-teal-900 to-[#00685f] text-white p-5 rounded-2xl shadow-md flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="bg-[#141418] border-2 border-[#141418] shadow-[3px_3px_0px_#FFC224] text-white p-5 rounded-2xl shadow-md flex flex-col sm:flex-row items-center justify-between gap-4">
             <div>
               <h4 className="text-base font-black flex items-center gap-2">
                 <FileText className="w-5 h-5 text-teal-300" />

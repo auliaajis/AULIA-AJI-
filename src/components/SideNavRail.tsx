@@ -8,6 +8,8 @@ import {
   User,
   Building2,
   LogOut,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { ActiveRoleMode, Counselor } from '../types';
@@ -23,8 +25,11 @@ interface SideNavRailProps {
   activeCounselor: Counselor;
   activeRole?: ActiveRoleMode;
   rujukanBaruCount?: number;
+  pendingRemindersCount?: number;
   isSuperAdminView?: boolean;
   onLogout?: () => void;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
 }
 
 export default function SideNavRail({
@@ -33,8 +38,11 @@ export default function SideNavRail({
   activeCounselor,
   activeRole,
   rujukanBaruCount = 0,
+  pendingRemindersCount = 0,
   isSuperAdminView = false,
   onLogout,
+  collapsed = false,
+  onToggleCollapse,
 }: SideNavRailProps) {
   const isUserSuperAdmin = isSuperAdmin(activeCounselor);
   const effectiveActiveRole: ActiveRoleMode = isUserSuperAdmin
@@ -158,14 +166,16 @@ export default function SideNavRail({
           target: 'persetujuan-sekolah',
           label: 'Sekolah',
           icon: Building2,
-          hasDot: false,
+          badgeCount: 0,
+          badgeTone: 'bg-[#FF5C35] text-white',
         },
         {
           key: 'profil',
           target: 'pengaturan',
           label: 'Profil',
           icon: User,
-          hasDot: false,
+          badgeCount: 0,
+          badgeTone: 'bg-[#FF5C35] text-white',
         },
       ]
     : [
@@ -174,50 +184,59 @@ export default function SideNavRail({
           target: 'dashboard',
           label: 'Beranda',
           icon: LayoutGrid,
-          hasDot: false,
+          badgeCount: pendingRemindersCount,
+          badgeTone: 'bg-[#141418] text-[#FFC224]',
         },
         {
           key: 'absensi',
           target: 'absensi',
           label: 'Absensi',
           icon: UserCheck,
-          hasDot: false,
+          badgeCount: 0,
+          badgeTone: 'bg-[#FF5C35] text-white',
         },
         {
           key: 'jurnal',
           target: 'jurnal-harian',
           label: 'Jurnal',
           icon: BookOpen,
-          hasDot: false,
+          badgeCount: 0,
+          badgeTone: 'bg-[#FF5C35] text-white',
         },
         {
           key: 'layanan',
           target: 'layanan-bk',
           label: 'Layanan',
           icon: HeartHandshake,
-          hasDot: rujukanBaruCount > 0,
+          badgeCount: rujukanBaruCount,
+          badgeTone: 'bg-[#FF5C35] text-white',
         },
         {
           key: 'pusat-berkas',
           target: 'pusat-berkas',
           label: 'Dokumen BK',
           icon: FileText,
-          hasDot: false,
+          badgeCount: 0,
+          badgeTone: 'bg-[#FF5C35] text-white',
         },
         {
           key: 'profil',
           target: 'pengaturan',
           label: 'Profil',
           icon: User,
-          hasDot: false,
+          badgeCount: 0,
+          badgeTone: 'bg-[#FF5C35] text-white',
         },
       ];
 
   return (
     <aside
       data-component="side-nav"
+      data-collapsed={collapsed ? 'true' : 'false'}
       aria-label="Navigasi Utama ELING BK"
-      className="hidden md:flex fixed inset-y-0 left-0 z-40 w-[72px] lg:w-[236px] flex-col justify-between bg-white border-r-[1.8px] border-[#141418] select-none transition-[width] duration-200 ease-out"
+      className={`hidden md:flex fixed inset-y-0 left-0 z-40 w-[88px] ${
+        collapsed ? 'lg:w-[88px]' : 'lg:w-[244px]'
+      } flex-col justify-between bg-white border-r-[1.8px] border-[#141418] select-none transition-[width] duration-200 ease-out`}
     >
       {/* Top: Brand Mark */}
       <div className="flex flex-col min-h-0 flex-1">
@@ -226,7 +245,9 @@ export default function SideNavRail({
           onClick={() => onNavigate(showSuperAdminNav ? 'persetujuan-sekolah' : 'dashboard')}
           title="ELING BK"
           aria-label="ELING BK - Beranda"
-          className="px-3 lg:px-4 h-[64px] border-b-[1.8px] border-[#141418]/12 flex items-center justify-center lg:justify-start gap-2.5 cursor-pointer shrink-0 hover:bg-[#FAF9F5] transition-colors"
+          className={`px-2 ${
+            collapsed ? 'lg:px-2 lg:justify-center' : 'lg:px-4 lg:justify-start'
+          } h-[64px] border-b-[1.8px] border-[#141418]/12 flex items-center justify-center gap-2.5 cursor-pointer shrink-0 hover:bg-[#FAF9F5] transition-colors`}
         >
           <span className="w-9 h-9 rounded-[10px] bg-white border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center p-0.5 shrink-0">
             <img
@@ -235,35 +256,43 @@ export default function SideNavRail({
               className="w-full h-full object-contain"
             />
           </span>
-          <div className="hidden lg:flex flex-col items-start min-w-0">
-            <span
-              className="text-[18px] font-extrabold text-[#141418] tracking-[-0.04em] leading-none whitespace-nowrap"
-              style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
-            >
-              ELING BK<span className="text-[#FF5C35]">.</span>
-            </span>
-            <span
-              className={`mt-1 px-1.5 py-0.5 rounded-[5px] border border-[#141418] font-mono text-[8.5px] font-bold uppercase tracking-wider leading-none ${roleBadgeClass}`}
-            >
-              {roleBadgeLabel}
-            </span>
-          </div>
+          {!collapsed && (
+            <div className="hidden lg:flex flex-col items-start min-w-0">
+              <span
+                className="text-[18px] font-extrabold text-[#141418] tracking-[-0.04em] leading-none whitespace-nowrap"
+                style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+              >
+                ELING BK<span className="text-[#FF5C35]">.</span>
+              </span>
+              <span
+                className={`mt-1 px-1.5 py-0.5 rounded-[5px] border border-[#141418] font-mono text-[8.5px] font-bold uppercase tracking-wider leading-none ${roleBadgeClass}`}
+              >
+                {roleBadgeLabel}
+              </span>
+            </div>
+          )}
         </button>
 
-        {/* School summary (laptop only) */}
-        <div className="hidden lg:block px-4 py-2.5 border-b border-[#141418]/10 bg-[#FAF9F5]/70">
-          <p className="text-[11px] font-extrabold text-[#141418] truncate leading-tight">
-            {schoolCfg.schoolName || 'SMP N 2 Susukan'}
-          </p>
-          {schoolCfg.npsn && (
-            <p className="font-mono text-[9.5px] font-bold text-[#52525B] truncate mt-0.5">
-              NPSN {schoolCfg.npsn}
+        {/* School summary (laptop expanded only) */}
+        {!collapsed && (
+          <div className="hidden lg:block px-4 py-2.5 border-b border-[#141418]/10 bg-[#FAF9F5]/70">
+            <p className="text-[11px] font-extrabold text-[#141418] truncate leading-tight">
+              {schoolCfg.schoolName || 'SMP N 2 Susukan'}
             </p>
-          )}
-        </div>
+            {schoolCfg.npsn && (
+              <p className="font-mono text-[9.5px] font-bold text-[#52525B] truncate mt-0.5">
+                NPSN {schoolCfg.npsn}
+              </p>
+            )}
+          </div>
+        )}
 
         {/* Navigation Items */}
-        <nav className="flex-1 overflow-y-auto custom-scrollbar px-2 lg:px-3 py-3 space-y-1.5">
+        <nav
+          className={`flex-1 overflow-y-auto custom-scrollbar px-1.5 ${
+            collapsed ? 'lg:px-1.5' : 'lg:px-3'
+          } py-3 space-y-1.5`}
+        >
           {navItems.map((item) => {
             const active = isNavActive(item.key);
             const IconComponent = item.icon;
@@ -275,7 +304,11 @@ export default function SideNavRail({
                 title={item.label}
                 aria-label={item.label}
                 aria-current={active ? 'page' : undefined}
-                className={`relative w-full min-h-[46px] flex items-center justify-center lg:justify-start gap-3 px-2 lg:px-3 rounded-[12px] transition-colors cursor-pointer active:translate-y-[1.5px] ${
+                className={`relative w-full min-h-[54px] ${
+                  collapsed
+                    ? 'lg:min-h-[54px] lg:flex-col lg:justify-center lg:gap-1 lg:px-1.5 lg:py-2'
+                    : 'lg:min-h-[46px] lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:py-0'
+                } flex flex-col items-center justify-center gap-1 px-1.5 py-2 rounded-[12px] transition-colors cursor-pointer active:translate-y-[1.5px] ${
                   active
                     ? 'text-[#141418] font-extrabold'
                     : 'bg-transparent text-[#52525B] hover:bg-[#FAF9F5] hover:text-[#141418] font-bold'
@@ -291,19 +324,31 @@ export default function SideNavRail({
                 )}
                 <span className="relative z-10 shrink-0">
                   <IconComponent className={`w-5 h-5 ${active ? 'stroke-[2.4]' : 'stroke-[2]'}`} />
-                  {item.hasDot && (
+                  {item.badgeCount > 0 && (
                     <span
-                      aria-label={`${rujukanBaruCount} rujukan baru`}
-                      className="absolute -top-0.5 -right-1 w-2.5 h-2.5 rounded-full bg-[#FF5C35] border-[1.5px] border-white"
-                    />
+                      aria-label={`${item.badgeCount} perlu perhatian`}
+                      className={`absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full ${item.badgeTone} border border-[#141418] font-mono text-[8.5px] font-bold leading-none flex items-center justify-center tabular-nums ${
+                        collapsed ? '' : 'lg:hidden'
+                      }`}
+                    >
+                      {item.badgeCount > 99 ? '99+' : item.badgeCount}
+                    </span>
                   )}
                 </span>
-                <span className="relative z-10 hidden lg:inline text-[13px] leading-none truncate">
+                <span
+                  className={`relative z-10 text-[10px] leading-[1.15] text-center max-w-full ${
+                    collapsed
+                      ? 'line-clamp-2'
+                      : 'line-clamp-2 lg:line-clamp-none lg:text-[13px] lg:leading-none lg:text-left lg:truncate'
+                  }`}
+                >
                   {item.label}
                 </span>
-                {item.hasDot && rujukanBaruCount > 0 && (
-                  <span className="relative z-10 hidden lg:inline-flex ml-auto px-1.5 py-0.5 rounded-full bg-[#FF5C35] text-white border border-[#141418] font-mono text-[9.5px] font-bold leading-none tabular-nums">
-                    {rujukanBaruCount > 99 ? '99+' : rujukanBaruCount}
+                {item.badgeCount > 0 && !collapsed && (
+                  <span
+                    className={`relative z-10 hidden lg:inline-flex ml-auto px-1.5 py-0.5 rounded-full ${item.badgeTone} border border-[#141418] font-mono text-[9.5px] font-bold leading-none tabular-nums`}
+                  >
+                    {item.badgeCount > 99 ? '99+' : item.badgeCount}
                   </span>
                 )}
               </button>
@@ -312,21 +357,64 @@ export default function SideNavRail({
         </nav>
       </div>
 
-      {/* Bottom: Logout */}
-      {onLogout && (
-        <div className="p-2 lg:p-3 border-t-[1.8px] border-[#141418]/12 shrink-0">
+      {/* Bottom: Collapse toggle (laptop only) + Logout */}
+      <div
+        className={`p-1.5 ${
+          collapsed ? 'lg:p-1.5' : 'lg:p-3'
+        } border-t-[1.8px] border-[#141418]/12 shrink-0 space-y-1.5`}
+      >
+        {onToggleCollapse && (
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            title={collapsed ? 'Luaskan menu' : 'Lipat menu'}
+            aria-label={collapsed ? 'Luaskan menu' : 'Lipat menu'}
+            aria-expanded={!collapsed}
+            className={`hidden lg:flex w-full ${
+              collapsed
+                ? 'min-h-[44px] flex-col items-center justify-center gap-0.5 px-1.5 py-1.5'
+                : 'min-h-[40px] flex-row items-center justify-start gap-2.5 px-3'
+            } rounded-[12px] bg-[#FAF9F5] hover:bg-[#ECEAE2] text-[#141418] border-[1.6px] border-[#141418] text-[12px] font-extrabold cursor-pointer transition-colors active:translate-y-[1px]`}
+          >
+            {collapsed ? (
+              <>
+                <PanelLeftOpen className="w-4 h-4 shrink-0 stroke-[2.2]" />
+                <span className="text-[9.5px] leading-tight">Luaskan</span>
+              </>
+            ) : (
+              <>
+                <PanelLeftClose className="w-4 h-4 shrink-0 stroke-[2.2]" />
+                <span className="truncate">Lipat Menu</span>
+              </>
+            )}
+          </button>
+        )}
+
+        {onLogout && (
           <button
             type="button"
             onClick={onLogout}
             title="Keluar"
             aria-label="Keluar"
-            className="w-full min-h-[44px] flex items-center justify-center lg:justify-start gap-2.5 px-2 lg:px-3 rounded-[12px] bg-[#FFF0EC] hover:bg-[#FFE0D7] text-[#B42318] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] text-[12.5px] font-extrabold cursor-pointer active:translate-y-[1.5px] active:shadow-none transition-colors"
+            className={`w-full ${
+              collapsed
+                ? 'min-h-[48px] flex-col justify-center gap-0.5 px-1.5 py-1.5'
+                : 'min-h-[48px] flex-col justify-center gap-0.5 px-1.5 py-1.5 lg:min-h-[44px] lg:flex-row lg:justify-start lg:gap-2.5 lg:px-3 lg:py-0'
+            } flex items-center rounded-[12px] bg-[#FFF0EC] hover:bg-[#FFE0D7] text-[#B42318] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] text-[12.5px] font-extrabold cursor-pointer active:translate-y-[1.5px] active:shadow-none transition-colors`}
           >
             <LogOut className="w-4.5 h-4.5 shrink-0 stroke-[2.2]" />
-            <span className="hidden lg:inline truncate">Keluar</span>
+            <span
+              className={
+                collapsed
+                  ? 'text-[9.5px] leading-tight'
+                  : 'text-[9.5px] leading-tight lg:text-[12.5px] lg:truncate'
+              }
+            >
+              Keluar
+            </span>
           </button>
-        </div>
-      )}
+        )}
+      </div>
     </aside>
   );
 }

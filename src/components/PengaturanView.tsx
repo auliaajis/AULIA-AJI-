@@ -1780,7 +1780,7 @@ export default function PengaturanView({
       title: 'Hak Akses & Pengguna',
       desc: `Kelola ${allCounselors.length} akun Guru BK & persetujuan pendaftar baru.`,
       tag: 'Admin',
-      tagBg: 'bg-[#F3E8FF]',
+      tagBg: 'bg-[#E8F0FF]',
     },
   };
 
@@ -1949,7 +1949,7 @@ export default function PengaturanView({
                     type="button"
                     onClick={() => onSwitchActiveRole('super_admin')}
                     className={`w-full px-3 py-2 rounded-[10px] border-[1.5px] border-[#141418] text-[11.5px] font-extrabold text-left cursor-pointer ${
-                      effectiveActiveRole === 'super_admin' ? 'bg-[#7C3AED] text-white' : 'bg-[#FAF9F5] text-[#3F3F46]'
+                      effectiveActiveRole === 'super_admin' ? 'bg-[#2D6BFF] text-white' : 'bg-[#FAF9F5] text-[#3F3F46]'
                     }`}
                   >
                     {effectiveActiveRole === 'super_admin' ? '✓ ' : ''}Super Admin - Global
@@ -2564,7 +2564,7 @@ export default function PengaturanView({
           {/* Right Side: Identity Form Card (7 Cols) */}
           <div className="lg:col-span-7 bg-white rounded-2xl p-6 border border-[#bcc9c6]/30 shadow-sm space-y-5">
             {/* Guidance Banner for Multi-School Customization */}
-            <div className="p-4 bg-gradient-to-r from-teal-50 to-emerald-50 border border-teal-200 rounded-2xl space-y-2">
+            <div className="p-4 bg-[#E7FBF0] border border-teal-200 rounded-2xl space-y-2">
               <div className="flex items-center gap-2 text-[#00685f] font-black text-xs uppercase tracking-wider">
                 <Lightbulb className="w-4 h-4" />
                 <span>Fleksibilitas Lintas Sekolah (Multi-Sekolah)</span>
@@ -3812,7 +3812,7 @@ export default function PengaturanView({
       {!isSuperAdminViewActive && activeTab === 'tata-tertib' && (
         <div className="space-y-6 animate-in fade-in duration-200">
           {/* Header Banner Penyesuaian Panduan BK Terbaru */}
-          <div className="bg-gradient-to-r from-teal-950 via-[#00685f] to-[#004e47] rounded-2xl p-5 text-white shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4 border border-teal-700/60">
+          <div className="bg-[#141418] border-2 border-[#141418] shadow-[3px_3px_0px_#FFC224] rounded-2xl p-5 text-white shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4 border border-teal-700/60">
             <div className="space-y-1.5 max-w-2xl">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-teal-300 text-teal-950">
@@ -3896,7 +3896,7 @@ export default function PengaturanView({
           </div>
 
           {/* Status Database Realtime Cloud (Firebase Firestore) */}
-          <div className="bg-gradient-to-r from-emerald-900 to-[#00685f] text-white rounded-2xl p-6 shadow-md space-y-4">
+          <div className="bg-[#141418] border-2 border-[#141418] shadow-[3px_3px_0px_#00C875] text-white rounded-2xl p-6 shadow-md space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-white/15">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 bg-white/10 backdrop-blur-md rounded-xl text-emerald-300">
@@ -4174,7 +4174,7 @@ export default function PengaturanView({
           </div>
 
           {/* Persiapan Go Public & Setup Database Sekolah Baru */}
-          <div className="bg-gradient-to-r from-teal-50 to-emerald-50 rounded-2xl p-6 border border-teal-200 shadow-sm space-y-4">
+          <div className="bg-[#E7FBF0] rounded-2xl p-6 border border-teal-200 shadow-sm space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-teal-200/60">
               <div className="flex items-center gap-2">
                 <div className="p-2 bg-[#00685f] text-white rounded-xl">
@@ -4598,7 +4598,7 @@ export default function PengaturanView({
                                   </span>
                                   <span className={`px-2 py-0.5 text-[9px] font-bold rounded-md border uppercase ${
                                     isSchoolAdmin(u)
-                                      ? 'bg-purple-50 text-purple-800 border-purple-200'
+                                      ? 'bg-[#EEF3FF] text-[#141418] border-[#141418]/20'
                                       : 'bg-teal-50 text-teal-800 border-teal-200'
                                   }`}>
                                     {isSchoolAdmin(u) ? 'ADMIN SEKOLAH' : 'GURU BK'}
@@ -4828,7 +4828,7 @@ export default function PengaturanView({
                           {c.email && <p className="font-mono text-[10px] text-gray-500">{c.email}</p>}
                           <span className={`inline-block mt-1 px-2 py-0.5 text-[9px] font-extrabold rounded-full border uppercase ${
                             isRoleAdmin
-                              ? 'bg-purple-50 text-purple-700 border-purple-200'
+                              ? 'bg-[#EEF3FF] text-[#143B9E] border-[#141418]/20'
                               : 'bg-slate-100 text-slate-700 border-slate-200'
                           }`}>
                             {isRoleAdmin ? 'ADMIN SEKOLAH' : 'GURU BK'}
@@ -4836,7 +4836,7 @@ export default function PengaturanView({
                         </td>
                         <td className="py-3.5 px-5">
                           {isGlobalScope ? (
-                            <span className="bg-purple-50 text-purple-700 text-[9px] font-extrabold px-2 py-0.5 rounded-full border border-purple-100 uppercase">
+                            <span className="bg-[#EEF3FF] text-[#143B9E] text-[9px] font-extrabold px-2 py-0.5 rounded-full border border-[#141418]/20 uppercase">
                               Semua Kelas
                             </span>
                           ) : (
@@ -5072,9 +5072,9 @@ export default function PengaturanView({
               </div>
 
               {/* 3. Pemanggilan Ortu / Home Visit */}
-              <div className="p-4 bg-purple-50/40 rounded-2xl border border-purple-200/60 flex items-start justify-between gap-4 flex-wrap sm:flex-nowrap">
+              <div className="p-4 bg-[#EEF3FF]/40 rounded-2xl border border-[#141418]/20 flex items-start justify-between gap-4 flex-wrap sm:flex-nowrap">
                 <div className="flex items-start gap-3">
-                  <div className="p-2.5 bg-purple-100 text-purple-800 rounded-xl shrink-0 mt-0.5">
+                  <div className="p-2.5 bg-[#E8F0FF] text-[#141418] rounded-xl shrink-0 mt-0.5">
                     <Mail className="w-5 h-5" />
                   </div>
                   <div>
@@ -5158,7 +5158,7 @@ export default function PengaturanView({
       {!isSuperAdminViewActive && activeTab === 'panduan' && (
         <div className="space-y-6 animate-in fade-in duration-200">
           {/* Hero Banner */}
-          <div className="bg-gradient-to-br from-[#00685f] to-[#004e47] rounded-3xl p-6 sm:p-8 text-white relative overflow-hidden shadow-lg border border-[#00685f]/30">
+          <div className="bg-[#141418] border-2 border-[#141418] shadow-[4px_4px_0px_#FFC224] rounded-3xl p-6 sm:p-8 text-white relative overflow-hidden shadow-lg border border-[#00685f]/30">
             <div className="relative z-10 max-w-3xl space-y-3">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 backdrop-blur-xs text-white text-xs font-black uppercase tracking-wider">
                 <BookOpen className="w-3.5 h-3.5" />
@@ -5322,7 +5322,7 @@ export default function PengaturanView({
                 type="button"
                 disabled={isRestoringImport}
                 onClick={handleApplyMergeImport}
-                className="w-full text-left p-4 bg-gradient-to-r from-emerald-50/50 to-teal-50/30 hover:from-emerald-50 hover:to-teal-50 disabled:opacity-60 rounded-2xl border border-emerald-200 hover:border-emerald-300 transition-all flex gap-3.5 cursor-pointer items-start active:scale-99"
+                className="w-full text-left p-4 bg-[#E7FBF0] hover:bg-[#D5F7E5] disabled:opacity-60 rounded-2xl border border-emerald-200 hover:border-emerald-300 transition-all flex gap-3.5 cursor-pointer items-start active:scale-99"
               >
                 <CheckCircle2 className="w-5 h-5 mt-0.5 text-emerald-600 shrink-0" />
                 <div className="space-y-0.5">

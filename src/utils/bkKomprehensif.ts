@@ -266,12 +266,12 @@ export const BK_COMPONENTS_DATA: BKComponentDefinition[] = [
     definition: 'Manajemen infrastruktur, pengembangan profesional guru, dan kolaborasi untuk mendukung efektivitas layanan BK.',
     badgeLabel: 'Pilar 4 • Sistem & Manajemen',
     color: {
-      primary: '#7c3aed',
-      lightBg: 'bg-purple-50',
-      border: 'border-purple-300',
-      text: 'text-purple-800',
-      accent: 'bg-purple-600',
-      ring: 'ring-purple-300',
+      primary: '#2D6BFF',
+      lightBg: 'bg-[#EEF3FF]',
+      border: 'border-[#2D6BFF]/45',
+      text: 'text-[#141418]',
+      accent: 'bg-[#2D6BFF]',
+      ring: 'ring-[#2D6BFF]/35',
     },
     services: [
       {
@@ -322,14 +322,14 @@ export const FOKUS_ISU_LIST = [
   // Area Masalah Siswa
   { group: 'Area Masalah Siswa', id: 'Hambatan Akademik & Belajar', label: '📚 Hambatan Akademik & Belajar', color: 'bg-blue-50 text-blue-700 border-blue-200' },
   { group: 'Area Masalah Siswa', id: 'Adaptasi Sosial & Pertemanan', label: '👥 Adaptasi Sosial & Pertemanan', color: 'bg-teal-50 text-teal-700 border-teal-200' },
-  { group: 'Area Masalah Siswa', id: 'Regulasi Diri & Emosi', label: '🧠 Regulasi Diri & Emosi', color: 'bg-purple-50 text-purple-700 border-purple-200' },
+  { group: 'Area Masalah Siswa', id: 'Regulasi Diri & Emosi', label: '🧠 Regulasi Diri & Emosi', color: 'bg-[#EEF3FF] text-[#143B9E] border-[#141418]/20' },
   { group: 'Area Masalah Siswa', id: 'Kecemasan Pribadi & Stres', label: '😟 Kecemasan Pribadi & Stres', color: 'bg-orange-50 text-orange-700 border-orange-200' },
   { group: 'Area Masalah Siswa', id: 'Disiplin & Tata Tertib', label: '⏱️ Disiplin & Tata Tertib', color: 'bg-red-50 text-red-700 border-red-200' },
 
   // Strategi Mitra & Masa Depan
   { group: 'Strategi Mitra & Masa Depan', id: 'Kolaborasi Orang Tua & Wali', label: '👨‍👩‍👧 Kolaborasi Orang Tua & Wali', color: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   { group: 'Strategi Mitra & Masa Depan', id: 'Mitra Puskesmas & Psikolog', label: '🏥 Mitra Puskesmas & Psikolog', color: 'bg-cyan-50 text-cyan-700 border-cyan-200' },
-  { group: 'Strategi Mitra & Masa Depan', id: 'Eksplorasi Karir & Dunia Kerja', label: '🏭 Karir & Dunia Usaha/Industri', color: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+  { group: 'Strategi Mitra & Masa Depan', id: 'Eksplorasi Karir & Dunia Kerja', label: '🏭 Karir & Dunia Usaha/Industri', color: 'bg-[#EEF3FF] text-[#143B9E] border-[#141418]/20' },
 ];
 
 export const SIKLUS_LAYANAN_TERPADU = [
@@ -391,7 +391,7 @@ export const BIDANG_BIMBINGAN_OPTIONS = [
     label: 'Karier',
     desc: 'Bakat minat, peminatan studi lanjut SMA/SMK/PT & profesi',
     description: 'Bakat minat, peminatan studi lanjut SMA/SMK/PT & profesi',
-    badgeClass: 'bg-purple-50 text-purple-700 border-purple-200'
+    badgeClass: 'bg-[#EEF3FF] text-[#143B9E] border-[#141418]/20'
   },
   {
     id: 'Lintas Bidang',
@@ -528,7 +528,7 @@ export function getPilarBadge(componentName?: BKComponentType | string) {
     case 'Layanan Responsif':
       return { pilar: 'Pilar 3', name: 'Layanan Responsif', badgeClass: 'bg-amber-50 text-amber-800 border-amber-200' };
     case 'Layanan Dukungan Sistem':
-      return { pilar: 'Pilar 4', name: 'Dukungan Sistem', badgeClass: 'bg-purple-50 text-purple-700 border-purple-200' };
+      return { pilar: 'Pilar 4', name: 'Dukungan Sistem', badgeClass: 'bg-[#EEF3FF] text-[#143B9E] border-[#141418]/20' };
     default:
       return { pilar: 'Pilar 1', name: 'Layanan Dasar', badgeClass: 'bg-teal-50 text-[#00685f] border-teal-200' };
   }

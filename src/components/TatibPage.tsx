@@ -500,10 +500,10 @@ export default function TatibPage({ schoolCode }: TatibPageProps) {
   };
 
   return (
-    <div className="min-h-screen liquid-canvas-bg text-[#0b1c30] py-6 px-4 sm:py-10">
-      <div className="max-w-xl mx-auto space-y-5">
+    <div className="min-h-screen liquid-canvas-bg text-[#0b1c30] py-6 px-4 sm:py-10 md:px-8">
+      <div className="max-w-4xl mx-auto space-y-5">
         {/* Header Card */}
-        <header className="liquid-glass rounded-3xl p-5 sm:p-6">
+        <header className="bg-white border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] rounded-3xl p-5 sm:p-6">
           <div className="flex items-start gap-3.5">
             <div className="w-11 h-11 rounded-2xl bg-[#e6f4f1]/85 backdrop-blur-sm border border-white/80 text-[#00685f] flex items-center justify-center shrink-0">
               <ClipboardList className="w-6 h-6" />
@@ -525,14 +525,14 @@ export default function TatibPage({ schoolCode }: TatibPageProps) {
 
         {/* Loading / Invalid School States */}
         {schoolLoading ? (
-          <div className="liquid-glass rounded-3xl p-8 text-center">
+          <div className="bg-white border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] rounded-3xl p-8 text-center">
             <div className="w-8 h-8 border-2 border-[#00685f] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
             <p className="text-sm font-semibold text-[#3d4947]">Memuat data sekolah...</p>
           </div>
         ) : schoolError || !schoolInfo ? (
           <div
             role="alert"
-            className="liquid-glass rounded-3xl bg-red-50/80 border-red-200/80 p-5 flex items-start gap-3 text-red-900"
+            className="bg-white border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] rounded-3xl bg-red-50/80 border-red-200/80 p-5 flex items-start gap-3 text-red-900"
           >
             <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
             <div className="text-sm leading-relaxed">
@@ -541,7 +541,7 @@ export default function TatibPage({ schoolCode }: TatibPageProps) {
             </div>
           </div>
         ) : (
-          <main className="liquid-glass rounded-3xl p-5 sm:p-6">
+          <main className="bg-white border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] rounded-3xl p-5 sm:p-6">
             {submitSuccess && (
               <div
                 role="status"
@@ -698,7 +698,7 @@ export default function TatibPage({ schoolCode }: TatibPageProps) {
                 <button
                   type="submit"
                   disabled={isSubmitting || studentsLoading || classOptions.length === 0}
-                  className="w-full min-h-[48px] px-5 py-3 rounded-xl liquid-glass-primary disabled:opacity-50 text-white text-sm font-extrabold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#141418] hover:bg-[#27272A] text-white border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#FFC224] disabled:opacity-50 text-white text-sm font-extrabold flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
                   <Send className="w-4 h-4 shrink-0" />
                   <span className="whitespace-nowrap">

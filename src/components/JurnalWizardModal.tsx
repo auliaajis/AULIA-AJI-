@@ -1360,7 +1360,7 @@ export default function JurnalWizardModal({
           <div className="space-y-1.5">
             <div className="w-full h-2 bg-white/65 dark:bg-slate-800/70 border border-white/60 dark:border-white/10 rounded-full overflow-hidden">
               <div
-                className="h-full bg-gradient-to-r from-[#007b70] to-[#14b8a6] rounded-full transition-all duration-300"
+                className="h-full bg-[#00C875] rounded-full transition-all duration-300"
                 style={{ width: `${progressPercent}%` }}
               />
             </div>

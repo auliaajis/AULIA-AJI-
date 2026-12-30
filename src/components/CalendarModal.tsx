@@ -394,7 +394,7 @@ export default function CalendarModal({
                           <span
                             className={`text-[9px] font-extrabold px-2 py-0.5 rounded-full ${
                               srv.status === 'Selesai'
-                                ? 'bg-purple-100 text-purple-700'
+                                ? 'bg-[#E8F0FF] text-[#143B9E]'
                                 : srv.status === 'Dibatalkan'
                                 ? 'bg-red-100 text-red-700'
                                 : 'bg-amber-100 text-amber-800'

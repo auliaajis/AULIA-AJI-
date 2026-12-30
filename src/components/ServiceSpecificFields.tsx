@@ -907,9 +907,9 @@ export default function ServiceSpecificFields({
     ];
 
     return (
-      <div className="bg-purple-50/40 border border-purple-200 rounded-2xl p-5 space-y-4 shadow-2xs">
+      <div className="bg-[#EEF3FF]/40 border border-[#141418]/20 rounded-2xl p-5 space-y-4 shadow-2xs">
         {renderCardHeader(
-          <Layers className="w-4 h-4 text-purple-700" />,
+          <Layers className="w-4 h-4 text-[#143B9E]" />,
           'Spesifikasi Dukungan Sistem Standar Dinas (Pilar 4)',
           'Kegiatan non-bidang: Manajemen program, kolaborasi guru, kemitraan lembaga, dan pengembangan profesi MGBK'
         )}
@@ -929,13 +929,13 @@ export default function ServiceSpecificFields({
                   onClick={() => updateField('subAktivitasSistem', sa.label)}
                   className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
                     isSelected
-                      ? 'border-purple-600 bg-purple-100/70 text-purple-900 ring-2 ring-purple-400/30 shadow-2xs'
-                      : 'border-gray-200 bg-white hover:bg-purple-50/40 text-gray-700'
+                      ? 'border-[#2D6BFF] bg-[#E8F0FF]/70 text-[#141418] ring-2 ring-[#2D6BFF]/35 shadow-2xs'
+                      : 'border-gray-200 bg-white hover:bg-[#EEF3FF]/40 text-gray-700'
                   }`}
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold">{sa.label}</span>
-                    {isSelected && <Check className="w-3.5 h-3.5 text-purple-700 shrink-0" />}
+                    {isSelected && <Check className="w-3.5 h-3.5 text-[#143B9E] shrink-0" />}
                   </div>
                   <span className="text-[10px] text-gray-500 font-medium line-clamp-1 mt-0.5">{sa.desc}</span>
                 </button>
@@ -959,8 +959,8 @@ export default function ServiceSpecificFields({
                   onClick={() => updateField('bentukKegiatan', bg)}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer border ${
                     isSelected
-                      ? 'bg-purple-600 text-white border-purple-600 shadow-2xs'
-                      : 'bg-white text-gray-700 border-gray-200 hover:border-purple-300'
+                      ? 'bg-[#2D6BFF] text-white border-[#2D6BFF] shadow-2xs'
+                      : 'bg-white text-gray-700 border-gray-200 hover:border-[#2D6BFF]/45'
                   }`}
                 >
                   {bg}
@@ -973,7 +973,7 @@ export default function ServiceSpecificFields({
             value={details.bentukKegiatan || ''}
             onChange={(e) => updateField('bentukKegiatan', e.target.value)}
             placeholder="Atau ketik bentuk kegiatan khusus..."
-            className="w-full px-3.5 py-2 text-xs bg-white border border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-200 focus:border-purple-600 outline-none font-semibold text-[#0b1c30]"
+            className="w-full px-3.5 py-2 text-xs bg-white border border-gray-200 rounded-xl focus:ring-2 focus:ring-[#2D6BFF]/35 focus:border-[#2D6BFF] outline-none font-semibold text-[#0b1c30]"
           />
         </div>
 
@@ -1005,7 +1005,7 @@ export default function ServiceSpecificFields({
                   }}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer border ${
                     isPicked
-                      ? 'bg-purple-100 text-purple-900 border-purple-300'
+                      ? 'bg-[#E8F0FF] text-[#141418] border-[#2D6BFF]/45'
                       : 'bg-white text-gray-700 border-gray-200 hover:border-gray-300'
                   }`}
                 >
@@ -1020,7 +1020,7 @@ export default function ServiceSpecificFields({
             value={details.mitraTerlibat || ''}
             onChange={(e) => updateField('mitraTerlibat', e.target.value)}
             placeholder="Contoh: Wali Kelas 8A-8F, Guru BK Kabupaten, Puskesmas Pembantu..."
-            className="w-full px-3.5 py-2 text-xs bg-white border border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-200 focus:border-purple-600 outline-none font-semibold text-[#0b1c30]"
+            className="w-full px-3.5 py-2 text-xs bg-white border border-gray-200 rounded-xl focus:ring-2 focus:ring-[#2D6BFF]/35 focus:border-[#2D6BFF] outline-none font-semibold text-[#0b1c30]"
           />
         </div>
 
@@ -1052,7 +1052,7 @@ export default function ServiceSpecificFields({
                   }}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer border ${
                     isPicked
-                      ? 'bg-purple-100 text-purple-900 border-purple-300'
+                      ? 'bg-[#E8F0FF] text-[#141418] border-[#2D6BFF]/45'
                       : 'bg-white text-gray-700 border-gray-200 hover:border-gray-300'
                   }`}
                 >
@@ -1067,7 +1067,7 @@ export default function ServiceSpecificFields({
             value={details.dokumenOutput || ''}
             onChange={(e) => updateField('dokumenOutput', e.target.value)}
             placeholder="Contoh: Notulen Rapat Koordinasi, Format Rekapitulasi Kasus Bulanan..."
-            className="w-full px-3.5 py-2 text-xs bg-white border border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-200 focus:border-purple-600 outline-none font-semibold text-[#0b1c30]"
+            className="w-full px-3.5 py-2 text-xs bg-white border border-gray-200 rounded-xl focus:ring-2 focus:ring-[#2D6BFF]/35 focus:border-[#2D6BFF] outline-none font-semibold text-[#0b1c30]"
           />
         </div>
       </div>

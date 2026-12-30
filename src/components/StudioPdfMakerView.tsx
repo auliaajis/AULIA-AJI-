@@ -94,7 +94,7 @@ export default function StudioPdfMakerView({
       setSummons(Array.isArray(list) ? list : []);
     }, sid);
     return () => unsub();
-  }, [activeCounselor]);
+  }, [activeCounselor?.schoolId]);
 
   // Main Studio Configuration State
   const [config, setConfig] = useState<StudioPdfConfig>(() => {
@@ -525,7 +525,7 @@ export default function StudioPdfMakerView({
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-16">
       {/* Header Banner */}
-      <div className="bg-gradient-to-r from-[#00685f] to-[#0b1c30] text-white p-6 sm:p-7 rounded-2xl shadow-sm relative overflow-hidden">
+      <div className="bg-[#141418] text-white p-6 sm:p-7 rounded-2xl shadow-sm relative overflow-hidden">
         <div className="absolute right-0 top-0 bottom-0 w-80 bg-white/5 skew-x-12 pointer-events-none" />
         
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-5">
@@ -1168,7 +1168,7 @@ export default function StudioPdfMakerView({
                     </div>
                     <div className="p-1 bg-white border border-gray-200 rounded">
                       <div className="text-[8px] text-gray-500">Prestasi</div>
-                      <div className="font-bold text-xs text-purple-600">{previewAchievements.length} Siswa</div>
+                      <div className="font-bold text-xs text-[#143B9E]">{previewAchievements.length} Siswa</div>
                     </div>
                   </div>
                 </div>

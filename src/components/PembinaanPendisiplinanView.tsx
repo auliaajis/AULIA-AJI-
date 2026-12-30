@@ -829,7 +829,7 @@ export default function PembinaanPendisiplinanView({
     const violationTotalCount = studentDisciplineAnalytics.filter((s) => s.isViolationEligible).length;
 
     return (
-      <div className="p-5 bg-gradient-to-br from-[#e6f4f1]/80 via-white to-gray-50 rounded-2xl border border-[#00685f]/20 space-y-4">
+      <div className="p-5 bg-[#FAF9F5] rounded-2xl border border-[#00685f]/20 space-y-4">
         {/* Current Active Selected Student Display Banner */}
         {currentAnalytics?.student ? (
           <div className="p-4 bg-white rounded-xl border border-[#00685f]/30 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1022,8 +1022,8 @@ export default function PembinaanPendisiplinanView({
               }}
               className={`px-3 py-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer flex items-center gap-1 ${
                 studentCategoryFilter === 'restitusi'
-                  ? 'bg-purple-600 text-white shadow-2xs'
-                  : 'bg-purple-50 text-purple-800 border border-purple-200 hover:bg-purple-100'
+                  ? 'bg-[#2D6BFF] text-white shadow-2xs'
+                  : 'bg-[#EEF3FF] text-[#141418] border border-[#141418]/20 hover:bg-[#E8F0FF]'
               }`}
             >
               <Gavel className="w-3 h-3" />

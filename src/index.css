@@ -83,8 +83,8 @@
 /* ==========================================================================
    ADAPTIVE TACTILE NEO-SWISS SHELL (Screen Only)
    - Mobile (< 768px): fullscreen #FAF9F5 + BottomNavBar (unchanged)
-   - Tablet (768px - 1023px): 72px icon SideNavRail + fluid content (<= 1100px)
-   - Laptop/PC (>= 1024px): 236px full SideNavRail + fluid content (<= 1100px)
+   - Tablet (768px - 1023px): 88px compact icon+label SideNavRail + 2-column content
+   - Laptop/PC (>= 1024px): 244px collapsible SideNavRail (88px when collapsed) + fluid content (<= 1280px)
    ========================================================================== */
 @media screen {
   .neo-outer-bg,
@@ -122,12 +122,13 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 24px 16px;
+      padding: 32px 24px;
       background-color: #FAF9F5;
     }
 
     .neo-auth-shell {
-      max-width: 448px;
+      max-width: 1080px;
+      width: 100%;
       min-height: auto;
       border-radius: 24px;
       background-color: transparent;
@@ -553,14 +554,14 @@
 
   .app-content-container {
     width: 100%;
-    max-width: 1100px;
+    max-width: 1280px;
     margin-left: auto;
     margin-right: auto;
   }
 
   @media (min-width: 768px) {
     .app-main-column {
-      padding-left: 72px;
+      padding-left: 88px;
     }
 
     .app-workspace {
@@ -575,7 +576,11 @@
 
   @media (min-width: 1024px) {
     .app-main-column {
-      padding-left: 236px;
+      padding-left: 244px;
+    }
+
+    .app-root[data-sidebar-collapsed="true"] .app-main-column {
+      padding-left: 88px;
     }
 
     .app-workspace {
@@ -627,28 +632,9 @@
       padding: 14px !important;
     }
 
-    .app-workspace .lg\:grid-cols-7 {
-      grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-    }
-    .app-workspace .lg\:grid-cols-4:not(.neo-keep-4),
-    .app-workspace .md\:grid-cols-4:not(.neo-keep-4) {
-      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    }
-    .app-workspace .lg\:grid-cols-3:not(.neo-keep-3),
-    .app-workspace .md\:grid-cols-3:not(.neo-keep-3) {
-      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    }
-    .app-workspace .lg\:grid-cols-2,
-    .app-workspace .md\:grid-cols-2,
-    .app-workspace .sm\:grid-cols-2 {
-      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    }
     .app-workspace .lg\:flex-row {
       flex-direction: column !important;
       align-items: stretch !important;
-    }
-    .app-workspace .sm\:grid-cols-5 {
-      grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
     }
 
     /* Mobile popup modals appear as bottom sheets */

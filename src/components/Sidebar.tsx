@@ -285,7 +285,7 @@ export default function Sidebar({
 
         {/* Counselor Class Permissions Display */}
         <div className="px-1 mb-2">
-          <div className="p-2.5 bg-gradient-to-r from-[#f8faf9] to-[#e6f4f1]/50 border border-[#bcc9c6]/40 rounded-xl flex items-center justify-between">
+          <div className="p-2.5 bg-[#FAF9F5] border border-[#bcc9c6]/40 rounded-xl flex items-center justify-between">
             <div className="min-w-0 flex-1 mr-2">
               <span className="text-[9px] font-extrabold text-[#3d4947]/70 uppercase tracking-wider block">
                 {isSuperAdminGlobalView ? 'Cakupan Akses Global' : 'Hak Akses Bimbingan'}
@@ -795,7 +795,7 @@ export default function Sidebar({
                     </span>
                   ) : isUserAdmin ? (
                     <span className={`text-[8px] font-black px-1.5 py-0.5 rounded-full uppercase shrink-0 ml-1 ${
-                      currentView === 'pengaturan' ? 'bg-white/20 text-white' : 'bg-purple-100 text-purple-800'
+                      currentView === 'pengaturan' ? 'bg-white/20 text-white' : 'bg-[#E8F0FF] text-[#141418]'
                     }`}>
                       {roleDisplayLabel}
                     </span>
@@ -901,7 +901,7 @@ export default function Sidebar({
               )}
               <span className={`inline-flex items-center text-[9px] font-extrabold px-1.5 py-0.5 rounded-full border ${
                 isSuperAdminGlobalView
-                  ? 'bg-purple-50 text-purple-800 border-purple-200'
+                  ? 'bg-[#EEF3FF] text-[#141418] border-[#141418]/20'
                   : (isUserSuperAdmin ? effectiveActiveRole === 'admin_sekolah' : isUserAdmin)
                   ? 'bg-blue-50 text-blue-800 border-blue-200'
                   : 'bg-emerald-50 text-emerald-800 border-emerald-200'
@@ -944,7 +944,7 @@ export default function Sidebar({
                     )}
                   </div>
                   <div className={`absolute -bottom-1 -right-1 text-white px-1.5 py-0.5 rounded-full text-[8px] border border-white font-extrabold uppercase ${
-                    isSuperAdminGlobalView ? 'bg-purple-600' : (isUserSuperAdmin ? effectiveActiveRole === 'admin_sekolah' : isUserAdmin) ? 'bg-blue-600' : 'bg-[#00685f]'
+                    isSuperAdminGlobalView ? 'bg-[#2D6BFF]' : (isUserSuperAdmin ? effectiveActiveRole === 'admin_sekolah' : isUserAdmin) ? 'bg-blue-600' : 'bg-[#00685f]'
                   }`}>
                     {activeRoleShort}
                   </div>
@@ -971,7 +971,7 @@ export default function Sidebar({
                       <span>SUPER ADMIN</span>
                     </span>
                   ) : isUserAdmin ? (
-                    <span className="inline-flex items-center gap-1 text-[9px] font-black bg-purple-100 text-purple-800 px-2 py-0.5 rounded-full uppercase border border-purple-200">
+                    <span className="inline-flex items-center gap-1 text-[9px] font-black bg-[#E8F0FF] text-[#141418] px-2 py-0.5 rounded-full uppercase border border-[#141418]/20">
                       <ShieldCheck className="w-3 h-3" />
                       <span>ADMIN SEKOLAH</span>
                     </span>
@@ -1155,9 +1155,9 @@ export default function Sidebar({
                       setIsProfileModalOpen(false);
                       onNavigate('pengaturan');
                     }}
-                    className="w-full flex items-center justify-center gap-2 py-2.5 px-3 bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-800 rounded-xl text-xs font-extrabold transition-all cursor-pointer"
+                    className="w-full flex items-center justify-center gap-2 py-2.5 px-3 bg-[#EEF3FF] hover:bg-[#E8F0FF] border border-[#141418]/20 text-[#141418] rounded-xl text-xs font-extrabold transition-all cursor-pointer"
                   >
-                    <ShieldCheck className="w-4 h-4 text-purple-600" />
+                    <ShieldCheck className="w-4 h-4 text-[#143B9E]" />
                     <span>Buka Panel Manajemen Hak Akses Pengguna</span>
                   </button>
                 </div>

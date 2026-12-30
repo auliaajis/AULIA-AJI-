@@ -603,7 +603,7 @@ export default function PanduanBskap2022Modal({ isOpen, onClose, embedded = fals
               {/* Form Instrumen 2 */}
               {riasecSubTab === 'instrumen2' && (
                 <div className="space-y-3">
-                  <div className="p-3 bg-purple-50 border border-purple-200 rounded-xl text-xs text-purple-900 font-medium">
+                  <div className="p-3 bg-[#EEF3FF] border border-[#141418]/20 rounded-xl text-xs text-[#141418] font-medium">
                     Pilih 8 hal dari daftar berikut yang kamu rasa <strong>PALING BISA DILAKUKAN</strong> tanpa kesulitan.
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
@@ -618,12 +618,12 @@ export default function PanduanBskap2022Modal({ isOpen, onClose, embedded = fals
                           }
                           className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
                             checked
-                              ? 'bg-purple-700 text-white border-purple-700 shadow-2xs'
-                              : 'bg-white border-gray-200 hover:bg-purple-50/50 text-gray-700'
+                              ? 'bg-[#2D6BFF] text-white border-[#141418] shadow-2xs'
+                              : 'bg-white border-gray-200 hover:bg-[#EEF3FF]/50 text-gray-700'
                           }`}
                         >
                           <span className="text-xs font-bold leading-tight">{k.label}</span>
-                          <span className={`text-[10px] mt-1 font-bold ${checked ? 'text-purple-200' : 'text-gray-400'}`}>
+                          <span className={`text-[10px] mt-1 font-bold ${checked ? 'text-[#E8F0FF]' : 'text-gray-400'}`}>
                             [{k.type}] {k.category}
                           </span>
                         </button>
@@ -643,7 +643,7 @@ export default function PanduanBskap2022Modal({ isOpen, onClose, embedded = fals
                       { code: 'I', label: 'Investigative', color: 'bg-blue-500' },
                       { code: 'A', label: 'Artistic', color: 'bg-amber-500' },
                       { code: 'S', label: 'Social', color: 'bg-emerald-500' },
-                      { code: 'E', label: 'Enterprising', color: 'bg-purple-500' },
+                      { code: 'E', label: 'Enterprising', color: 'bg-[#2D6BFF]' },
                       { code: 'C', label: 'Conventional', color: 'bg-slate-600' },
                     ].map((item) => {
                       const score = riasecScores.scores[item.code as 'R'];
@@ -700,7 +700,7 @@ export default function PanduanBskap2022Modal({ isOpen, onClose, embedded = fals
           {activeTab === 'restitusi' && (
             <div className="space-y-6 animate-in fade-in duration-200">
               {/* Intro Banner */}
-              <div className="bg-gradient-to-r from-teal-50 to-emerald-50 border border-teal-200 rounded-2xl p-5">
+              <div className="bg-[#E7FBF0] border border-teal-200 rounded-2xl p-5">
                 <div className="flex items-start gap-3">
                   <div className="p-2.5 bg-[#00685f] text-white rounded-xl shrink-0 mt-0.5">
                     <Lightbulb className="w-5 h-5" />
@@ -751,7 +751,7 @@ export default function PanduanBskap2022Modal({ isOpen, onClose, embedded = fals
               {/* 5 Posisi Kontrol Guru Glasser */}
               <div className="space-y-3 pt-2 border-t border-gray-100">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-black uppercase tracking-wider text-purple-900">
+                  <h4 className="text-xs font-black uppercase tracking-wider text-[#141418]">
                     5 Posisi Kontrol Guru Pembimbing (Control Theory - Dr. William Glasser):
                   </h4>
                   <span className="text-[11px] font-bold text-[#00685f] bg-[#e6f4f1] px-2.5 py-1 rounded-full">
@@ -874,18 +874,18 @@ export default function PanduanBskap2022Modal({ isOpen, onClose, embedded = fals
           {/* TAB 4: BAGAN ANALISIS SITUASI (LAMPIRAN 7) */}
           {activeTab === 'analisis_responsif' && (
             <div className="space-y-5 animate-in fade-in duration-200">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-purple-50/50 p-4 rounded-2xl border border-purple-200">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#EEF3FF]/50 p-4 rounded-2xl border border-[#141418]/20">
                 <div>
-                  <h3 className="text-sm font-black text-purple-950">
+                  <h3 className="text-sm font-black text-[#141418]">
                     Bagan Analisis Situasi Layanan Responsif (Satu Halaman)
                   </h3>
-                  <p className="text-xs text-purple-800 font-medium">
+                  <p className="text-xs text-[#141418] font-medium">
                     Lampiran 7 Juknis BSKAP 2022 • Koordinasi Terpadu Guru BK, Wali Kelas, dan Orang Tua
                   </p>
                 </div>
                 <button
                   onClick={exportAnalisisPdf}
-                  className="flex items-center gap-1.5 px-3.5 py-2 bg-purple-700 text-white rounded-xl text-xs font-bold shadow-2xs hover:bg-purple-800 transition-all cursor-pointer shrink-0"
+                  className="flex items-center gap-1.5 px-3.5 py-2 bg-[#2D6BFF] text-white rounded-xl text-xs font-bold shadow-2xs hover:bg-[#141418] transition-all cursor-pointer shrink-0"
                 >
                   <Printer className="w-4 h-4" />
                   <span>Cetak Bagan Analisis (PDF)</span>
@@ -947,7 +947,7 @@ export default function PanduanBskap2022Modal({ isOpen, onClose, embedded = fals
                 </div>
 
                 <div className="p-4 bg-white rounded-2xl border border-gray-200 space-y-3">
-                  <h4 className="text-xs font-black uppercase tracking-wider text-purple-700">
+                  <h4 className="text-xs font-black uppercase tracking-wider text-[#143B9E]">
                     2. Pola Perilaku, Dampak & Harapan Target
                   </h4>
                   <div>

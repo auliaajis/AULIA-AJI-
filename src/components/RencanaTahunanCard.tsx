@@ -342,7 +342,7 @@ export default function RencanaTahunanCard({
             type="button"
             disabled={isGeneratingAi}
             onClick={handleGenerateWithAi}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#2D6BFF] hover:bg-[#2D6BFF] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
           >
             <Lightbulb className="w-3.5 h-3.5" />
             <span>{isGeneratingAi ? 'Menyusun...' : 'Buatkan Draf dengan AI'}</span>
@@ -527,7 +527,7 @@ export default function RencanaTahunanCard({
       {/* Row 4: AI Note + 1-Click Export Kepsek PDF & Excel */}
       <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="space-y-1 flex-1">
-          <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-700 flex items-center gap-1">
+          <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#143B9E] flex items-center gap-1">
             <Lightbulb className="w-3 h-3" /> Catatan Strategis AI ({draft.fokusUtama})
           </span>
           <p className="text-xs text-[#0b1c30] leading-relaxed font-medium">{draft.aiNote}</p>

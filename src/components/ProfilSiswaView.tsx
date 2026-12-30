@@ -406,7 +406,7 @@ export default function ProfilSiswaView({
         timestamp: ts,
         title: 'Kunjungan Rumah (Home Visit)',
         pointsText: 'Home Visit',
-        pointsColor: 'text-purple-700 bg-purple-100',
+        pointsColor: 'text-[#143B9E] bg-[#E8F0FF]',
         reporter: h.counselorName || 'Guru BK',
         notes: h.purpose ? `${h.purpose} ${h.result ? `(${h.result})` : ''}` : (h.result || h.agreement),
         originalRecord: h,
@@ -624,7 +624,7 @@ export default function ProfilSiswaView({
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-5">
           {/* Avatar & Identitas */}
           <div className="flex items-start gap-4 sm:gap-5">
-            <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-gradient-to-br from-teal-700 to-[#00685f] text-white flex items-center justify-center text-2xl sm:text-3xl font-black shadow-sm shrink-0 overflow-hidden border-2 border-white">
+            <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-[#141418] border-2 border-[#141418] text-white flex items-center justify-center text-2xl sm:text-3xl font-black shadow-sm shrink-0 overflow-hidden border-2 border-white">
               {activeStudent.avatarUrl ? (
                 <img
                   src={activeStudent.avatarUrl}

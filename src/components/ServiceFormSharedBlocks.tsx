@@ -287,7 +287,7 @@ export const StandardBlokAIdentitas: React.FC<{
                 Otomatis & Terstandar
               </span>
               {extraBadge && (
-                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#EEF3FF] text-[#143B9E] border border-[#141418]/20">
                   {extraBadge}
                 </span>
               )}

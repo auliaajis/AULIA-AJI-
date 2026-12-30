@@ -245,14 +245,14 @@ export default function PengingatTindakLanjutWidget({
             role="button"
             tabIndex={0}
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setIsModalOpen(true); }}
-            className="group relative overflow-hidden bg-gradient-to-r from-rose-50 via-red-50 to-amber-50 border-2 border-red-300 hover:border-red-500 rounded-2xl p-4 sm:p-5 shadow-xs hover:shadow-md transition-all cursor-pointer select-none"
+            className="group relative overflow-hidden bg-[#FFE5E0] border-2 border-red-300 hover:border-red-500 rounded-2xl p-4 sm:p-5 shadow-xs hover:shadow-md transition-all cursor-pointer select-none"
           >
             {/* Visual background pulse */}
             <div className="absolute -right-10 -bottom-10 w-40 h-40 bg-red-400/10 rounded-full blur-2xl group-hover:scale-125 transition-transform" />
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 relative z-10">
               <div className="flex items-start sm:items-center gap-3.5">
-                <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-red-500 to-rose-600 text-white flex items-center justify-center shrink-0 shadow-md group-hover:scale-105 transition-transform">
+                <div className="w-11 h-11 rounded-2xl bg-[#FF5C35] border-[1.6px] border-[#141418] text-white flex items-center justify-center shrink-0 shadow-md group-hover:scale-105 transition-transform">
                   <BellRing className="w-6 h-6 animate-bounce" />
                 </div>
                 <div>
@@ -316,7 +316,7 @@ export default function PengingatTindakLanjutWidget({
             role="button"
             tabIndex={0}
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setIsModalOpen(true); }}
-            className="group bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200 hover:border-emerald-300 rounded-2xl p-4 sm:p-5 shadow-2xs hover:shadow-xs transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 select-none"
+            className="group bg-[#E7FBF0] border border-emerald-200 hover:border-emerald-300 rounded-2xl p-4 sm:p-5 shadow-2xs hover:shadow-xs transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 select-none"
           >
             <div className="flex items-center gap-3.5">
               <div className="w-10 h-10 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-sm">
@@ -359,7 +359,7 @@ export default function PengingatTindakLanjutWidget({
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}
-            <div className="p-5 sm:p-6 bg-gradient-to-r from-slate-900 via-[#0b1c30] to-teal-950 text-white flex items-center justify-between gap-4 border-b border-white/10">
+            <div className="p-5 sm:p-6 bg-[#141418] text-white flex items-center justify-between gap-4 border-b border-white/10">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-red-500/20 text-red-300 border border-red-400/40 flex items-center justify-center shrink-0">
                   <BellRing className="w-5 h-5 animate-pulse" />

@@ -92,7 +92,7 @@ export default function ShareAppModal({ isOpen, onClose }: ShareAppModalProps) {
           className="bg-white w-full max-w-xl rounded-3xl shadow-2xl border border-gray-200/80 overflow-hidden my-auto text-left"
         >
           {/* Header */}
-          <div className="bg-gradient-to-r from-[#00685f] to-[#0b1c30] p-4 sm:p-5 text-white flex justify-between items-start">
+          <div className="bg-[#141418] p-4 sm:p-5 text-white flex justify-between items-start">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-2xl bg-white/10 backdrop-blur-md flex items-center justify-center text-emerald-300 border border-white/20 shrink-0">
                 <Share2 className="w-5 h-5" />

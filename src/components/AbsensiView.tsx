@@ -2413,7 +2413,7 @@ export default function AbsensiView({
           </div>
 
           {/* Attention Watchlist Card Grid (Siswa Rawan Tidak Hadir) */}
-          <div className="bg-gradient-to-r from-amber-500/10 via-rose-500/10 to-amber-500/5 rounded-2xl p-5 border border-amber-300/40 shadow-xs space-y-4">
+          <div className="bg-[#FFF4CC] rounded-2xl p-5 border border-amber-300/40 shadow-xs space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <AlertTriangle className="w-5 h-5 text-amber-600 animate-bounce" />

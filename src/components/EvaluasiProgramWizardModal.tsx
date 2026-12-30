@@ -1941,7 +1941,7 @@ export default function EvaluasiProgramWizardModal({
                             <button
                               type="button"
                               onClick={() => generateStep2Drafts(false, false)}
-                              className="text-[10px] font-bold text-purple-700 hover:underline cursor-pointer"
+                              className="text-[10px] font-bold text-[#143B9E] hover:underline cursor-pointer"
                             >
                               Buat Ulang Draf AI
                             </button>
@@ -2236,10 +2236,10 @@ export default function EvaluasiProgramWizardModal({
           {/* ==================== STEP 3: AI PER JENIS MASALAH ==================== */}
           {step === 3 && (
             <div className="space-y-5">
-              <div className="p-4 rounded-2xl border border-purple-200 bg-purple-50/45 space-y-3">
+              <div className="p-4 rounded-2xl border border-[#141418]/20 bg-[#EEF3FF]/45 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex items-start gap-2.5">
-                    <div className="w-8 h-8 rounded-xl bg-purple-600 text-white flex items-center justify-center shrink-0">
+                    <div className="w-8 h-8 rounded-xl bg-[#2D6BFF] text-white flex items-center justify-center shrink-0">
                       <Brain className="w-4 h-4" />
                     </div>
                     <div>
@@ -2256,7 +2256,7 @@ export default function EvaluasiProgramWizardModal({
                     type="button"
                     disabled={isAnalyzingAi}
                     onClick={handleGenerateAiPerMasalah}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold cursor-pointer disabled:opacity-60 shrink-0"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2D6BFF] hover:bg-[#2D6BFF] text-white text-xs font-bold cursor-pointer disabled:opacity-60 shrink-0"
                   >
                     {isAnalyzingAi ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -2275,7 +2275,7 @@ export default function EvaluasiProgramWizardModal({
                 )}
 
                 {aiPerbandinganKebutuhan && (
-                  <div className="p-3 rounded-xl bg-white border border-purple-200 text-xs space-y-1">
+                  <div className="p-3 rounded-xl bg-white border border-[#141418]/20 text-xs space-y-1">
                     <span className="text-[10px] font-extrabold uppercase text-[#00685f] block">
                       Kebutuhan Awal vs Realisasi
                     </span>
@@ -2289,7 +2289,7 @@ export default function EvaluasiProgramWizardModal({
                 )}
 
                 {aiEvaluasiStakeholder && (
-                  <div className="p-3 rounded-xl bg-white border border-purple-200 text-xs space-y-1">
+                  <div className="p-3 rounded-xl bg-white border border-[#141418]/20 text-xs space-y-1">
                     <span className="text-[10px] font-extrabold uppercase text-[#0b1c30] block">
                       Sintesis Suara Stakeholder
                     </span>
@@ -2303,8 +2303,8 @@ export default function EvaluasiProgramWizardModal({
                 )}
 
                 {aiInterpretasiKasus && (
-                  <div className="p-3 rounded-xl bg-white border border-purple-200 text-xs space-y-1">
-                    <span className="text-[10px] font-extrabold uppercase text-purple-800 block">
+                  <div className="p-3 rounded-xl bg-white border border-[#141418]/20 text-xs space-y-1">
+                    <span className="text-[10px] font-extrabold uppercase text-[#141418] block">
                       Interpretasi Status Kasus &amp; Rujukan Profesional
                     </span>
                     <textarea
@@ -2317,7 +2317,7 @@ export default function EvaluasiProgramWizardModal({
                 )}
 
                 {aiEvaluasiRefleksi && (
-                  <div className="p-3 rounded-xl bg-white border border-purple-200 text-xs space-y-1">
+                  <div className="p-3 rounded-xl bg-white border border-[#141418]/20 text-xs space-y-1">
                     <span className="text-[10px] font-extrabold uppercase text-[#3d4947] block">
                       Catatan Kendala Sistemik (Dari Refleksi Konselor)
                     </span>
@@ -2335,9 +2335,9 @@ export default function EvaluasiProgramWizardModal({
                     {aiPerMasalah.map((item, idx) => (
                       <div
                         key={item.jenisMasalah + idx}
-                        className="p-3.5 rounded-xl bg-white border border-purple-200 space-y-2"
+                        className="p-3.5 rounded-xl bg-white border border-[#141418]/20 space-y-2"
                       >
-                        <p className="text-xs font-extrabold text-purple-800 uppercase">
+                        <p className="text-xs font-extrabold text-[#141418] uppercase">
                           Masalah: {item.jenisMasalah}
                         </p>
                         <div>

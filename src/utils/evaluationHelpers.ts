@@ -2278,7 +2278,7 @@ export const EVALUASI_BIDANG_4_COLORS: Record<EvaluasiBidang4, string> = {
   Pribadi: '#00685f',
   Sosial: '#0284c7',
   Belajar: '#d97706',
-  Karir: '#7c3aed',
+  Karir: '#2D6BFF',
 };
 
 export const EVALUASI_STATUS_OPTIONS: EvaluasiKetercapaianStatus[] = [

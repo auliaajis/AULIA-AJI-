@@ -1439,7 +1439,7 @@ export default function EvaluasiProgramView({
           </div>
 
           {/* 3. Grafik Batang per Bidang & Grafik Pie Ketercapaian */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-3">
               <div className="flex items-center gap-2">
                 <BarChart3 className="w-4 h-4 text-[#00685f]" />
@@ -1605,7 +1605,7 @@ export default function EvaluasiProgramView({
                       type="button"
                       disabled={isGeneratingAi || aggregation.sudahDievaluasi === 0}
                       onClick={handleGenerateAiSaran}
-                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs sm:text-sm font-extrabold cursor-pointer disabled:opacity-50"
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#2D6BFF] hover:bg-[#2D6BFF] text-white text-xs sm:text-sm font-extrabold cursor-pointer disabled:opacity-50"
                     >
                       {isGeneratingAi ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
@@ -1631,7 +1631,7 @@ export default function EvaluasiProgramView({
                       type="button"
                       disabled={isGeneratingAi}
                       onClick={handleGenerateAiSaran}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-purple-100 hover:bg-purple-200 text-purple-900 text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#E8F0FF] hover:bg-[#E8F0FF] text-[#141418] text-xs font-extrabold cursor-pointer disabled:opacity-50"
                     >
                       {isGeneratingAi ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1680,7 +1680,7 @@ export default function EvaluasiProgramView({
             )}
 
             {!aiDraft ? (
-              <div className="p-6 rounded-2xl bg-white/75 border border-dashed border-purple-300 text-center space-y-2">
+              <div className="p-6 rounded-2xl bg-white/75 border border-dashed border-[#2D6BFF]/45 text-center space-y-2">
                 <p className="text-sm font-extrabold text-[#0b1c30]">
                   Klik tombol &ldquo;Generate Saran AI&rdquo; untuk menyusun naskah laporan dinas.
                 </p>

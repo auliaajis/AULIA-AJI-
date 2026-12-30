@@ -18,6 +18,7 @@ interface BottomNavBarProps {
   studentCount?: number;
   isLoadingStudentCount?: boolean;
   rujukanBaruCount?: number;
+  pendingRemindersCount?: number;
   isSuperAdmin?: boolean;
   activeRole?: ActiveRoleMode;
   onLogout?: () => void;
@@ -27,6 +28,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   currentView,
   onNavigate,
   rujukanBaruCount = 0,
+  pendingRemindersCount = 0,
   isSuperAdmin = false,
   activeRole,
   onLogout,
@@ -183,35 +185,40 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
       target: 'dashboard',
       label: 'Beranda',
       icon: LayoutGrid,
-      hasDot: false,
+      badgeCount: pendingRemindersCount,
+      badgeTone: 'bg-[#141418] text-[#FFC224]',
     },
     {
       key: 'layanan',
       target: 'layanan-bk',
       label: 'Layanan',
       icon: HeartHandshake,
-      hasDot: rujukanBaruCount > 0,
+      badgeCount: rujukanBaruCount,
+      badgeTone: 'bg-[#FF5C35] text-white',
     },
     {
       key: 'absensi',
       target: 'absensi',
       label: 'Absensi',
       icon: UserCheck,
-      hasDot: false,
+      badgeCount: 0,
+      badgeTone: 'bg-[#FF5C35] text-white',
     },
     {
       key: 'dokumen-bk',
       target: 'pusat-berkas',
       label: 'Dokumen BK',
       icon: FileText,
-      hasDot: false,
+      badgeCount: 0,
+      badgeTone: 'bg-[#FF5C35] text-white',
     },
     {
       key: 'profil',
       target: 'pengaturan',
       label: 'Profil',
       icon: User,
-      hasDot: false,
+      badgeCount: 0,
+      badgeTone: 'bg-[#FF5C35] text-white',
     },
   ];
 
@@ -246,11 +253,13 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
               )}
               <div className="relative z-10">
                 <IconComponent className={`w-5 h-5 ${active ? 'stroke-[2.4]' : 'stroke-[1.9]'}`} />
-                {item.hasDot && (
+                {item.badgeCount > 0 && (
                   <span
-                    aria-label={`${rujukanBaruCount} rujukan baru`}
-                    className="absolute -top-0.5 -right-1.5 w-2.5 h-2.5 rounded-full bg-[#FF5C35] border-[1.5px] border-white"
-                  />
+                    aria-label={`${item.badgeCount} perlu perhatian`}
+                    className={`absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full ${item.badgeTone} border border-[#141418] font-mono text-[8.5px] font-bold leading-none flex items-center justify-center tabular-nums`}
+                  >
+                    {item.badgeCount > 99 ? '99+' : item.badgeCount}
+                  </span>
                 )}
               </div>
               <span className={`relative z-10 text-[11px] leading-none whitespace-nowrap ${active ? 'font-extrabold text-[#141418]' : 'font-semibold'}`}>

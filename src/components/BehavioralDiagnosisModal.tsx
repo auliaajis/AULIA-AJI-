@@ -91,7 +91,7 @@ ${diagnosis.suggestedInterventionType}`;
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-fade-in">
       <div className="bg-white rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl border border-gray-100 flex flex-col max-h-[90vh]">
         {/* Header */}
-        <div className="p-5 bg-gradient-to-r from-[#0b1c30] to-[#00685f] text-white flex items-center justify-between">
+        <div className="p-5 bg-[#141418] text-white flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="p-2.5 bg-white/10 rounded-xl backdrop-blur-md">
               <Brain className="w-6 h-6 text-teal-300" />

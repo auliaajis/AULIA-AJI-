@@ -1116,7 +1116,7 @@ _{NAMA_SEKOLAH}_`);
             {activeTab === 'dokumentasi' && (
               <motion.div
                 layoutId="panggilan-tab-indicator"
-                className="absolute inset-0 bg-purple-600 rounded-xl shadow-xs"
+                className="absolute inset-0 bg-[#2D6BFF] rounded-xl shadow-xs"
                 transition={{ type: 'spring', stiffness: 450, damping: 32 }}
               />
             )}
@@ -1243,7 +1243,7 @@ _{NAMA_SEKOLAH}_`);
                       {tpl.category}
                     </span>
                     {tpl.isCustom ? (
-                      <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-purple-100 text-purple-800">
+                      <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-[#E8F0FF] text-[#141418]">
                         Kustom Guru BK
                       </span>
                     ) : (
@@ -1730,7 +1730,7 @@ _{NAMA_SEKOLAH}_`);
           <div className="border-b border-gray-100 pb-4 flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
             <div>
               <h3 className="font-extrabold text-[#0b1c30] text-base flex items-center gap-2">
-                <FileSpreadsheet className="w-5 h-5 text-purple-600" />
+                <FileSpreadsheet className="w-5 h-5 text-[#143B9E]" />
                 <span>Dokumentasi Hasil Kehadiran Orang Tua / Wali Murid (Berita Acara & Notulen)</span>
               </h3>
               <p className="text-xs text-[#3d4947]/70 font-semibold mt-1">

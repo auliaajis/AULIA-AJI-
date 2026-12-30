@@ -543,7 +543,7 @@ export default function EditLayananModal({
               </div>
             ) : (
               <div className="pt-2 border-t border-gray-200/60">
-                <div className="p-2.5 bg-purple-50/70 border border-purple-200 rounded-xl text-[11px] font-medium text-purple-900">
+                <div className="p-2.5 bg-[#EEF3FF]/70 border border-[#141418]/20 rounded-xl text-[11px] font-medium text-[#141418]">
                   <span className="font-extrabold">Kategori Non-Bidang Siswa:</span> Layanan Dukungan Sistem berfokus pada manajerial, keprofesian (MGBK), kemitraan, dan supervisi.
                 </div>
               </div>

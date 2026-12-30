@@ -30,7 +30,7 @@ export default function KabupatenLogo({ className = '', size = 48 }: KabupatenLo
 
   return (
     <div 
-      className={`${className} rounded-full flex items-center justify-center bg-gradient-to-br from-amber-500 to-amber-700 text-white shadow-sm overflow-hidden border border-amber-600/15`}
+      className={`${className} rounded-full flex items-center justify-center bg-[#FFC224] text-[#141418] border-[1.6px] border-[#141418] shadow-sm overflow-hidden border border-amber-600/15`}
       style={{ width: size, height: size }}
       id="kabupaten-logo-container"
     >

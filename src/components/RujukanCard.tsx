@@ -22,7 +22,7 @@ interface RujukanCardProps {
 const CATEGORY_BADGE_MAP: Record<string, string> = {
   Perundungan: 'bg-rose-50 text-rose-800 border-rose-200',
   'Kekerasan Fisik': 'bg-red-50 text-red-800 border-red-200',
-  'Kekerasan Seksual': 'bg-purple-50 text-purple-800 border-purple-200',
+  'Kekerasan Seksual': 'bg-[#EEF3FF] text-[#141418] border-[#141418]/20',
   Diskriminasi: 'bg-orange-50 text-orange-800 border-orange-200',
   Kedisiplinan: 'bg-amber-50 text-amber-900 border-amber-200',
   'Integritas Akademik': 'bg-sky-50 text-sky-800 border-sky-200',

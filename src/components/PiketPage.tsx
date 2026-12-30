@@ -160,9 +160,9 @@ const CATEGORY_STYLE_MAP: Record<string, { border: string; activeBg: string; bad
     badge: 'bg-red-50 text-red-700',
   },
   ppksp_seksual: {
-    border: 'border-purple-200 hover:border-purple-400',
-    activeBg: 'bg-purple-700 text-white border-purple-700 shadow-xs',
-    badge: 'bg-purple-50 text-purple-700',
+    border: 'border-[#141418]/20 hover:border-[#2D6BFF]/45',
+    activeBg: 'bg-[#2D6BFF] text-white border-[#141418] shadow-xs',
+    badge: 'bg-[#EEF3FF] text-[#143B9E]',
   },
   ppksp_diskriminasi: {
     border: 'border-amber-200 hover:border-amber-400',
@@ -1052,10 +1052,10 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
   };
 
   return (
-    <div className="min-h-screen liquid-canvas-bg text-[#0b1c30] py-5 px-3.5 sm:px-6">
-      <div className="max-w-2xl mx-auto space-y-4">
+    <div className="min-h-screen liquid-canvas-bg text-[#0b1c30] py-5 px-3.5 sm:px-6 md:py-8">
+      <div className="max-w-5xl mx-auto space-y-4">
         {/* Header Publik Catatan Kedisiplinan */}
-        <header className="liquid-glass rounded-3xl p-5">
+        <header className="bg-white border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] rounded-3xl p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-1">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#e6f4f1]/85 backdrop-blur-sm text-[#00685f] border border-[#00685f]/20 text-[11px] font-extrabold uppercase tracking-wider">
@@ -1077,7 +1077,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
 
         {/* Layar Sukses Setelah Kirim */}
         {submittedSummary ? (
-          <section className="liquid-glass-strong border-emerald-200/70 rounded-3xl p-6 sm:p-8 text-center space-y-5">
+          <section className="bg-white border-[2px] border-[#141418] shadow-[4px_4px_0px_#141418] border-emerald-200/70 rounded-3xl p-6 sm:p-8 text-center space-y-5">
             <div className="w-16 h-16 rounded-2xl bg-emerald-50/85 backdrop-blur-sm border border-emerald-200/80 text-emerald-600 flex items-center justify-center mx-auto">
               <CheckCircle2 className="w-9 h-9" />
             </div>
@@ -1105,14 +1105,14 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
               <button
                 type="button"
                 onClick={handleCatatLagi}
-                className="w-full py-3.5 px-4 rounded-xl liquid-glass-primary text-white font-extrabold text-sm transition-all cursor-pointer"
+                className="w-full py-3.5 px-4 rounded-xl bg-[#141418] hover:bg-[#27272A] text-white border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#FFC224] text-white font-extrabold text-sm transition-all cursor-pointer"
               >
                 Catat Lagi
               </button>
               <button
                 type="button"
                 onClick={handleCatatSiswaLain}
-                className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-br from-orange-500 to-orange-600 hover:brightness-105 text-white font-extrabold text-sm border border-white/30 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_8px_20px_-6px_rgba(249,115,22,0.4)] transition-all cursor-pointer"
+                className="w-full py-3.5 px-4 rounded-xl bg-[#FF5C35] hover:bg-[#E84D28] border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] text-white font-extrabold text-sm border border-white/30  transition-all cursor-pointer"
               >
                 Catat Siswa Lain
               </button>
@@ -1127,7 +1127,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
             className="space-y-4"
           >
             {/* 1. Bertugas: Pilih Nama Guru Piket dari koleksi `teachers` + [+ Nama Lain] */}
-            <section className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-3">
+            <section className="bg-white border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] rounded-3xl p-4 sm:p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-sm font-extrabold text-[#0b1c30] flex items-center gap-2">
                   <UserCheck className="w-4 h-4 text-[#00685f]" />
@@ -1175,7 +1175,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
                   </button>
 
                   {teacherDropdownOpen && (
-                    <div className="liquid-glass-strong rounded-2xl overflow-hidden z-30">
+                    <div className="bg-white border-[2px] border-[#141418] shadow-[4px_4px_0px_#141418] rounded-2xl overflow-hidden z-30">
                       {/* Kolom pencarian di dalam dropdown */}
                       <div className="p-2.5 border-b border-white/60 bg-white/55 flex items-center gap-2">
                         <Search className="w-4 h-4 text-[#00685f] shrink-0" />
@@ -1299,7 +1299,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
             </section>
 
             {/* 2. Form 2 Tingkat: Kategori (6) & Chip Perilaku Spesifik */}
-            <section className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-4">
+            <section className="bg-white border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] rounded-3xl p-4 sm:p-5 space-y-4">
               <div className="space-y-2">
                 <h2 className="text-sm font-extrabold text-[#0b1c30]">
                   Tingkat 1 — Pilih Kategori Perilaku
@@ -1338,14 +1338,14 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
               {selectedCategory && (
                 <div className="pt-3 border-t-[1.6px] border-[#141418]/20 space-y-3">
                   {isSexualCategory && (
-                    <div className="bg-purple-50 border-[1.6px] border-[#141418] rounded-2xl p-3.5 space-y-2.5 shadow-[2px_2px_0px_#141418]">
+                    <div className="bg-[#EEF3FF] border-[1.6px] border-[#141418] rounded-2xl p-3.5 space-y-2.5 shadow-[2px_2px_0px_#141418]">
                       <div className="flex items-start gap-2.5">
-                        <ShieldAlert className="w-4 h-4 text-purple-800 shrink-0 mt-0.5" />
+                        <ShieldAlert className="w-4 h-4 text-[#141418] shrink-0 mt-0.5" />
                         <div className="space-y-0.5">
-                          <p className="text-xs font-extrabold text-purple-950">
+                          <p className="text-xs font-extrabold text-[#141418]">
                             Penanganan Khusus &amp; Rahasia (PPKSP)
                           </p>
-                          <p className="text-[11px] text-purple-900 leading-relaxed">
+                          <p className="text-[11px] text-[#141418] leading-relaxed">
                             Laporan diteruskan secara rahasia ke Guru BK / Tim TPPK. Anda dapat memilih perilaku spesifik di bawah atau langsung mengirim laporan segera.
                           </p>
                         </div>
@@ -1356,8 +1356,8 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
                         onClick={handleUrgentSexualClick}
                         className={`w-full py-2 px-3.5 rounded-xl border-[1.6px] border-[#141418] font-extrabold text-xs transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                           urgentSexualConfirmed
-                            ? 'bg-purple-800 text-white shadow-[2px_2px_0px_#141418]'
-                            : 'bg-purple-700 hover:bg-purple-800 text-white shadow-[2px_2px_0px_#141418]'
+                            ? 'bg-[#141418] text-white shadow-[2px_2px_0px_#141418]'
+                            : 'bg-[#2D6BFF] hover:bg-[#141418] text-white shadow-[2px_2px_0px_#141418]'
                         }`}
                       >
                         <ShieldAlert className="w-3.5 h-3.5" />
@@ -1512,7 +1512,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
             </section>
 
             {/* 3. Pilih Siswa (Cari Nama / NISN, bisa banyak; hanya tampilkan Nama + Kelas + Foto kecil dari hasil pencarian) */}
-            <section className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-3">
+            <section className="bg-white border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] rounded-3xl p-4 sm:p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-sm font-extrabold text-[#0b1c30] flex items-center gap-2">
                   <Users className="w-4 h-4 text-[#00685f]" />
@@ -1595,7 +1595,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
 
               {/* Hasil pencarian: HANYA Nama + Kelas + Foto kecil (tidak tampilkan daftar semua siswa) */}
               {studentQuery.trim().length >= 2 && (
-                <div className="liquid-glass-strong rounded-2xl divide-y divide-white/50 overflow-hidden max-h-64 overflow-y-auto">
+                <div className="bg-white border-[2px] border-[#141418] shadow-[4px_4px_0px_#141418] rounded-2xl divide-y divide-white/50 overflow-hidden max-h-64 overflow-y-auto">
                   {studentsLoading ? (
                     <div className="p-3 text-xs text-[#3d4947] font-medium">
                       Mencari data siswa...
@@ -1754,7 +1754,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
             </section>
 
             {/* 4. Lokasi & Waktu + Catatan & Foto Opsional */}
-            <section className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-4">
+            <section className="bg-white border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] rounded-3xl p-4 sm:p-5 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <label className="text-xs font-extrabold text-[#0b1c30] flex items-center gap-1.5">
@@ -1882,7 +1882,7 @@ export default function PiketPage({ schoolSlug: schoolSlugProp }: { schoolSlug?:
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-full py-4 px-5 rounded-2xl bg-gradient-to-br from-orange-500 to-orange-600 hover:brightness-105 disabled:opacity-60 text-white font-black text-base border border-white/30 shadow-[inset_0_1px_0_rgba(255,255,255,0.38),0_10px_24px_-6px_rgba(249,115,22,0.42)] transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-[0.99]"
+              className="w-full py-4 px-5 rounded-2xl bg-[#FF5C35] hover:bg-[#E84D28] border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] disabled:opacity-60 text-white font-black text-base border border-white/30  transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-[0.99]"
             >
               <Send className="w-5 h-5" />
               <span>

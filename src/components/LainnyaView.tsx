@@ -376,9 +376,9 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
       title: 'Hak Akses & Pengguna',
       desc: 'Kelola akun Guru BK, persetujuan (ACC) pendaftar baru, dan hak akses admin',
       icon: <ShieldCheck className="w-5 h-5 text-[#FFFFFF]" strokeWidth={2.2} />,
-      iconBg: 'bg-[#7C3AED]',
+      iconBg: 'bg-[#2D6BFF]',
       tag: 'Admin',
-      tagBg: 'bg-[#F3E8FF]',
+      tagBg: 'bg-[#E8F0FF]',
       action: () => openSettingsSubtab('akses'),
     },
     {
@@ -473,7 +473,7 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
         </span>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
         {items.map((item) => (
           <button
             key={item.id}
@@ -523,7 +523,7 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
   );
 
   return (
-    <div className="space-y-5 pb-[100px]">
+    <div className="space-y-5 pb-[100px] md:pb-8">
       {/* Tombol Kembali */}
       <div>
         <button
@@ -577,7 +577,7 @@ export const LainnyaView: React.FC<LainnyaViewProps> = ({
       {renderSection('Alat Bantu & Referensi', 'bg-[#2D6BFF]', alatBantuItems)}
 
       {/* 3b. KONFIGURASI SEKOLAH & SISTEM (dipindahkan dari Profil) */}
-      {renderSection('Konfigurasi Sekolah & Sistem', 'bg-[#7C3AED]', konfigurasiSekolahItems)}
+      {renderSection('Konfigurasi Sekolah & Sistem', 'bg-[#2D6BFF]', konfigurasiSekolahItems)}
 
       {/* 4. PENGATURAN, DAFTAR GURU & LINK CATATAN KEDISIPLINAN */}
       {renderSection('Pengaturan, Guru & Link', 'bg-[#FF5C35]', pengaturanItems)}

@@ -454,7 +454,7 @@ export default function PengaturanTataTertibPelanggaran({
       </div>
 
       {/* Preset Selector Banner */}
-      <div className="bg-gradient-to-r from-teal-900/5 via-emerald-800/5 to-transparent rounded-2xl p-5 border border-[#00685f]/20 shadow-2xs">
+      <div className="bg-[#FAF9F5] rounded-2xl p-5 border border-[#00685f]/20 shadow-2xs">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-xs font-bold text-[#00685f]">
@@ -555,7 +555,7 @@ export default function PengaturanTataTertibPelanggaran({
                 className="bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-xs overflow-hidden transition-all"
               >
                 {/* Category Header */}
-                <div className="p-4 sm:p-5 bg-gradient-to-r from-gray-50/90 to-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100">
+                <div className="p-4 sm:p-5 bg-[#FAF9F5] flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100">
                   <div
                     onClick={() => toggleCategoryExpand(category.id)}
                     className="flex items-center gap-3 cursor-pointer select-none flex-1"

@@ -21,6 +21,7 @@ import {
   getRujukanItemStatus,
   getRujukanSpecificBehaviors,
   getViolationSortMs,
+  isCaseDelegatedToWali,
   isRujukanBaruPiket,
 } from '../utils/rujukanHelper';
 import {
@@ -39,6 +40,7 @@ import {
   AlertTriangle,
   User,
   FileText,
+  Clock,
 } from 'lucide-react';
 import {
   isAdministrator,
@@ -139,6 +141,7 @@ export default function DashboardView({
   const [now, setNow] = useState<Date>(() => new Date());
   const [showTipBanner, setShowTipBanner] = useState<boolean>(true);
   const [dismissedOnboarding, setDismissedOnboarding] = useState<boolean>(false);
+  const [showAllPriority, setShowAllPriority] = useState<boolean>(false);
   const schoolId = activeCounselor?.schoolId || getActiveSchoolId();
   const schoolCfg = getSchoolConfig(schoolId);
   const isAdmin = useMemo(() => isAdministrator(activeCounselor, activeRole), [activeCounselor, activeRole]);
@@ -318,6 +321,7 @@ export default function DashboardView({
   // Real student case handling monitor from Firestore violations (grouped by unique student)
   const handlingStats = useMemo(() => {
     const statusByStudent = new Map<string, 'Baru' | 'Sudah Ditindaklanjuti' | 'Selesai'>();
+    const delegatedStudents = new Set<string>();
     const rank = { Baru: 3, 'Sudah Ditindaklanjuti': 2, Selesai: 1 } as const;
 
     realViolations.forEach((v) => {
@@ -332,6 +336,9 @@ export default function DashboardView({
       if (!prev || rank[st] > rank[prev]) {
         statusByStudent.set(key, st);
       }
+      if (!v.archivedFromRujukan && isCaseDelegatedToWali(v)) {
+        delegatedStudents.add(key);
+      }
     });
 
     let perluPenanganan = 0;
@@ -345,6 +352,7 @@ export default function DashboardView({
 
     const totalSiswa = statusByStudent.size;
     const totalKasus = realViolations.length;
+    const dilimpahkan = delegatedStudents.size;
     const selesaiPercent = totalSiswa > 0 ? Math.round((selesai / totalSiswa) * 100) : 0;
     const prosesPercent = totalSiswa > 0 ? Math.round((sedangProses / totalSiswa) * 100) : 0;
 
@@ -353,11 +361,35 @@ export default function DashboardView({
       totalKasus,
       perluPenanganan,
       sedangProses,
+      dilimpahkan,
       selesai,
       selesaiPercent,
       prosesPercent,
     };
   }, [realViolations]);
+
+  // Real-data reminders for overdue referrals, pending services, and pending evaluations
+  const pendingReminders = useMemo(() => {
+    const rujukanTertunda = newPiketOnlyList.filter((v) => {
+      if (getRujukanItemStatus(v) !== 'Baru') return false;
+      const d = String(v.date || '').slice(0, 10);
+      return Boolean(d && d < todayStr);
+    }).length;
+
+    const layananTertunda = realServices.filter((s) => {
+      const st = String(s.status || '').trim().toLowerCase();
+      return st !== 'selesai' && st !== 'tuntas' && st !== 'batal' && st !== 'dibatalkan';
+    }).length;
+
+    const evaluasiTertunda = evalStats.pending;
+
+    return {
+      rujukanTertunda,
+      layananTertunda,
+      evaluasiTertunda,
+      total: rujukanTertunda + layananTertunda + evaluasiTertunda,
+    };
+  }, [newPiketOnlyList, realServices, evalStats.pending, todayStr]);
 
   // Priority at-risk students list for 1-tap follow-up
   const priorityRiskStudents = useMemo(() => {
@@ -521,13 +553,16 @@ export default function DashboardView({
       list.push(entry);
     });
 
-    return list
-      .sort((a, b) => {
-        if (b.urgencyScore !== a.urgencyScore) return b.urgencyScore - a.urgencyScore;
-        return b.latestMs - a.latestMs;
-      })
-      .slice(0, 4);
+    return list.sort((a, b) => {
+      if (b.urgencyScore !== a.urgencyScore) return b.urgencyScore - a.urgencyScore;
+      return b.latestMs - a.latestMs;
+    });
   }, [activeStudents, realViolations, attendanceHistory, realServices]);
+
+  const visiblePriorityStudents = useMemo(
+    () => (showAllPriority ? priorityRiskStudents : priorityRiskStudents.slice(0, 4)),
+    [priorityRiskStudents, showAllPriority]
+  );
 
   const showOnboardingGuide =
     !dismissedOnboarding &&
@@ -641,7 +676,7 @@ export default function DashboardView({
   ];
 
   return (
-    <div className="space-y-4 pb-4">
+    <div className="space-y-4 pb-4 overflow-x-clip">
       {/* 1. SAPAAN + AVATAR INITIALS */}
       <section data-aos="fade-up" data-aos-duration="600" className="flex items-start justify-between gap-3 pt-1">
         <div className="min-w-0">
@@ -692,7 +727,7 @@ export default function DashboardView({
             </button>
           </div>
 
-          <div className="divide-y divide-[#141418]/12">
+          <div className="divide-y md:divide-y-0 md:grid md:grid-cols-3 md:divide-x divide-[#141418]/12 neo-stack-mobile">
             {[
               {
                 num: '01',
@@ -721,7 +756,7 @@ export default function DashboardView({
             ].map((stepItem) => (
               <div
                 key={stepItem.num}
-                className="px-4 py-3.5 flex items-center justify-between gap-3"
+                className="px-4 py-3.5 flex md:flex-col items-center md:items-start justify-between gap-3"
               >
                 <div className="flex items-start gap-3 min-w-0 flex-1">
                   <span
@@ -755,7 +790,7 @@ export default function DashboardView({
                       onNavigateToTab('pengaturan');
                     }
                   }}
-                  className="min-h-[44px] px-3.5 rounded-[12px] bg-[#141418] text-white text-[12px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-transform"
+                  className="min-h-[44px] md:w-full px-3.5 rounded-[12px] bg-[#141418] text-white text-[12px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-transform"
                 >
                   {stepItem.cta}
                 </button>
@@ -798,7 +833,7 @@ export default function DashboardView({
             <p className="text-[11.5px] font-medium text-white/75 mt-1 truncate tabular-nums">
               {handlingStats.totalSiswa === 0
                 ? 'Belum ada kasus siswa aktif saat ini'
-                : `${handlingStats.totalKasus} kasus • ${handlingStats.sedangProses} proses • ${handlingStats.selesai} selesai`}
+                : `${handlingStats.totalKasus} kasus • ${handlingStats.sedangProses} proses • ${handlingStats.dilimpahkan} dilimpahkan • ${handlingStats.selesai} selesai`}
             </p>
           </div>
 
@@ -823,9 +858,10 @@ export default function DashboardView({
             />
           </div>
 
-          <div className="flex items-center justify-between gap-2 font-mono text-[9.5px] font-bold tabular-nums">
+          <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[9.5px] font-bold tabular-nums">
             <span className="text-[#FF9E88]">Baru: {handlingStats.perluPenanganan}</span>
             <span className="text-[#FFE08A]">Proses: {handlingStats.sedangProses}</span>
+            <span className="text-[#9BB8FF]">Dilimpahkan: {handlingStats.dilimpahkan}</span>
             <span className="text-[#7CF0BE]">Selesai: {handlingStats.selesai}</span>
           </div>
         </div>
@@ -842,8 +878,8 @@ export default function DashboardView({
           </span>
         </div>
 
-        {/* ADAPTIVE TACTILE MODULE GRID (HP: 2 col, Tablet: 3 col, Laptop: 4 col) */}
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+        {/* ADAPTIVE TACTILE MODULE GRID (HP: 2 col unchanged, Tablet: 2 col, Laptop: 4 col) */}
+        <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-4 gap-3">
           {mainMenuItems.map((item) => {
             const IconComp = item.icon;
             return (
@@ -879,7 +915,7 @@ export default function DashboardView({
           })}
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-3">
         {/* PUSAT BERKAS (Semua dokumen resmi PDF di satu tempat) */}
         <button
           type="button"
@@ -938,24 +974,26 @@ export default function DashboardView({
         </div>
       </section>
 
+      {/* 4 & 5. PRIORITAS TINDAK LANJUT + PERLU DIBINA HARI INI (HP: 1 col full width, Tablet/Laptop: 2 col) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start neo-stack-mobile">
       {/* 4. KARTU PRIORITAS SISWA BERISIKO + SATU KETUK TINDAK LANJUT */}
-      <section data-aos="fade-up" data-aos-duration="600" data-aos-delay="100" className="neo-card overflow-hidden">
-        <div className="px-4 py-3 border-b-[1.8px] border-[#141418] bg-[#FAF9F5] flex items-center justify-between gap-2">
-          <div className="min-w-0">
+      <section data-aos="fade-up" data-aos-duration="600" data-aos-delay="100" className="neo-card overflow-hidden min-w-0">
+        <div className="px-4 py-3 border-b-[1.8px] border-[#141418] bg-[#FAF9F5]">
+          <div className="flex items-center justify-between gap-2 min-w-0">
             <h2
-              className="text-[15px] font-extrabold text-[#141418] leading-tight flex items-center gap-1.5"
+              className="text-[14.5px] sm:text-[15px] font-extrabold text-[#141418] leading-tight flex items-center gap-1.5 whitespace-nowrap min-w-0"
               style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
             >
               <AlertTriangle className="w-4 h-4 text-[#FF5C35] shrink-0" />
               <span>Prioritas Tindak Lanjut</span>
             </h2>
-            <p className="text-[11px] font-medium text-[#52525B] mt-0.5">
-              Siswa berisiko berdasarkan rujukan baru, Alpa, dan akumulasi poin
-            </p>
+            <span className="px-2 py-0.5 rounded-full bg-white border-[1.4px] border-[#141418] font-mono text-[10.5px] font-bold text-[#141418] tabular-nums whitespace-nowrap shrink-0">
+              {priorityRiskStudents.length} Siswa
+            </span>
           </div>
-          <span className="font-mono text-[11px] font-bold text-[#141418] tabular-nums shrink-0">
-            {priorityRiskStudents.length} Siswa
-          </span>
+          <p className="text-[11px] font-medium text-[#52525B] mt-1 leading-snug">
+            Berdasarkan rujukan baru, Alpa, dan poin
+          </p>
         </div>
 
         {priorityRiskStudents.length === 0 ? (
@@ -965,76 +1003,109 @@ export default function DashboardView({
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-[#141418]/12">
-            {priorityRiskStudents.map((item) => {
-              const tierColor =
-                item.tier === 'Kritis'
-                  ? 'text-[#B42318]'
-                  : item.tier === 'Segera'
-                    ? 'text-[#B45309]'
-                    : 'text-[#00685f]';
-              return (
-                <div
-                  key={item.key}
-                  className="px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-[13.5px] font-extrabold text-[#141418] truncate">
+          <>
+            <div className="divide-y divide-[#141418]/12">
+              {visiblePriorityStudents.map((item) => {
+                const tierBadgeClass =
+                  item.tier === 'Kritis'
+                    ? 'bg-[#FFE5E0] text-[#B42318] border-[#141418]'
+                    : item.tier === 'Segera'
+                      ? 'bg-[#FFF3CC] text-[#7A5300] border-[#141418]'
+                      : 'bg-[#E7FBF0] text-[#05603A] border-[#141418]';
+                const openFollowUp = () => {
+                  if (item.latestViolation) {
+                    handleTindakLanjuti(item.latestViolation);
+                  } else {
+                    onNavigateToForm('tambah-layanan', item.studentId || undefined);
+                  }
+                };
+                return (
+                  <div
+                    key={item.key}
+                    onClick={openFollowUp}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openFollowUp();
+                      }
+                    }}
+                    className="px-4 py-3.5 flex flex-col gap-2.5 hover:bg-[#FFF8E1]/60 transition-colors cursor-pointer min-w-0"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-extrabold text-[#141418] leading-snug break-words">
                         {item.studentName}
-                      </span>
-                      <span aria-hidden="true" className="text-[#52525B]">·</span>
-                      <span className="text-[12px] font-bold text-[#52525B]">
-                        {item.studentClass}
-                      </span>
-                      <span aria-hidden="true" className="text-[#52525B]">·</span>
-                      <span className={`text-[11.5px] font-extrabold ${tierColor}`}>
-                        {item.tier}
-                      </span>
+                      </p>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11.5px] font-medium text-[#52525B] tabular-nums leading-snug">
+                        <span className="font-bold text-[#141418]">{item.studentClass}</span>
+                        <span aria-hidden="true" className="text-[#52525B]/60">·</span>
+                        <span
+                          className={`inline-flex items-center px-1.5 py-[1px] rounded-md border-[1.3px] text-[10px] font-extrabold leading-tight tracking-wide ${tierBadgeClass}`}
+                        >
+                          {item.tier}
+                        </span>
+                        <span aria-hidden="true" className="text-[#52525B]/60">·</span>
+                        <span>{item.reasonSummary}</span>
+                      </div>
                     </div>
-                    <p className="text-[11.5px] font-medium text-[#52525B] mt-0.5 tabular-nums">
-                      {item.reasonSummary}
-                    </p>
-                  </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (item.latestViolation) {
-                          handleTindakLanjuti(item.latestViolation);
-                        } else {
-                          onNavigateToForm('tambah-layanan', item.studentId || undefined);
-                        }
-                      }}
-                      className="min-h-[44px] flex-1 sm:flex-none px-3.5 rounded-[12px] bg-[#00685f] hover:bg-[#005049] text-white text-[12px] font-extrabold whitespace-nowrap cursor-pointer active:scale-[0.98] transition-all flex items-center justify-center gap-1.5"
-                    >
-                      <HeartHandshake className="w-3.5 h-3.5 shrink-0" />
-                      <span>Tindak Lanjuti</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onNavigateToTab('profil-siswa', item.studentId || item.studentName)}
-                      className="min-h-[44px] px-3 rounded-[12px] bg-[#FAF9F5] hover:bg-[#ECEAE2] text-[#141418] border-[1.5px] border-[#141418]/25 text-[12px] font-bold whitespace-nowrap cursor-pointer flex items-center justify-center gap-1"
-                    >
-                      <User className="w-3.5 h-3.5 shrink-0" />
-                      <span>Profil</span>
-                    </button>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openFollowUp();
+                        }}
+                        className="min-h-[40px] flex-1 min-w-0 px-3 rounded-[11px] bg-[#00685f] hover:bg-[#005049] text-white text-[12px] font-extrabold whitespace-nowrap cursor-pointer active:scale-[0.98] transition-all flex items-center justify-center gap-1.5"
+                      >
+                        <HeartHandshake className="w-3.5 h-3.5 shrink-0" />
+                        <span>Tindak Lanjuti</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onNavigateToTab('profil-siswa', item.studentId || item.studentName);
+                        }}
+                        className="min-h-[40px] shrink-0 px-3.5 rounded-[11px] bg-[#FAF9F5] hover:bg-[#ECEAE2] text-[#141418] border-[1.5px] border-[#141418]/30 text-[12px] font-bold whitespace-nowrap cursor-pointer flex items-center justify-center gap-1.5 transition-colors"
+                      >
+                        <User className="w-3.5 h-3.5 shrink-0" />
+                        <span>Profil</span>
+                      </button>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+
+            {priorityRiskStudents.length > 4 && (
+              <div className="px-4 py-2.5 border-t border-[#141418]/12 bg-[#FAF9F5]">
+                <button
+                  type="button"
+                  onClick={() => setShowAllPriority((prev) => !prev)}
+                  className="w-full min-h-[40px] px-3 rounded-[10px] bg-white hover:bg-[#FFF4CC] text-[#141418] border-[1.5px] border-[#141418] text-[12px] font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <span>
+                    {showAllPriority
+                      ? 'Tampilkan Ringkas (4 Teratas)'
+                      : `Lihat Semua Prioritas (${priorityRiskStudents.length - 4} lainnya)`}
+                  </span>
+                  <ChevronRight className={`w-3.5 h-3.5 shrink-0 transition-transform ${showAllPriority ? '-rotate-90' : ''}`} />
+                </button>
+              </div>
+            )}
+          </>
         )}
       </section>
 
       {/* 5. PERLU DIBINA HARI INI (REAL DATA ONLY) */}
-      <section data-aos="fade-up" data-aos-duration="600" data-aos-delay="120" className="neo-card overflow-hidden">
+      <section data-aos="fade-up" data-aos-duration="600" data-aos-delay="120" className="neo-card overflow-hidden min-w-0">
         <div className="px-3.5 py-3 border-b-[1.8px] border-[#141418] bg-[#141418] text-white flex items-center justify-between gap-2">
-          <span className="font-mono text-[11px] font-bold uppercase tracking-[0.05em]">
+          <span className="font-mono text-[11px] font-bold uppercase tracking-[0.05em] whitespace-nowrap">
             Perlu Dibina Hari Ini
           </span>
-          <span className="px-2 py-0.5 rounded-full bg-[#FFC224] text-[#141418] font-mono text-[10px] font-bold tabular-nums">
+          <span className="px-2 py-0.5 rounded-full bg-[#FFC224] text-[#141418] font-mono text-[10px] font-bold tabular-nums whitespace-nowrap shrink-0">
             {todayCompactReferrals.length} Baru
           </span>
         </div>
@@ -1084,28 +1155,93 @@ export default function DashboardView({
           </div>
         )}
       </section>
+      </div>
 
-      {/* 5. TIPS BK HARIAN */}
-      {showTipBanner && (
-        <section data-aos="fade-up" data-aos-duration="600" data-aos-delay="120" className="neo-card bg-[#FFF8E1] p-3.5 flex items-start justify-between gap-2.5">
-          <div className="min-w-0">
-            <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#7A5300]">
-              Tips BK Hari Ini
-            </p>
-            <p className="text-[12.5px] font-medium text-[#141418] mt-1 leading-snug">
-              {todayTip}
-            </p>
+      {/* 6. PENGINGAT RUJUKAN & LAYANAN TERTUNDA + TIPS BK HARIAN */}
+      <div className={`grid grid-cols-1 gap-4 items-stretch neo-stack-mobile ${showTipBanner ? 'md:grid-cols-2' : ''}`}>
+        <section data-aos="fade-up" data-aos-duration="600" data-aos-delay="120" className="neo-card overflow-hidden">
+          <div className="px-3.5 py-2.5 border-b-[1.8px] border-[#141418] bg-[#FAF9F5] flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Clock className="w-4 h-4 text-[#FF5C35] shrink-0" />
+              <span className="font-mono text-[10.5px] font-bold uppercase tracking-[0.05em] text-[#141418] truncate">
+                Pengingat Tertunda
+              </span>
+            </div>
+            <span
+              className={`px-2 py-0.5 rounded-full font-mono text-[9.5px] font-bold tabular-nums border border-[#141418] ${
+                pendingReminders.total > 0
+                  ? 'bg-[#FFE5E0] text-[#B42318]'
+                  : 'bg-[#E7FBF0] text-[#05603A]'
+              }`}
+            >
+              {pendingReminders.total > 0 ? `${pendingReminders.total} Perlu Cek` : 'Aman'}
+            </span>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowTipBanner(false)}
-            aria-label="Tutup Tips"
-            className="p-1 rounded-lg hover:bg-black/10 text-[#141418] shrink-0 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+
+          <div className="divide-y divide-[#141418]/12">
+            {[
+              {
+                label: 'Rujukan belum ditangani (> 1 hari)',
+                count: pendingReminders.rujukanTertunda,
+                target: 'rujukan-piket',
+                accent: 'bg-[#FF5C35] text-white',
+              },
+              {
+                label: 'Layanan belum selesai / terjadwal',
+                count: pendingReminders.layananTertunda,
+                target: 'riwayat-layanan',
+                accent: 'bg-[#2D6BFF] text-white',
+              },
+              {
+                label: 'Layanan belum dievaluasi',
+                count: pendingReminders.evaluasiTertunda,
+                target: 'evaluasi-bk',
+                accent: 'bg-[#FFC224] text-[#141418]',
+              },
+            ].map((rem) => (
+              <button
+                key={rem.label}
+                type="button"
+                onClick={() => onNavigateToTab(rem.target)}
+                className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[#FFF4CC] transition-colors cursor-pointer"
+              >
+                <span className="text-[12px] font-bold text-[#141418] truncate">{rem.label}</span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span
+                    className={`min-w-[26px] px-1.5 py-0.5 rounded-full text-center font-mono text-[10px] font-bold tabular-nums border border-[#141418] ${
+                      rem.count > 0 ? rem.accent : 'bg-[#FAF9F5] text-[#52525B]'
+                    }`}
+                  >
+                    {rem.count}
+                  </span>
+                  <ChevronRight className="w-3.5 h-3.5 text-[#52525B]" />
+                </div>
+              </button>
+            ))}
+          </div>
         </section>
-      )}
+
+        {showTipBanner && (
+          <section data-aos="fade-up" data-aos-duration="600" data-aos-delay="140" className="neo-card bg-[#FFF8E1] p-4 flex items-start justify-between gap-2.5">
+            <div className="min-w-0">
+              <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#7A5300]">
+                Tips BK Hari Ini
+              </p>
+              <p className="text-[12.5px] font-medium text-[#141418] mt-1.5 leading-relaxed">
+                {todayTip}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowTipBanner(false)}
+              aria-label="Tutup Tips"
+              className="p-1 rounded-lg hover:bg-black/10 text-[#141418] shrink-0 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </section>
+        )}
+      </div>
     </div>
   );
 }

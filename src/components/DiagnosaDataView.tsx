@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   ArrowLeft,
   Activity,
@@ -114,6 +114,16 @@ export default function DiagnosaDataView({
   const [lastRestoreReport, setLastRestoreReport] = useState<string | null>(null);
   const [lastRestoreSuccess, setLastRestoreSuccess] = useState<boolean>(true);
 
+  const onWorkspaceUpdatedRef = useRef(onWorkspaceUpdated);
+  onWorkspaceUpdatedRef.current = onWorkspaceUpdated;
+  const activeCounselorRef = useRef(activeCounselor);
+  activeCounselorRef.current = activeCounselor;
+  const activeNpsnRef = useRef(activeNpsn);
+  activeNpsnRef.current = activeNpsn;
+  const activeSchoolNameRef = useRef(activeSchoolName);
+  activeSchoolNameRef.current = activeSchoolName;
+  const hasAutoMigratedSchoolRef = useRef<string>('');
+
   const refreshHistory = useCallback(() => {
     setHistoryList(getSchoolLoginHistory());
     if (hasValidSchool) {
@@ -126,21 +136,24 @@ export default function DiagnosaDataView({
     setIsCheckingCloud(true);
     setIsCheckingAuthDiag(true);
     try {
+      const currentCounselor = activeCounselorRef.current;
       let [cloudRes, authRes] = await Promise.all([
         diagnoseSchoolCloudCounts(accountSchoolId),
-        diagnoseAuthVsProfileSchoolId(activeCounselor),
+        diagnoseAuthVsProfileSchoolId(currentCounselor),
       ]);
       if (
         accountSchoolId === 'sch_20320262' &&
+        hasAutoMigratedSchoolRef.current !== accountSchoolId &&
         ((cloudRes.legacyUnassignedServices ?? 0) > 0 || cloudRes.cloudServices <= 1)
       ) {
-        const autoRes = await autoMigrateLegacyServicesIfNeeded(activeCounselor);
+        hasAutoMigratedSchoolRef.current = accountSchoolId;
+        const autoRes = await autoMigrateLegacyServicesIfNeeded(currentCounselor);
         if (autoRes.ran && (autoRes.migratedCount > 0 || autoRes.verifiedCount > cloudRes.cloudServices)) {
           cloudRes = await diagnoseSchoolCloudCounts(accountSchoolId);
-          onWorkspaceUpdated({
+          onWorkspaceUpdatedRef.current({
             schoolId: accountSchoolId,
-            npsn: activeNpsn,
-            schoolName: activeSchoolName,
+            npsn: activeNpsnRef.current,
+            schoolName: activeSchoolNameRef.current,
           });
         }
       }
@@ -150,7 +163,7 @@ export default function DiagnosaDataView({
       setIsCheckingCloud(false);
       setIsCheckingAuthDiag(false);
     }
-  }, [accountSchoolId, activeCounselor, activeNpsn, activeSchoolName, hasValidSchool, onWorkspaceUpdated]);
+  }, [accountSchoolId, hasValidSchool]);
 
   useEffect(() => {
     if (!hasValidSchool) return;

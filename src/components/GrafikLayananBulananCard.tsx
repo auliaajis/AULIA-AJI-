@@ -270,7 +270,7 @@ export default function GrafikLayananBulananCard({
   return (
     <div className="bg-white rounded-2xl shadow-2xs border border-[#bcc9c6]/30 overflow-hidden transition-all duration-200">
       {/* Header Container */}
-      <div className="p-5 sm:p-6 border-b border-[#bcc9c6]/20 bg-gradient-to-r from-white via-[#fcfdfd] to-[#f6f9f8]">
+      <div className="p-5 sm:p-6 border-b border-[#bcc9c6]/20 bg-[#FAF9F5]">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-[#00685f]/10 text-[#00685f] border border-[#00685f]/20 flex items-center justify-center shrink-0 mt-0.5">

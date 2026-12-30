@@ -391,7 +391,7 @@ export const ALL_16_SERVICES: ServiceDefinition[] = [
     defaultMode: 'Klasikal',
     targetScope: 'tanpa_siswa',
     icon: Network,
-    accentColor: 'border-purple-200 bg-purple-50/70 text-purple-900 hover:border-purple-400',
+    accentColor: 'border-[#141418]/20 bg-[#EEF3FF]/70 text-[#141418] hover:border-[#2D6BFF]/45',
   },
   {
     type: 'Kemitraan (Puskesmas/Psikolog/Mitra)',
@@ -403,7 +403,7 @@ export const ALL_16_SERVICES: ServiceDefinition[] = [
     defaultMode: 'Klasikal',
     targetScope: 'tanpa_siswa',
     icon: Building2,
-    accentColor: 'border-purple-200 bg-purple-50/70 text-purple-900 hover:border-purple-400',
+    accentColor: 'border-[#141418]/20 bg-[#EEF3FF]/70 text-[#141418] hover:border-[#2D6BFF]/45',
   },
   {
     type: 'Manajemen & Administrasi BK',
@@ -415,7 +415,7 @@ export const ALL_16_SERVICES: ServiceDefinition[] = [
     defaultMode: 'Klasikal',
     targetScope: 'tanpa_siswa',
     icon: Settings,
-    accentColor: 'border-purple-200 bg-purple-50/70 text-purple-900 hover:border-purple-400',
+    accentColor: 'border-[#141418]/20 bg-[#EEF3FF]/70 text-[#141418] hover:border-[#2D6BFF]/45',
   },
   {
     type: 'Pengembangan Keprofesian (MGBK/PKB)',
@@ -427,7 +427,7 @@ export const ALL_16_SERVICES: ServiceDefinition[] = [
     defaultMode: 'Individu',
     targetScope: 'tanpa_siswa',
     icon: Layers,
-    accentColor: 'border-purple-200 bg-purple-50/70 text-purple-900 hover:border-purple-400',
+    accentColor: 'border-[#141418]/20 bg-[#EEF3FF]/70 text-[#141418] hover:border-[#2D6BFF]/45',
   },
   {
     type: 'Evaluasi & Supervisi Program',
@@ -439,7 +439,7 @@ export const ALL_16_SERVICES: ServiceDefinition[] = [
     defaultMode: 'Klasikal',
     targetScope: 'tanpa_siswa',
     icon: FileCheck,
-    accentColor: 'border-purple-200 bg-purple-50/70 text-purple-900 hover:border-purple-400',
+    accentColor: 'border-[#141418]/20 bg-[#EEF3FF]/70 text-[#141418] hover:border-[#2D6BFF]/45',
   },
 ];
 
@@ -1028,8 +1028,8 @@ export default function TambahLayananForm({
     if (preSelectedStudentId && students.length > 0) {
       const found = students.find((s) => s.id === preSelectedStudentId);
       if (found) {
-        setSelectedStudents([found]);
-        setMode('Individu');
+        setSelectedStudents((prev) => (prev.length === 1 && prev[0]?.id === found.id ? prev : [found]));
+        setMode((prev) => (prev === 'Individu' ? prev : 'Individu'));
       }
     }
   }, [preSelectedStudentId, students]);
@@ -2774,7 +2774,7 @@ export default function TambahLayananForm({
             </div>
             <div className="flex items-center justify-between">
               <span className="text-gray-500 font-bold">Tindak Lanjut:</span>
-              <span className="font-bold text-indigo-900 text-right">{savedSuccessService.followUp || '-'}</span>
+              <span className="font-bold text-[#141418] text-right">{savedSuccessService.followUp || '-'}</span>
             </div>
           </div>
 
@@ -4025,7 +4025,7 @@ export default function TambahLayananForm({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="text-xs font-black text-[#0b1c30] uppercase tracking-wider flex items-center gap-1.5 mb-1.5">
-                      <User className="w-3.5 h-3.5 text-indigo-600" />
+                      <User className="w-3.5 h-3.5 text-[#143B9E]" />
                       <span>Nama Orang Tua / Wali:</span>
                     </label>
                     <input
@@ -4820,7 +4820,7 @@ export default function TambahLayananForm({
               <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-xs overflow-hidden">
                 <div className="p-4 sm:p-5 border-b border-gray-100 flex items-center justify-between bg-[#f8faf9]/70">
                   <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-xl bg-indigo-100 text-indigo-800 font-black flex items-center justify-center text-sm">
+                    <div className="w-8 h-8 rounded-xl bg-[#E8F0FF] text-[#141418] font-black flex items-center justify-center text-sm">
                       C
                     </div>
                     <div>
@@ -5233,7 +5233,7 @@ export default function TambahLayananForm({
               <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-xs overflow-hidden">
                 <div className="p-4 sm:p-5 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2 bg-[#f8faf9]/70">
                   <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-xl bg-indigo-100 text-indigo-800 font-black flex items-center justify-center text-sm">
+                    <div className="w-8 h-8 rounded-xl bg-[#E8F0FF] text-[#141418] font-black flex items-center justify-center text-sm">
                       C
                     </div>
                     <div>
@@ -5499,7 +5499,7 @@ export default function TambahLayananForm({
               <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-xs overflow-hidden">
                 <div className="p-4 sm:p-5 border-b border-gray-100 flex items-center justify-between bg-[#f8faf9]/70">
                   <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-xl bg-indigo-100 text-indigo-800 font-black flex items-center justify-center text-sm">
+                    <div className="w-8 h-8 rounded-xl bg-[#E8F0FF] text-[#141418] font-black flex items-center justify-center text-sm">
                       C
                     </div>
                     <div>
@@ -5987,7 +5987,7 @@ export default function TambahLayananForm({
           {isTanpaSiswa && (
             <div className="bg-white p-5 sm:p-6 rounded-2xl border border-[#bcc9c6]/40 shadow-xs space-y-4">
               <div className="pb-3 border-b border-gray-100">
-                <span className="inline-block text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-md bg-purple-100 text-purple-800">
+                <span className="inline-block text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-md bg-[#E8F0FF] text-[#141418]">
                   Dukungan Sistem • Tanpa Siswa Wajib
                 </span>
                 <h3 className="text-base font-black text-[#0b1c30] mt-1.5">
@@ -6373,7 +6373,7 @@ export default function TambahLayananForm({
               <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-xs overflow-hidden">
                 <div className="p-4 sm:p-5 border-b border-gray-100 flex flex-wrap items-center justify-between gap-3 bg-[#f8faf9]/70">
                   <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-xl bg-indigo-100 text-indigo-800 font-black flex items-center justify-center text-sm">
+                    <div className="w-8 h-8 rounded-xl bg-[#E8F0FF] text-[#141418] font-black flex items-center justify-center text-sm">
                       C
                     </div>
                     <div>

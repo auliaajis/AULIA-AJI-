@@ -938,9 +938,9 @@ export default function LoginView({
 
   return (
     <div className="neo-auth-bg font-sans">
-      <div className="neo-auth-shell flex flex-col justify-between p-4 sm:p-6 gap-4">
-        {/* Top Bar: Identitas Sekolah & Kembali */}
-        <header className="w-full flex items-center justify-between gap-2 px-3 py-3 rounded-[16px] bg-white border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418]">
+      <div className="neo-auth-shell flex flex-col justify-between p-4 sm:p-6 md:p-0 gap-4 md:gap-5">
+        {/* Top Bar (Mobile < 768px unchanged) */}
+        <header className="md:hidden w-full flex items-center justify-between gap-2 px-3 py-3 rounded-[16px] bg-white border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418]">
           <div className="flex items-center gap-2 min-w-0">
             {onBackToLanding && (
               <button
@@ -987,14 +987,112 @@ export default function LoginView({
           </button>
         </header>
 
-        {/* Main Login Card */}
-        <main className="w-full my-auto">
-          <div className="bg-white border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] p-5 rounded-[20px] space-y-4">
-          <div className="text-center space-y-1 pb-1">
-            <h2 className="text-xl font-extrabold text-[#0b1c30] tracking-tight">
+        {/* Main Adaptive Content: Mobile 1-col unchanged, Tablet/Laptop wide 2-col */}
+        <main className="w-full my-auto md:grid md:grid-cols-12 md:gap-6 md:items-stretch">
+          {/* Desktop / Tablet Left Brand & School Panel */}
+          <aside className="hidden md:flex md:col-span-6 lg:col-span-7 flex-col justify-between bg-[#141418] text-white border-[2px] border-[#141418] shadow-[4px_4px_0px_#FFC224] rounded-[24px] p-7 lg:p-9 space-y-6">
+            <div className="space-y-6">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  {onBackToLanding && (
+                    <button
+                      type="button"
+                      onClick={onBackToLanding}
+                      aria-label="Kembali ke halaman pembuka"
+                      title="Kembali"
+                      className="w-10 h-10 rounded-[12px] bg-white/10 hover:bg-white/20 text-white border border-white/25 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                    >
+                      <ArrowLeft className="w-4 h-4" strokeWidth={2.4} />
+                    </button>
+                  )}
+                  <div className="w-12 h-12 rounded-[14px] bg-white border-[1.8px] border-[#141418] overflow-hidden flex items-center justify-center p-1 shrink-0">
+                    <img
+                      src={appLogo}
+                      alt="ELING BK"
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <h1
+                      className="text-[28px] lg:text-[32px] font-extrabold text-white tracking-[-0.04em] leading-none"
+                      style={{ fontFamily: '"Bricolage Grotesque", sans-serif', color: '#FFFFFF' }}
+                    >
+                      ELING BK<span className="text-[#FFC224]">.</span>
+                    </h1>
+                    <p className="text-[11.5px] text-white/75 font-semibold mt-1">
+                      Elektronik Layanan, Informasi, lan Ngelingake Guru BK
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2.5 pt-2">
+                <span className="inline-block font-mono text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-[#FFC224] text-[#141418]">
+                  Ruang Kerja Bimbingan &amp; Konseling
+                </span>
+                <h2
+                  className="text-[24px] lg:text-[28px] font-extrabold leading-[1.15] tracking-[-0.025em] text-white"
+                  style={{ fontFamily: '"Bricolage Grotesque", sans-serif', color: '#FFFFFF' }}
+                >
+                  Eling layanane, rapi laporane, tepat tindak lanjute.
+                </h2>
+                <p className="text-[13px] lg:text-[13.5px] text-white/75 leading-relaxed max-w-[460px]">
+                  Kelola rujukan guru, absensi, jurnal harian, layanan konseling, evaluasi program, dan dokumen PDF standar dinas dalam satu platform yang aman per sekolah.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-2.5 pt-1">
+                {[
+                  { title: 'Rujukan & Wali', desc: 'Pantau kasus & pelimpahan cepat', accent: 'bg-[#FF5C35]' },
+                  { title: 'Layanan & Jurnal', desc: 'Catat harian & riwayat per siswa', accent: 'bg-[#2D6BFF]' },
+                  { title: 'Dokumen BK PDF', desc: 'Cetak rekap & surat standar dinas', accent: 'bg-[#00C875]' },
+                ].map((feat) => (
+                  <div
+                    key={feat.title}
+                    className="p-3 rounded-[14px] bg-white/[0.07] border border-white/15 space-y-1.5"
+                  >
+                    <span className={`block w-2.5 h-2.5 rounded-full ${feat.accent}`} />
+                    <p className="text-[12px] font-extrabold text-white leading-tight">{feat.title}</p>
+                    <p className="text-[10.5px] text-white/65 leading-snug">{feat.desc}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Active School Display & Switcher */}
+            <div className="p-4 rounded-[16px] bg-white text-[#141418] border-[1.8px] border-[#141418] flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#52525B]">
+                  Tampilan Sebelum Login
+                </p>
+                <p className="text-[14px] font-extrabold text-[#141418] truncate mt-0.5">
+                  {currentSchool.schoolName}
+                </p>
+                {currentSchool.npsn && (
+                  <p className="font-mono text-[10px] font-bold text-[#52525B]">
+                    NPSN {currentSchool.npsn}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSchoolModal(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-[#FFC224] hover:bg-[#FFB700] text-[#141418] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] rounded-[12px] text-[11.5px] font-extrabold cursor-pointer whitespace-nowrap shrink-0 active:translate-y-[1px] active:shadow-none"
+                title="Ganti database sekolah"
+              >
+                <Building2 className="w-4 h-4" />
+                <span>Ganti Sekolah</span>
+              </button>
+            </div>
+          </aside>
+
+          {/* Right Column: Login Card */}
+          <div className="md:col-span-6 lg:col-span-5 bg-white border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] md:shadow-[4px_4px_0px_#141418] p-5 md:p-7 rounded-[20px] md:rounded-[24px] flex flex-col justify-center space-y-4">
+          <div className="text-center md:text-left space-y-1 pb-1">
+            <h2 className="text-xl md:text-[22px] font-extrabold text-[#0b1c30] tracking-tight">
               Masuk Guru &amp; Petugas BK
             </h2>
-            <p className="text-xs text-[#3d4947]">
+            <p className="text-xs md:text-[13px] text-[#3d4947]">
               Silakan masuk menggunakan username dan kata sandi akun Anda.
             </p>
           </div>

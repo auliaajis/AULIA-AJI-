@@ -188,7 +188,7 @@ Tanggal: ${dateToday}`;
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-fade-in">
       <div className="bg-white rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl border border-gray-100 flex flex-col max-h-[92vh]">
         {/* Header */}
-        <div className="p-5 bg-gradient-to-r from-[#0b1c30] to-[#00685f] text-white flex items-center justify-between">
+        <div className="p-5 bg-[#141418] text-white flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="p-2.5 bg-white/10 rounded-xl backdrop-blur-md">
               <UserCheck className="w-6 h-6 text-teal-300" />
@@ -335,7 +335,7 @@ Tanggal: ${dateToday}`;
               <button
                 onClick={handleSaveToGmailDraft}
                 disabled={savingDraft}
-                className="px-3.5 py-2 bg-purple-700 hover:bg-purple-800 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
+                className="px-3.5 py-2 bg-[#2D6BFF] hover:bg-[#141418] text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5" />
                 <span>{savingDraft ? 'Menyimpan...' : 'Simpan Draf Gmail'}</span>

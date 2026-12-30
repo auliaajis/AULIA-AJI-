@@ -55,7 +55,7 @@ export default function SchoolLogo({ className = '', size = 48, schoolId }: Scho
 
   return (
     <div 
-      className={`${className} rounded-full flex items-center justify-center bg-gradient-to-br from-[#00685f] to-[#004d46] text-white shadow-sm overflow-hidden border border-[#00685f]/15`}
+      className={`${className} rounded-full flex items-center justify-center bg-[#141418] text-white shadow-sm overflow-hidden border border-[#00685f]/15`}
       style={{ width: size, height: size }}
       id="school-logo-container"
     >

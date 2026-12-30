@@ -1282,7 +1282,7 @@ export default function BackupRestoreView({
               </div>
               <div className="p-3 rounded-xl bg-[#f8faf9] border border-[#bcc9c6]/30">
                 <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#3d4947]">
-                  <Home className="w-3.5 h-3.5 text-purple-600" />
+                  <Home className="w-3.5 h-3.5 text-[#143B9E]" />
                   <span>Home Visit</span>
                 </div>
                 <p className="text-lg font-extrabold text-[#0b1c30] mt-1 tabular-nums">{counts.homeVisits}</p>
@@ -1459,9 +1459,9 @@ export default function BackupRestoreView({
                 <button
                   type="button"
                   onClick={handleExportAllPdf}
-                  className="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-900 border border-purple-200 text-xs font-extrabold transition-colors cursor-pointer"
+                  className="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#EEF3FF] hover:bg-[#E8F0FF] text-[#141418] border border-[#141418]/20 text-xs font-extrabold transition-colors cursor-pointer"
                 >
-                  <FileText className="w-4 h-4 text-purple-700" />
+                  <FileText className="w-4 h-4 text-[#143B9E]" />
                   <span>Export Semua ke PDF</span>
                 </button>
               </div>
@@ -1495,7 +1495,7 @@ export default function BackupRestoreView({
           <div className="bg-white rounded-2xl p-5 sm:p-6 border border-[#bcc9c6]/40 shadow-xs space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
               <div className="flex items-start gap-3">
-                <div className="w-11 h-11 rounded-2xl bg-purple-50 border border-purple-200 text-purple-700 flex items-center justify-center shrink-0">
+                <div className="w-11 h-11 rounded-2xl bg-[#EEF3FF] border border-[#141418]/20 text-[#143B9E] flex items-center justify-center shrink-0">
                   <Upload className="w-5 h-5" />
                 </div>
                 <div>
@@ -1943,7 +1943,7 @@ export default function BackupRestoreView({
           </div>
 
           {/* Impor Massal Excel / CSV & Cek Cadangan Browser */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {/* Impor Siswa */}
             <form
               onSubmit={handleEmergencyImportSubmit}

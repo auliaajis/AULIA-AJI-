@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -267,7 +267,7 @@ const DOC_GROUPS: DocGroup[] = [
         title: 'Konseling Kelompok',
         desc: 'Rekap semua atau per kegiatan/siswa konseling kelompok',
         icon: Users,
-        iconBg: 'bg-[#F3E8FF] text-[#5B21B6]',
+        iconBg: 'bg-[#E8F0FF] text-[#143B9E]',
         supportsSingle: true,
       },
       {
@@ -520,8 +520,28 @@ export default function DokumenBkStudio({
   const [isGenerating, setIsGenerating] = useState(false);
 
   // Sync incoming preset from origin pages ("Cetak" / "Unduh PDF" buttons)
+  const lastAppliedPresetKeyRef = useRef<string>('');
   useEffect(() => {
-    if (!preset?.docId) return;
+    if (!preset?.docId) {
+      lastAppliedPresetKeyRef.current = '';
+      return;
+    }
+    const presetKey = JSON.stringify([
+      preset.docId,
+      preset.mode || '',
+      preset.templateId || '',
+      preset.startDate || '',
+      preset.endDate || '',
+      preset.className || '',
+      preset.studentId || '',
+      preset.recordId || '',
+      preset.searchQuery ?? '',
+      preset.semester || '',
+      preset.tahunAjaran || '',
+    ]);
+    if (presetKey === lastAppliedPresetKeyRef.current) return;
+    lastAppliedPresetKeyRef.current = presetKey;
+
     const norm = normalizeDocId(preset.docId);
     setSelectedDocId(norm);
     setDocMode(preset.mode || (preset.recordId ? 'single' : 'rekap'));

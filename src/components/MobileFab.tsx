@@ -31,8 +31,8 @@ export const MobileFab: React.FC<MobileFabProps> = ({ onNavigate }) => {
     {
       id: 'apresiasi',
       label: 'Apresiasi & Prestasi',
-      icon: <Award className="w-4 h-4 text-purple-600" />,
-      color: 'bg-purple-50 text-purple-900 border-purple-200 hover:bg-purple-100',
+      icon: <Award className="w-4 h-4 text-[#143B9E]" />,
+      color: 'bg-[#EEF3FF] text-[#141418] border-[#141418]/20 hover:bg-[#E8F0FF]',
     },
   ];
 

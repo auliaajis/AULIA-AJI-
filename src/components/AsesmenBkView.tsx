@@ -1082,7 +1082,7 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
       {/* Header Banner */}
-      <div className="bg-gradient-to-r from-[#00685f] via-[#008378] to-[#0b1c30] text-white p-6 rounded-3xl shadow-lg relative overflow-hidden">
+      <div className="bg-[#141418] border-2 border-[#141418] shadow-[4px_4px_0px_#FFC224] text-white p-6 rounded-3xl shadow-lg relative overflow-hidden">
         <div className="absolute top-0 right-0 -mt-8 -mr-8 w-64 h-64 bg-white/10 rounded-full blur-2xl pointer-events-none"></div>
         <div className="relative z-10 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
           <div>
@@ -1104,7 +1104,7 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
           <div className="flex flex-wrap items-center gap-2 bg-white/10 backdrop-blur-md p-2 rounded-2xl border border-white/20">
             <button
               onClick={() => setShowModulModal(true)}
-              className="px-3.5 py-2 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-500 hover:to-amber-600 text-gray-900 rounded-xl text-xs font-black transition-all shadow-md flex items-center gap-1.5 cursor-pointer"
+              className="px-3.5 py-2 bg-[#FFC224] hover:bg-[#FFB700] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] text-gray-900 rounded-xl text-xs font-black transition-all shadow-md flex items-center gap-1.5 cursor-pointer"
             >
               <Bot className="w-4 h-4" />
               <span>⚡ Generator RPL AI</span>
@@ -1190,7 +1190,7 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
               : 'bg-white text-gray-700 hover:bg-gray-100 border border-gray-200'
           }`}
         >
-          <BookOpen className="w-4 h-4 text-purple-600" />
+          <BookOpen className="w-4 h-4 text-[#143B9E]" />
           <span>Panduan BK & PPKSP 2023</span>
         </button>
       </div>
@@ -1284,7 +1284,7 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
                 onClick={handleAnalyzeAkpdAi}
                 disabled={isAnalyzingAkpd || totalResponding === 0}
                 title={totalResponding === 0 ? 'Sebar & kumpulkan respon siswa terlebih dahulu untuk menganalisis' : 'Analisis AI'}
-                className="flex items-center gap-1.5 px-3.5 py-2 bg-gradient-to-r from-teal-700 to-emerald-700 hover:from-teal-800 hover:to-emerald-800 text-white rounded-xl text-xs font-extrabold transition-all shadow-xs cursor-pointer disabled:opacity-40"
+                className="flex items-center gap-1.5 px-3.5 py-2 bg-[#141418] hover:bg-[#27272A] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#00C875] text-white rounded-xl text-xs font-extrabold transition-all shadow-xs cursor-pointer disabled:opacity-40"
               >
                 {isAnalyzingAkpd ? (
                   <>
@@ -1452,8 +1452,8 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
                   </div>
                 </div>
 
-                <div className="bg-white p-5 rounded-2xl border border-indigo-100 shadow-xs relative overflow-hidden">
-                  <div className="absolute top-0 right-0 w-2 h-full bg-indigo-600"></div>
+                <div className="bg-white p-5 rounded-2xl border border-[#141418]/20 shadow-xs relative overflow-hidden">
+                  <div className="absolute top-0 right-0 w-2 h-full bg-[#2D6BFF]"></div>
                   <p className="text-[10px] font-extrabold text-gray-400 uppercase tracking-widest">
                     Bidang Sosial
                   </p>
@@ -1465,7 +1465,7 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
                   </p>
                   <div className="w-full bg-gray-100 h-2 rounded-full mt-3 overflow-hidden">
                     <div
-                      className="bg-indigo-600 h-full rounded-full transition-all duration-500"
+                      className="bg-[#2D6BFF] h-full rounded-full transition-all duration-500"
                       style={{ width: `${akpdStats.avgSosial}%` }}
                     ></div>
                   </div>
@@ -1490,8 +1490,8 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
                   </div>
                 </div>
 
-                <div className="bg-white p-5 rounded-2xl border border-purple-100 shadow-xs relative overflow-hidden">
-                  <div className="absolute top-0 right-0 w-2 h-full bg-purple-600"></div>
+                <div className="bg-white p-5 rounded-2xl border border-[#141418]/20 shadow-xs relative overflow-hidden">
+                  <div className="absolute top-0 right-0 w-2 h-full bg-[#2D6BFF]"></div>
                   <p className="text-[10px] font-extrabold text-gray-400 uppercase tracking-widest">
                     Bidang Karir
                   </p>
@@ -1503,7 +1503,7 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
                   </p>
                   <div className="w-full bg-gray-100 h-2 rounded-full mt-3 overflow-hidden">
                     <div
-                      className="bg-purple-600 h-full rounded-full transition-all duration-500"
+                      className="bg-[#2D6BFF] h-full rounded-full transition-all duration-500"
                       style={{ width: `${akpdStats.avgKarir}%` }}
                     ></div>
                   </div>
@@ -1512,7 +1512,7 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
 
               {/* AI Counselor Insights Output Card (if generated) */}
               {akpdAiAnalysis && (
-                <div className="p-6 bg-gradient-to-br from-teal-900 via-[#005049] to-[#0b1c30] text-white rounded-3xl shadow-lg border border-teal-500/30 space-y-5 animate-in slide-in-from-bottom duration-300">
+                <div className="p-6 bg-[#141418] border-2 border-[#141418] shadow-[4px_4px_0px_#FFC224] text-white rounded-3xl shadow-lg border border-teal-500/30 space-y-5 animate-in slide-in-from-bottom duration-300">
                   <div className="flex items-center justify-between border-b border-white/10 pb-3">
                     <div className="flex items-center gap-2">
                       <div className="p-2 bg-amber-400 text-gray-900 rounded-xl">
@@ -1662,7 +1662,7 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
                 </div>
 
                 {/* Quick Action Box */}
-                <div className="bg-gradient-to-br from-teal-50 to-emerald-50 rounded-2xl border border-teal-200 p-6 space-y-4 flex flex-col justify-between">
+                <div className="bg-[#E7FBF0] rounded-2xl border border-teal-200 p-6 space-y-4 flex flex-col justify-between">
                   <div>
                     <div className="w-10 h-10 rounded-xl bg-[#00685f] text-white flex items-center justify-center mb-3">
                       <Lightbulb className="w-5 h-5 text-amber-300" />
@@ -1780,8 +1780,8 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
                         <p className="text-xs font-semibold text-gray-800">{capaian.pengenalan}</p>
                       </div>
 
-                      <div className="p-2.5 rounded-xl bg-purple-50/60 border border-purple-100">
-                        <span className="text-[10px] font-extrabold text-purple-700 uppercase tracking-wider block mb-0.5">
+                      <div className="p-2.5 rounded-xl bg-[#EEF3FF]/60 border border-[#141418]/20">
+                        <span className="text-[10px] font-extrabold text-[#143B9E] uppercase tracking-wider block mb-0.5">
                           2. Akomodasi (Afektif)
                         </span>
                         <p className="text-xs font-semibold text-gray-800">{capaian.akomodasi}</p>
@@ -1896,7 +1896,7 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
 
             <button
               onClick={() => setShowModulModal(true)}
-              className="px-4 py-2.5 bg-gradient-to-r from-[#00685f] to-teal-700 hover:from-[#005049] hover:to-teal-800 text-white rounded-xl text-xs font-bold transition-all shadow-md flex items-center gap-2 cursor-pointer"
+              className="px-4 py-2.5 bg-[#141418] hover:bg-[#27272A] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#FFC224] text-white rounded-xl text-xs font-bold transition-all shadow-md flex items-center gap-2 cursor-pointer"
             >
               <Bot className="w-4 h-4 text-amber-300" />
               <span>⚡ Buat RPL BK Baru dengan AI</span>
@@ -1982,10 +1982,10 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
                       {selectedModul.pptOutline?.notebookLmPrompt && (
                         <button
                           onClick={handleCopyNotebookLm}
-                          className="px-3 py-2 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+                          className="px-3 py-2 bg-[#EEF3FF] hover:bg-[#E8F0FF] text-[#143B9E] border border-[#141418]/20 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
                           title="Salin Prompt untuk notebookLM Google AI"
                         >
-                          <Lightbulb className="w-3.5 h-3.5 text-purple-600" />
+                          <Lightbulb className="w-3.5 h-3.5 text-[#143B9E]" />
                           <span>NotebookLM Prompt</span>
                         </button>
                       )}
@@ -2299,7 +2299,7 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
                     <div className="space-y-4 text-xs animate-in fade-in duration-200">
                       {/* NotebookLM Box */}
                       {selectedModul.pptOutline?.notebookLmPrompt && (
-                        <div className="p-4 bg-gradient-to-r from-purple-900 to-indigo-900 text-white rounded-2xl shadow-md space-y-3">
+                        <div className="p-4 bg-[#141418] text-white rounded-2xl shadow-md space-y-3">
                           <div className="flex justify-between items-center gap-2">
                             <div className="flex items-center gap-2">
                               <Lightbulb className="w-5 h-5 text-amber-300" />
@@ -2309,18 +2309,18 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
                             </div>
                             <button
                               onClick={handleCopyNotebookLm}
-                              className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-purple-950 font-black rounded-xl transition-all shadow-sm flex items-center gap-1.5 text-xs cursor-pointer"
+                              className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-[#141418] font-black rounded-xl transition-all shadow-sm flex items-center gap-1.5 text-xs cursor-pointer"
                             >
                               <Copy className="w-3.5 h-3.5" />
                               <span>Salin Prompt NotebookLM</span>
                             </button>
                           </div>
 
-                          <p className="text-[11px] text-purple-100 leading-relaxed font-medium">
+                          <p className="text-[11px] text-[#E8F0FF] leading-relaxed font-medium">
                             Salin prompt materi di bawah ini, buka <a href="https://notebooklm.google.com" target="_blank" rel="noreferrer" className="underline text-amber-200 hover:text-white font-bold inline-flex items-center gap-0.5">notebooklm.google.com <ExternalLink className="w-3 h-3" /></a>, paste sebagai sumber teks baru, lalu klik "Generate Audio Overview" untuk menghasilkan rekaman diskusi/podcast interaktif antar AI!
                           </p>
 
-                          <div className="p-3 bg-black/40 rounded-xl border border-purple-400/30 font-mono text-[11px] text-purple-200 max-h-28 overflow-y-auto leading-relaxed">
+                          <div className="p-3 bg-black/40 rounded-xl border border-[#2D6BFF]/45 font-mono text-[11px] text-[#E8F0FF] max-h-28 overflow-y-auto leading-relaxed">
                             {selectedModul.pptOutline.notebookLmPrompt}
                           </div>
                         </div>
@@ -2437,7 +2437,7 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
               <button
                 onClick={handleGenerateScriptAi}
                 disabled={isGeneratingScript}
-                className="w-full py-3 bg-gradient-to-r from-[#00685f] to-teal-700 hover:from-[#005049] hover:to-teal-800 text-white rounded-xl font-black text-xs transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                className="w-full py-3 bg-[#141418] hover:bg-[#27272A] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#FFC224] text-white rounded-xl font-black text-xs transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 {isGeneratingScript ? (
                   <>
@@ -2526,7 +2526,7 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
       {activeTab === 'juknis-bskap' && (
         <div className="space-y-6 animate-in fade-in duration-200">
           {/* Hero Banner */}
-          <div className="bg-gradient-to-r from-teal-950 via-[#00685f] to-[#004e47] rounded-3xl p-6 text-white shadow-md flex flex-col md:flex-row md:items-center justify-between gap-4 border border-teal-700/60">
+          <div className="bg-[#141418] border-2 border-[#141418] shadow-[3px_3px_0px_#FFC224] rounded-3xl p-6 text-white shadow-md flex flex-col md:flex-row md:items-center justify-between gap-4 border border-teal-700/60">
             <div className="space-y-2 max-w-2xl">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-teal-300 text-teal-950">
@@ -2782,7 +2782,7 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
               <button
                 onClick={handleGenerateRplAi}
                 disabled={isGeneratingRpl}
-                className="px-5 py-2.5 bg-gradient-to-r from-[#00685f] to-teal-700 hover:from-[#005049] hover:to-teal-800 text-white rounded-xl text-xs font-black shadow-md flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                className="px-5 py-2.5 bg-[#141418] hover:bg-[#27272A] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#FFC224] text-white rounded-xl text-xs font-black shadow-md flex items-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 {isGeneratingRpl ? (
                   <>

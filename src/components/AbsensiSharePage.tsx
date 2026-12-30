@@ -1089,12 +1089,12 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
   };
 
   return (
-    <div className="min-h-screen liquid-canvas-bg text-[#0b1c30] py-4 px-3 sm:px-6 pb-28">
-      <div className="max-w-3xl mx-auto space-y-4">
+    <div className="min-h-screen liquid-canvas-bg text-[#0b1c30] py-4 px-3 sm:px-6 md:py-8 pb-28">
+      <div className="max-w-5xl mx-auto space-y-4">
         {/* Header Bersih Tanpa Tab & Tanpa Tag <header> yang Terkena Override Height Mobile */}
         <div
           role="banner"
-          className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-1.5"
+          className="bg-white border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] rounded-3xl p-4 sm:p-5 space-y-1.5"
         >
           <p className="text-xs font-extrabold text-[#00685f] flex items-center gap-1.5">
             <UserCheck className="w-4 h-4 shrink-0" />
@@ -1112,7 +1112,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
           {/* BAGIAN 1 - IDENTITAS PELAPOR (PALING ATAS) */}
           <section
             ref={reporterSectionRef}
-            className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-3.5"
+            className="bg-white border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] rounded-3xl p-4 sm:p-5 space-y-3.5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -1173,7 +1173,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
                     </button>
 
                     {teacherDropdownOpen && (
-                      <div className="liquid-glass-strong rounded-2xl overflow-hidden z-30">
+                      <div className="bg-white border-[2px] border-[#141418] shadow-[4px_4px_0px_#141418] rounded-2xl overflow-hidden z-30">
                         <div className="p-2.5 border-b border-white/60 bg-white/55 flex items-center gap-2">
                           <Search className="w-4 h-4 text-[#00685f] shrink-0" />
                           <input
@@ -1307,7 +1307,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
           </section>
 
           {/* BAGIAN 2 - ABSENSI */}
-          <section className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-3.5">
+          <section className="bg-white border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] rounded-3xl p-4 sm:p-5 space-y-3.5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div>
                 <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#00685f]">
@@ -1583,7 +1583,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
           </section>
 
           {/* BAGIAN 3 - JURNAL KEGIATAN (DI BAWAH ABSENSI, DALAM FORM YANG SAMA) */}
-          <section className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-3.5">
+          <section className="bg-white border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] rounded-3xl p-4 sm:p-5 space-y-3.5">
             <div>
               <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#00685f]">
                 Bagian 3
@@ -1729,7 +1729,7 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
           )}
 
           {/* Rekap Real-time Tersimpan di Cloud */}
-          <section className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-3">
+          <section className="bg-white border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] rounded-3xl p-4 sm:p-5 space-y-3">
             <div>
               <h3 className="text-sm font-black text-[#0b1c30]">
                 Tercatat di Cloud Guru BK — {absClass} ({formatDateDDMMYYYY(absDate)})
@@ -1776,11 +1776,11 @@ export default function AbsensiSharePage({ schoolSlug }: AbsensiSharePageProps) 
 
           {/* BAGIAN 4 - HANYA 1 TOMBOL KIRIM DI BAWAH */}
           <div className="fixed bottom-2.5 inset-x-2.5 sm:inset-x-4 z-30 pointer-events-none">
-            <div className="max-w-3xl mx-auto pointer-events-auto liquid-glass-dock rounded-2xl p-2 sm:p-2.5">
+            <div className="max-w-5xl mx-auto pointer-events-auto bg-white border-[2px] border-[#141418] shadow-[4px_4px_0px_#141418] rounded-2xl p-2 sm:p-2.5">
               <button
                 type="submit"
                 disabled={isSubmitting || allStudentsInClass.length === 0}
-                className="w-full py-3.5 px-4 liquid-glass-primary disabled:opacity-50 text-white font-black text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.99]"
+                className="w-full py-3.5 px-4 bg-[#141418] hover:bg-[#27272A] text-white border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#FFC224] disabled:opacity-50 text-white font-black text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.99]"
               >
                 <Send className="w-4 h-4 shrink-0" />
                 <span>

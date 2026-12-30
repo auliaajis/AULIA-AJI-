@@ -38,7 +38,7 @@ import { showToast } from '../utils/toast';
 
 export interface DelegationActionPayload {
   violationId: string;
-  action: 'dilimpahkan' | 'ditarik' | 'selesai_wali' | 'dikembalikan_bk';
+  action: 'dilimpahkan' | 'ditarik' | 'laporan_wali' | 'selesai_wali' | 'dikembalikan_bk';
   waliName?: string;
   waliPhone?: string;
   waliEmail?: string;
@@ -71,7 +71,7 @@ const URGENCY_STYLES: Record<CaseAiUrgency, string> = {
 const DOMAIN_STYLES: Record<string, string> = {
   'Wali Kelas': 'bg-[#E8F0FF] text-[#143B9E] border-[#141418]',
   'Guru BK': 'bg-[#E6F4F1] text-[#005049] border-[#141418]',
-  'Kolaborasi Wali Kelas dan Guru BK': 'bg-[#F3E8FF] text-[#6B21A8] border-[#141418]',
+  'Kolaborasi Wali Kelas dan Guru BK': 'bg-[#E8F0FF] text-[#6B21A8] border-[#141418]',
   'Rujuk Pihak Lain': 'bg-[#FFE5E0] text-[#9A1B12] border-[#141418]',
 };
 

@@ -1252,9 +1252,9 @@ export default function JurnalHarianView({
                   {filteredHistoryEntries.filter(e => e.activityType.includes('Konseling') || e.activityType.includes('Mediasi')).length} Sesi
                 </span>
               </div>
-              <div className="p-3 bg-purple-50/60 rounded-xl border border-purple-100">
+              <div className="p-3 bg-[#EEF3FF]/60 rounded-xl border border-[#141418]/20">
                 <span className="text-gray-500 text-[10px] font-bold block uppercase">Jurnal Manual Guru</span>
-                <span className="text-base font-black text-purple-700">
+                <span className="text-base font-black text-[#143B9E]">
                   {filteredHistoryEntries.filter(e => !e.isAuto).length} Catatan
                 </span>
               </div>
@@ -1271,7 +1271,7 @@ export default function JurnalHarianView({
               </p>
             </div>
           ) : (
-            <div className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
               {filteredHistoryEntries.map((entry) => (
                 <div
                   key={entry.id}
@@ -1578,7 +1578,7 @@ export default function JurnalHarianView({
                     </div>
                   </div>
                 ) : (
-                  <div className="space-y-3.5">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 items-stretch">
                     {filteredManualEntries.map(entry => {
                       let badgeColor = 'bg-[#00685f]/10 text-[#00685f]';
                       if (entry.status === 'Perlu Tindak Lanjut') badgeColor = 'bg-[#ba1a1a]/10 text-[#ba1a1a]';
@@ -1586,7 +1586,7 @@ export default function JurnalHarianView({
 
                       let categoryColor = 'bg-blue-50 text-blue-700';
                       if (entry.activityType === 'Bimbingan Klasikal') categoryColor = 'bg-emerald-50 text-emerald-700';
-                      else if (entry.activityType === 'Kegiatan Mengajar Mata Pelajaran') categoryColor = 'bg-indigo-50 text-indigo-700';
+                      else if (entry.activityType === 'Kegiatan Mengajar Mata Pelajaran') categoryColor = 'bg-[#EEF3FF] text-[#143B9E]';
                       else if (entry.activityType === 'Konsultasi Orang Tua') categoryColor = 'bg-amber-50 text-amber-700';
                       else if (entry.activityType === 'Kasus Mendesak') categoryColor = 'bg-rose-50 text-rose-700';
 
@@ -1715,7 +1715,7 @@ export default function JurnalHarianView({
           {/* Rekap Jurnal (Rentang Tanggal) dipindahkan ke Pusat Berkas */}
 
           {/* DYNAMIC SMART DAILY JOURNAL ANALYZER (Attractive, professional & stable) */}
-          <div className="bg-gradient-to-br from-[#6b38d4]/10 via-white to-[#00685f]/5 rounded-2xl p-5 border border-[#6b38d4]/20 shadow-xs space-y-4">
+          <div className="bg-[#FAF9F5] rounded-2xl p-5 border border-[#6b38d4]/20 shadow-xs space-y-4">
             <div className="flex justify-between items-start">
               <div>
                 <h3 className="font-extrabold text-[#0b1c30] text-sm flex items-center gap-1.5">
@@ -1781,7 +1781,7 @@ export default function JurnalHarianView({
                     )}
 
                     {analysisResult.teacherWellbeing && (
-                      <div className="p-3 bg-gradient-to-r from-teal-50 to-emerald-50 rounded-xl border border-teal-100/60">
+                      <div className="p-3 bg-[#E7FBF0] rounded-xl border border-teal-100/60">
                         <h4 className="text-[9px] font-black uppercase text-teal-800 tracking-widest mb-1">
                           Well-being Support Guru ❤️
                         </h4>
@@ -1824,7 +1824,7 @@ export default function JurnalHarianView({
                   </ul>
                 </div>
 
-                <div className="p-3 bg-gradient-to-r from-teal-50 to-emerald-50 rounded-xl border border-teal-100/50">
+                <div className="p-3 bg-[#E7FBF0] rounded-xl border border-teal-100/50">
                   <h4 className="text-[9px] font-black uppercase text-teal-800 tracking-widest mb-1">
                     Well-being Support Guru BK ❤️
                   </h4>

@@ -24,11 +24,11 @@ const COLOR_MAP = {
     badge: 'bg-emerald-100 text-emerald-800',
   },
   purple: {
-    bg: 'bg-purple-50/90 hover:bg-purple-50',
-    border: 'border-purple-200/80',
-    text: 'text-purple-950',
-    accent: 'bg-purple-500',
-    badge: 'bg-purple-100 text-purple-800',
+    bg: 'bg-[#EEF3FF]/90 hover:bg-[#EEF3FF]',
+    border: 'border-[#141418]/20',
+    text: 'text-[#141418]',
+    accent: 'bg-[#2D6BFF]',
+    badge: 'bg-[#E8F0FF] text-[#141418]',
   },
   amber: {
     bg: 'bg-orange-50/90 hover:bg-orange-50',

@@ -19,6 +19,7 @@ import { isRealNonDummyViolation } from '../utils/purgeDummyData';
 import { isAttendanceViolation } from './CatatPelanggaranForm';
 import RujukanCard from './RujukanCard';
 import CaseAiAdvisorCard, { DelegationActionPayload } from './CaseAiAdvisorCard';
+import WaliFeedbackPanel from './WaliFeedbackPanel';
 import {
   formatCompactRujukanDate,
   getPiketLinkUrl,
@@ -57,7 +58,7 @@ interface RujukanPiketViewProps {
   onOpenPengaturanKelas?: () => void;
 }
 
-type MonitorFilterTab = 'Semua' | 'Baru' | 'Proses' | 'Selesai' | 'Data Lama' | 'Limpahan Saya';
+type MonitorFilterTab = 'Semua' | 'Baru' | 'Proses' | 'Dilimpahkan' | 'Selesai' | 'Data Lama' | 'Limpahan Saya';
 type TableStatusLabel = 'Baru' | 'Sudah Ditindaklanjuti' | 'Selesai' | 'Data Lama';
 
 interface StudentReferralGroup {
@@ -79,6 +80,7 @@ interface StudentReferralGroup {
   latestMs: number;
   delegatedWaliName?: string;
   isReturnedByWali?: boolean;
+  waliFeedbackCount?: number;
 }
 
 function getStatusBadgeClasses(status: TableStatusLabel): string {
@@ -168,6 +170,16 @@ function buildStudentGroupsFromList(
 
     const activeDelegatedItem = items.find((it) => isCaseDelegatedToWali(it));
     const returnedItem = items.find((it) => isCaseReturnedByWali(it));
+    const waliFeedbackCount = items.reduce((sum, it) => {
+      const historyCount = Array.isArray(it.delegationHistory)
+        ? it.delegationHistory.filter(
+            (h) => h && h.action === 'laporan_wali' && String(h.note || '').trim().length > 0
+          ).length
+        : 0;
+      const hasNote =
+        historyCount === 0 && Boolean(it.delegation?.reportNote && String(it.delegation.reportNote).trim());
+      return sum + historyCount + (hasNote ? 1 : 0);
+    }, 0);
 
     groups.push({
       key,
@@ -188,6 +200,7 @@ function buildStudentGroupsFromList(
       latestMs: getViolationSortMs(latest),
       delegatedWaliName: activeDelegatedItem?.delegation?.waliName,
       isReturnedByWali: Boolean(returnedItem && !activeDelegatedItem),
+      waliFeedbackCount,
     });
   });
 
@@ -307,6 +320,14 @@ export default function RujukanPiketView({
     [allActiveStudentGroups, activeCounselor, activeSchoolId]
   );
 
+  const allDelegatedGroups = useMemo(
+    () =>
+      allActiveStudentGroups.filter((g) =>
+        g.items.some((it) => isCaseDelegatedToWali(it))
+      ),
+    [allActiveStudentGroups]
+  );
+
   const studentCounts = useMemo(() => {
     let baru = 0;
     let proses = 0;
@@ -320,11 +341,12 @@ export default function RujukanPiketView({
       Semua: allActiveStudentGroups.length,
       Baru: baru,
       Proses: proses,
+      Dilimpahkan: allDelegatedGroups.length,
       Selesai: selesai,
       'Data Lama': allDataLamaStudentGroups.length,
       'Limpahan Saya': myDelegatedGroups.length,
     };
-  }, [allActiveStudentGroups, allDataLamaStudentGroups, myDelegatedGroups.length]);
+  }, [allActiveStudentGroups, allDataLamaStudentGroups, allDelegatedGroups.length, myDelegatedGroups.length]);
 
   // Filter student groups by status tab (per student) & search query
   const studentGroups = useMemo<StudentReferralGroup[]>(() => {
@@ -334,6 +356,8 @@ export default function RujukanPiketView({
         ? allDataLamaStudentGroups
         : statusFilter === 'Limpahan Saya'
         ? myDelegatedGroups
+        : statusFilter === 'Dilimpahkan'
+        ? allDelegatedGroups
         : allActiveStudentGroups.filter((g) => {
             if (statusFilter === 'Semua') return true;
             if (statusFilter === 'Baru') return g.statusLabel === 'Baru';
@@ -437,6 +461,7 @@ export default function RujukanPiketView({
     { id: 'Semua', label: 'Semua', dotColor: 'bg-[#141418]' },
     { id: 'Baru', label: 'Baru', dotColor: 'bg-[#FF5C35]' },
     { id: 'Proses', label: 'Proses', dotColor: 'bg-[#FFC224]' },
+    { id: 'Dilimpahkan', label: 'Dilimpahkan', dotColor: 'bg-[#2D6BFF]' },
     { id: 'Selesai', label: 'Selesai', dotColor: 'bg-[#00C875]' },
     { id: 'Data Lama', label: 'Data Lama', dotColor: 'bg-[#71717A]' },
   ];
@@ -463,7 +488,7 @@ export default function RujukanPiketView({
         </div>
 
         {/* Mini Per-Student Status Summary */}
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
           <button
             type="button"
             onClick={() => setStatusFilter('Baru')}
@@ -490,6 +515,20 @@ export default function RujukanPiketView({
             <div className="font-mono text-[9px] font-bold uppercase">Proses</div>
             <div className="font-display text-[17px] font-extrabold leading-tight tabular-nums">
               {studentCounts.Proses}
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatusFilter('Dilimpahkan')}
+            className={`p-2 rounded-[11px] border-[1.6px] border-[#141418] text-left cursor-pointer transition-all ${
+              statusFilter === 'Dilimpahkan'
+                ? 'bg-[#2D6BFF] text-white shadow-[2px_2px_0px_#141418]'
+                : 'bg-[#E8F0FF] text-[#143B9E]'
+            }`}
+          >
+            <div className="font-mono text-[9px] font-bold uppercase">Dilimpahkan</div>
+            <div className="font-display text-[17px] font-extrabold leading-tight tabular-nums">
+              {studentCounts.Dilimpahkan}
             </div>
           </button>
           <button
@@ -718,6 +757,11 @@ export default function RujukanPiketView({
                             <span className="text-[9.5px] font-bold text-[#143B9E] max-w-[130px] truncate">
                               {group.delegatedWaliName}
                             </span>
+                            {(group.waliFeedbackCount || 0) > 0 && (
+                              <span className="inline-block px-1.5 py-[1px] rounded-md bg-[#E7FBF0] text-[#05603A] border border-[#05603A]/40 font-mono text-[8.5px] font-bold leading-tight whitespace-nowrap">
+                                {group.waliFeedbackCount} catatan wali
+                              </span>
+                            )}
                           </>
                         ) : (
                           <>
@@ -922,19 +966,25 @@ export default function RujukanPiketView({
                         : undefined
                     }
                     footerSlot={
-                      onSaveCaseAiAdvice ? (
-                        <CaseAiAdvisorCard
+                      <div className="space-y-2.5">
+                        <WaliFeedbackPanel
                           violation={v}
-                          allViolations={realViolations}
-                          student={matchedStudent}
-                          schoolId={activeSchoolId}
-                          activeCounselor={activeCounselor}
-                          onSaveAdvice={onSaveCaseAiAdvice}
                           onDelegationAction={onDelegationAction}
-                          onOpenPengaturanKelas={onOpenPengaturanKelas}
-                          compact
                         />
-                      ) : undefined
+                        {onSaveCaseAiAdvice && (
+                          <CaseAiAdvisorCard
+                            violation={v}
+                            allViolations={realViolations}
+                            student={matchedStudent}
+                            schoolId={activeSchoolId}
+                            activeCounselor={activeCounselor}
+                            onSaveAdvice={onSaveCaseAiAdvice}
+                            onDelegationAction={onDelegationAction}
+                            onOpenPengaturanKelas={onOpenPengaturanKelas}
+                            compact
+                          />
+                        )}
+                      </div>
                     }
                   />
                 );
