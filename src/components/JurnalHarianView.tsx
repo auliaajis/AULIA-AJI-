@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { apiFetch } from '../utils/apiFetch';
 import { motion } from 'motion/react';
 import { SHAPE_MORPH_SPRING } from '../utils/shapeMorph';
 import { Counselor, BKJournalEntry, CounselingService, ViolationRecord, Student, AttendanceDoc, ActiveRoleMode } from '../types';
@@ -834,7 +835,7 @@ export default function JurnalHarianView({
 
     // Try server API first
     try {
-      const response = await fetch('/api/gemini/recommend', {
+      const response = await apiFetch('/api/gemini/recommend', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

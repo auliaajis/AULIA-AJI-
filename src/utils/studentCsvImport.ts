@@ -43,13 +43,23 @@ export interface CsvImportFailedRow {
   error: string;
 }
 
+export interface CsvImportSkippedRow {
+  rowNumber: number;
+  nisn: string;
+  nama: string;
+  kelas: string;
+  reason: string;
+}
+
 export interface CsvImportResult {
   abortedReason?: string;
   schoolId?: string;
   totalRows: number;
   successCount: number;
+  skippedDuplicateCount: number;
   failCount: number;
   importedStudents: Student[];
+  skippedRows: CsvImportSkippedRow[];
   failedRows: CsvImportFailedRow[];
 }
 
@@ -444,6 +454,7 @@ export async function importParsedStudentRowsToFirestore(params: {
   schoolId?: string;
   schoolName?: string;
   activeCounselor?: Partial<Counselor> | null;
+  existingStudents?: Student[];
   onProgress?: (processed: number, total: number) => void;
 }): Promise<CsvImportResult> {
   if (!hasActiveBkSession(params.activeCounselor, params.schoolId)) {
@@ -451,8 +462,10 @@ export async function importParsedStudentRowsToFirestore(params: {
       abortedReason: NOT_LOGGED_IN_BK_MESSAGE,
       totalRows: params.rows.length,
       successCount: 0,
+      skippedDuplicateCount: 0,
       failCount: 0,
       importedStudents: [],
+      skippedRows: [],
       failedRows: [],
     };
   }
@@ -469,8 +482,10 @@ export async function importParsedStudentRowsToFirestore(params: {
         : `Anonymous Auth Firebase belum siap (${anonAuth.errorMessage || 'coba muat ulang halaman'}).`,
       totalRows: params.rows.length,
       successCount: 0,
+      skippedDuplicateCount: 0,
       failCount: 0,
       importedStudents: [],
+      skippedRows: [],
       failedRows: [],
     };
   }
@@ -486,8 +501,10 @@ export async function importParsedStudentRowsToFirestore(params: {
       abortedReason: 'Sekolah aktif belum diatur.',
       totalRows: params.rows.length,
       successCount: 0,
+      skippedDuplicateCount: 0,
       failCount: 0,
       importedStudents: [],
+      skippedRows: [],
       failedRows: [],
     };
   }
@@ -511,8 +528,25 @@ export async function importParsedStudentRowsToFirestore(params: {
   ).trim();
 
   const importedStudents: Student[] = [];
+  const skippedRows: CsvImportSkippedRow[] = [];
   const failedRows: CsvImportFailedRow[] = [];
   const total = params.rows.length;
+
+  // Bangun himpunan NISN yang sudah terdaftar di sekolah aktif (menjaga awalan 0)
+  const existingNisnSet = new Set<string>();
+  const registerExistingList = (list: Student[] | undefined) => {
+    if (!Array.isArray(list)) return;
+    list.forEach((st) => {
+      if (!st || st.isDeleted) return;
+      const n = cleanNisnString((st as any).nisn || st.nis || '');
+      if (n && n !== '-') {
+        existingNisnSet.add(n);
+      }
+    });
+  };
+  registerExistingList(getCloudCollectionData<Student>('bk_students', activeSchoolId));
+  registerExistingList(params.existingStudents);
+  const seenNisnInBatch = new Set<string>();
 
   for (let i = 0; i < total; i++) {
     const row = params.rows[i];
@@ -542,6 +576,32 @@ export async function importParsedStudentRowsToFirestore(params: {
       }
       if (cleanRowSchoolId && sanitizeSchoolId(cleanRowSchoolId) !== activeSchoolId) {
         throw new Error(`Baris ke-${row.rowNumber} NPSN-nya beda`);
+      }
+
+      // Lewati otomatis jika NISN sudah terdaftar di sekolah atau duplikat dalam file
+      if (cleanNisn && cleanNisn !== '-') {
+        if (existingNisnSet.has(cleanNisn)) {
+          skippedRows.push({
+            rowNumber: row.rowNumber,
+            nisn: cleanNisn,
+            nama: cleanNama,
+            kelas: cleanKelas,
+            reason: 'NISN sudah ada di daftar siswa',
+          });
+          params.onProgress?.(i + 1, total);
+          continue;
+        }
+        if (seenNisnInBatch.has(cleanNisn)) {
+          skippedRows.push({
+            rowNumber: row.rowNumber,
+            nisn: cleanNisn,
+            nama: cleanNama,
+            kelas: cleanKelas,
+            reason: 'NISN duplikat di dalam file',
+          });
+          params.onProgress?.(i + 1, total);
+          continue;
+        }
       }
 
       // Simpan ke `students`: nisn (string, jaga 0 di depan), nama, kelas (uppercase), jenis_kelamin, gender, dan identitas sekolah aktif
@@ -589,6 +649,10 @@ export async function importParsedStudentRowsToFirestore(params: {
         isDeleted: false,
       };
       importedStudents.push(createdStudent);
+      if (cleanNisn && cleanNisn !== '-') {
+        seenNisnInBatch.add(cleanNisn);
+        existingNisnSet.add(cleanNisn);
+      }
     } catch (err: any) {
       const code = err?.code ? `[${err.code}] ` : '';
       const errMsg = `${code}${err?.message || String(err)}`;
@@ -629,8 +693,10 @@ export async function importParsedStudentRowsToFirestore(params: {
     schoolId: activeSchoolId,
     totalRows: total,
     successCount: importedStudents.length,
+    skippedDuplicateCount: skippedRows.length,
     failCount: failedRows.length,
     importedStudents,
+    skippedRows,
     failedRows,
   };
 }

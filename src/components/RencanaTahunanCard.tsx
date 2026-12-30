@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { apiFetch } from '../utils/apiFetch';
 import {
   AlertTriangle,
   Calculator,
@@ -135,7 +136,7 @@ export default function RencanaTahunanCard({
   const handleGenerateWithAi = async () => {
     setIsGeneratingAi(true);
     try {
-      const resp = await fetch('/api/gemini/rencana-tahunan-draft', {
+      const resp = await apiFetch('/api/gemini/rencana-tahunan-draft', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

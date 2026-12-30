@@ -1,4 +1,5 @@
 import React from 'react';
+import { apiFetch } from '../utils/apiFetch';
 import {
   Wand2,
   CheckCircle2,
@@ -87,7 +88,7 @@ export async function requestContextualServiceFormAi(payload: {
   sasaranLabel?: string;
 }): Promise<{ text: string; source: 'gemini' | 'fallback' }> {
   try {
-    const resp = await fetch('/api/gemini/polish-service-form', {
+    const resp = await apiFetch('/api/gemini/polish-service-form', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),

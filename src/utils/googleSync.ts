@@ -1,3 +1,5 @@
+import { apiFetch } from './apiFetch';
+
 /**
  * Utility functions for Google Apps Script & Google Forms/Sheets integration
  */
@@ -223,7 +225,7 @@ export async function callGasApi(
 
   // 1. Try server proxy first (/api/gas/proxy)
   try {
-    const proxyRes = await fetch('/api/gas/proxy', {
+    const proxyRes = await apiFetch('/api/gas/proxy', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

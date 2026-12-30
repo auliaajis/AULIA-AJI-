@@ -1,3 +1,5 @@
+import { apiFetch } from './apiFetch';
+
 export type DisciplineFormType = 'perjanjian' | 'kontrak' | 'jurnal-pembinaan' | 'komitmen-rtl';
 
 export interface DisciplineFormAiPayload {
@@ -39,7 +41,7 @@ export async function fetchDisciplineFormAi(
   payload: DisciplineFormAiPayload
 ): Promise<{ success: boolean; source?: string; data: DisciplineFormAiResult }> {
   try {
-    const res = await fetch('/api/gemini/generate-discipline-form-ai', {
+    const res = await apiFetch('/api/gemini/generate-discipline-form-ai', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),

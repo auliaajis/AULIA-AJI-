@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { apiFetch } from '../utils/apiFetch';
 import {
   AlertCircle,
   Check,
@@ -107,7 +108,7 @@ export const BkFieldAssistant: React.FC<BkFieldAssistantProps> = ({
         );
       }
 
-      const res = await fetch('/api/gemini/bk-assistant', {
+      const res = await apiFetch('/api/gemini/bk-assistant', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -176,6 +176,7 @@ export default function DataSiswaView({
   const [csvProgress, setCsvProgress] = useState<{ processed: number; total: number }>({ processed: 0, total: 0 });
   const [csvImportResult, setCsvImportResult] = useState<CsvImportResult | null>(null);
   const [showFailedCsvModal, setShowFailedCsvModal] = useState(false);
+  const [showSkippedCsvModal, setShowSkippedCsvModal] = useState(false);
   const [selectedDetailStudent, setSelectedDetailStudent] = useState<Student | null>(null);
   const [confirmDeleteStudentId, setConfirmDeleteStudentId] = useState<string | null>(null);
 
@@ -198,7 +199,115 @@ export default function DataSiswaView({
     setCsvProgress({ processed: 0, total: 0 });
     setCsvImportResult(null);
     setShowFailedCsvModal(false);
+    setShowSkippedCsvModal(false);
   };
+
+  useEffect(() => {
+    if (!showImportCsvModal) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [showImportCsvModal]);
+
+  const csvPreviewStats = useMemo(() => {
+    if (!csvParsed || !csvParsed.ok) {
+      return {
+        totalCount: 0,
+        newValidCount: 0,
+        duplicateCount: 0,
+        invalidCount: 0,
+        previewRows: [] as Array<{
+          rowNumber: number;
+          nisn: string;
+          nama: string;
+          kelas: string;
+          jenisKelamin: string;
+          status: 'baru' | 'duplikat' | 'error';
+          note?: string;
+        }>,
+      };
+    }
+
+    const existingNisnSet = new Set<string>();
+    const collectNisn = (list: Student[]) => {
+      list.forEach((st) => {
+        if (!st || st.isDeleted) return;
+        const clean = String((st as any).nisn || st.nis || '').trim().replace(/^'+/, '');
+        if (clean && clean !== '-') existingNisnSet.add(clean);
+      });
+    };
+    collectNisn(allRosterStudents);
+    collectNisn(students || []);
+
+    const seenInFile = new Set<string>();
+    let newValidCount = 0;
+    let duplicateCount = 0;
+    let invalidCount = 0;
+
+    const previewRows = csvParsed.rows.map((r) => {
+      const cleanNisn = String(r.nisn || '').trim().replace(/^'+/, '');
+      const cleanNama = String(r.nama || '').trim();
+      const cleanKelas = String(r.kelas || '').trim().toUpperCase();
+      if (r.parseError || !cleanNama || !cleanKelas) {
+        invalidCount += 1;
+        return {
+          rowNumber: r.rowNumber,
+          nisn: cleanNisn || '-',
+          nama: cleanNama || '(kosong)',
+          kelas: cleanKelas || '-',
+          jenisKelamin: r.jenis_kelamin || '-',
+          status: 'error' as const,
+          note: r.parseError || (!cleanNama ? 'Nama kosong' : 'Kelas kosong'),
+        };
+      }
+      if (cleanNisn && cleanNisn !== '-') {
+        if (existingNisnSet.has(cleanNisn)) {
+          duplicateCount += 1;
+          return {
+            rowNumber: r.rowNumber,
+            nisn: cleanNisn,
+            nama: cleanNama,
+            kelas: cleanKelas,
+            jenisKelamin: r.jenis_kelamin || '-',
+            status: 'duplikat' as const,
+            note: 'NISN sudah ada',
+          };
+        }
+        if (seenInFile.has(cleanNisn)) {
+          duplicateCount += 1;
+          return {
+            rowNumber: r.rowNumber,
+            nisn: cleanNisn,
+            nama: cleanNama,
+            kelas: cleanKelas,
+            jenisKelamin: r.jenis_kelamin || '-',
+            status: 'duplikat' as const,
+            note: 'Duplikat di file',
+          };
+        }
+        seenInFile.add(cleanNisn);
+      }
+      newValidCount += 1;
+      return {
+        rowNumber: r.rowNumber,
+        nisn: cleanNisn || '-',
+        nama: cleanNama,
+        kelas: cleanKelas,
+        jenisKelamin: r.jenis_kelamin || '-',
+        status: 'baru' as const,
+      };
+    });
+
+    return {
+      totalCount: csvParsed.rows.length,
+      newValidCount,
+      duplicateCount,
+      invalidCount,
+      previewRows,
+    };
+  }, [csvParsed, allRosterStudents, students]);
 
   useEffect(() => {
     if (!initialAction) return;
@@ -278,14 +387,15 @@ export default function DataSiswaView({
       showToast(NOT_LOGGED_IN_BK_MESSAGE, 'error');
       return;
     }
-    if (!csvParsed || !csvParsed.ok || csvParsed.rows.length === 0) {
-      setCsvError('Pilih file CSV siswa yang valid terlebih dahulu.');
+    if (!csvParsed || !csvParsed.ok || csvPreviewStats.newValidCount === 0) {
+      setCsvError('Tidak ada data siswa baru yang valid untuk diimpor.');
       return;
     }
 
     setCsvError(null);
     setCsvImportResult(null);
     setShowFailedCsvModal(false);
+    setShowSkippedCsvModal(false);
     setIsImportingCsv(true);
     setCsvProgress({ processed: 0, total: csvParsed.rows.length });
 
@@ -295,6 +405,7 @@ export default function DataSiswaView({
         schoolId: activeCounselor?.schoolId,
         schoolName: activeCounselor?.schoolName,
         activeCounselor,
+        existingStudents: [...allRosterStudents, ...(students || [])],
         onProgress: (processed, total) => setCsvProgress({ processed, total }),
       });
 
@@ -305,15 +416,28 @@ export default function DataSiswaView({
       }
 
       setCsvImportResult(res);
-      if (res.importedStudents.length > 0 && onStudentsImported) {
-        onStudentsImported(res.importedStudents);
+      if (res.importedStudents.length > 0) {
+        // Perbarui tampilan daftar siswa langsung secara optimis lalu segarkan dari database
+        setAllRosterStudents((prev) => {
+          const existingIds = new Set(prev.map((s) => s.id));
+          return [...res.importedStudents.filter((s) => !existingIds.has(s.id)), ...prev];
+        });
+        setServerTotalStudents((prev) => prev + res.importedStudents.length);
+        onStudentsImported?.(res.importedStudents);
+        setPageRefreshNonce((n) => n + 1);
       }
 
-      const targetSid = res.schoolId || activeCounselor?.schoolId || 'sch_20320262';
-      const summary = res.failCount > 0
-        ? `Berhasil import ${res.successCount} siswa ke ${targetSid} (Gagal: ${res.failCount})`
-        : `Berhasil import ${res.successCount} siswa ke ${targetSid}`;
-      showToast(summary, res.failCount > 0 ? 'warning' : 'success');
+      const parts = [`${res.successCount} siswa masuk`];
+      if (res.skippedDuplicateCount > 0) {
+        parts.push(`${res.skippedDuplicateCount} dilewati karena NISN sudah ada`);
+      }
+      if (res.failCount > 0) {
+        parts.push(`${res.failCount} gagal`);
+      }
+      showToast(
+        `Import selesai: ${parts.join(', ')}.`,
+        res.failCount > 0 ? 'warning' : 'success'
+      );
     } catch (err: any) {
       const msg = err?.message || 'Gagal mengimpor data CSV.';
       setCsvError(msg);
@@ -4008,19 +4132,28 @@ export default function DataSiswaView({
         </div>
       )}
 
-      {/* Modal Import CSV Siswa */}
+      {/* Modal Import CSV / Excel Siswa */}
       {showImportCsvModal && (
-        <div className="fixed inset-0 z-[115] bg-[#0b1c30]/60 backdrop-blur-[2px] flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-lg border border-[#bcc9c6]/50 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-            <div className="p-5 border-b border-gray-100 flex items-center justify-between bg-[#f8faf9]">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-[#e6f4f1] text-[#00685f] flex items-center justify-center">
+        <div
+          className="fixed inset-0 z-[115] bg-[#0b1c30]/60 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-2 sm:p-4 overflow-hidden"
+          onClick={() => !isImportingCsv && setShowImportCsvModal(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl w-full max-w-xl border border-[#bcc9c6]/60 shadow-2xl flex flex-col max-h-[92dvh] sm:max-h-[88dvh] overflow-hidden"
+          >
+            {/* Header tetap di atas */}
+            <div className="shrink-0 p-4 sm:p-5 border-b border-[#bcc9c6]/40 flex items-center justify-between gap-3 bg-[#f8faf9]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-[#e6f4f1] text-[#00685f] flex items-center justify-center shrink-0">
                   <FileSpreadsheet className="w-5 h-5" />
                 </div>
-                <div>
-                  <h3 className="text-base font-extrabold text-[#0b1c30]">Import Siswa dari Excel / CSV</h3>
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-extrabold text-[#0b1c30] truncate">
+                    Import Siswa dari Excel / CSV
+                  </h3>
                   <p className="text-[11px] font-semibold text-[#3d4947]">
-                    Simpan langsung ke database Firebase sekolah aktif
+                    NISN yang sudah ada akan dilewati otomatis
                   </p>
                 </div>
               </div>
@@ -4028,17 +4161,19 @@ export default function DataSiswaView({
                 type="button"
                 disabled={isImportingCsv}
                 onClick={() => setShowImportCsvModal(false)}
-                className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-xl cursor-pointer disabled:opacity-40"
+                aria-label="Tutup panel import"
+                className="p-1.5 text-gray-400 hover:text-[#0b1c30] hover:bg-gray-100 rounded-xl cursor-pointer disabled:opacity-40 shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="p-5 space-y-4 overflow-y-auto text-xs">
-              <div className="p-3.5 rounded-xl bg-[#f8faf9] border border-[#bcc9c6]/50 flex items-center justify-between gap-3">
-                <div>
+            {/* Isi panel dapat digeser bebas di HP maupun laptop */}
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4 text-xs">
+              <div className="p-3.5 rounded-xl bg-[#f8faf9] border border-[#bcc9c6]/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="min-w-0">
                   <p className="font-bold text-[#0b1c30]">Format Excel / CSV yang Didukung:</p>
-                  <p className="text-[11px] font-mono text-[#00685f] font-bold mt-0.5">
+                  <p className="text-[11px] font-mono text-[#00685f] font-bold mt-0.5 break-all">
                     0118019827,ALISA RAMADHANI,9A,P
                   </p>
                   <p className="text-[10px] text-[#3d4947] mt-0.5">
@@ -4048,26 +4183,29 @@ export default function DataSiswaView({
                 <button
                   type="button"
                   onClick={downloadStudentCsvTemplate}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#bcc9c6]/70 hover:bg-gray-50 text-[#00685f] font-bold text-[11px] cursor-pointer shrink-0"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-[#bcc9c6]/80 hover:bg-gray-50 text-[#00685f] font-bold text-[11px] cursor-pointer shrink-0"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>Unduh Template</span>
                 </button>
               </div>
 
-              <label className="flex flex-col items-center justify-center gap-2 p-5 border-2 border-dashed border-[#bcc9c6] hover:border-[#00685f] rounded-2xl bg-[#f8faf9] cursor-pointer transition-colors">
+              <label className="flex flex-col items-center justify-center gap-1.5 p-4 sm:p-5 border-2 border-dashed border-[#bcc9c6] hover:border-[#00685f] rounded-2xl bg-[#f8faf9] cursor-pointer transition-colors text-center">
                 <Upload className="w-6 h-6 text-[#00685f]" />
-                <span className="font-bold text-[#0b1c30]">
+                <span className="font-bold text-[#0b1c30] break-all">
                   {csvFileName ? `File dipilih: ${csvFileName}` : 'Pilih File Excel (.xlsx/.xls) atau CSV (.csv)'}
                 </span>
-                <span className="text-[11px] text-[#3d4947] text-center">
+                <span className="text-[11px] text-[#3d4947]">
                   Urutan tanpa header: nisn,nama,kelas,jenis_kelamin &bull; Awalan 0 pada NISN tetap terjaga
                 </span>
                 <input
                   type="file"
                   accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
                   disabled={isImportingCsv}
-                  onChange={handleCsvFileChange}
+                  onChange={(e) => {
+                    handleCsvFileChange(e);
+                    e.target.value = '';
+                  }}
                   className="hidden"
                 />
               </label>
@@ -4080,32 +4218,99 @@ export default function DataSiswaView({
               )}
 
               {csvParsed && csvParsed.ok && !csvImportResult && (
-                <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 space-y-1.5">
-                  <div className="flex items-center justify-between font-bold">
-                    <span>Siap diimpor: {csvParsed.rows.length} baris siswa</span>
-                    <span className="text-[11px] font-mono text-emerald-700">
-                      {csvParsed.mode === 'headerless' ? 'Mode: Tanpa Header (1 kolom / koma)' : `Header: ${csvParsed.headers.join(', ')}`}
-                    </span>
+                <div className="space-y-3">
+                  {/* Ringkasan hitung preview */}
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-center">
+                      <p className="text-lg font-extrabold text-emerald-700 leading-tight">
+                        {csvPreviewStats.newValidCount}
+                      </p>
+                      <p className="text-[10px] font-bold text-emerald-900 mt-0.5">Siap Masuk</p>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-center">
+                      <p className="text-lg font-extrabold text-amber-700 leading-tight">
+                        {csvPreviewStats.duplicateCount}
+                      </p>
+                      <p className="text-[10px] font-bold text-amber-900 mt-0.5">NISN Sudah Ada</p>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-center">
+                      <p className="text-lg font-extrabold text-red-700 leading-tight">
+                        {csvPreviewStats.invalidCount}
+                      </p>
+                      <p className="text-[10px] font-bold text-red-900 mt-0.5">Format Salah</p>
+                    </div>
                   </div>
-                  <p className="text-[11px] text-emerald-800">
-                    Preview 3 baris pertama:{' '}
-                    {csvParsed.rows
-                      .slice(0, 3)
-                      .map((r) => `${r.nisn || '-'} - ${r.nama || '(kosong)'} (${r.kelas || '-'}, ${r.jenis_kelamin || '-'})`)
-                      .join(', ')}
-                  </p>
+
+                  {/* Daftar preview data siswa */}
+                  <div className="rounded-xl border border-[#bcc9c6]/60 overflow-hidden bg-white">
+                    <div className="px-3 py-2 bg-[#f8faf9] border-b border-[#bcc9c6]/40 flex items-center justify-between gap-2 text-[11px] font-bold text-[#3d4947]">
+                      <span>Preview Data ({csvPreviewStats.totalCount} baris terbaca)</span>
+                      <span className="font-mono text-[10px] text-[#00685f]">
+                        {csvParsed.mode === 'headerless' ? 'Tanpa Header' : csvParsed.headers.join(', ')}
+                      </span>
+                    </div>
+                    <div className="divide-y divide-gray-100 max-h-64 overflow-y-auto">
+                      {csvPreviewStats.previewRows.slice(0, 50).map((row) => (
+                        <div
+                          key={`${row.rowNumber}-${row.nisn}-${row.nama}`}
+                          className="px-3 py-2 flex items-center justify-between gap-2 text-[11px]"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-bold text-[#0b1c30] break-words">
+                              {row.nama}
+                            </p>
+                            <p className="text-[10px] text-[#3d4947] font-mono">
+                              NISN: {row.nisn} &bull; {row.kelas} &bull; {row.jenisKelamin}
+                            </p>
+                          </div>
+                          {row.status === 'baru' && (
+                            <span className="shrink-0 px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold text-[10px]">
+                              Baru
+                            </span>
+                          )}
+                          {row.status === 'duplikat' && (
+                            <span className="shrink-0 px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 font-bold text-[10px]">
+                              Dilewati
+                            </span>
+                          )}
+                          {row.status === 'error' && (
+                            <span className="shrink-0 px-2 py-0.5 rounded-lg bg-red-50 border border-red-200 text-red-700 font-bold text-[10px]">
+                              Salah
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                      {csvPreviewStats.previewRows.length > 50 && (
+                        <div className="px-3 py-2 text-center text-[10px] font-semibold text-[#3d4947] bg-[#f8faf9]">
+                          Menampilkan 50 baris pertama dari {csvPreviewStats.previewRows.length} baris.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {csvPreviewStats.newValidCount === 0 && (
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-semibold flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      <span>
+                        Tidak ada siswa baru untuk diimpor karena semua baris valid sudah memiliki NISN yang terdaftar atau formatnya belum lengkap.
+                      </span>
+                    </div>
+                  )}
                 </div>
               )}
 
               {isImportingCsv && (
-                <div className="p-3.5 rounded-xl bg-teal-50 border border-teal-200 space-y-2">
+                <div className="p-3.5 rounded-xl bg-[#e6f4f1] border border-[#00685f]/30 space-y-2">
                   <div className="flex items-center justify-between font-bold text-[#00685f]">
-                    <span>Menyimpan ke Firestore...</span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      Menyimpan data siswa...
+                    </span>
                     <span>
                       {csvProgress.processed} / {csvProgress.total}
                     </span>
                   </div>
-                  <div className="w-full h-2 bg-teal-100 rounded-full overflow-hidden">
+                  <div className="w-full h-2 bg-white rounded-full overflow-hidden">
                     <div
                       className="h-full bg-[#00685f] transition-all duration-150"
                       style={{
@@ -4124,32 +4329,76 @@ export default function DataSiswaView({
                       : 'bg-emerald-50 border-emerald-200 text-emerald-950'
                   }`}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 font-extrabold text-sm">
-                      <CheckCircle2
-                        className={`w-4 h-4 ${csvImportResult.failCount > 0 ? 'text-amber-600' : 'text-emerald-600'}`}
-                      />
-                      <span>
-                        Berhasil: {csvImportResult.successCount}, Gagal: {csvImportResult.failCount}
-                      </span>
+                  <div className="flex items-center gap-2 font-extrabold text-sm">
+                    <CheckCircle2
+                      className={`w-5 h-5 shrink-0 ${
+                        csvImportResult.failCount > 0 ? 'text-amber-600' : 'text-emerald-600'
+                      }`}
+                    />
+                    <span>Import selesai &amp; daftar siswa sudah diperbarui</span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="p-2.5 rounded-xl bg-white border border-emerald-200 text-center">
+                      <p className="text-lg font-extrabold text-emerald-700 leading-tight">
+                        {csvImportResult.successCount}
+                      </p>
+                      <p className="text-[10px] font-bold text-emerald-900 mt-0.5">Siswa Masuk</p>
                     </div>
+                    <div className="p-2.5 rounded-xl bg-white border border-amber-200 text-center">
+                      <p className="text-lg font-extrabold text-amber-700 leading-tight">
+                        {csvImportResult.skippedDuplicateCount}
+                      </p>
+                      <p className="text-[10px] font-bold text-amber-900 mt-0.5">Dilewati (NISN Ada)</p>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-white border border-red-200 text-center">
+                      <p className="text-lg font-extrabold text-red-700 leading-tight">
+                        {csvImportResult.failCount}
+                      </p>
+                      <p className="text-[10px] font-bold text-red-900 mt-0.5">Gagal</p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    {csvImportResult.skippedDuplicateCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowSkippedCsvModal((prev) => !prev)}
+                        className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] cursor-pointer"
+                      >
+                        {showSkippedCsvModal ? 'Sembunyikan' : 'Lihat'} yang dilewati ({csvImportResult.skippedDuplicateCount})
+                      </button>
+                    )}
                     {csvImportResult.failCount > 0 && (
                       <button
                         type="button"
                         onClick={() => setShowFailedCsvModal((prev) => !prev)}
-                        className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] cursor-pointer"
+                        className="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-[11px] cursor-pointer"
                       >
-                        Lihat yang gagal
+                        {showFailedCsvModal ? 'Sembunyikan' : 'Lihat'} yang gagal ({csvImportResult.failCount})
                       </button>
                     )}
                   </div>
 
-                  {showFailedCsvModal && csvImportResult.failedRows.length > 0 && (
+                  {showSkippedCsvModal && csvImportResult.skippedRows.length > 0 && (
                     <div className="bg-white rounded-xl border border-amber-200 max-h-48 overflow-y-auto divide-y divide-gray-100">
+                      {csvImportResult.skippedRows.map((s, idx) => (
+                        <div key={`${s.rowNumber}-${idx}`} className="p-2.5 text-[11px] space-y-0.5">
+                          <div className="font-bold text-[#0b1c30]">
+                            Baris {s.rowNumber}: {s.nama} ({s.kelas}) &bull; NISN: {s.nisn}
+                          </div>
+                          <div className="text-amber-700 font-semibold">{s.reason}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {showFailedCsvModal && csvImportResult.failedRows.length > 0 && (
+                    <div className="bg-white rounded-xl border border-red-200 max-h-48 overflow-y-auto divide-y divide-gray-100">
                       {csvImportResult.failedRows.map((f, idx) => (
                         <div key={`${f.rowNumber}-${idx}`} className="p-2.5 text-[11px] space-y-0.5">
                           <div className="font-bold text-[#0b1c30]">
-                            Baris {f.rowNumber}: {f.nama} ({f.kelas}) • NISN: {f.nisn}
+                            Baris {f.rowNumber}: {f.nama} ({f.kelas}) &bull; NISN: {f.nisn}
                           </div>
                           <div className="text-red-600 font-semibold">{f.error}</div>
                         </div>
@@ -4160,23 +4409,61 @@ export default function DataSiswaView({
               )}
             </div>
 
-            <div className="p-4 border-t border-gray-100 bg-[#f8faf9] flex items-center justify-end gap-2">
-              <button
-                type="button"
-                disabled={isImportingCsv}
-                onClick={() => setShowImportCsvModal(false)}
-                className="px-4 py-2 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-[#0b1c30] font-bold text-xs cursor-pointer disabled:opacity-50"
-              >
-                Tutup
-              </button>
-              <button
-                type="button"
-                disabled={isImportingCsv || !csvParsed || !csvParsed.ok}
-                onClick={handleStartCsvImport}
-                className="px-4 py-2 rounded-xl bg-[#00685f] hover:bg-[#005049] disabled:opacity-40 text-white font-bold text-xs cursor-pointer"
-              >
-                {isImportingCsv ? 'Mengimpor...' : 'Mulai Import'}
-              </button>
+            {/* Footer menempel selalu terlihat di bawah panel */}
+            <div className="shrink-0 p-3.5 sm:p-4 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-[#bcc9c6]/50 bg-white shadow-[0_-4px_14px_rgba(11,28,48,0.06)] flex items-center justify-end gap-2.5">
+              {csvImportResult ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={resetCsvImportState}
+                    className="px-4 py-2.5 rounded-xl border border-[#bcc9c6] bg-white hover:bg-gray-50 text-[#0b1c30] font-bold text-xs cursor-pointer"
+                  >
+                    Import File Lain
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowImportCsvModal(false)}
+                    className="px-5 py-2.5 rounded-xl bg-[#00685f] hover:bg-[#005049] text-white font-extrabold text-xs cursor-pointer shadow-sm"
+                  >
+                    Selesai
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={isImportingCsv}
+                    onClick={() => setShowImportCsvModal(false)}
+                    className="px-4 py-2.5 rounded-xl border border-[#bcc9c6] bg-white hover:bg-gray-50 text-[#0b1c30] font-bold text-xs cursor-pointer disabled:opacity-50"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    disabled={
+                      isImportingCsv ||
+                      !csvParsed ||
+                      !csvParsed.ok ||
+                      csvPreviewStats.newValidCount === 0
+                    }
+                    onClick={handleStartCsvImport}
+                    className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#00685f] hover:bg-[#005049] disabled:bg-gray-200 disabled:text-gray-400 disabled:cursor-not-allowed text-white font-extrabold text-xs cursor-pointer shadow-sm transition-colors"
+                  >
+                    {isImportingCsv ? (
+                      <>
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        <span>Mengimpor...</span>
+                      </>
+                    ) : (
+                      <span>
+                        {csvParsed && csvParsed.ok
+                          ? `Import ${csvPreviewStats.newValidCount} Siswa`
+                          : 'Import Siswa'}
+                      </span>
+                    )}
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>

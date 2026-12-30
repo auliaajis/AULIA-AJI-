@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { apiFetch } from '../utils/apiFetch';
 import { showToast } from '../utils/toast';
 import { isValidDeleteId, safeGuardMassDrop, generateUniqueId } from '../utils/safeDelete';
 import { getCloudCollectionData, setCloudCollectionData, subscribeCloudCollection, saveToFirestore } from '../utils/firestoreSync';
@@ -473,7 +474,7 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
   const handleAnalyzeAkpdAi = async () => {
     setIsAnalyzingAkpd(true);
     try {
-      const res = await fetch('/api/gemini/analyze-akpd', {
+      const res = await apiFetch('/api/gemini/analyze-akpd', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -501,7 +502,7 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
     }
     setIsGeneratingRpl(true);
     try {
-      const res = await fetch('/api/gemini/generate-rpl', {
+      const res = await apiFetch('/api/gemini/generate-rpl', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -536,7 +537,7 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
   const handleGenerateScriptAi = async () => {
     setIsGeneratingScript(true);
     try {
-      const res = await fetch('/api/gemini/generate-script', {
+      const res = await apiFetch('/api/gemini/generate-script', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -560,7 +561,7 @@ export default function AsesmenBkView({ students, onNavigateToForm }: AsesmenBkV
   const handleDiagnoseVakAi = async () => {
     setIsDiagnosingVak(true);
     try {
-      const res = await fetch('/api/gemini/diagnose-vak', {
+      const res = await apiFetch('/api/gemini/diagnose-vak', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

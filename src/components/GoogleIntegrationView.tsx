@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { apiFetch } from '../utils/apiFetch';
 import { 
   Database, 
   RefreshCw, 
@@ -337,7 +338,7 @@ export default function GoogleIntegrationView({ activeCounselor }: GoogleIntegra
     setDownloadingHtml(true);
     try {
       // Coba unduh file HTML yang sudah dikompilasi (inlined) dari endpoint server dev terlebih dahulu
-      let response = await fetch('/api/get-compiled-html');
+      let response = await apiFetch('/api/get-compiled-html');
       let htmlText = '';
       
       if (response.ok) {

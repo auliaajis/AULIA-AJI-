@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { apiFetch } from '../utils/apiFetch';
 import {
   collection,
   doc,
@@ -920,7 +921,7 @@ export default function JurnalWizardModal({
     const targetStr =
       selectedClass && selectedClass !== ALL_CLASSES_LABEL ? selectedClass : 'peserta didik';
     try {
-      const response = await fetch('/api/gemini/recommend', {
+      const response = await apiFetch('/api/gemini/recommend', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

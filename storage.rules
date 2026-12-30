@@ -2,46 +2,79 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
 
-    // Helper: Ambil schoolId dari token custom claims user
-    function getSchoolId() {
-      return request.auth.token.schoolId;
+    function isSignedIn() {
+      return request.auth != null;
     }
 
-    function isKoordinator() {
-      return request.auth.token.role == 'koordinator_bk';
+    function isRealUser() {
+      return isSignedIn()
+        && request.auth.token.firebase.sign_in_provider != 'anonymous';
     }
 
-    // STORAGE ISOLASI PER SEKOLAH
-    // Path: /schools/{schoolId}/... (foto siswa, lampiran kasus, surat panggilan, notulen)
+    function isSuperAdmin() {
+      return isRealUser() && (
+        request.auth.uid in ['xfLJhStzschLVQlldshy6Y6tCtF3', 'uid-akun-utama', 'usr_auliasasongko12']
+        || (
+          request.auth.token.email == 'auliasasongko12@guru.smp.belajar.id'
+          && request.auth.token.email_verified == true
+        )
+      );
+    }
+
+    function isSchoolMember(schoolId) {
+      return isSuperAdmin() || (
+        isRealUser() && (
+          request.auth.token.schoolId == schoolId
+          || (
+            firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
+            && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.schoolId == schoolId
+            && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.isBlocked != true
+            && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.isActive != false
+            && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.status != 'pending'
+            && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.status != 'rejected'
+          )
+        )
+      );
+    }
+
+    // Isolasi penyimpanan file ketat per sekolah (foto siswa, lampiran kasus, surat panggilan, notulen)
     match /schools/{schoolId}/{allPaths=**} {
-      // Baca: Hanya user yang login dari sekolah yang sama
-      allow read: if request.auth != null && (getSchoolId() == schoolId || request.auth.token.email != null);
+      allow read: if isSchoolMember(schoolId);
 
-      // Tulis / Upload: Hanya user sekolah yang sama, maks 10MB, tipe gambar/dokumen
-      allow write: if request.auth != null 
-                   && (getSchoolId() == schoolId || request.auth.token.email != null)
-                   && request.resource.size < 10 * 1024 * 1024
-                   && (
-                     request.resource.contentType.matches('image/.*') ||
-                     request.resource.contentType.matches('application/pdf') ||
-                     request.resource.contentType.matches('application/msword') ||
-                     request.resource.contentType.matches('application/vnd.openxmlformats-officedocument.*')
-                   );
+      allow write: if isSchoolMember(schoolId)
+        && request.resource.size < 10 * 1024 * 1024
+        && (
+          request.resource.contentType.matches('image/.*') ||
+          request.resource.contentType.matches('application/pdf') ||
+          request.resource.contentType.matches('application/msword') ||
+          request.resource.contentType.matches('application/vnd.openxmlformats-officedocument.*')
+        );
 
-      // Hapus: Hanya jika koordinator atau pembuat file
-      allow delete: if request.auth != null && (getSchoolId() == schoolId || isKoordinator());
+      allow delete: if isSchoolMember(schoolId);
     }
 
-    // Folder Avatar Pengguna (Profile Photo)
+    // Folder Avatar Pengguna (hanya pemilik akun terdaftar)
     match /avatars/{userId}/{fileName} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null && request.auth.uid == userId && request.resource.size < 5 * 1024 * 1024 && request.resource.contentType.matches('image/.*');
+      allow read: if isRealUser();
+      allow write: if isRealUser()
+        && request.auth.uid == userId
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow delete: if isRealUser() && request.auth.uid == userId;
     }
 
-    // Aset Umum / Logo Sekolah
+    // Aset Umum / Logo Sekolah (baca publik, tulis khusus pengguna terdaftar & gambar maks 5MB)
     match /public/{allPaths=**} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if isRealUser()
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow delete: if isSuperAdmin();
+    }
+
+    // Default deny untuk path lainnya
+    match /{allPaths=**} {
+      allow read, write: if false;
     }
   }
 }

@@ -1,3 +1,5 @@
+import { apiFetch } from './apiFetch';
+
 export interface BehavioralDiagnosisResult {
   primaryProblemTrend: string;
   psychologicalAnalysis: string;
@@ -17,7 +19,7 @@ export async function fetchBehavioralDiagnosis(payload: {
   achievements?: any[];
 }): Promise<{ success: boolean; source?: string; data: BehavioralDiagnosisResult }> {
   try {
-    const res = await fetch('/api/gemini/diagnose-behavior', {
+    const res = await apiFetch('/api/gemini/diagnose-behavior', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),

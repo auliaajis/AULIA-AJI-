@@ -1,4 +1,5 @@
 import { CaseAiAdvice, Student, ViolationRecord } from '../types';
+import { apiFetch } from './apiFetch';
 import { getCloudCollectionData } from './firestoreSync';
 import {
   getRujukanCategoryLabel,
@@ -533,7 +534,7 @@ export async function requestCaseAiAdvice(
 
   let response: Response;
   try {
-    response = await fetch('/api/gemini/case-advisor', {
+    response = await apiFetch('/api/gemini/case-advisor', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),

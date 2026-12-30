@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { apiFetch } from '../utils/apiFetch';
 import {
   ArrowLeft,
   Calendar,
@@ -533,7 +534,7 @@ const ProtaView: React.FC<ProtaViewProps> = ({
     setIsGenerating(true);
 
     try {
-      const resp = await fetch('/api/gemini/prota-generate-services', {
+      const resp = await apiFetch('/api/gemini/prota-generate-services', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

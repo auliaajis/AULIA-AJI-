@@ -1,4 +1,5 @@
 import { getAccessToken, googleSignIn, clearExpiredGoogleToken } from './firebaseAuth';
+import { apiFetch } from './apiFetch';
 import { getSchoolConfig } from './schoolConfig';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { getApps, getApp } from 'firebase/app';
@@ -225,7 +226,7 @@ export async function uploadImageToGoogleDrive(
       name: cleanFileName,
       mimeType: mimeType,
       parents: [targetFolder.id],
-      description: `Dokumentasi Bukti ${folderLabel} SIKAP-BK - Siswa: ${options?.studentName || '-'} (${dateStr})`,
+      description: `Dokumentasi Bukti ${folderLabel} ELING BK - Siswa: ${options?.studentName || '-'} (${dateStr})`,
     };
 
     // Construct multipart form body
@@ -358,7 +359,7 @@ export async function savePdfViaAppsScript(
 
     // 1. Try server proxy first to bypass CORS
     try {
-      const proxyRes = await fetch('/api/gas/proxy', {
+      const proxyRes = await apiFetch('/api/gas/proxy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -460,7 +461,7 @@ export async function uploadPdfToGoogleDrive(
         name: cleanFileName,
         mimeType: 'application/pdf',
         parents: [targetFolder.id],
-        description: `Dokumen Arsip ${folderLabel} SIKAP-BK - Siswa/Agenda: ${options?.studentName || '-'} (Dicetak: ${options?.date || new Date().toLocaleDateString('id-ID')})`,
+        description: `Dokumen Arsip ${folderLabel} ELING BK - Siswa/Agenda: ${options?.studentName || '-'} (Dicetak: ${options?.date || new Date().toLocaleDateString('id-ID')})`,
       };
 
       const dashdash = '--';
@@ -707,7 +708,7 @@ export async function uploadLayananPdfViaCloudFunction(
   // 3. Fallback ke endpoint server Express /api/drive/generate-layanan-pdf jika di development preview
   if (!uploadSuccess) {
     try {
-      const proxyRes = await fetch('/api/drive/generate-layanan-pdf', {
+      const proxyRes = await apiFetch('/api/drive/generate-layanan-pdf', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

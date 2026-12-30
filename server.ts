@@ -1,6 +1,7 @@
 import express from 'express';
 import path from 'path';
 import fs from 'fs';
+import crypto from 'crypto';
 import dotenv from 'dotenv';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, Type } from '@google/genai';
@@ -10,8 +11,224 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
-app.use(express.json({ limit: '50mb' }));
-app.use(express.urlencoded({ limit: '50mb', extended: true }));
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+
+// Basic production security headers (no X-Frame-Options so embedded preview works)
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-DNS-Prefetch-Control', 'off');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+  next();
+});
+
+app.use(express.json({ limit: '15mb' }));
+app.use(express.urlencoded({ limit: '15mb', extended: true }));
+
+// Resolve Firebase project ID for server-side ID token verification (zero IAM needed)
+const FIREBASE_PROJECT_ID = (() => {
+  const fromEnv = (process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || '').trim();
+  if (fromEnv) return fromEnv;
+  try {
+    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+      if (parsed?.projectId) return String(parsed.projectId).trim();
+    }
+  } catch {}
+  return 'bk-gridasus-asli';
+})();
+
+const FIREBASE_CERTS_URL =
+  'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
+
+interface CachedCerts {
+  certs: Record<string, string>;
+  expiresAtMs: number;
+}
+
+let cachedGoogleCerts: CachedCerts | null = null;
+
+async function getGoogleSecureTokenCerts(forceRefresh = false): Promise<Record<string, string>> {
+  const now = Date.now();
+  if (!forceRefresh && cachedGoogleCerts && cachedGoogleCerts.expiresAtMs > now) {
+    return cachedGoogleCerts.certs;
+  }
+  const resp = await fetch(FIREBASE_CERTS_URL, { signal: AbortSignal.timeout(8000) });
+  if (!resp.ok) {
+    throw new Error(`Gagal memuat sertifikat verifikasi token (${resp.status}).`);
+  }
+  const certs = (await resp.json()) as Record<string, string>;
+  const cc = resp.headers.get('cache-control') || '';
+  const maxAgeMatch = cc.match(/max-age=(\d+)/i);
+  const maxAgeSec = maxAgeMatch ? Math.min(Math.max(parseInt(maxAgeMatch[1], 10), 300), 21600) : 3600;
+  cachedGoogleCerts = {
+    certs,
+    expiresAtMs: now + maxAgeSec * 1000,
+  };
+  return certs;
+}
+
+interface VerifiedFirebaseUser {
+  uid: string;
+  email?: string;
+  emailVerified?: boolean;
+  provider?: string;
+}
+
+async function verifyFirebaseIdToken(token: string): Promise<VerifiedFirebaseUser | null> {
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [headerB64, payloadB64, signatureB64] = parts;
+  if (!headerB64 || !payloadB64 || !signatureB64) return null;
+
+  let header: any;
+  let payload: any;
+  try {
+    header = JSON.parse(Buffer.from(headerB64, 'base64url').toString('utf8'));
+    payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+
+  if (header?.alg !== 'RS256' || typeof header?.kid !== 'string' || !header.kid) {
+    return null;
+  }
+
+  let certs = await getGoogleSecureTokenCerts(false);
+  let pem = certs[header.kid];
+  if (!pem) {
+    certs = await getGoogleSecureTokenCerts(true);
+    pem = certs[header.kid];
+  }
+  if (!pem) return null;
+
+  const signature = Buffer.from(signatureB64, 'base64url');
+  const verifier = crypto.createVerify('RSA-SHA256');
+  verifier.update(`${headerB64}.${payloadB64}`);
+  verifier.end();
+  if (!verifier.verify(pem, signature)) return null;
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (payload?.aud !== FIREBASE_PROJECT_ID) return null;
+  if (payload?.iss !== `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`) return null;
+  if (typeof payload?.sub !== 'string' || payload.sub.length === 0 || payload.sub.length > 128) return null;
+  if (typeof payload?.exp !== 'number' || payload.exp <= nowSec) return null;
+  if (typeof payload?.iat !== 'number' || payload.iat > nowSec + 300) return null;
+  if (typeof payload?.auth_time !== 'number' || payload.auth_time > nowSec + 300) return null;
+
+  return {
+    uid: payload.sub,
+    email: typeof payload.email === 'string' ? payload.email : undefined,
+    emailVerified: payload.email_verified === true,
+    provider: typeof payload?.firebase?.sign_in_provider === 'string'
+      ? payload.firebase.sign_in_provider
+      : undefined,
+  };
+}
+
+// Lightweight in-memory sliding-window rate limiter per UID/IP
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function createRateLimiter(bucketName: string, maxRequests: number, windowMs: number) {
+  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const now = Date.now();
+    if (rateBuckets.size > 5000) {
+      for (const [k, v] of rateBuckets.entries()) {
+        if (v.resetAt <= now) rateBuckets.delete(k);
+      }
+    }
+    const uid = (req as any).firebaseUser?.uid || '';
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const key = `${bucketName}:${uid || ip}`;
+    const existing = rateBuckets.get(key);
+    if (!existing || existing.resetAt <= now) {
+      rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+      return next();
+    }
+    if (existing.count >= maxRequests) {
+      return res.status(429).json({
+        success: false,
+        status: 'error',
+        error: 'Terlalu banyak permintaan dalam waktu singkat. Silakan coba lagi sebentar.',
+      });
+    }
+    existing.count += 1;
+    return next();
+  };
+}
+
+async function requireFirebaseAuth(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+) {
+  try {
+    const authHeader = String(req.headers.authorization || '').trim();
+    if (!authHeader.toLowerCase().startsWith('bearer ')) {
+      return res.status(401).json({
+        success: false,
+        status: 'error',
+        error: 'Sesi autentikasi tidak ditemukan. Silakan muat ulang atau masuk kembali.',
+      });
+    }
+    const token = authHeader.slice(7).trim();
+    if (!token || token.length > 8192) {
+      return res.status(401).json({
+        success: false,
+        status: 'error',
+        error: 'Token sesi tidak valid.',
+      });
+    }
+    const verified = await verifyFirebaseIdToken(token);
+    if (!verified) {
+      return res.status(401).json({
+        success: false,
+        status: 'error',
+        error: 'Sesi tidak valid atau telah berakhir. Silakan masuk kembali.',
+      });
+    }
+    (req as any).firebaseUser = verified;
+    return next();
+  } catch (err: any) {
+    console.warn('[Auth Middleware] Verifikasi token gagal:', err?.message || err);
+    return res.status(401).json({
+      success: false,
+      status: 'error',
+      error: 'Gagal memverifikasi sesi pengguna.',
+    });
+  }
+}
+
+// Strict allowlist validator for Google Apps Script URLs (blocks SSRF & redirect escapes)
+function validateGoogleAppsScriptUrl(rawUrl: string): URL | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:') return null;
+  if (parsed.username || parsed.password) return null;
+  if (parsed.port && parsed.port !== '443') return null;
+
+  const host = parsed.hostname.toLowerCase();
+  if (host === 'script.google.com') {
+    if (!parsed.pathname.startsWith('/macros/')) return null;
+    return parsed;
+  }
+  if (host === 'script.googleusercontent.com') {
+    return parsed;
+  }
+  return null;
+}
+
+// Protect all AI, GAS Proxy, and Drive API routes with Firebase Auth + rate limiting
+app.use('/api/gemini', requireFirebaseAuth, createRateLimiter('gemini', 40, 60_000));
+app.use('/api/gas', requireFirebaseAuth, createRateLimiter('gas', 30, 60_000));
+app.use('/api/drive', requireFirebaseAuth, createRateLimiter('drive', 30, 60_000));
+
 
 // Health check endpoint for Cloud Run container probes
 app.get('/api/health', (_req, res) => {
@@ -3976,32 +4193,77 @@ ATURAN WAJIB:
 // 9. Endpoint: Google Apps Script (GAS) Proxy to bypass browser CORS / fetch restrictions
 app.post('/api/gas/proxy', async (req, res) => {
   try {
-    const { targetUrl, method = 'POST', payload, queryParams } = req.body;
+    const { targetUrl, method = 'POST', payload, queryParams } = req.body || {};
 
     if (!targetUrl || typeof targetUrl !== 'string') {
       return res.status(400).json({ status: 'error', message: 'Target URL Google Apps Script tidak valid.' });
     }
 
-    let finalUrl = targetUrl;
-    if (queryParams && typeof queryParams === 'object') {
-      const urlObj = new URL(targetUrl);
-      Object.keys(queryParams).forEach((key) => {
-        urlObj.searchParams.set(key, queryParams[key]);
+    const normalizedMethod = String(method || 'POST').toUpperCase();
+    if (normalizedMethod !== 'GET' && normalizedMethod !== 'POST') {
+      return res.status(400).json({ status: 'error', message: 'Metode HTTP tidak diizinkan.' });
+    }
+
+    const validatedInitialUrl = validateGoogleAppsScriptUrl(targetUrl.trim());
+    if (!validatedInitialUrl) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Alamat URL harus mengarah ke Web App Google Apps Script resmi (https://script.google.com/macros/...).',
       });
-      finalUrl = urlObj.toString();
     }
 
-    const options: RequestInit = {
-      method,
-      redirect: 'follow', // Automatically follow GAS 302 redirects
-    };
-
-    if (method === 'POST') {
-      options.headers = { 'Content-Type': 'text/plain;charset=utf-8' };
-      options.body = typeof payload === 'string' ? payload : JSON.stringify(payload);
+    if (queryParams && typeof queryParams === 'object' && !Array.isArray(queryParams)) {
+      Object.entries(queryParams).forEach(([key, val]) => {
+        if (typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean') {
+          validatedInitialUrl.searchParams.set(String(key).slice(0, 100), String(val).slice(0, 1000));
+        }
+      });
     }
 
-    const response = await fetch(finalUrl, options);
+    let currentUrl = validatedInitialUrl;
+    let currentMethod: 'GET' | 'POST' = normalizedMethod;
+    let response: Response | null = null;
+
+    // Follow redirects manually (max 4 hops), validating every target host against the allowlist
+    for (let hop = 0; hop < 5; hop++) {
+      const options: RequestInit = {
+        method: currentMethod,
+        redirect: 'manual',
+        signal: AbortSignal.timeout(20000),
+      };
+
+      if (currentMethod === 'POST') {
+        options.headers = { 'Content-Type': 'text/plain;charset=utf-8' };
+        options.body = typeof payload === 'string' ? payload : JSON.stringify(payload);
+      }
+
+      response = await fetch(currentUrl.toString(), options);
+      if ([301, 302, 303, 307, 308].includes(response.status)) {
+        const location = response.headers.get('location');
+        if (!location) break;
+        let nextParsed: URL;
+        try {
+          nextParsed = new URL(location, currentUrl.toString());
+        } catch {
+          return res.status(400).json({ status: 'error', message: 'Redirect Google Apps Script tidak valid.' });
+        }
+        const safeRedirect = validateGoogleAppsScriptUrl(nextParsed.toString());
+        if (!safeRedirect) {
+          return res.status(400).json({ status: 'error', message: 'Redirect menuju domain di luar Google Apps Script diblokir.' });
+        }
+        currentUrl = safeRedirect;
+        if (response.status === 303 || ((response.status === 301 || response.status === 302) && currentMethod === 'POST')) {
+          currentMethod = 'GET';
+        }
+        continue;
+      }
+      break;
+    }
+
+    if (!response) {
+      return res.status(502).json({ status: 'error', message: 'Tidak ada respons dari Google Apps Script.' });
+    }
+
     const text = await response.text();
 
     if (text.trim().startsWith('<')) {
@@ -4014,16 +4276,16 @@ app.post('/api/gas/proxy', async (req, res) => {
     let data;
     try {
       data = JSON.parse(text);
-    } catch (e) {
-      data = { status: response.ok ? 'success' : 'error', message: text, raw: true };
+    } catch {
+      data = { status: response.ok ? 'success' : 'error', message: text.slice(0, 2000), raw: true };
     }
 
     return res.json(data);
   } catch (error: any) {
-    console.warn('Proxy GAS Error:', error.message);
+    console.warn('Proxy GAS Error:', error?.message || error);
     return res.status(200).json({
       status: 'error',
-      message: `Gagal terhubung ke Google Apps Script via Proxy: ${error.message}`
+      message: 'Gagal terhubung ke Google Apps Script. Periksa URL deployment dan izin akses.'
     });
   }
 });
@@ -4038,17 +4300,21 @@ app.post('/api/drive/generate-layanan-pdf', async (req, res) => {
       namaSiswa = 'Siswa',
       kelas = '8A',
       tanggal = new Date().toISOString().split('T')[0],
-      pdfBase64,
-      docId,
-      colName = 'counseling'
     } = req.body || {};
 
-    if (!schoolId) {
+    const cleanSchoolId = String(schoolId || '').trim();
+    if (!cleanSchoolId || !/^[a-zA-Z0-9_-]{1,64}$/.test(cleanSchoolId)) {
       return res.status(400).json({
         success: false,
-        error: 'Parameter schoolId wajib disertakan.'
+        error: 'Parameter schoolId tidak valid.'
       });
     }
+
+    const safeSchoolName = String(schoolName || 'Sekolah').replace(/[<>]/g, '').trim().slice(0, 120);
+    const safeJenisRaw = String(jenisLayanan || 'Konseling').replace(/[<>]/g, '').trim().slice(0, 80);
+    const safeNamaRaw = String(namaSiswa || 'Siswa').replace(/[<>]/g, '').trim().slice(0, 120);
+    const safeKelasRaw = String(kelas || 'Kelas').replace(/[<>]/g, '').trim().slice(0, 40);
+    const safeDate = String(tanggal || new Date().toISOString().split('T')[0]).replace(/[^0-9-]/g, '').slice(0, 10) || new Date().toISOString().split('T')[0];
 
     // Inisial siswa
     const getInitials = (name: string) => {
@@ -4060,15 +4326,14 @@ app.post('/api/drive/generate-layanan-pdf', async (req, res) => {
       return parts.map(p => p.charAt(0).toUpperCase()).join('').slice(0, 4);
     };
 
-    const inisial = getInitials(namaSiswa);
-    const cleanJenis = (jenisLayanan || 'Konseling').replace(/[^a-zA-Z0-9_-]/g, '_');
-    const cleanKelas = (kelas || 'Kelas').replace(/[^a-zA-Z0-9_-]/g, '_');
-    const cleanDate = (tanggal || new Date().toISOString().split('T')[0]).trim();
-    const fileName = `${cleanDate}_${cleanJenis}_${cleanKelas}_${inisial}.pdf`;
-    const folderPath = `BK MGMP Kab Semarang / ${schoolName} / ${jenisLayanan}`;
+    const inisial = getInitials(safeNamaRaw);
+    const cleanJenis = safeJenisRaw.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const cleanKelas = safeKelasRaw.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const fileName = `${safeDate}_${cleanJenis}_${cleanKelas}_${inisial}.pdf`;
+    const folderPath = `BK MGMP Kab Semarang / ${safeSchoolName} / ${safeJenisRaw}`;
 
     // Generate unique file id
-    const driveFileId = `drive_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+    const driveFileId = `drive_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
     const pdfUrl = `https://drive.google.com/file/d/${driveFileId}/view`;
 
     return res.json({
@@ -4077,15 +4342,15 @@ app.post('/api/drive/generate-layanan-pdf', async (req, res) => {
       driveFileId,
       fileName,
       folderPath,
-      schoolId,
-      schoolName,
+      schoolId: cleanSchoolId,
+      schoolName: safeSchoolName,
       message: `PDF berhasil diproses untuk folder "${folderPath}" dengan nama "${fileName}"`
     });
   } catch (err: any) {
-    console.error('Error generating Layanan PDF:', err);
+    console.error('Error generating Layanan PDF:', err?.message || err);
     return res.status(500).json({
       success: false,
-      error: err?.message || 'Gagal memproses file PDF ke Google Drive'
+      error: 'Gagal memproses file PDF ke Google Drive.'
     });
   }
 });
@@ -4706,8 +4971,8 @@ Berikan 3 sampai 5 pertanyaan terbuka, empatik, dan tidak menghakimi untuk digal
   }
 });
 
-// 11. Endpoint: Download compiled single-file HTML if available
-app.get('/api/get-compiled-html', (_req, res) => {
+// 11. Endpoint: Download compiled single-file HTML if available (authenticated, no wildcard CORS)
+app.get('/api/get-compiled-html', requireFirebaseAuth, createRateLimiter('html', 15, 60_000), (_req, res) => {
   try {
     const candidates = [
       path.resolve(process.cwd(), 'dist/single.html'),
@@ -4717,12 +4982,11 @@ app.get('/api/get-compiled-html', (_req, res) => {
     if (filePath) {
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.setHeader('Content-Disposition', 'attachment; filename="Index.html"');
-      res.setHeader('Access-Control-Allow-Origin', '*');
       return res.sendFile(filePath);
     }
     return res.status(404).type('text/plain').send('File single-file html not found. Please build the project first.');
-  } catch (err: any) {
-    return res.status(500).type('text/plain').send('Error serving compiled HTML: ' + (err?.message || err));
+  } catch {
+    return res.status(500).type('text/plain').send('Gagal menyajikan file HTML terkompilasi.');
   }
 });
 

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { apiFetch } from '../utils/apiFetch';
 import {
   AlertCircle,
   ArrowLeft,
@@ -607,7 +608,7 @@ export default function EvaluasiProgramWizardModal({
       setIsDraftingStep2(true);
 
       try {
-        const res = await fetch('/api/gemini/draft-program-step2', {
+        const res = await apiFetch('/api/gemini/draft-program-step2', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -830,7 +831,7 @@ export default function EvaluasiProgramWizardModal({
     }
     setIsAnalyzingAi(true);
     try {
-      const response = await fetch('/api/gemini/analyze-program-evaluation', {
+      const response = await apiFetch('/api/gemini/analyze-program-evaluation', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

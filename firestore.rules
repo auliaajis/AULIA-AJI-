@@ -10,8 +10,23 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isAnonymous() {
+      return isSignedIn()
+        && ('firebase' in request.auth.token)
+        && ('sign_in_provider' in request.auth.token.firebase)
+        && request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+
+    function isRealSignedIn() {
+      return isSignedIn() && !isAnonymous();
+    }
+
     function isValidId(id) {
       return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_.\\-]+$');
+    }
+
+    function isLegacyMigrationDocId(docId) {
+      return docId is string && docId.size() > 0 && docId.size() <= 256;
     }
 
     function incoming() {
@@ -22,13 +37,26 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function callerUserPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function hasCallerUserDoc() {
+      return isRealSignedIn() && exists(callerUserPath());
+    }
+
+    function callerUserData() {
+      return get(callerUserPath()).data;
+    }
+
     function isCallerSuperAdmin() {
-      return isSignedIn() && (
+      return isRealSignedIn() && (
         request.auth.uid in ['xfLJhStzschLVQlldshy6Y6tCtF3', 'uid-akun-utama', 'usr_auliasasongko12']
         || (
-          exists(/databases/$(database)/documents/users/$(request.auth.uid))
-          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isSuperAdmin == true
-          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isBlocked != true
+          hasCallerUserDoc()
+          && callerUserData().isSuperAdmin == true
+          && callerUserData().isBlocked != true
+          && callerUserData().isActive != false
         )
         || (
           'email' in request.auth.token
@@ -38,20 +66,32 @@ service cloud.firestore {
       );
     }
 
+    // Strict gate: anonymous visitors and users without an approved profile doc are DENIED
     function isApprovedNonPendingUser() {
       return isCallerSuperAdmin() || (
-        isSignedIn() && (
-          !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
-          (
-            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status != 'pending'
-            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.approvalStatus != 'pending'
-            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status != 'rejected'
-            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.approvalStatus != 'rejected'
-            && (!('isApproved' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isApproved == true)
-            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isActive != false
-            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isBlocked != true
-          )
-        )
+        hasCallerUserDoc()
+        && callerUserData().status != 'pending'
+        && callerUserData().status != 'pending_school'
+        && callerUserData().approvalStatus != 'pending'
+        && callerUserData().status != 'rejected'
+        && callerUserData().approvalStatus != 'rejected'
+        && (!('isApproved' in callerUserData()) || callerUserData().isApproved == true)
+        && callerUserData().isActive != false
+        && callerUserData().isBlocked != true
+      );
+    }
+
+    function callerSchoolId() {
+      return hasCallerUserDoc() && ('schoolId' in callerUserData())
+        ? callerUserData().schoolId
+        : null;
+    }
+
+    function isCallerSchoolAdmin() {
+      return isCallerSuperAdmin() || (
+        isApprovedNonPendingUser()
+        && ('role' in callerUserData())
+        && callerUserData().role in ['ADMIN_SEKOLAH', 'admin_sekolah', 'admin', 'koordinator_bk']
       );
     }
 
@@ -62,38 +102,49 @@ service cloud.firestore {
         && data.schoolId.size() <= 64;
     }
 
-    function isCallerCanonicalSchoolMember() {
-      return isApprovedNonPendingUser() && (
-        isCallerSuperAdmin()
-        || (
-          exists(/databases/$(database)/documents/users/$(request.auth.uid))
-          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.schoolId == 'sch_20320262'
+    function matchesCallerSchool(data) {
+      return isCallerSuperAdmin() || (
+        isApprovedNonPendingUser()
+        && callerSchoolId() is string
+        && callerSchoolId().size() > 0
+        && (
+          (hasValidSchoolId(data) && data.schoolId == callerSchoolId())
+          || (
+            callerSchoolId() == 'sch_20320262'
+            && ('schoolId' in data)
+            && (data.schoolId == '20320262' || data.schoolId == null || data.schoolId == '')
+          )
         )
       );
     }
 
     function isSchoolScopedDocUpdate() {
-      return hasValidSchoolId(incoming()) && (
-        isCallerSuperAdmin()
-        || !('schoolId' in existing())
-        || existing().schoolId == null
-        || existing().schoolId == ''
-        || existing().schoolId == '20320262'
-        || incoming().schoolId == existing().schoolId
-      );
+      return hasValidSchoolId(incoming())
+        && matchesCallerSchool(existing())
+        && matchesCallerSchool(incoming())
+        && (
+          isCallerSuperAdmin()
+          || !('schoolId' in existing())
+          || existing().schoolId == null
+          || existing().schoolId == ''
+          || existing().schoolId == '20320262'
+          || incoming().schoolId == existing().schoolId
+        );
     }
 
-    function isLegacyMigrationDocId(docId) {
-      return docId is string && docId.size() > 0 && docId.size() <= 256;
+    function isCallerCanonicalSchoolMember() {
+      return isCallerSuperAdmin() || (
+        isApprovedNonPendingUser() && callerSchoolId() == 'sch_20320262'
+      );
     }
 
     function canMigrateLegacyDocUpdate(docId) {
       return isLegacyMigrationDocId(docId)
-        && isApprovedNonPendingUser()
-        && isSchoolScopedDocUpdate()
+        && isCallerCanonicalSchoolMember()
+        && hasValidSchoolId(incoming())
+        && incoming().schoolId == 'sch_20320262'
         && (
-          isCallerSuperAdmin()
-          || !('schoolId' in existing())
+          !('schoolId' in existing())
           || existing().schoolId == null
           || existing().schoolId == ''
           || existing().schoolId == '20320262'
@@ -113,6 +164,26 @@ service cloud.firestore {
           || ('nis' in existing() && !('nisn' in existing()))
           || isCallerSuperAdmin()
         );
+    }
+
+    function canReadSchoolRecord(data) {
+      return isCallerSuperAdmin() || (isApprovedNonPendingUser() && matchesCallerSchool(data));
+    }
+
+    function canCreateSchoolRecord(docId, data) {
+      return isValidId(docId)
+        && isApprovedNonPendingUser()
+        && hasValidSchoolId(data)
+        && matchesCallerSchool(data);
+    }
+
+    function canUpdateSchoolRecord(docId) {
+      return (isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate())
+        || canMigrateLegacyDocUpdate(docId);
+    }
+
+    function canDeleteSchoolRecord(docId, data) {
+      return isValidId(docId) && isApprovedNonPendingUser() && matchesCallerSchool(data);
     }
 
     function isValidSchoolDoc(data) {
@@ -143,7 +214,17 @@ service cloud.firestore {
         && data.applicantName.size() <= 160
         && data.applicantUsername is string
         && data.applicantUsername.size() > 0
-        && data.applicantUsername.size() <= 100;
+        && data.applicantUsername.size() <= 100
+        && !('approvedBy' in data)
+        && !('password' in data);
+    }
+
+    function isValidAccountRequestCreate(data) {
+      return isSignedIn()
+        && (!('status' in data) || data.status == 'pending')
+        && hasValidSchoolId(data)
+        && !('password' in data)
+        && (!('role' in data) || data.role in ['guru', 'guru_bk', 'GURU_BK']);
     }
 
     function isValidViolationCreate(data) {
@@ -154,6 +235,9 @@ service cloud.firestore {
         && data.category is string
         && data.category.size() > 0
         && data.category.size() <= 200
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000))
+        && (!('piketNotes' in data) || (data.piketNotes is string && data.piketNotes.size() <= 2000))
+        && (!('proofPhotoUrl' in data) || (data.proofPhotoUrl is string && data.proofPhotoUrl.size() <= 500000))
         && (!('isDeleted' in data) || data.isDeleted == false);
     }
 
@@ -193,8 +277,8 @@ service cloud.firestore {
         && (!('isDeleted' in data) || data.isDeleted == false);
     }
 
-    function isValidUserCreate(data) {
-      return isSignedIn()
+    function isValidUserCreate(userId, data) {
+      return isRealSignedIn()
         && data.name is string
         && data.name.size() > 0
         && data.name.size() <= 160
@@ -204,301 +288,342 @@ service cloud.firestore {
         && !('password' in data)
         && (
           (
-            data.role == 'SUPER_ADMIN'
-            && (isCallerSuperAdmin() || (
-              data.uid in ['xfLJhStzschLVQlldshy6Y6tCtF3', 'uid-akun-utama', 'usr_auliasasongko12']
-              && data.email == 'auliasasongko12@guru.smp.belajar.id'
-            ))
-            && (!('schoolId' in data) || data.schoolId == null || (data.schoolId is string && data.schoolId.size() <= 64))
+            isCallerSuperAdmin()
+            && data.role in ['SUPER_ADMIN', 'ADMIN_SEKOLAH', 'admin_sekolah', 'admin', 'koordinator_bk', 'GURU_BK', 'guru_bk', 'guru']
           ) || (
-            data.role in ['guru', 'guru_bk', 'GURU_BK', 'admin', 'koordinator_bk', 'ADMIN_SEKOLAH']
+            isCallerSchoolAdmin()
             && hasValidSchoolId(data)
+            && matchesCallerSchool(data)
+            && data.role in ['ADMIN_SEKOLAH', 'admin_sekolah', 'admin', 'koordinator_bk', 'GURU_BK', 'guru_bk', 'guru']
+            && (!('isSuperAdmin' in data) || data.isSuperAdmin == false)
+          ) || (
+            request.auth.uid == userId
+            && data.uid == request.auth.uid
+            && hasValidSchoolId(data)
+            && data.role in ['guru', 'guru_bk', 'GURU_BK']
+            && data.isApproved == false
+            && data.isActive == false
+            && data.status in ['pending', 'pending_school']
+            && data.approvalStatus == 'pending'
+            && (!('isSuperAdmin' in data) || data.isSuperAdmin == false)
+          ) || (
+            userId in ['xfLJhStzschLVQlldshy6Y6tCtF3', 'uid-akun-utama', 'usr_auliasasongko12']
+            && request.auth.uid == userId
+            && data.role == 'SUPER_ADMIN'
+            && data.email == 'auliasasongko12@guru.smp.belajar.id'
+            && ('email_verified' in request.auth.token && request.auth.token.email_verified == true)
           )
         );
     }
 
-    // SENTINEL META SINKRONISASI SEKOLAH (hemat reads lintas platform)
+    // SENTINEL META SINKRONISASI SEKOLAH
     match /meta/{metaId} {
-      allow get: if isValidId(metaId) && isApprovedNonPendingUser();
-      allow list: if isApprovedNonPendingUser();
-      allow create: if isValidId(metaId) && isApprovedNonPendingUser() && isValidMetaWrite(incoming());
-      allow update: if isValidId(metaId) && isApprovedNonPendingUser() && isValidMetaWrite(incoming());
+      allow get: if isValidId(metaId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if isValidId(metaId) && isApprovedNonPendingUser() && isValidMetaWrite(incoming()) && matchesCallerSchool(incoming());
+      allow update: if isValidId(metaId) && isApprovedNonPendingUser() && isValidMetaWrite(incoming()) && matchesCallerSchool(existing()) && matchesCallerSchool(incoming());
       allow delete: if isValidId(metaId) && isCallerSuperAdmin();
     }
 
     // PIKET PUBLIK: boleh baca daftar guru untuk dropdown /piket & /absensi (anonymous auth aktif)
     match /teachers/{docId} {
       allow read: if isSignedIn();
-      allow create, update, delete: if isValidId(docId) && isApprovedNonPendingUser();
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
-    // DATA SISWA (termasuk migrasi client-side Excel yang mengisi schoolId kosong)
+    // DATA SISWA (terisolasi ketat per sekolah; tidak dapat dibaca anonim)
     match /students/{docId} {
-      allow get: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
-      allow list: if isApprovedNonPendingUser();
-      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
-      allow update: if (isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate()) || canMigrateLegacyDocUpdate(docId);
-      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /siswa/{docId} {
-      allow get: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
-      allow list: if isApprovedNonPendingUser();
-      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
-      allow update: if (isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate()) || canMigrateLegacyDocUpdate(docId);
-      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
-    // LAYANAN BK & CATATAN KONSELING (termasuk koleksi hasil import Excel)
+    // LAYANAN BK & CATATAN KONSELING
     match /services/{docId} {
-      allow get: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
-      allow list: if isApprovedNonPendingUser();
-      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
-      allow update: if (isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate()) || canMigrateLegacyDocUpdate(docId) || (isLegacyMigrationDocId(docId) && isLegacyServiceDocRebindable());
-      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId) || (isLegacyMigrationDocId(docId) && isLegacyServiceDocRebindable());
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /counseling/{docId} {
-      allow get: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
-      allow list: if isApprovedNonPendingUser();
-      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
-      allow update: if (isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate()) || canMigrateLegacyDocUpdate(docId) || (isLegacyMigrationDocId(docId) && isLegacyServiceDocRebindable());
-      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId) || (isLegacyMigrationDocId(docId) && isLegacyServiceDocRebindable());
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /layanan_bk/{docId} {
-      allow get: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
-      allow list: if isApprovedNonPendingUser();
-      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
-      allow update: if (isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate()) || canMigrateLegacyDocUpdate(docId) || (isLegacyMigrationDocId(docId) && isLegacyServiceDocRebindable());
-      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId) || (isLegacyMigrationDocId(docId) && isLegacyServiceDocRebindable());
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /catatan_layanan/{docId} {
-      allow get: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
-      allow list: if isApprovedNonPendingUser();
-      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
-      allow update: if (isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate()) || canMigrateLegacyDocUpdate(docId) || (isLegacyMigrationDocId(docId) && isLegacyServiceDocRebindable());
-      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId) || (isLegacyMigrationDocId(docId) && isLegacyServiceDocRebindable());
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /layanan/{docId} {
-      allow get: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
-      allow list: if isApprovedNonPendingUser();
-      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
-      allow update: if (isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate()) || canMigrateLegacyDocUpdate(docId) || (isLegacyMigrationDocId(docId) && isLegacyServiceDocRebindable());
-      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId) || (isLegacyMigrationDocId(docId) && isLegacyServiceDocRebindable());
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     // EVALUASI LAYANAN & EVALUASI PROGRAM BK
     match /service_evaluations/{docId} {
-      allow get: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
-      allow list: if isApprovedNonPendingUser();
-      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
-      allow update: if (isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate()) || canMigrateLegacyDocUpdate(docId);
-      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /program_evaluations/{docId} {
-      allow get: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
-      allow list: if isApprovedNonPendingUser();
-      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
-      allow update: if (isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate()) || canMigrateLegacyDocUpdate(docId);
-      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /evaluations/{docId} {
-      allow get: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
-      allow list: if isApprovedNonPendingUser();
-      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
-      allow update: if (isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate()) || canMigrateLegacyDocUpdate(docId);
-      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /evaluasi_layanan/{docId} {
-      allow get: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
-      allow list: if isApprovedNonPendingUser();
-      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
-      allow update: if (isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate()) || canMigrateLegacyDocUpdate(docId);
-      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     // TINDAK LANJUT & KONTRAK PEMBINAAN
     match /follow_ups/{docId} {
-      allow get: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
-      allow list: if isApprovedNonPendingUser();
-      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
-      allow update: if (isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate()) || canMigrateLegacyDocUpdate(docId);
-      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /tindak_lanjut/{docId} {
-      allow get: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
-      allow list: if isApprovedNonPendingUser();
-      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
-      allow update: if (isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate()) || canMigrateLegacyDocUpdate(docId);
-      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /surat_perjanjian_list/{docId} {
-      allow get: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
-      allow list: if isApprovedNonPendingUser();
-      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
-      allow update: if (isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate()) || canMigrateLegacyDocUpdate(docId);
-      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /kontrak_perilaku_list/{docId} {
-      allow get: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
-      allow list: if isApprovedNonPendingUser();
-      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
-      allow update: if (isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate()) || canMigrateLegacyDocUpdate(docId);
-      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /jurnal_pembinaan_disiplin_list/{docId} {
-      allow get: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
-      allow list: if isApprovedNonPendingUser();
-      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
-      allow update: if (isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate()) || canMigrateLegacyDocUpdate(docId);
-      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /komitmen_rtl_list/{docId} {
-      allow get: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
-      allow list: if isApprovedNonPendingUser();
-      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
-      allow update: if (isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate()) || canMigrateLegacyDocUpdate(docId);
-      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     // ROMBEL & KONFIGURASI WALI KELAS
     match /classes/{docId} {
-      allow get: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
-      allow list: if isApprovedNonPendingUser();
-      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
-      allow update: if (isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate()) || canMigrateLegacyDocUpdate(docId);
-      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /rombel/{docId} {
-      allow get: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
-      allow list: if isApprovedNonPendingUser();
-      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
-      allow update: if (isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate()) || canMigrateLegacyDocUpdate(docId);
-      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /walikelas_config/{docId} {
-      allow get: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
-      allow list: if isApprovedNonPendingUser();
-      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
-      allow update: if (isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate()) || canMigrateLegacyDocUpdate(docId);
-      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     // ABSENSI BERSAMA (IN-APP & FORM SHARE)
     match /attendances/{docId} {
       allow read: if isSignedIn();
-      allow create: if isValidId(docId) && (isApprovedNonPendingUser() || isValidAttendanceWrite(incoming()));
-      allow update: if (isValidId(docId) && (isApprovedNonPendingUser() || isValidAttendanceWrite(incoming()))) || canMigrateLegacyDocUpdate(docId);
-      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+      allow create: if isValidId(docId) && (canCreateSchoolRecord(docId, incoming()) || isValidAttendanceWrite(incoming()));
+      allow update: if canUpdateSchoolRecord(docId) || (isValidId(docId) && isValidAttendanceWrite(incoming()));
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /attendance_history/{docId} {
-      allow get: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
-      allow list: if isApprovedNonPendingUser();
-      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
-      allow update: if (isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate()) || canMigrateLegacyDocUpdate(docId);
-      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
-    // JURNAL KEGIATAN HARIAN (IN-APP & FORM SHARE)
+    // JURNAL KEGIATAN HARIAN (create publik tervalidasi, read/update/delete hanya pengguna aktif sekolah terkait)
     match /daily_journals/{docId} {
-      allow create: if isValidId(docId) && (isApprovedNonPendingUser() || isValidDailyJournalCreate(incoming()));
-      allow update: if (isValidId(docId) && (isApprovedNonPendingUser() || isValidDailyJournalCreate(incoming()))) || canMigrateLegacyDocUpdate(docId);
-      allow read, delete: if isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if isValidId(docId) && (canCreateSchoolRecord(docId, incoming()) || isValidDailyJournalCreate(incoming()));
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /journals/{docId} {
-      allow create: if isValidId(docId) && (isApprovedNonPendingUser() || isValidDailyJournalCreate(incoming()));
-      allow update: if (isValidId(docId) && (isApprovedNonPendingUser() || isValidDailyJournalCreate(incoming()))) || canMigrateLegacyDocUpdate(docId);
-      allow read, delete: if isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if isValidId(docId) && (canCreateSchoolRecord(docId, incoming()) || isValidDailyJournalCreate(incoming()));
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /jurnal_kegiatan/{docId} {
-      allow create: if isValidId(docId) && (isApprovedNonPendingUser() || isValidDailyJournalCreate(incoming()));
-      allow update: if (isValidId(docId) && (isApprovedNonPendingUser() || isValidDailyJournalCreate(incoming()))) || canMigrateLegacyDocUpdate(docId);
-      allow read, delete: if isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if isValidId(docId) && (canCreateSchoolRecord(docId, incoming()) || isValidDailyJournalCreate(incoming()));
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
-    // LAPORAN PIKET & TATA TERTIB: create publik tervalidasi, read/update/delete hanya pengguna aktif
+    // LAPORAN PIKET & TATA TERTIB: create publik tervalidasi, read/update/delete hanya BK sekolah terkait
     match /violations/{docId} {
-      allow create: if isValidId(docId) && (isApprovedNonPendingUser() || isValidViolationCreate(incoming()));
-      allow read, update, delete: if isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if isValidId(docId) && (canCreateSchoolRecord(docId, incoming()) || isValidViolationCreate(incoming()));
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /cases/{docId} {
-      allow get: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
-      allow list: if isApprovedNonPendingUser();
-      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
-      allow update: if (isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate()) || canMigrateLegacyDocUpdate(docId);
-      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /home_visits/{docId} {
-      allow get: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
-      allow list: if isApprovedNonPendingUser();
-      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
-      allow update: if (isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate()) || canMigrateLegacyDocUpdate(docId);
-      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /parent_summons/{docId} {
-      allow get: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
-      allow list: if isApprovedNonPendingUser();
-      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
-      allow update: if (isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate()) || canMigrateLegacyDocUpdate(docId);
-      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /achievements/{docId} {
-      allow get: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
-      allow list: if isApprovedNonPendingUser();
-      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
-      allow update: if (isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate()) || canMigrateLegacyDocUpdate(docId);
-      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /student_achievements/{docId} {
-      allow get: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
-      allow list: if isApprovedNonPendingUser();
-      allow create: if isValidId(docId) && isApprovedNonPendingUser() && hasValidSchoolId(incoming());
-      allow update: if (isValidId(docId) && isApprovedNonPendingUser() && isSchoolScopedDocUpdate()) || canMigrateLegacyDocUpdate(docId);
-      allow delete: if isValidId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     // PENDAFTARAN SEKOLAH & AKUN BARU
     match /school_requests/{requestId} {
-      allow read: if isCallerSuperAdmin() || isApprovedNonPendingUser();
+      allow get: if isValidId(requestId) && (
+        isCallerSuperAdmin()
+        || (isRealSignedIn() && existing().applicantUid == request.auth.uid)
+      );
+      allow list: if isCallerSuperAdmin()
+        || (isRealSignedIn() && resource.data.applicantUid == request.auth.uid);
       allow create: if isValidId(requestId) && isValidSchoolRequestCreate(incoming());
-      allow update, delete: if isValidId(requestId) && (isCallerSuperAdmin() || isApprovedNonPendingUser());
+      allow update, delete: if isValidId(requestId) && isCallerSuperAdmin();
     }
 
     match /account_requests/{requestId} {
-      allow read: if isCallerSuperAdmin() || isApprovedNonPendingUser();
-      allow create, update, delete: if isValidId(requestId) && (isCallerSuperAdmin() || isApprovedNonPendingUser());
+      allow get: if isValidId(requestId) && (
+        isCallerSuperAdmin()
+        || (isCallerSchoolAdmin() && matchesCallerSchool(existing()))
+      );
+      allow list: if isCallerSuperAdmin()
+        || (isCallerSchoolAdmin() && matchesCallerSchool(resource.data));
+      allow create: if isValidId(requestId) && isValidAccountRequestCreate(incoming());
+      allow update, delete: if isValidId(requestId) && (
+        isCallerSuperAdmin()
+        || (isCallerSchoolAdmin() && matchesCallerSchool(existing()))
+      );
     }
 
     // SEKOLAH & REGISTRI: boleh baca daftar sekolah aktif untuk login & /tatib/[KODE_SEKOLAH]
-    // Hanya Super Admin yang boleh mengubah nama/NPSN/schoolId sekolah yang sudah terdaftar.
+    // Hanya Super Admin yang boleh membuat/menghapus atau mengubah nama/NPSN/schoolId sekolah.
     match /schools/{docId} {
       allow read: if isSignedIn();
       allow create: if isValidId(docId) && isCallerSuperAdmin() && isValidSchoolDoc(incoming());
       allow update: if isValidId(docId) && isValidSchoolDoc(incoming()) && (
         isCallerSuperAdmin()
         || (
-          isApprovedNonPendingUser()
+          isCallerSchoolAdmin()
+          && callerSchoolId() == docId
           && (!('schoolName' in incoming()) || incoming().schoolName == existing().schoolName)
           && (!('npsn' in incoming()) || incoming().npsn == existing().npsn)
           && (!('schoolId' in incoming()) || incoming().schoolId == existing().schoolId)
@@ -507,7 +632,9 @@ service cloud.firestore {
       allow delete: if isValidId(docId) && isCallerSuperAdmin();
 
       match /{subCol}/{subDocId} {
-        allow read, write: if isApprovedNonPendingUser();
+        allow get, list: if isValidId(docId) && isApprovedNonPendingUser() && (isCallerSuperAdmin() || callerSchoolId() == docId);
+        allow create, update: if isValidId(docId) && isValidId(subDocId) && isApprovedNonPendingUser() && (isCallerSuperAdmin() || callerSchoolId() == docId);
+        allow delete: if isValidId(docId) && isValidId(subDocId) && isApprovedNonPendingUser() && (isCallerSuperAdmin() || callerSchoolId() == docId);
       }
     }
 
@@ -517,7 +644,8 @@ service cloud.firestore {
       allow update: if isValidId(docId) && isValidSchoolDoc(incoming()) && (
         isCallerSuperAdmin()
         || (
-          isApprovedNonPendingUser()
+          isCallerSchoolAdmin()
+          && callerSchoolId() == docId
           && (!('schoolName' in incoming()) || incoming().schoolName == existing().schoolName)
           && (!('npsn' in incoming()) || incoming().npsn == existing().npsn)
           && (!('schoolId' in incoming()) || incoming().schoolId == existing().schoolId)
@@ -527,78 +655,140 @@ service cloud.firestore {
     }
 
     match /pengaturan/{docId} {
-      allow read, write: if isValidId(docId) && isApprovedNonPendingUser();
+      allow get: if isValidId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /userSettings/{docId} {
-      allow read, write: if isValidId(docId) && isApprovedNonPendingUser();
+      allow get: if isValidId(docId) && (isCallerSuperAdmin() || (isRealSignedIn() && request.auth.uid == docId) || canReadSchoolRecord(existing()));
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create, update: if isValidId(docId) && isRealSignedIn() && (isCallerSuperAdmin() || request.auth.uid == docId || (isApprovedNonPendingUser() && matchesCallerSchool(incoming())));
+      allow delete: if isValidId(docId) && (isCallerSuperAdmin() || (isRealSignedIn() && request.auth.uid == docId));
     }
 
     match /hapusLog/{docId} {
-      allow read, write: if isValidId(docId) && isApprovedNonPendingUser();
+      allow get: if isValidId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
-    // AKUN PENGGUNA: dilarang plaintext password; akun pending tidak bisa mengaktifkan/mempromosikan diri sendiri
+    // AKUN PENGGUNA: ketat (no anon reads, no plaintext password, no self-promotion, strict school admin scoping)
     match /users/{userId} {
-      allow read: if isSignedIn();
-      allow create: if isValidId(userId) && isValidUserCreate(incoming());
+      allow get: if isValidId(userId) && (
+        isCallerSuperAdmin()
+        || (isRealSignedIn() && request.auth.uid == userId)
+        || (isApprovedNonPendingUser() && matchesCallerSchool(existing()))
+      );
+      allow list: if isCallerSuperAdmin()
+        || (isApprovedNonPendingUser() && matchesCallerSchool(resource.data));
+      allow create: if isValidId(userId) && isValidUserCreate(userId, incoming());
       allow update: if isValidId(userId)
+        && isRealSignedIn()
         && !('password' in incoming())
         && (
           isCallerSuperAdmin()
           || (
-            isApprovedNonPendingUser()
+            isCallerSchoolAdmin()
+            && matchesCallerSchool(existing())
+            && matchesCallerSchool(incoming())
             && (!('role' in incoming()) || incoming().role != 'SUPER_ADMIN' || existing().role == 'SUPER_ADMIN')
-            && (
-              request.auth.uid != userId ||
-              (
-                (!('isApproved' in incoming()) || incoming().isApproved == existing().isApproved)
-                && (!('isActive' in incoming()) || incoming().isActive == existing().isActive)
-                && (!('status' in incoming()) || incoming().status == existing().status)
-                && (!('approvalStatus' in incoming()) || incoming().approvalStatus == existing().approvalStatus)
-                && (!('role' in incoming()) || incoming().role == existing().role)
-              )
-            )
+            && (!('isSuperAdmin' in incoming()) || incoming().isSuperAdmin == existing().isSuperAdmin)
+          )
+          || (
+            isApprovedNonPendingUser()
+            && request.auth.uid == userId
+            && (!('isApproved' in incoming()) || incoming().isApproved == existing().isApproved)
+            && (!('isActive' in incoming()) || incoming().isActive == existing().isActive)
+            && (!('isBlocked' in incoming()) || incoming().isBlocked == existing().isBlocked)
+            && (!('status' in incoming()) || incoming().status == existing().status)
+            && (!('approvalStatus' in incoming()) || incoming().approvalStatus == existing().approvalStatus)
+            && (!('role' in incoming()) || incoming().role == existing().role)
+            && (!('isSuperAdmin' in incoming()) || incoming().isSuperAdmin == existing().isSuperAdmin)
+            && (!('schoolId' in incoming()) || incoming().schoolId == existing().schoolId)
           )
         );
-      allow delete: if isValidId(userId) && (isCallerSuperAdmin() || isApprovedNonPendingUser());
+      allow delete: if isValidId(userId) && (
+        isCallerSuperAdmin()
+        || (isCallerSchoolAdmin() && matchesCallerSchool(existing()) && userId != request.auth.uid)
+      );
     }
 
     match /counselors/{docId} {
-      allow read, write: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     // KOLEKSI PENDUKUNG APLIKASI (Logs, Jadwal, Sticky Notes, Aturan, AKPD)
     match /activity_logs/{docId} {
-      allow read, write: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /logs/{docId} {
-      allow read, write: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /teaching_schedule/{docId} {
-      allow read, write: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /class_teaching_progress/{docId} {
-      allow read, write: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /sticky_notes/{docId} {
-      allow read, write: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /parent_summon_templates/{docId} {
-      allow read, write: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /violation_rules/{docId} {
-      allow read, write: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
 
     match /akpd_class_sessions/{docId} {
-      allow read, write: if isLegacyMigrationDocId(docId) && isApprovedNonPendingUser();
+      allow get: if isLegacyMigrationDocId(docId) && canReadSchoolRecord(existing());
+      allow list: if canReadSchoolRecord(resource.data);
+      allow create: if canCreateSchoolRecord(docId, incoming());
+      allow update: if canUpdateSchoolRecord(docId);
+      allow delete: if canDeleteSchoolRecord(docId, existing());
     }
   }
 }

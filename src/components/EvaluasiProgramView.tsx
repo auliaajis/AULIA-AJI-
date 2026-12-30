@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { apiFetch } from '../utils/apiFetch';
 import { motion } from 'motion/react';
 import { SHAPE_MORPH_SPRING } from '../utils/shapeMorph';
 import {
@@ -494,7 +495,7 @@ export default function EvaluasiProgramView({
     setIsGeneratingAi(true);
     setAiErrorMsg(null);
     try {
-      const resp = await fetch('/api/gemini/evaluasi-program-saran', {
+      const resp = await apiFetch('/api/gemini/evaluasi-program-saran', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

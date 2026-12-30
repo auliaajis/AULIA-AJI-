@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { apiFetch } from '../utils/apiFetch';
 import {
   AlertCircle,
   ArrowLeft,
@@ -287,7 +288,7 @@ export default function EvaluasiWizardModal({
   const handleAnalyzeWithAi = async () => {
     setIsAnalyzingAi(true);
     try {
-      const response = await fetch('/api/gemini/analyze-service-evaluation', {
+      const response = await apiFetch('/api/gemini/analyze-service-evaluation', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
