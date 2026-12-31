@@ -1,9 +1,9 @@
 import React, { useEffect } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { X, HeartHandshake } from 'lucide-react';
-import { ViolationRecord } from '../types';
+import { CounselingService, ViolationRecord } from '../types';
 
-export type AttentionKind = 'Rujukan Guru' | 'Tindak Lanjut' | 'Perlu Dibina';
+export type AttentionKind = 'Rujukan Guru' | 'Pelimpahan' | 'Tindak Lanjut' | 'Perlu Dibina';
 
 export interface AttentionItem {
   key: string;
@@ -16,6 +16,7 @@ export interface AttentionItem {
   urgencyScore: number;
   sortMs: number;
   violation?: ViolationRecord;
+  service?: CounselingService;
 }
 
 interface DashboardAttentionModalProps {
@@ -30,10 +31,13 @@ export const getAttentionBadgeClass = (kind: AttentionKind): string => {
   if (kind === 'Rujukan Guru') {
     return 'bg-[#FFEAE4] text-[#9E2B10] border-[#FF5C35]/40';
   }
+  if (kind === 'Pelimpahan') {
+    return 'bg-[#E8F0FF] text-[#1D4ED8] border-[#2D6BFF]/40';
+  }
   if (kind === 'Tindak Lanjut') {
     return 'bg-[#FFF3CC] text-[#7A5300] border-[#FFC224]/70';
   }
-  return 'bg-[#E0F7FC] text-[#005B6E] border-[#00B4D8]/50';
+  return 'bg-[#E8F0FF] text-[#1D4ED8] border-[#2D6BFF]/40';
 };
 
 export const DashboardAttentionModal: React.FC<DashboardAttentionModalProps> = ({
@@ -135,8 +139,8 @@ export const DashboardAttentionModal: React.FC<DashboardAttentionModalProps> = (
                     </p>
                     <p className="text-[11.5px] font-medium text-[#52525B] leading-snug">
                       {item.reason}
-                      {item.kind === 'Rujukan Guru' && item.reporterName
-                        ? ` · Pelapor: ${item.reporterName}`
+                      {(item.kind === 'Rujukan Guru' || item.kind === 'Pelimpahan') && item.reporterName
+                        ? ` · Dari: ${item.reporterName}`
                         : ''}
                     </p>
                   </div>

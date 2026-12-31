@@ -111,6 +111,20 @@ export const ElingChatModal: React.FC<ElingChatModalProps> = ({
         }),
       });
       const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        const errHint =
+          json?.error ||
+          'Sambungan AI sedang sibuk. Silakan coba kirim ulang sebentar lagi.';
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `e-${Date.now()}`,
+            role: 'eling',
+            text: `Maaf ${teacherCall}, ${errHint}`,
+          },
+        ]);
+        return;
+      }
       const replyText =
         json?.message ||
         `Maaf ${teacherCall}, Eling belum mendapat jawaban saat ini. Coba kirim ulang sebentar lagi ya.`;
@@ -163,11 +177,11 @@ export const ElingChatModal: React.FC<ElingChatModalProps> = ({
             {/* Header */}
             <div className="px-4 py-3 bg-white border-b border-[#141418]/10 flex items-center justify-between gap-2.5 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-10 h-10 rounded-full overflow-hidden border-2 border-[#FFC224] bg-[#FAF9F5] shrink-0">
+                <span className="w-10 h-10 rounded-full overflow-hidden border-2 border-[#FFC224] bg-gradient-to-b from-[#FFF8E1] to-[#F3EBD1] shrink-0 flex items-start justify-center">
                   <img
                     src={meta.image}
                     alt="Eling"
-                    className="w-full h-full object-cover"
+                    className="w-[185%] max-w-none h-auto -mt-[4px] pointer-events-none select-none"
                   />
                 </span>
                 <div className="min-w-0">

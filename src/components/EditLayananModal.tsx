@@ -87,7 +87,7 @@ export default function EditLayananModal({
   const [startTime, setStartTime] = useState(service?.startTime || '08:00');
   const [endTime, setEndTime] = useState(service?.endTime || '08:45');
 
-  const [status, setStatus] = useState<'Terjadwal' | 'Selesai' | 'Dibatalkan'>(
+  const [status, setStatus] = useState<'Terjadwal' | 'Selesai' | 'Dibatalkan' | 'Dilimpahkan'>(
     service?.status || 'Terjadwal'
   );
   const [problem, setProblem] = useState(service?.problem || '');

@@ -38,8 +38,11 @@ import {
   Check,
   Home,
   ExternalLink,
-  Download
+  Download,
+  UserCheck,
+  ArrowRight
 } from 'lucide-react';
+import { formatDelegationDateTime } from '../utils/delegationHelper';
 import { downloadViolationPDF, generateAndUploadCasePdf } from '../utils/pdfGenerator';
 import { calculateNetViolationPoints } from '../data/appreciationTemplates';
 
@@ -422,6 +425,117 @@ export default function ProfilSiswaView({
     if (timelineFilter === 'all') return timelineEvents;
     return timelineEvents.filter((e) => e.type === timelineFilter);
   }, [timelineEvents, timelineFilter]);
+
+  // Riwayat Pelimpahan (dari Layanan BK & Kasus Kedisiplinan)
+  const delegationHistoryRows = useMemo(() => {
+    type DelRow = {
+      id: string;
+      source: 'Layanan BK' | 'Kedisiplinan';
+      fromName: string;
+      toName: string;
+      toRole: string;
+      whenIso: string;
+      sortMs: number;
+      note: string;
+      statusLabel: string;
+      statusClass: string;
+      responseNote?: string;
+    };
+
+    const rows: DelRow[] = [];
+
+    studentServices.forEach((s) => {
+      const del = s.delegation;
+      if (!del) return;
+      const history = Array.isArray(del.history) && del.history.length > 0 ? del.history : null;
+      if (history) {
+        history.forEach((h) => {
+          const ts = new Date(h.at).getTime() || 0;
+          const isDone = h.action === 'ditindaklanjuti';
+          const isRet = h.action === 'dikembalikan_bk';
+          rows.push({
+            id: `srv-del-${s.id}-${h.id}`,
+            source: 'Layanan BK',
+            fromName: h.fromName || del.delegatedByName || 'Guru BK',
+            toName: h.toName || del.recipientName || del.targetLabel,
+            toRole: h.toRoleLabel || del.targetLabel,
+            whenIso: h.at || del.delegatedAt,
+            sortMs: ts,
+            note: h.note || del.noteForRecipient || s.problem || '-',
+            statusLabel: isDone
+              ? 'Sudah Ditindaklanjuti'
+              : isRet
+                ? 'Dikembalikan ke BK'
+                : 'Menunggu Tindak Lanjut',
+            statusClass: isDone
+              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+              : isRet
+                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                : 'bg-blue-50 text-blue-700 border-blue-200',
+          });
+        });
+      } else {
+        const isDone = del.status === 'ditindaklanjuti';
+        const isRet = del.status === 'dikembalikan_bk';
+        rows.push({
+          id: `srv-del-${s.id}`,
+          source: 'Layanan BK',
+          fromName: del.delegatedByName || s.counselorName || 'Guru BK',
+          toName: del.recipientName || del.targetLabel,
+          toRole: del.targetLabel,
+          whenIso: del.respondedAt || del.delegatedAt || s.date,
+          sortMs: new Date(del.respondedAt || del.delegatedAt || s.date).getTime() || 0,
+          note: del.noteForRecipient || s.problem || '-',
+          responseNote: del.responseNote,
+          statusLabel: isDone
+            ? 'Sudah Ditindaklanjuti'
+            : isRet
+              ? 'Dikembalikan ke BK'
+              : 'Menunggu Tindak Lanjut',
+          statusClass: isDone
+            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+            : isRet
+              ? 'bg-amber-50 text-amber-800 border-amber-200'
+              : 'bg-blue-50 text-blue-700 border-blue-200',
+        });
+      }
+    });
+
+    studentViolations.forEach((v) => {
+      const del = v.delegation;
+      if (!del) return;
+      const isDone = del.status === 'selesai_wali';
+      const isRet = del.status === 'dikembalikan_bk';
+      const isRecalled = del.status === 'ditarik';
+      rows.push({
+        id: `vio-del-${v.id}`,
+        source: 'Kedisiplinan',
+        fromName: del.delegatedBy || 'Guru BK',
+        toName: del.waliName || `Walikelas ${del.waliClass || ''}`,
+        toRole: `Walikelas ${del.waliClass || ''}`.trim(),
+        whenIso: del.reportedAt || del.returnedAt || del.delegatedAt || v.date,
+        sortMs: new Date(del.reportedAt || del.returnedAt || del.delegatedAt || v.date).getTime() || 0,
+        note: del.message || v.category || '-',
+        responseNote: del.reportNote || del.returnReason,
+        statusLabel: isDone
+          ? 'Sudah Ditindaklanjuti'
+          : isRet
+            ? 'Dikembalikan ke BK'
+            : isRecalled
+              ? 'Ditarik Kembali'
+              : 'Menunggu Tindak Lanjut',
+        statusClass: isDone
+          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+          : isRet
+            ? 'bg-amber-50 text-amber-800 border-amber-200'
+            : isRecalled
+              ? 'bg-gray-100 text-gray-700 border-gray-200'
+              : 'bg-blue-50 text-blue-700 border-blue-200',
+      });
+    });
+
+    return rows.sort((a, b) => b.sortMs - a.sortMs);
+  }, [studentServices, studentViolations]);
 
   // 3. Data Grafik Perkembangan (Bulanan)
   const monthlyChartData = useMemo(() => {
@@ -822,6 +936,77 @@ export default function ProfilSiswaView({
           </div>
         )}
       </div>
+
+      {/* 📋 RIWAYAT PELIMPAHAN (Dari siapa, ke siapa, kapan, catatan, hasil) */}
+      {delegationHistoryRows.length > 0 && (
+        <div className="bg-white rounded-2xl p-5 sm:p-6 border border-[#2D6BFF]/25 shadow-2xs space-y-3.5">
+          <div className="flex items-center justify-between gap-2 border-b border-[#bcc9c6]/20 pb-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-[#E8F0FF] text-[#1D4ED8] flex items-center justify-center shrink-0">
+                <UserCheck className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm sm:text-base font-black text-[#0b1c30] leading-tight">
+                  Riwayat Pelimpahan
+                </h3>
+                <p className="text-[11px] text-gray-500 font-semibold">
+                  Jejak pelimpahan kasus &amp; layanan siswa ke pihak sekolah
+                </p>
+              </div>
+            </div>
+            <span className="text-[11px] font-extrabold text-[#1D4ED8] bg-[#E8F0FF] px-2.5 py-1 rounded-xl shrink-0">
+              {delegationHistoryRows.length} Catatan
+            </span>
+          </div>
+
+          <div className="space-y-2.5">
+            {delegationHistoryRows.map((row) => (
+              <div
+                key={row.id}
+                className="rounded-xl bg-[#F8FAFF] border border-[#2D6BFF]/18 p-3.5 space-y-2 text-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5 font-extrabold text-[#0b1c30]">
+                    <span>{row.fromName}</span>
+                    <ArrowRight className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
+                    <span className="text-[#1D4ED8]">
+                      {row.toName} ({row.toRole})
+                    </span>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full border text-[10px] font-extrabold whitespace-nowrap ${row.statusClass}`}
+                  >
+                    {row.statusLabel}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-gray-500">
+                  <span className="inline-flex items-center gap-1">
+                    <Calendar className="w-3 h-3" />
+                    {formatDelegationDateTime(row.whenIso)}
+                  </span>
+                  <span>·</span>
+                  <span>{row.source}</span>
+                </div>
+
+                {row.note && (
+                  <p className="text-[11.5px] text-[#3d4947] bg-white rounded-lg border border-gray-100 px-2.5 py-1.5 leading-relaxed">
+                    <span className="font-bold text-[#0b1c30]">Catatan: </span>
+                    {row.note}
+                  </p>
+                )}
+
+                {row.responseNote && (
+                  <p className="text-[11.5px] text-[#00685f] bg-emerald-50/60 rounded-lg border border-emerald-200/60 px-2.5 py-1.5 leading-relaxed">
+                    <span className="font-bold">Hasil / Balasan: </span>
+                    {row.responseNote}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* 📜 BAGIAN 3: TIMELINE SEMUA LAYANAN (INTI FITUR) */}
       <div className="bg-white rounded-2xl p-5 sm:p-6 border border-[#bcc9c6]/40 shadow-2xs space-y-4">

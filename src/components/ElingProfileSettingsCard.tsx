@@ -74,11 +74,15 @@ export const ElingProfileSettingsCard: React.FC<ElingProfileSettingsCardProps> =
                     : 'bg-[#FAF9F5] border-[#141418]/12 hover:bg-white'
                 }`}
               >
-                <span className="relative w-14 h-14 rounded-full overflow-hidden border-2 border-white shadow-xs bg-white">
+                <span className="relative w-full h-24 flex flex-col items-center justify-end overflow-visible">
                   <img
                     src={opt.image}
                     alt={opt.label}
-                    className="w-full h-full object-cover"
+                    className="h-[92px] w-auto object-contain drop-shadow-[0_4px_8px_rgba(20,20,24,0.16)] relative z-10"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="w-10 h-1.5 rounded-full bg-[#141418]/16 blur-[2px] -mt-1"
                   />
                 </span>
                 <span className="text-[10.5px] font-bold text-[#141418] text-center leading-tight">

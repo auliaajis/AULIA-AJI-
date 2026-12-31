@@ -14,8 +14,19 @@ import {
   ServiceMediasiDetails,
   ServiceKlasikalDetails,
   ServiceObservasiWawancaraReferalDetails,
-  Counselor
+  Counselor,
+  ServiceDelegation,
+  ServiceDelegationTarget,
+  ClassAttendanceRecord
 } from '../types';
+import {
+  DELEGATION_TARGETS,
+  getDelegationTargetLabel,
+  getSchoolTeacherDirectory,
+  resolveWaliKelasForClass,
+  LayananFollowUpChoice,
+} from '../utils/delegationHelper';
+import ServiceSaranAiPanel from './ServiceSaranAiPanel';
 import {
   ServiceTargetScope,
   getTargetScopeForServiceType,
@@ -549,7 +560,7 @@ export default function TambahLayananForm({
     const today = new Date();
     return `${String(today.getHours()).padStart(2, '0')}:${String(today.getMinutes()).padStart(2, '0')}`;
   });
-  const [status, setStatus] = useState<'Selesai' | 'Terjadwal'>('Selesai');
+  const [status, setStatus] = useState<'Selesai' | 'Terjadwal' | 'Dilimpahkan'>('Selesai');
 
   // Counselor resolution from activeCounselor prop, Firebase Auth user, or school config
   const activeCounselorInfo = useMemo(() => {
@@ -643,8 +654,13 @@ export default function TambahLayananForm({
   const [counselingKesimpulan, setCounselingKesimpulan] = useState<string>('');
   const [counselingKomitmenSiswa, setCounselingKomitmenSiswa] = useState<string>('');
 
-  // Bagian E - Tindak Lanjut
-  const [counselingFollowUp, setCounselingFollowUp] = useState<'Kasih Nasehat' | 'Panggil Ortu' | 'Pantau 1 Minggu'>('Pantau 1 Minggu');
+  // Bagian E - Tindak Lanjut & Pelimpahan
+  const [counselingFollowUp, setCounselingFollowUp] = useState<LayananFollowUpChoice>('Pantau 1 Minggu');
+  const [delegateTarget, setDelegateTarget] = useState<ServiceDelegationTarget>('walikelas');
+  const [delegateRecipientName, setDelegateRecipientName] = useState<string>('');
+  const [delegateRecipientEmail, setDelegateRecipientEmail] = useState<string>('');
+  const [delegateRecipientId, setDelegateRecipientId] = useState<string>('');
+  const [delegateNote, setDelegateNote] = useState<string>('');
   const [counselingTindakLanjutMulti, setCounselingTindakLanjutMulti] = useState<string[]>([
     'Pantau 1 Minggu',
   ]);
@@ -654,6 +670,31 @@ export default function TambahLayananForm({
     return d.toISOString().slice(0, 10);
   });
   const [counselingStatusAkhir, setCounselingStatusAkhir] = useState<'Selesai' | 'Berlanjut' | 'Dirujuk'>('Selesai');
+
+  const schoolTeacherDirectory = useMemo(() => {
+    return getSchoolTeacherDirectory(activeCounselorInfo.schoolId);
+  }, [activeCounselorInfo.schoolId]);
+
+  const attendanceHistoryForAi = useMemo(() => {
+    try {
+      return getCloudCollectionData<ClassAttendanceRecord>('bk_attendance_history', activeCounselorInfo.schoolId) || [];
+    } catch {
+      return [];
+    }
+  }, [activeCounselorInfo.schoolId]);
+
+  const firstSelectedStudentClass = selectedStudents[0]?.class || '';
+  useEffect(() => {
+    if (counselingFollowUp !== 'Limpahkan') return;
+    if (delegateTarget === 'walikelas') {
+      const wali = resolveWaliKelasForClass(firstSelectedStudentClass, activeCounselorInfo.schoolId);
+      if (wali) {
+        setDelegateRecipientName(wali.name);
+        setDelegateRecipientEmail(wali.email || '');
+        setDelegateRecipientId('');
+      }
+    }
+  }, [counselingFollowUp, delegateTarget, firstSelectedStudentClass, activeCounselorInfo.schoolId]);
 
   // Bagian F - Penutup
   const [counselingAgreedConfidentiality, setCounselingAgreedConfidentiality] = useState<boolean>(true);
@@ -2630,6 +2671,51 @@ export default function TambahLayananForm({
       return;
     }
 
+    const isDelegating = counselingFollowUp === 'Limpahkan';
+    if (isDelegating && !delegateRecipientName.trim()) {
+      showToast('Pilih atau isi nama penerima pelimpahan terlebih dahulu.', 'error');
+      return;
+    }
+
+    const buildServiceDelegationObj = (): ServiceDelegation | undefined => {
+      if (!isDelegating) return undefined;
+      const nowIso = new Date().toISOString();
+      const targetLabel = getDelegationTargetLabel(delegateTarget);
+      const cleanRecipientName = delegateRecipientName.trim();
+      const cleanNote = delegateNote.trim();
+      return {
+        targetType: delegateTarget,
+        targetLabel,
+        recipientName: cleanRecipientName,
+        ...(delegateRecipientEmail.trim() ? { recipientEmail: delegateRecipientEmail.trim() } : {}),
+        ...(delegateRecipientId.trim() ? { recipientId: delegateRecipientId.trim() } : {}),
+        noteForRecipient: cleanNote,
+        status: 'dilimpahkan',
+        delegatedById: activeCounselorInfo.id,
+        delegatedByName: activeCounselorInfo.name,
+        delegatedAt: nowIso,
+        history: [
+          {
+            id: `sdh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            at: nowIso,
+            action: 'dilimpahkan',
+            fromName: activeCounselorInfo.name,
+            fromRole: activeCounselor?.role || 'Guru BK',
+            toName: cleanRecipientName,
+            toRoleLabel: targetLabel,
+            note: cleanNote,
+            result: 'Menunggu Tindak Lanjut',
+          },
+        ],
+      };
+    };
+
+    const delegationObj = buildServiceDelegationObj();
+    const effectiveStatus: 'Selesai' | 'Terjadwal' | 'Dilimpahkan' = isDelegating ? 'Dilimpahkan' : status;
+    const finalFollowUp = isDelegating
+      ? `Dilimpahkan ke ${getDelegationTargetLabel(delegateTarget)}${delegateRecipientName.trim() ? ` (${delegateRecipientName.trim()})` : ''}`
+      : counselingFollowUp || 'Pantau 1 Minggu';
+
     if (isHomeVisitOnly) {
       const hvPayload = buildHomeVisitRecord();
       const customDesc = rawStory || hvPayload.serviceRecord.description;
@@ -2637,8 +2723,9 @@ export default function TambahLayananForm({
         ...hvPayload.serviceRecord,
         problem: resolvedTopic.startsWith('Home Visit') ? resolvedTopic : `Home Visit: ${resolvedTopic}`,
         description: customDesc,
-        followUp: counselingFollowUp || hvPayload.serviceRecord.followUp,
-        status,
+        followUp: finalFollowUp || hvPayload.serviceRecord.followUp,
+        status: effectiveStatus,
+        ...(delegationObj ? { delegation: delegationObj } : {}),
       };
       onSaveService(updatedService);
       setSavedSuccessService(updatedService);
@@ -2671,7 +2758,6 @@ export default function TambahLayananForm({
     const finalDesc =
       rawStory ||
       `Pelaksanaan ${selectedService.label} topik ${resolvedTopic} bersama ${studentDisplayText}.`;
-    const finalFollowUp = counselingFollowUp || 'Pantau 1 Minggu';
 
     const quickPayload: CounselingService = {
       id: `srv-${Date.now()}-${Math.floor(Math.random() * 100000)}`,
@@ -2692,9 +2778,12 @@ export default function TambahLayananForm({
       ...(cleanPrimaryNisn ? { nisn: cleanPrimaryNisn, nis: cleanPrimaryNisn } : {}),
       problem: resolvedTopic,
       description: finalDesc,
-      output: `${selectedService.label} terlaksana dengan fokus tindak lanjut: ${finalFollowUp}.`,
+      output: isDelegating
+        ? `${selectedService.label} dilimpahkan kepada ${delegateRecipientName.trim()} (${getDelegationTargetLabel(delegateTarget)}).`
+        : `${selectedService.label} terlaksana dengan fokus tindak lanjut: ${finalFollowUp}.`,
       followUp: finalFollowUp,
-      status,
+      status: effectiveStatus,
+      ...(delegationObj ? { delegation: delegationObj } : {}),
       date,
       startTime: time,
       endTime: endTimeStr,
@@ -2710,7 +2799,12 @@ export default function TambahLayananForm({
 
     onSaveService(quickPayload);
     setSavedSuccessService(quickPayload);
-    showToast(`✅ Catatan "${selectedService.label}" berhasil disimpan!`, 'success');
+    showToast(
+      isDelegating
+        ? `✅ Layanan disimpan & dilimpahkan ke ${delegateRecipientName.trim()}!`
+        : `✅ Catatan "${selectedService.label}" berhasil disimpan!`,
+      'success'
+    );
   };
 
   // =========================================================================
@@ -2776,6 +2870,21 @@ export default function TambahLayananForm({
               <span className="text-gray-500 font-bold">Tindak Lanjut:</span>
               <span className="font-bold text-[#141418] text-right">{savedSuccessService.followUp || '-'}</span>
             </div>
+            {savedSuccessService.delegation && (
+              <div className="flex items-start justify-between border-t border-gray-200/60 pt-2 gap-3">
+                <span className="text-gray-500 font-bold">Pelimpahan:</span>
+                <div className="text-right">
+                  <span className="font-extrabold text-blue-700 block">
+                    {savedSuccessService.delegation.targetLabel} — {savedSuccessService.delegation.recipientName}
+                  </span>
+                  {savedSuccessService.delegation.noteForRecipient && (
+                    <span className="text-[11px] text-gray-600 block mt-0.5">
+                      {savedSuccessService.delegation.noteForRecipient}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* 3 Tombol Besar: [Lihat Riwayat Layanan] [Download PDF Layanan Ini] [Input Layanan Lain] */}
@@ -3481,43 +3590,214 @@ export default function TambahLayananForm({
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-3 pt-1">
+                  {/* Saran AI Dua Lapis (Gemini AI + Fallback Saran Eling) */}
+                  <ServiceSaranAiPanel
+                    student={selectedStudents[0] || null}
+                    allStudents={students}
+                    existingServices={existingServices}
+                    violations={violations}
+                    attendanceHistory={attendanceHistoryForAi}
+                    serviceType={selectedService.label}
+                    problemText={quickProblemText}
+                    descriptionText={counselingRawStory}
+                    onApplySuggestion={(sug) => {
+                      setCounselingFollowUp(sug.followUpOption);
+                      if (sug.followUpOption === 'Limpahkan') {
+                        setStatus('Dilimpahkan');
+                        if (sug.delegateTarget) {
+                          setDelegateTarget(sug.delegateTarget);
+                          if (sug.delegateTarget === 'walikelas') {
+                            const wali = resolveWaliKelasForClass(
+                              selectedStudents[0]?.class || '',
+                              activeCounselorInfo.schoolId
+                            );
+                            if (wali) {
+                              setDelegateRecipientName(wali.name);
+                              setDelegateRecipientEmail(wali.email || '');
+                              setDelegateRecipientId('');
+                            }
+                          }
+                        }
+                        if (sug.noteForRecipient) {
+                          setDelegateNote(sug.noteForRecipient);
+                        }
+                      } else if (status === 'Dilimpahkan') {
+                        setStatus('Selesai');
+                      }
+                      showToast('✨ Saran tindak lanjut berhasil diisi!', 'success');
+                    }}
+                  />
+
                   <div className="space-y-1.5">
                     <label className="text-[11px] font-bold text-[#52525B] block">Tindak Lanjut</label>
                     <div className="flex flex-wrap gap-1.5">
-                      {(['Kasih Nasehat', 'Pantau 1 Minggu', 'Panggil Ortu'] as const).map((fu) => (
+                      {(['Kasih Nasehat', 'Pantau 1 Minggu', 'Panggil Ortu', 'Limpahkan'] as const).map((fu) => (
                         <button
                           key={fu}
                           type="button"
-                          onClick={() => setCounselingFollowUp(fu)}
-                          className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-[11px] font-bold cursor-pointer ${
+                          onClick={() => {
+                            setCounselingFollowUp(fu);
+                            if (fu === 'Limpahkan') {
+                              setStatus('Dilimpahkan');
+                              if (delegateTarget === 'walikelas' && !delegateRecipientName) {
+                                const wali = resolveWaliKelasForClass(
+                                  selectedStudents[0]?.class || '',
+                                  activeCounselorInfo.schoolId
+                                );
+                                if (wali) {
+                                  setDelegateRecipientName(wali.name);
+                                  setDelegateRecipientEmail(wali.email || '');
+                                  setDelegateRecipientId('');
+                                }
+                              }
+                            } else if (status === 'Dilimpahkan') {
+                              setStatus('Selesai');
+                            }
+                          }}
+                          className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-[11px] font-bold cursor-pointer transition-all ${
                             counselingFollowUp === fu
-                              ? 'bg-[#141418] text-white border-[#141418]'
-                              : 'bg-[#FAF9F5] text-[#141418] border-[#141418]/20'
+                              ? fu === 'Limpahkan'
+                                ? 'bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-xs'
+                                : 'bg-[#141418] text-white border-[#141418]'
+                              : 'bg-[#FAF9F5] text-[#141418] border-[#141418]/20 hover:bg-white'
                           }`}
                         >
-                          {fu}
+                          {fu === 'Limpahkan' ? 'Limpahkan ke...' : fu}
                         </button>
                       ))}
                     </div>
                   </div>
+
+                  {/* Panel Pelimpahan saat "Limpahkan" dipilih */}
+                  {counselingFollowUp === 'Limpahkan' && (
+                    <div className="rounded-2xl bg-[#F3F8FF] border border-[#2D6BFF]/30 p-3.5 space-y-3">
+                      <div className="space-y-1.5">
+                        <label className="text-[11px] font-extrabold text-[#1D4ED8] block">
+                          Limpahkan ke Pihak Sekolah
+                        </label>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                          {DELEGATION_TARGETS.map((tgt) => {
+                            const active = delegateTarget === tgt.id;
+                            return (
+                              <button
+                                key={tgt.id}
+                                type="button"
+                                onClick={() => {
+                                  setDelegateTarget(tgt.id);
+                                  if (tgt.id === 'walikelas') {
+                                    const wali = resolveWaliKelasForClass(
+                                      selectedStudents[0]?.class || '',
+                                      activeCounselorInfo.schoolId
+                                    );
+                                    setDelegateRecipientName(wali?.name || '');
+                                    setDelegateRecipientEmail(wali?.email || '');
+                                    setDelegateRecipientId('');
+                                  } else {
+                                    setDelegateRecipientName('');
+                                    setDelegateRecipientEmail('');
+                                    setDelegateRecipientId('');
+                                  }
+                                }}
+                                className={`min-h-[38px] px-2.5 py-1.5 rounded-xl border text-[11px] font-extrabold cursor-pointer transition-all ${
+                                  active
+                                    ? 'bg-[#1D4ED8] text-white border-[#1D4ED8]'
+                                    : 'bg-white text-[#141418] border-[#141418]/15 hover:bg-[#E8F0FF]/60'
+                                }`}
+                              >
+                                {tgt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="text-[11px] font-bold text-[#3d4947] block">
+                          {delegateTarget === 'walikelas'
+                            ? `Nama Walikelas ${selectedStudents[0]?.class || ''} (terisi otomatis bila sudah diatur)`
+                            : `Pilih ${getDelegationTargetLabel(delegateTarget)}`}
+                        </label>
+                        {delegateTarget !== 'walikelas' && schoolTeacherDirectory.length > 0 && (
+                          <select
+                            value={
+                              schoolTeacherDirectory.find(
+                                (p) => p.name === delegateRecipientName
+                              )?.id || ''
+                            }
+                            onChange={(e) => {
+                              const picked = schoolTeacherDirectory.find(
+                                (p) => p.id === e.target.value
+                              );
+                              if (picked) {
+                                setDelegateRecipientName(picked.name);
+                                setDelegateRecipientEmail(picked.email || '');
+                                setDelegateRecipientId(picked.id || '');
+                              }
+                            }}
+                            className="w-full min-h-[42px] px-3 py-2 bg-white border border-[#2D6BFF]/30 rounded-xl text-xs font-bold text-[#141418] focus:outline-none focus:ring-2 focus:ring-[#2D6BFF]/30"
+                          >
+                            <option value="">-- Pilih dari daftar guru sekolah --</option>
+                            {schoolTeacherDirectory.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name} ({p.roleLabel})
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        <input
+                          type="text"
+                          value={delegateRecipientName}
+                          onChange={(e) => {
+                            setDelegateRecipientName(e.target.value);
+                            setDelegateRecipientId('');
+                          }}
+                          placeholder={
+                            delegateTarget === 'walikelas'
+                              ? 'Nama Walikelas (otomatis jika ada di Pengaturan)'
+                              : `Atau ketik nama ${getDelegationTargetLabel(delegateTarget)}...`
+                          }
+                          className="w-full min-h-[42px] px-3 py-2 bg-white border border-[#2D6BFF]/30 rounded-xl text-xs font-bold text-[#141418] focus:outline-none focus:ring-2 focus:ring-[#2D6BFF]/30"
+                        />
+                        {delegateTarget === 'walikelas' && delegateRecipientEmail && (
+                          <p className="text-[10.5px] font-semibold text-[#1D4ED8]">
+                            Email terhubung: {delegateRecipientEmail}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-bold text-[#3d4947] block">
+                          Catatan untuk Penerima
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={delegateNote}
+                          onChange={(e) => setDelegateNote(e.target.value)}
+                          placeholder="Tuliskan arahan singkat atau hal yang perlu dipantau penerima..."
+                          className="w-full p-2.5 bg-white border border-[#2D6BFF]/30 rounded-xl text-xs font-medium text-[#141418] focus:outline-none focus:ring-2 focus:ring-[#2D6BFF]/30 resize-none"
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
               </>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-
+            <div className="grid grid-cols-1 gap-3">
               <div className="space-y-1.5">
                 <label className="text-[11px] font-bold text-[#52525B] block">Status Sesi</label>
-                <div className="grid grid-cols-2 gap-2">
-                  {(['Selesai', 'Terjadwal'] as const).map((st) => (
+                <div className="grid grid-cols-3 gap-2">
+                  {(['Selesai', 'Terjadwal', 'Dilimpahkan'] as const).map((st) => (
                     <button
                       key={st}
                       type="button"
                       onClick={() => setStatus(st)}
-                      className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-extrabold cursor-pointer ${
+                      className={`min-h-[42px] px-2.5 py-2 rounded-xl border text-[11.5px] font-extrabold cursor-pointer transition-all ${
                         status === st
-                          ? 'bg-[#00685f] text-white border-[#00685f]'
+                          ? st === 'Dilimpahkan'
+                            ? 'bg-[#1D4ED8] text-white border-[#1D4ED8]'
+                            : 'bg-[#00685f] text-white border-[#00685f]'
                           : 'bg-[#FAF9F5] text-[#141418] border-[#141418]/20'
                       }`}
                     >

@@ -397,6 +397,46 @@ export interface ServiceSpecificDetails {
   aiContextualRecommendation?: string;
 }
 
+export type ServiceDelegationTarget =
+  | 'walikelas'
+  | 'guru-mapel'
+  | 'kesiswaan'
+  | 'kepala-sekolah';
+
+export type ServiceDelegationStatus =
+  | 'dilimpahkan'
+  | 'ditindaklanjuti'
+  | 'dikembalikan_bk';
+
+export interface ServiceDelegationHistoryEntry {
+  id: string;
+  at: string;
+  action: ServiceDelegationStatus;
+  fromName: string;
+  fromRole?: string;
+  toName: string;
+  toRoleLabel: string;
+  note?: string;
+  result?: string;
+}
+
+export interface ServiceDelegation {
+  targetType: ServiceDelegationTarget;
+  targetLabel: string;
+  recipientName: string;
+  recipientEmail?: string;
+  recipientId?: string;
+  noteForRecipient: string;
+  status: ServiceDelegationStatus;
+  delegatedById?: string;
+  delegatedByName: string;
+  delegatedAt: string;
+  respondedAt?: string;
+  respondedByName?: string;
+  responseNote?: string;
+  history?: ServiceDelegationHistoryEntry[];
+}
+
 export interface CounselingService {
   id: string;
   serviceType: BKServiceType;
@@ -410,7 +450,8 @@ export interface CounselingService {
   description: string;
   output: string;
   followUp: string;
-  status: 'Terjadwal' | 'Selesai' | 'Dibatalkan';
+  status: 'Terjadwal' | 'Selesai' | 'Dibatalkan' | 'Dilimpahkan';
+  delegation?: ServiceDelegation;
   date: string;
   startTime: string;
   endTime: string;

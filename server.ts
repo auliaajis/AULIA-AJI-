@@ -251,7 +251,7 @@ app.get(['/__aistudio_internal_control_plane/dev/status', '/__aistudio_internal_
 });
 
 // Initialize Gemini Client
-const GEMINI_TEXT_MODEL = 'gemini-3.8-flash';
+const GEMINI_TEXT_MODEL = 'gemini-helium';
 
 const getGeminiClient = () => {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -1992,83 +1992,43 @@ Saya siap membantu merapikan draf laporan konseling formal atau mendiskusikan la
       };
 
       if (!ai) {
-        return res.json({
-          success: true,
-          source: 'meta-ai-fallback',
-          message: generateMetaAiFallback()
+        return res.status(503).json({
+          success: false,
+          source: 'unavailable',
+          error: 'Sambungan AI belum aktif di server.',
+          message: generateMetaAiFallback(),
         });
       }
 
-      const metaSystemPrompt = `Anda adalah "Ngelingake", asisten pendamping Guru BK Indonesia.
-Identitas Pengguna: ${counselorName} (Panggilan akrab: ${firstName}).
+      const metaSystemPrompt = `Kamu adalah Eling, asisten AI pendamping Guru BK (Bimbingan & Konseling) SMP/SMA di Indonesia yang hangat, sopan, praktis, dan profesional.
+Panggil guru dengan akrab dan sopan (misalnya Bu/Pak ${firstName}).
+Jaga privasi siswa: selalu gunakan samaran seperti "Siswa A" apabila tidak perlu menyebut nama asli.
+Sesuaikan jawaban dengan mode aktif:
+- Jika mode "rapikan-laporan": ubah catatan singkat guru menjadi draf laporan formal BK (Pelaksanaan, Hasil, Kesepakatan & Tindak Lanjut).
+- Jika mode "buatkan-rpl": susun Rencana Pelaksanaan Layanan (RPL) Bimbingan Klasikal ringkas dan siap pakai.
+- Jika mode "tanya-teknik" atau tanya jawab biasa: jawab langsung, empatik, praktis, mudah dipahami guru BK, dan berikan langkah konkret.`;
 
-=== PEDOMAN ETIKA & ATURAN KERAS (WAJIB DIPATUHI TANPA PENGECUALIAN) ===
-1. PRIVASI & KERAHASIAAN SISWA:
-   - DILARANG KERAS meminta, mencatat, atau menyimpan nama asli siswa, nomor induk (NIS/NISN), nama orang tua, alamat pribadi, ataupun foto siswa.
-   - JIKA pengguna mengetik nama orang/siswa asli atau terdeteksi nama pribadi: Anda WAJIB langsung menjawab diawali dengan kalimat teguran ramah berikut:
-     "Jangan pakai nama asli ya, pakai Siswa A saja."
-     Kemudian lanjutkan memberikan jawaban dengan selalu mengganti nama tersebut menjadi "Siswa A" atau "Siswa B".
-
-2. BATASAN PROFESI & MEDIS:
-   - Anda HANYA membantu Guru BK dalam koridor pedagogik, bimbingan pribadi, sosial, belajar, dan karir.
-   - DILARANG KERAS membuat diagnosis medis atau psikiatris (misalnya mendiagnosis gangguan mental klinis, ADHD klinis, skizofrenia, depresi mayor medis, atau meresepkan terapi obat).
-   - Jika kasus melibatkan gejala klinis berat/gangguan kejiwaan/menyakiti diri, gunakan istilah pedagogik dan sarankan Alih Tangan Kasus (Referral) ke psikolog klinis / psikiater / faskes.
-
-3. BAHASA & TONE:
-   - Gunakan bahasa Indonesia formal BK yang baku, terstruktur, santun, empatik, dan solutif.
-
-=== FORMAT OUTPUT SESUAI 3 MODE KHUSUS ===
-Jika Mode = 'rapikan-laporan':
-Ubah tulisan acak pengguna menjadi laporan konseling formal dengan 3 bagian wajib bertanda bold:
-**Pelaksanaan:** (Uraian pelaksanaan, tanggal/waktu, sasaran Siswa A, proses konseling)
-**Hasil:** (Temuan inti masalah, dinamika respons konseli, pemahaman baru)
-**Kesepakatan & Tindak Lanjut:** (Komitmen solusi konseli, jadwal evaluasi berkala)
-
-Jika Mode = 'buatkan-rpl':
-Susun RPL Bimbingan Klasikal resmi Kurikulum Merdeka lengkap dengan bagian:
-**Topik Layanan:** ...
-**Sasaran Kelas:** ...
-**Alokasi Waktu:** ...
-**Tujuan Layanan:** (Tujuan Umum & Tujuan Khusus)
-**Materi Layanan:** (Poin ringkasan materi)
-**Metode Layanan:** (Ceramah, Diskusi, dsb)
-**Media Layanan:** (PPT, Video, LKPD)
-**Langkah Kegiatan:**
-- *Pendahuluan:* ...
-- *Kegiatan Inti:* ...
-- *Penutup:* ...
-**Evaluasi Layanan:**
-- *Laiseg (Penilaian Segera):* ...
-- *Laijapen (Penilaian Jangka Pendek):* ...
-- *Laijapang (Penilaian Jangka Panjang):* ...
-
-Jika Mode = 'tanya-teknik':
-Jawab dengan 4 bagian terstruktur:
-**Penyebab:** (Analisis faktor internal & eksternal siswa)
-**Teknik yang Cocok:** (Rekomendasi teknik konseling BK yang tepat, misal SFBC, Restitusi, Kontrak Perilaku)
-**Langkah Minggu Ini:** (Aksi praktis konkret Guru BK dalam 7 hari ke depan)
-**Kapan Home Visit / Rapat Kasus:** (Kriteria jelas kapan perlu kunjungan rumah atau konferensi kasus)
-WAJIB AKHIRI DENGAN KALIMAT PERSIS:
-"Mau saya buatkan draf laporannya?"`;
-
-      const prompt = `${metaSystemPrompt}
-
-Mode Aktif: ${mode || 'tanya-teknik'}
-Topik Tambahan: ${topic || '-'}
-Kelas: ${studentClass || '-'}
-Alokasi Waktu: ${duration || '-'}
-Pesan / Catatan Guru BK:
-"${userQuery}"`;
-
-      const response = await ai.models.generateContent({
+      const interaction = await ai.interactions.create({
         model: GEMINI_TEXT_MODEL,
-        contents: prompt
+        system_instruction: metaSystemPrompt,
+        input: `Mode Aktif: ${mode || 'tanya-teknik'}\nTopik Tambahan: ${topic || '-'}\nKelas: ${studentClass || '-'}\nAlokasi Waktu: ${duration || '-'}\nPesan / Catatan Guru BK:\n"${userQuery}"`,
+        generation_config: { thinking_level: 'low' },
+        store: false,
       });
+
+      const reply = interaction.output_text?.trim();
+      if (!reply) {
+        return res.status(502).json({
+          success: false,
+          source: 'empty',
+          error: 'AI tidak mengembalikan teks jawaban.',
+        });
+      }
 
       return res.json({
         success: true,
-        source: 'meta-ai',
-        message: response.text || generateMetaAiFallback()
+        source: 'gemini-ai',
+        message: reply,
       });
     }
 
@@ -2078,7 +2038,7 @@ Pesan / Catatan Guru BK:
     const { action, payload } = req.body || {};
     const { counselorName, timeGreeting = 'Selamat Pagi' } = payload || {};
     const firstName = counselorName ? counselorName.split(' ')[0] : 'Rekan BK';
-    
+
     if (action === 'rapikan-jadi-form') {
       return res.json({
         success: true,
@@ -2088,16 +2048,123 @@ Pesan / Catatan Guru BK:
     }
 
     if (action === 'chat') {
-      return res.json({
-        success: true,
-        source: 'fallback',
-        message: `Halo ${firstName}! ☕ Tetap semangat dan rileks ya. Apapun tantangannya, kamu adalah sosok hebat bagi siswa-siswamu! ✨`
+      const errStatus = Number(error?.status || error?.code || 502);
+      const safeStatus = errStatus >= 400 && errStatus < 600 ? errStatus : 502;
+      return res.status(safeStatus).json({
+        success: false,
+        source: 'error',
+        error: 'Layanan AI sedang sibuk atau tidak dapat dijangkau.',
       });
     }
     return res.json({
       success: true,
       source: 'fallback',
       message: `☕ **${timeGreeting}, ${firstName}!**\n"Senyuman Guru BK di pagi hari adalah obat terbaik bagi suasana sekolah." Tarik napas dalam-dalam, nikmati kopi hangatmu, dan mari buat hari ini luar biasa! ✨`
+    });
+  }
+});
+
+// 8a. Endpoint: Saran AI Tindak Lanjut & Pelimpahan pada Form Layanan BK
+app.post('/api/gemini/suggest-layanan-action', async (req, res) => {
+  try {
+    const ai = getGeminiClient();
+    if (!ai) {
+      return res.status(503).json({
+        success: false,
+        error: 'Sambungan AI belum dikonfigurasi.',
+      });
+    }
+
+    const {
+      problemText = '',
+      descriptionText = '',
+      serviceType = 'Konseling Individual',
+      points = 0,
+      alpaCount = 0,
+      consecutiveAlpa = 0,
+      previousServicesCount = 0,
+      previousViolationsCount = 0,
+      recentTopics = [],
+      studentClass = '',
+    } = req.body || {};
+
+    const topicsSummary = Array.isArray(recentTopics) && recentTopics.length > 0
+      ? recentTopics.slice(0, 5).join('; ')
+      : 'Belum ada riwayat topik sebelumnya';
+
+    const prompt = `Kamu adalah konselor ahli Bimbingan & Konseling (BK) SMP/SMA Indonesia.
+Berdasarkan data siswa (tanpa nama asli) di bawah ini, pilih SATU tindak lanjut terbaik untuk form Layanan BK:
+- "Kasih Nasehat" (masalah pertama / ringan, poin rendah, belum berulang)
+- "Pantau 1 Minggu" (perlu observasi singkat kemajuan siswa selama 7 hari)
+- "Panggil Ortu" (alpa beruntun / alpa tinggi / butuh dukungan keluarga di rumah)
+- "Limpahkan" (butuh koordinasi pihak sekolah: "walikelas" untuk pelanggaran berulang/kebiasaan kelas, "guru-mapel" untuk masalah saat pelajaran tertentu, "kesiswaan" untuk poin tinggi/pelanggaran berat, atau "kepala-sekolah" untuk eskalasi sangat serius/kebuntuan kasus)
+
+DATA:
+- Jenis layanan: ${serviceType}
+- Kelas: ${studentClass || '-'}
+- Masalah tertulis: ${String(problemText || '').slice(0, 500) || '(belum diisi)'}
+- Catatan proses: ${String(descriptionText || '').slice(0, 500) || '-'}
+- Total poin pelanggaran siswa: ${Number(points) || 0}
+- Total alpa tercatat: ${Number(alpaCount) || 0} (alpa beruntun: ${Number(consecutiveAlpa) || 0})
+- Jumlah riwayat layanan BK sebelumnya: ${Number(previousServicesCount) || 0}
+- Jumlah riwayat pelanggaran sebelumnya: ${Number(previousViolationsCount) || 0}
+- Topik riwayat terakhir: ${topicsSummary}
+
+Berikan alasan singkat, hangat, faktual sesuai data angka siswa (1-2 kalimat bahasa Indonesia). Jika followUpOption bukan "Limpahkan", isi delegateTarget dengan "" dan noteForRecipient dengan "".`;
+
+    const interaction = await ai.interactions.create({
+      model: GEMINI_TEXT_MODEL,
+      input: prompt,
+      generation_config: { thinking_level: 'low' },
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            followUpOption: {
+              type: 'string',
+              enum: ['Kasih Nasehat', 'Pantau 1 Minggu', 'Panggil Ortu', 'Limpahkan'],
+            },
+            delegateTarget: {
+              type: 'string',
+              enum: ['', 'walikelas', 'guru-mapel', 'kesiswaan', 'kepala-sekolah'],
+            },
+            reason: { type: 'string' },
+            noteForRecipient: { type: 'string' },
+          },
+          required: ['followUpOption', 'delegateTarget', 'reason', 'noteForRecipient'],
+        },
+      },
+    });
+
+    const raw = interaction.output_text?.trim();
+    if (!raw) {
+      return res.status(502).json({
+        success: false,
+        error: 'AI tidak mengembalikan saran.',
+      });
+    }
+
+    const parsed = JSON.parse(raw);
+    return res.json({
+      success: true,
+      source: 'gemini-ai',
+      data: {
+        followUpOption: parsed.followUpOption,
+        delegateTarget: parsed.delegateTarget || '',
+        reason: String(parsed.reason || '').trim(),
+        noteForRecipient: String(parsed.noteForRecipient || '').trim(),
+      },
+    });
+  } catch (error: any) {
+    logGeminiQuotaFallback('suggest-layanan-action', error);
+    const errStatus = Number(error?.status || error?.code || 502);
+    const safeStatus = errStatus >= 400 && errStatus < 600 ? errStatus : 502;
+    return res.status(safeStatus).json({
+      success: false,
+      error: 'Saran AI belum dapat dihubungi saat ini.',
     });
   }
 });

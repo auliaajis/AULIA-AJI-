@@ -1,6 +1,6 @@
-import elingHijabImg from '../assets/images/eling_hijab_1798737830911.jpg';
-import elingNonHijabImg from '../assets/images/eling_nonhijab_1798737833939.jpg';
-import elingBapakImg from '../assets/images/eling_bapak_1798737831954.jpg';
+import elingHijabImg from '../assets/images/eling_3d_hijab.png';
+import elingNonHijabImg from '../assets/images/eling_3d_nonhijab.png';
+import elingBapakImg from '../assets/images/eling_3d_bapak.png';
 import type { Counselor } from '../types';
 
 export type ElingAvatarChoice = 'hijab' | 'nonhijab' | 'bapak';
@@ -13,6 +13,8 @@ export interface ElingPreferences {
   side: ElingSidePosition;
   /** Optional clamped horizontal offset fraction (0 = far left, 1 = far right). */
   xRatio: number | null;
+  /** Persisted quick hide/show toggle from the small eye-slash button beside Eling. */
+  isQuickHidden: boolean;
 }
 
 export interface ElingAvatarMeta {
@@ -79,6 +81,7 @@ export const DEFAULT_ELING_PREFS: ElingPreferences = {
   visibility: 'always',
   side: 'left',
   xRatio: null,
+  isQuickHidden: false,
 };
 
 export const loadElingPrefs = (counselor?: Counselor | null): ElingPreferences => {
@@ -103,7 +106,8 @@ export const loadElingPrefs = (counselor?: Counselor | null): ElingPreferences =
       typeof parsed?.xRatio === 'number' && !Number.isNaN(parsed.xRatio)
         ? Math.min(1, Math.max(0, parsed.xRatio))
         : null;
-    return { avatar, visibility, side, xRatio };
+    const isQuickHidden = Boolean(parsed?.isQuickHidden);
+    return { avatar, visibility, side, xRatio, isQuickHidden };
   } catch {
     return { ...DEFAULT_ELING_PREFS };
   }
