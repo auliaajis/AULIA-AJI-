@@ -114,9 +114,11 @@ import {
   LogOut,
   ChevronRight,
   FileText,
+  Camera,
 } from 'lucide-react';
 import { generateUserManualPDF } from '../utils/userManualPdfGenerator';
 import PengaturanTataTertibPelanggaran from './PengaturanTataTertibPelanggaran';
+import ElingProfileSettingsCard from './ElingProfileSettingsCard';
 import { applyLatestBkGuideConfig } from '../utils/violationRulesConfig';
 import { PPKSP_2023_SOP } from '../data/juknisBskap2022';
 import { showToast } from '../utils/toast';
@@ -648,6 +650,74 @@ export default function PengaturanView({
       showToast('Profil akun & rombel ampu berhasil disimpan ke Firestore.', 'success');
       setTimeout(() => setProfileSaved(false), 3000);
     }
+  };
+
+  const profilePhotoInputRef = useRef<HTMLInputElement | null>(null);
+  const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
+
+  const handleProfilePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !activeCounselor || !onUpdateCounselor) return;
+    if (!file.type.startsWith('image/')) {
+      showToast('Pilih file gambar (JPG, PNG, atau WebP).', 'error');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      showToast('Ukuran foto maksimal 10 MB.', 'error');
+      return;
+    }
+
+    setIsProcessingPhoto(true);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const size = 256;
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            throw new Error('Canvas tidak tersedia');
+          }
+          const srcMin = Math.min(img.width, img.height);
+          const sx = (img.width - srcMin) / 2;
+          const sy = (img.height - srcMin) / 2;
+          ctx.drawImage(img, sx, sy, srcMin, srcMin, 0, 0, size, size);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+          onUpdateCounselor({
+            ...activeCounselor,
+            avatar: dataUrl,
+          });
+          showToast('Foto profil berhasil diperbarui.', 'success');
+        } catch {
+          showToast('Gagal memproses foto profil.', 'error');
+        } finally {
+          setIsProcessingPhoto(false);
+        }
+      };
+      img.onerror = () => {
+        setIsProcessingPhoto(false);
+        showToast('Gambar tidak dapat dibaca.', 'error');
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.onerror = () => {
+      setIsProcessingPhoto(false);
+      showToast('Gagal membaca file foto.', 'error');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleRemoveProfilePhoto = () => {
+    if (!activeCounselor || !onUpdateCounselor) return;
+    onUpdateCounselor({
+      ...activeCounselor,
+      avatar: '',
+    });
+    showToast('Foto profil dihapus. Inisial ditampilkan kembali.', 'info');
   };
 
   const handleSavePersonalProfile = async (e: React.FormEvent) => {
@@ -1865,16 +1935,60 @@ export default function PengaturanView({
         <div className="space-y-3.5">
           {/* Kartu Identitas Ringkas */}
           <div className="neo-card p-4 space-y-3">
-            <div className="flex items-center gap-3">
-              <div className="w-14 h-14 rounded-[16px] overflow-hidden border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] bg-[#FFC224] flex items-center justify-center shrink-0">
-                {activeCounselor?.avatar ? (
-                  <img referrerPolicy="no-referrer" src={activeCounselor.avatar} alt={profileName} className="w-full h-full object-cover" />
-                ) : (
-                  <span className="font-mono text-[18px] font-bold text-[#141418]">{profileInitials}</span>
-                )}
+            <div className="flex items-center gap-3.5">
+              <div className="relative shrink-0">
+                <input
+                  ref={profilePhotoInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleProfilePhotoUpload}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => profilePhotoInputRef.current?.click()}
+                  disabled={isProcessingPhoto}
+                  title="Upload atau ganti foto profil"
+                  aria-label="Upload atau ganti foto profil"
+                  className="w-16 h-16 rounded-full overflow-hidden border-[2.5px] border-[#FFC224] ring-2 ring-[#141418]/12 shadow-sm bg-[#FFC224] flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
+                >
+                  {activeCounselor?.avatar && /^(https?:|data:image\/|\/)/i.test(activeCounselor.avatar) ? (
+                    <img referrerPolicy="no-referrer" src={activeCounselor.avatar} alt={profileName} className="w-full h-full object-cover" />
+                  ) : (
+                    <span className="font-mono text-[20px] font-bold text-[#141418]">{profileInitials}</span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => profilePhotoInputRef.current?.click()}
+                  disabled={isProcessingPhoto}
+                  aria-label="Ganti foto"
+                  className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-[#141418] text-white border-2 border-white shadow-sm flex items-center justify-center cursor-pointer hover:bg-[#27272A]"
+                >
+                  <Camera className="w-3 h-3" />
+                </button>
               </div>
               <div className="min-w-0 flex-1">
-                <h2 className="font-display text-[18px] font-extrabold text-[#141418] leading-tight truncate">
+                <div className="flex flex-wrap items-center gap-2 mt-2">
+                  <button
+                    type="button"
+                    onClick={() => profilePhotoInputRef.current?.click()}
+                    disabled={isProcessingPhoto}
+                    className="h-7 px-2.5 rounded-full bg-[#FAF9F5] hover:bg-[#FFC224]/30 border border-[#141418]/15 text-[10.5px] font-bold text-[#141418] cursor-pointer transition-colors"
+                  >
+                    {isProcessingPhoto ? 'Memproses...' : activeCounselor?.avatar ? 'Ganti Foto' : 'Upload Foto'}
+                  </button>
+                  {activeCounselor?.avatar && (
+                    <button
+                      type="button"
+                      onClick={handleRemoveProfilePhoto}
+                      className="h-7 px-2.5 rounded-full bg-white hover:bg-[#FFF0EC] border border-[#141418]/12 text-[10.5px] font-bold text-[#B42318] cursor-pointer transition-colors"
+                    >
+                      Hapus
+                    </button>
+                  )}
+                </div>
+                <h2 className="font-display text-[17px] font-extrabold text-[#141418] leading-tight truncate mt-1.5">
                   {safeDisplayName}
                 </h2>
                 <p className="text-[11.5px] font-semibold text-[#52525B] truncate mt-0.5">
@@ -1958,6 +2072,9 @@ export default function PengaturanView({
               </div>
             )}
           </div>
+
+          {/* Pengaturan Eling — Karakter Pengingat */}
+          <ElingProfileSettingsCard activeCounselor={activeCounselor} />
 
           {profileSaved && (
             <div className="neo-card bg-[#E7FBF0] p-3 text-[12px] font-bold text-[#05603A] flex items-center gap-2">

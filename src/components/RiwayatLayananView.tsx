@@ -28,6 +28,7 @@ import {
   EvaluationJenisMasalah,
   EvaluationTeknikType,
   EvaluationTujuanType,
+  HomeVisitRecord,
 } from '../types';
 import { getEffectiveCounselorId } from '../utils/superAdminConfig';
 import {
@@ -66,11 +67,13 @@ export type ServiceKindFilter =
   | 'Kelompok'
   | 'Individu'
   | 'Konseling'
+  | 'Home Visit'
   | 'Dukungan Sistem';
 export type ServiceTeacherFilter = 'semua' | 'saya';
 
 interface RiwayatLayananViewProps {
   services: CounselingService[];
+  homeVisits?: HomeVisitRecord[];
   students: Student[];
   serviceEvaluations?: ProgramEvaluation[];
   activeCounselor?: Counselor;
@@ -114,13 +117,17 @@ function matchesKindFilter(srv: CounselingService, filter: ServiceKindFilter): b
   if (filter === 'Kelompok') return tgt === 'kelompok' || t.includes('kelompok');
   if (filter === 'Individu') return tgt === 'individu' || t.includes('individual') || t.includes('perorangan');
   if (filter === 'Konseling') return t.includes('konseling');
+  if (filter === 'Home Visit') {
+    return t.includes('home visit') || t.includes('kunjungan rumah') || tgt === 'home visit';
+  }
   return true;
 }
 
 function getServiceCategoryBadge(srv: CounselingService): string {
   if (isTanpaSiswaService(srv)) return 'Dukungan Sistem';
-  if (srv.targetType) return srv.targetType;
   const t = String(srv.serviceType || '').toLowerCase();
+  if (t.includes('home visit') || t.includes('kunjungan rumah')) return 'Home Visit';
+  if (srv.targetType) return srv.targetType;
   if (t.includes('klasikal')) return 'Klasikal';
   if (t.includes('kelompok')) return 'Kelompok';
   if (t.includes('konseling')) return 'Konseling';
@@ -143,6 +150,7 @@ function getSortScore(srv: CounselingService): string {
 
 export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
   services: propServices = [],
+  homeVisits = [],
   students = [],
   serviceEvaluations = [],
   activeCounselor,
@@ -178,11 +186,92 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
     };
   }, [embeddedMode, propServices.length, activeCounselor?.schoolId]);
 
-  const services = propServices.length > 0 ? propServices : fallbackServices;
+  const rawServices = propServices.length > 0 ? propServices : fallbackServices;
 
-  // Search & 3 Quick Filters
+  // Gabungkan catatan Home Visit yang belum terwakili di daftar layanan agar satu pintu Data Layanan lengkap
+  const services = useMemo<CounselingService[]>(() => {
+    if (!homeVisits || homeVisits.length === 0) return rawServices;
+
+    const existingHvKeys = new Set<string>();
+    rawServices.forEach((srv) => {
+      const t = String(srv.serviceType || '').toLowerCase();
+      if (!t.includes('home visit') && !t.includes('kunjungan rumah')) return;
+      const d = String(srv.date || '').slice(0, 10);
+      (srv.students || []).forEach((st) => {
+        if (st.id) existingHvKeys.add(`${d}|id:${st.id}`);
+        if (st.name) existingHvKeys.add(`${d}|name:${st.name.trim().toLowerCase()}`);
+      });
+    });
+
+    const mappedHomeVisits: CounselingService[] = [];
+    homeVisits.forEach((hv) => {
+      if (!hv || hv.isDeleted) return;
+      const d = String(hv.date || '').slice(0, 10);
+      const nameKey = `${d}|name:${String(hv.studentName || '').trim().toLowerCase()}`;
+      const idKey = `${d}|id:${String(hv.studentId || '').trim()}`;
+      if (existingHvKeys.has(nameKey) || (hv.studentId && existingHvKeys.has(idKey))) {
+        return;
+      }
+      mappedHomeVisits.push({
+        id: `hv_${hv.id}`,
+        date: hv.date || '',
+        startTime: '',
+        endTime: '',
+        serviceType: 'Kunjungan Rumah (Home Visit)',
+        bkComponent: 'Layanan Responsif',
+        bidangBimbingan: hv.bidangBimbingan,
+        targetType: 'Individu',
+        students: hv.studentName
+          ? [
+              {
+                id: hv.studentId || `hv_st_${hv.id}`,
+                name: hv.studentName,
+                class: hv.studentClass || '-',
+                nis: hv.studentNis || '',
+                nisn: hv.nisn || hv.studentNisn || '',
+                initials: hv.studentName
+                  .trim()
+                  .split(/\s+/)
+                  .slice(0, 2)
+                  .map((p) => p[0] || '')
+                  .join('')
+                  .toUpperCase(),
+                gender: 'L',
+                status: 'Aktif',
+                violationPoints: 0,
+                bkServicesCount: 0,
+              } as Student,
+            ]
+          : [],
+        problem: hv.purpose || `Home Visit: ${hv.studentName || 'Siswa'}`,
+        description: hv.result || '',
+        output: hv.result || '',
+        followUp: hv.agreement || '',
+        attachments: hv.photoUrl
+          ? [{ name: hv.photoName || 'Foto Home Visit', size: '' }]
+          : [],
+        status: 'Selesai',
+        counselorName: hv.counselorName || activeCounselor?.name || 'Guru BK',
+        counselorId: hv.counselorId || activeCounselor?.id || '',
+        schoolId: hv.schoolId || activeCounselor?.schoolId,
+        specificDetails: {
+          alamatKunjungan: hv.address,
+          pihakDitemui: hv.parentNameMet,
+          hasilObservasiKeluarga: hv.result,
+          isHomeVisitRecord: true,
+          homeVisitRecordId: hv.id,
+        } as any,
+      });
+    });
+
+    return [...rawServices, ...mappedHomeVisits];
+  }, [rawServices, homeVisits, activeCounselor?.name, activeCounselor?.id, activeCounselor?.schoolId]);
+
+  // Search & Filter (Jenis, Siswa, Bulan, Waktu, Guru)
   const [searchTerm, setSearchTerm] = useState('');
   const [timeFilter, setTimeFilter] = useState<ServiceTimeFilter>('semua');
+  const [monthFilter, setMonthFilter] = useState<string>('');
+  const [studentFilter, setStudentFilter] = useState<string>('');
   const [kindFilter, setKindFilter] = useState<ServiceKindFilter>('semua');
   const [scopeFilter, setScopeFilter] = useState<'semua' | ServiceTargetScope>('semua');
   const [teacherFilter, setTeacherFilter] = useState<ServiceTeacherFilter>('semua');
@@ -374,11 +463,28 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
         }
       }
 
-      if (timeFilter !== 'semua') {
+      if (monthFilter) {
+        const d = String(srv.date || '').slice(0, 7);
+        if (d !== monthFilter) return false;
+      } else if (timeFilter !== 'semua') {
         const d = String(srv.date || '').slice(0, 10);
         if (timeFilter === 'hari-ini' && d !== todayYmd) return false;
         if (timeFilter === 'minggu-ini' && (d < weekStartYmd || d > weekEndYmd)) return false;
         if (timeFilter === 'bulan-ini' && !d.startsWith(monthPrefix)) return false;
+      }
+
+      if (studentFilter) {
+        const sf = studentFilter.trim().toLowerCase();
+        const matchSt = (srv.students || []).some(
+          (st) =>
+            String(st.id || '').trim().toLowerCase() === sf ||
+            String(st.name || '').trim().toLowerCase() === sf
+        );
+        const anySrv = srv as any;
+        const matchTop =
+          String(anySrv.studentId || '').trim().toLowerCase() === sf ||
+          String(anySrv.studentName || '').trim().toLowerCase() === sf;
+        if (!matchSt && !matchTop) return false;
       }
 
       if (teacherFilter === 'saya' && activeCounselor) {
@@ -397,6 +503,8 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
     services,
     searchTerm,
     timeFilter,
+    monthFilter,
+    studentFilter,
     teacherFilter,
     activeCounselor,
     todayYmd,
@@ -441,8 +549,29 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
       .slice(0, 10);
   }, [students, studentSearchForPdf]);
 
+  const studentFilterOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    (students || []).forEach((s) => {
+      if (!s || s.isDeleted || !s.name) return;
+      const key = s.name.trim().toLowerCase();
+      if (!map.has(key)) map.set(key, `${s.name}${s.class ? ` (${s.class})` : ''}`);
+    });
+    services.forEach((srv) => {
+      (srv.students || []).forEach((s) => {
+        if (!s || !s.name) return;
+        const key = s.name.trim().toLowerCase();
+        if (!map.has(key)) map.set(key, `${s.name}${s.class ? ` (${s.class})` : ''}`);
+      });
+    });
+    return Array.from(map.entries())
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'id'));
+  }, [students, services]);
+
   const hasActiveFilters =
     Boolean(searchTerm.trim()) ||
+    Boolean(monthFilter) ||
+    Boolean(studentFilter) ||
     timeFilter !== 'semua' ||
     kindFilter !== 'semua' ||
     scopeFilter !== 'semua' ||
@@ -455,79 +584,74 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
   return (
     <div className={embeddedMode ? 'space-y-4' : 'space-y-5 max-w-[1100px] mx-auto pb-24 md:pb-8 animate-in fade-in duration-200'}>
       {/* ========================================================================= */}
-      {/* HEADER LAYANAN BK + TOMBOL UTAMA (+ INPUT LAYANAN & EVALUASI PROGRAM)     */}
+      {/* HEADER DATA LAYANAN + TOMBOL UTAMA                                        */}
       {/* ========================================================================= */}
       {!embeddedMode && (
-        <div className="neo-card p-4 space-y-3.5">
-          <div className="space-y-3">
-            <div>
-              <span className="inline-block font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#143B9E] bg-[#E8F0FF] border-[1.4px] border-[#141418] px-2 py-0.5 rounded-full">
-                Layanan Bimbingan &amp; Konseling
-              </span>
+        <div className="neo-card p-3.5 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+            <div className="min-w-0">
               <h1
-                className="text-[20px] font-extrabold text-[#141418] tracking-[-0.02em] mt-1.5 leading-tight"
+                className="text-[17px] font-extrabold text-[#141418] tracking-[-0.02em] leading-tight"
                 style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
               >
-                Daftar Layanan BK
+                Data Layanan
               </h1>
-              <p className="text-[11.5px] text-[#52525B] font-medium mt-0.5">
-                Semua sesi bimbingan, konseling &amp; dokumentasi sekolah tersimpan aman.
+              <p className="text-[11px] text-[#52525B] font-medium mt-0.5">
+                Semua layanan yang sudah diinput termasuk Home Visit. Tekan baris untuk lihat atau ubah.
               </p>
             </div>
 
-            {/* Action Buttons (412px-friendly) */}
-            <div className="space-y-2">
+            {/* Compact Action Buttons (mustard primary, clean white secondary) */}
+            <div className="flex items-center gap-1.5 flex-wrap shrink-0">
               {onNavigateToForm && (
                 <button
                   type="button"
                   onClick={() => onNavigateToForm('tambah-layanan')}
-                  className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#00C875] text-[#141418] border-[1.8px] border-[#141418] shadow-[3px_3px_0px_#141418] rounded-[12px] text-[13px] font-extrabold transition-all cursor-pointer active:translate-y-[2px] active:shadow-none"
+                  className="h-9 inline-flex items-center justify-center gap-1.5 px-3.5 bg-[#FFC224] hover:bg-[#f5b718] text-[#141418] border border-[#141418]/15 shadow-[0_2px_6px_rgba(255,194,36,0.24)] rounded-[10px] text-[12px] font-bold transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  <Plus className="w-4 h-4 stroke-[2.6]" />
-                  <span>Input Layanan Baru</span>
+                  <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                  <span>Input Layanan</span>
                 </button>
               )}
 
-              <div className="grid grid-cols-2 gap-2">
-                {onNavigateToTab && (
-                  <button
-                    type="button"
-                    onClick={() => onNavigateToTab('evaluasi-program')}
-                    className="min-h-[38px] inline-flex items-center justify-center gap-1 px-2 bg-[#FFE6F2] text-[#9E1053] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] rounded-[10px] text-[11px] font-extrabold cursor-pointer active:translate-y-[1px] active:shadow-none whitespace-nowrap"
-                    title="Buka Evaluasi Layanan & Program"
-                  >
-                    <ClipboardCheck className="w-3.5 h-3.5" />
-                    <span>Evaluasi</span>
-                  </button>
-                )}
-
+              {onNavigateToTab && (
                 <button
                   type="button"
-                  onClick={() => {
-                    if (onOpenPusatBerkas) {
-                      onOpenPusatBerkas({
-                        docId: 'rekap-layanan',
-                        searchQuery: searchTerm.trim() || undefined,
-                      });
-                      return;
-                    }
-                    if (filteredServices.length === 0) {
-                      showToast('Tidak ada data layanan untuk diekspor ke PDF.', 'warning');
-                      return;
-                    }
-                    downloadRekapSemuaLayananPDF({
-                      services: filteredServices,
-                      filterInfo: 'Daftar Layanan BK',
-                      counselorOverride: activeCounselor,
-                    });
-                  }}
-                  className="min-h-[38px] inline-flex items-center justify-center gap-1 px-2 bg-[#FAF9F5] text-[#141418] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] rounded-[10px] text-[11px] font-extrabold cursor-pointer active:translate-y-[1px] active:shadow-none whitespace-nowrap"
-                  title="Cetak rekap layanan di Dokumen BK"
+                  onClick={() => onNavigateToTab('evaluasi-program')}
+                  className="h-9 inline-flex items-center justify-center gap-1 px-2.5 bg-white hover:bg-[#FAF9F5] text-[#141418] border border-[#141418]/14 rounded-[10px] text-[11px] font-bold cursor-pointer whitespace-nowrap transition-colors"
+                  title="Buka Evaluasi Layanan & Program"
                 >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>Cetak</span>
+                  <ClipboardCheck className="w-3.5 h-3.5 text-[#52525B]" />
+                  <span>Evaluasi</span>
                 </button>
-              </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (onOpenPusatBerkas) {
+                    onOpenPusatBerkas({
+                      docId: 'rekap-layanan',
+                      searchQuery: searchTerm.trim() || undefined,
+                    });
+                    return;
+                  }
+                  if (filteredServices.length === 0) {
+                    showToast('Tidak ada data layanan untuk diekspor ke PDF.', 'warning');
+                    return;
+                  }
+                  downloadRekapSemuaLayananPDF({
+                    services: filteredServices,
+                    filterInfo: 'Daftar Layanan BK',
+                    counselorOverride: activeCounselor,
+                  });
+                }}
+                className="h-9 inline-flex items-center justify-center gap-1 px-2.5 bg-white hover:bg-[#FAF9F5] text-[#141418] border border-[#141418]/14 rounded-[10px] text-[11px] font-bold cursor-pointer whitespace-nowrap transition-colors"
+                title="Cetak rekap layanan di Dokumen BK"
+              >
+                <Printer className="w-3.5 h-3.5 text-[#52525B]" />
+                <span>Cetak</span>
+              </button>
             </div>
           </div>
 
@@ -536,18 +660,18 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
             <button
               type="button"
               onClick={() => setScopeFilter((prev) => (prev === 'siswa' ? 'semua' : 'siswa'))}
-              className={`min-h-[60px] p-2.5 rounded-xl border-2 border-[#141418] text-left cursor-pointer transition-colors ${
+              className={`p-2 rounded-[11px] border text-left cursor-pointer transition-colors ${
                 scopeFilter === 'siswa'
-                  ? 'bg-[#00685f] text-white shadow-[2px_2px_0px_#141418]'
-                  : 'bg-[#FAF9F5] text-[#141418] hover:bg-[#e6f4f1]'
+                  ? 'bg-[#FFC224] text-[#141418] border-[#141418]/20 shadow-xs'
+                  : 'bg-[#FAF9F5] text-[#141418] border-[#141418]/10 hover:bg-[#FFF4CC]/60'
               }`}
             >
-              <span className={`block text-[10px] font-extrabold uppercase tracking-wide truncate ${
-                scopeFilter === 'siswa' ? 'text-white/85' : 'text-[#52525B]'
+              <span className={`block text-[9.5px] font-bold uppercase tracking-wide truncate ${
+                scopeFilter === 'siswa' ? 'text-[#141418]/80' : 'text-[#52525B]'
               }`}>
                 Siswa
               </span>
-              <span className="block text-xl font-black leading-tight mt-0.5">
+              <span className="block text-[17px] font-extrabold leading-tight mt-0.5">
                 {scopeCounts.siswa}
               </span>
             </button>
@@ -555,18 +679,18 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
             <button
               type="button"
               onClick={() => setScopeFilter((prev) => (prev === 'kelas' ? 'semua' : 'kelas'))}
-              className={`min-h-[60px] p-2.5 rounded-xl border-2 border-[#141418] text-left cursor-pointer transition-colors ${
+              className={`p-2 rounded-[11px] border text-left cursor-pointer transition-colors ${
                 scopeFilter === 'kelas'
-                  ? 'bg-[#2D6BFF] text-white shadow-[2px_2px_0px_#141418]'
-                  : 'bg-[#FAF9F5] text-[#141418] hover:bg-[#E8F0FF]'
+                  ? 'bg-[#2D6BFF] text-white border-[#2D6BFF] shadow-xs'
+                  : 'bg-[#FAF9F5] text-[#141418] border-[#141418]/10 hover:bg-[#E8F0FF]/70'
               }`}
             >
-              <span className={`block text-[10px] font-extrabold uppercase tracking-wide truncate ${
+              <span className={`block text-[9.5px] font-bold uppercase tracking-wide truncate ${
                 scopeFilter === 'kelas' ? 'text-white/85' : 'text-[#52525B]'
               }`}>
                 Kelas
               </span>
-              <span className="block text-xl font-black leading-tight mt-0.5">
+              <span className="block text-[17px] font-extrabold leading-tight mt-0.5">
                 {scopeCounts.kelas}
               </span>
             </button>
@@ -574,18 +698,18 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
             <button
               type="button"
               onClick={() => setScopeFilter((prev) => (prev === 'tanpa_siswa' ? 'semua' : 'tanpa_siswa'))}
-              className={`min-h-[60px] p-2.5 rounded-xl border-2 border-[#141418] text-left cursor-pointer transition-colors ${
+              className={`p-2 rounded-[11px] border text-left cursor-pointer transition-colors ${
                 scopeFilter === 'tanpa_siswa'
-                  ? 'bg-[#FFC224] text-[#141418] shadow-[2px_2px_0px_#141418]'
-                  : 'bg-[#FAF9F5] text-[#141418] hover:bg-[#FFF3CC]'
+                  ? 'bg-[#FFC224] text-[#141418] border-[#141418]/20 shadow-xs'
+                  : 'bg-[#FAF9F5] text-[#141418] border-[#141418]/10 hover:bg-[#FFF4CC]/60'
               }`}
             >
-              <span className={`block text-[10px] font-extrabold uppercase tracking-wide truncate ${
-                scopeFilter === 'tanpa_siswa' ? 'text-[#141418]' : 'text-[#52525B]'
+              <span className={`block text-[9.5px] font-bold uppercase tracking-wide truncate ${
+                scopeFilter === 'tanpa_siswa' ? 'text-[#141418]/80' : 'text-[#52525B]'
               }`}>
                 Dukungan Sistem
               </span>
-              <span className="block text-xl font-black leading-tight mt-0.5">
+              <span className="block text-[17px] font-extrabold leading-tight mt-0.5">
                 {scopeCounts.tanpaSiswa}
               </span>
             </button>
@@ -599,7 +723,7 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Cari siswa, kelas, pihak terkait, jenis, topik..."
-              className="w-full pl-9 pr-9 py-2.5 bg-[#FAF9F5] border-[1.6px] border-[#141418] rounded-[12px] text-[12.5px] font-semibold text-[#141418] focus:outline-none focus:bg-white"
+              className="w-full pl-9 pr-9 py-2 bg-[#FAF9F5] border border-[#141418]/14 rounded-[10px] text-[12px] font-medium text-[#141418] focus:outline-none focus:bg-white"
             />
             {searchTerm && (
               <button
@@ -613,8 +737,51 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
             )}
           </div>
 
-          {/* 3 Filter Cepat: Waktu, Jenis, Guru */}
+          {/* Filter Cepat: Jenis, Siswa, Bulan, Waktu, Guru */}
           <div className="space-y-2 pt-0.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <label className="flex items-center gap-2 px-2.5 py-1.5 bg-[#FAF9F5] border border-[#141418]/12 rounded-[10px] text-[11.5px]">
+                <User className="w-3.5 h-3.5 text-[#52525B] shrink-0" />
+                <select
+                  value={studentFilter}
+                  onChange={(e) => setStudentFilter(e.target.value)}
+                  aria-label="Saring berdasarkan siswa"
+                  className="w-full min-w-0 bg-transparent text-[11.5px] font-semibold text-[#141418] focus:outline-none cursor-pointer"
+                >
+                  <option value="">Semua Siswa</option>
+                  {studentFilterOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="flex items-center gap-2 px-2.5 py-1.5 bg-[#FAF9F5] border border-[#141418]/12 rounded-[10px] text-[11.5px]">
+                <Calendar className="w-3.5 h-3.5 text-[#52525B] shrink-0" />
+                <input
+                  type="month"
+                  value={monthFilter}
+                  onChange={(e) => {
+                    setMonthFilter(e.target.value);
+                    if (e.target.value) setTimeFilter('semua');
+                  }}
+                  aria-label="Saring berdasarkan bulan"
+                  className="w-full min-w-0 bg-transparent text-[12px] font-bold text-[#141418] focus:outline-none cursor-pointer"
+                />
+                {monthFilter && (
+                  <button
+                    type="button"
+                    onClick={() => setMonthFilter('')}
+                    aria-label="Hapus filter bulan"
+                    className="text-[#52525B] hover:text-[#141418] text-xs font-extrabold cursor-pointer shrink-0"
+                  >
+                    ✕
+                  </button>
+                )}
+              </label>
+            </div>
+
             <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
               {(
                 [
@@ -627,11 +794,14 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setTimeFilter(item.id)}
-                  className={`px-2.5 py-1.5 rounded-[10px] text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap shrink-0 border-[1.5px] ${
-                    timeFilter === item.id
-                      ? 'bg-[#FFC224] text-[#141418] border-[#141418] shadow-[2px_2px_0px_#141418]'
-                      : 'bg-[#FAF9F5] text-[#52525B] border-[#141418]/25 hover:text-[#141418]'
+                  onClick={() => {
+                    setMonthFilter('');
+                    setTimeFilter(item.id);
+                  }}
+                  className={`px-2.5 py-1 rounded-[9px] text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 border ${
+                    !monthFilter && timeFilter === item.id
+                      ? 'bg-[#FFC224] text-[#141418] border-[#141418]/20 shadow-2xs'
+                      : 'bg-[#FAF9F5] text-[#52525B] border-[#141418]/10 hover:text-[#141418]'
                   }`}
                 >
                   {item.label}
@@ -640,15 +810,15 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-              {(['semua', 'Klasikal', 'Kelompok', 'Individu', 'Konseling', 'Dukungan Sistem'] as const).map((k) => (
+              {(['semua', 'Klasikal', 'Kelompok', 'Individu', 'Konseling', 'Home Visit', 'Dukungan Sistem'] as const).map((k) => (
                 <button
                   key={k}
                   type="button"
                   onClick={() => setKindFilter(k)}
-                  className={`px-2.5 py-1.5 rounded-[10px] text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap shrink-0 border-[1.5px] ${
+                  className={`px-2.5 py-1 rounded-[9px] text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 border ${
                     kindFilter === k
-                      ? 'bg-[#2D6BFF] text-white border-[#141418] shadow-[2px_2px_0px_#141418]'
-                      : 'bg-[#FAF9F5] text-[#52525B] border-[#141418]/25 hover:text-[#141418]'
+                      ? 'bg-[#2D6BFF] text-white border-[#2D6BFF] shadow-2xs'
+                      : 'bg-[#FAF9F5] text-[#52525B] border-[#141418]/10 hover:text-[#141418]'
                   }`}
                 >
                   {k === 'semua' ? 'Semua Jenis' : k}
@@ -689,6 +859,8 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
                     type="button"
                     onClick={() => {
                       setSearchTerm('');
+                      setMonthFilter('');
+                      setStudentFilter('');
                       setTimeFilter('semua');
                       setKindFilter('semua');
                       setScopeFilter('semua');
@@ -710,18 +882,18 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
       {/* ========================================================================= */}
       {filteredServices.length === 0 ? (
         <div className="neo-card p-8 text-center space-y-3">
-          <div className="w-14 h-14 rounded-[14px] bg-[#E8F0FF] border-[1.8px] border-[#141418] text-[#2D6BFF] flex items-center justify-center mx-auto">
-            <HeartHandshake className="w-7 h-7" />
+          <div className="w-12 h-12 rounded-[12px] bg-[#E8F0FF] border border-[#2D6BFF]/20 text-[#2D6BFF] flex items-center justify-center mx-auto">
+            <HeartHandshake className="w-6 h-6" />
           </div>
           <h3
-            className="text-[16px] font-extrabold text-[#141418]"
+            className="text-[15px] font-extrabold text-[#141418]"
             style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
           >
             {services.length === 0 ? 'Belum Ada Layanan Tercatat' : 'Tidak Ada Layanan Sesuai Filter'}
           </h3>
-          <p className="text-[12px] text-[#52525B] max-w-md mx-auto">
+          <p className="text-[11.5px] text-[#52525B] max-w-md mx-auto">
             {services.length === 0
-              ? 'Tekan "Input Layanan Baru" di atas untuk mencatat bimbingan klasikal, kelompok, atau konseling.'
+              ? 'Tekan "Input Layanan" di atas untuk mencatat bimbingan klasikal, kelompok, konseling, atau Home Visit.'
               : 'Coba ubah kata kunci pencarian atau tekan Reset Filter.'}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
@@ -730,11 +902,14 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
                 type="button"
                 onClick={() => {
                   setSearchTerm('');
+                  setMonthFilter('');
+                  setStudentFilter('');
                   setTimeFilter('semua');
                   setKindFilter('semua');
+                  setScopeFilter('semua');
                   setTeacherFilter('semua');
                 }}
-                className="min-h-[42px] px-4 bg-[#FAF9F5] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] text-[#141418] text-xs font-extrabold rounded-[12px] cursor-pointer"
+                className="h-9 px-3.5 bg-[#FAF9F5] border border-[#141418]/14 text-[#141418] text-xs font-bold rounded-[10px] cursor-pointer"
               >
                 Reset Filter
               </button>
@@ -743,9 +918,9 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigateToForm('tambah-layanan')}
-                className="min-h-[42px] px-4 bg-[#00C875] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] text-[#141418] text-xs font-extrabold rounded-[12px] cursor-pointer"
+                className="h-9 px-3.5 bg-[#FFC224] hover:bg-[#f5b718] border border-[#141418]/15 shadow-xs text-[#141418] text-xs font-bold rounded-[10px] cursor-pointer"
               >
-                + Input Layanan Baru
+                + Input Layanan
               </button>
             )}
           </div>
@@ -881,7 +1056,13 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
                           {onEditService && (
                             <button
                               type="button"
-                              onClick={() => onEditService(srv)}
+                              onClick={() => {
+                                if ((srv.specificDetails as any)?.isHomeVisitRecord) {
+                                  onNavigateToTab?.('home-visit');
+                                } else {
+                                  onEditService(srv);
+                                }
+                              }}
                               className="px-2 py-1 rounded-[8px] bg-white border border-[#141418] text-[10.5px] font-bold text-[#141418] cursor-pointer"
                               title="Edit Layanan"
                             >
@@ -918,9 +1099,19 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
         isOpen={Boolean(detailService)}
         onClose={() => setDetailService(null)}
         onEdit={(srv) => {
+          if ((srv.specificDetails as any)?.isHomeVisitRecord) {
+            setDetailService(null);
+            onNavigateToTab?.('home-visit');
+            return;
+          }
           if (onEditService) onEditService(srv);
         }}
         onDelete={(id) => {
+          if (id.startsWith('hv_')) {
+            setDetailService(null);
+            onNavigateToTab?.('home-visit');
+            return;
+          }
           if (onDeleteService) {
             onDeleteService(id, true);
           }

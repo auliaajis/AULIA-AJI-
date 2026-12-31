@@ -1,22 +1,21 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import {
-  LayoutGrid,
-  UserCheck,
-  BookOpen,
-  HeartHandshake,
-  FileText,
-  User,
-  Building2,
+  Plus,
+  Pin,
+  PinOff,
+  Settings,
   LogOut,
-  PanelLeftClose,
-  PanelLeftOpen,
+  Repeat,
 } from 'lucide-react';
-import { motion } from 'motion/react';
 import { ActiveRoleMode, Counselor } from '../types';
-import { SHAPE_MORPH_SPRING } from '../utils/shapeMorph';
-import { isAdministrator } from '../utils/accessControl';
-import { isSuperAdmin } from '../utils/superAdminConfig';
 import { getSchoolConfig, getActiveSchoolId } from '../utils/schoolConfig';
+import { isSuperAdmin } from '../utils/superAdminConfig';
+import {
+  NAV_GROUPS,
+  SUPER_ADMIN_NAV_GROUPS,
+  isNavItemActive,
+} from '../utils/navigationConfig';
 import elingLogoMark from '../assets/images/eling_bk_mark.png';
 
 interface SideNavRailProps {
@@ -27,10 +26,18 @@ interface SideNavRailProps {
   rujukanBaruCount?: number;
   pendingRemindersCount?: number;
   isSuperAdminView?: boolean;
+  isPinned: boolean;
+  onTogglePin: () => void;
+  onOpenQuickInput: (anchor: 'sidebar') => void;
+  onSwitchActiveRole?: (role: ActiveRoleMode) => void;
   onLogout?: () => void;
-  collapsed?: boolean;
-  onToggleCollapse?: () => void;
 }
+
+const ROLE_OPTIONS: { id: ActiveRoleMode; label: string }[] = [
+  { id: 'guru_bk', label: 'Guru' },
+  { id: 'admin_sekolah', label: 'Admin' },
+  { id: 'super_admin', label: 'Super' },
+];
 
 export default function SideNavRail({
   currentView,
@@ -40,380 +47,380 @@ export default function SideNavRail({
   rujukanBaruCount = 0,
   pendingRemindersCount = 0,
   isSuperAdminView = false,
+  isPinned,
+  onTogglePin,
+  onOpenQuickInput,
+  onSwitchActiveRole,
   onLogout,
-  collapsed = false,
-  onToggleCollapse,
 }: SideNavRailProps) {
+  const [isHovered, setIsHovered] = useState(false);
+  const [isTapExpanded, setIsTapExpanded] = useState(false);
+  const [showRoleMenu, setShowRoleMenu] = useState(false);
+  const asideRef = useRef<HTMLElement>(null);
+
+  const isExpanded = isPinned || isHovered || isTapExpanded;
+
   const isUserSuperAdmin = isSuperAdmin(activeCounselor);
   const effectiveActiveRole: ActiveRoleMode = isUserSuperAdmin
     ? activeRole || 'guru_bk'
     : 'guru_bk';
   const showSuperAdminNav = isSuperAdminView || effectiveActiveRole === 'super_admin';
-  const isAdmin = !showSuperAdminNav && (
-    isUserSuperAdmin
-      ? effectiveActiveRole === 'admin_sekolah'
-      : isAdministrator(activeCounselor, effectiveActiveRole)
-  );
   const schoolCfg = getSchoolConfig(activeCounselor?.schoolId || getActiveSchoolId());
 
-  const roleBadgeLabel = showSuperAdminNav
-    ? 'SUPER ADMIN'
-    : isAdmin
-      ? 'ADMIN SEKOLAH'
-      : 'GURU BK';
+  const navGroups = showSuperAdminNav ? SUPER_ADMIN_NAV_GROUPS : NAV_GROUPS;
 
-  const roleBadgeClass = showSuperAdminNav
-    ? 'bg-[#FF3B9A] text-white'
-    : isAdmin
-      ? 'bg-[#141418] text-white'
-      : 'bg-[#2D6BFF] text-white';
+  const avatarInitials = (activeCounselor?.name || 'BK')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0] || '')
+    .join('')
+    .toUpperCase();
 
-  const isNavActive = (key: string) => {
-    if (showSuperAdminNav) {
-      if (key === 'persetujuan-sekolah') {
-        return currentView === 'persetujuan-sekolah' || currentView === 'dashboard';
+  useEffect(() => {
+    if (!isTapExpanded && !showRoleMenu) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      if (asideRef.current && !asideRef.current.contains(e.target as Node)) {
+        setIsTapExpanded(false);
+        setShowRoleMenu(false);
       }
-      if (key === 'profil') {
-        return currentView === 'pengaturan';
-      }
-      return false;
-    }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+    };
+  }, [isTapExpanded, showRoleMenu]);
 
-    if (key === 'dashboard') {
-      return [
-        'dashboard',
-        'data-siswa',
-        'profil-siswa',
-        'profil',
-        'rujukan-piket',
-        'rujukan',
-        'catat',
-        'catat-pelanggaran',
-        'catat-kasus',
-        'arsip-pembinaan',
-        'arsip-pelanggaran',
-        'arsip-restitusi',
-        'pelanggaran',
-        'pembinaan-pendisiplinan',
-        'pembinaan',
-        'pendisiplinan',
-        'peringatan',
-        'apresiasi',
-        'catat-apresiasi',
-        'lainnya',
-        'menu-lainnya',
-      ].includes(currentView);
+  useEffect(() => {
+    if (!isExpanded && showRoleMenu) {
+      setShowRoleMenu(false);
     }
-    if (key === 'absensi') {
-      return ['absensi'].includes(currentView);
+  }, [isExpanded, showRoleMenu]);
+
+  const handlePanelClick = (e: React.MouseEvent<HTMLElement>) => {
+    const target = e.target as HTMLElement;
+    if (target.closest('button, a, input, select')) return;
+    if (!isPinned) {
+      setIsTapExpanded((prev) => !prev);
     }
-    if (key === 'jurnal') {
-      return ['jurnal-harian', 'jurnal'].includes(currentView);
-    }
-    if (key === 'layanan') {
-      return [
-        'layanan-bk',
-        'layanan',
-        'tambah-layanan',
-        'input-konseling',
-        'layanan-konseling',
-        'konseling',
-        'form-layanan',
-        'riwayat-layanan',
-        'riwayat',
-        'riwayat-konseling',
-        'home-visit',
-        'homevisit',
-        'panggilan-ortu',
-        'panggilan-orang-tua',
-        'panggilan',
-        'surat-panggilan',
-      ].includes(currentView);
-    }
-    if (key === 'pusat-berkas') {
-      return [
-        'dokumen-bk',
-        'pusat-berkas',
-        'studio-pdf',
-        'pdf-maker',
-        'studio-pdf-maker',
-        'laporan-rekap',
-        'laporan',
-        'evaluasi-bk',
-        'evaluasi-program',
-        'evaluasi',
-      ].includes(currentView);
-    }
-    if (key === 'profil') {
-      return [
-        'pengaturan',
-        'diagnosa-data',
-        'kelola-guru-piket',
-        'guru-piket',
-        'backup-restore',
-        'google-sync',
-        'asesmen-bk',
-        'asesmen',
-      ].includes(currentView);
-    }
-    return false;
   };
-
-  const navItems = showSuperAdminNav
-    ? [
-        {
-          key: 'persetujuan-sekolah',
-          target: 'persetujuan-sekolah',
-          label: 'Sekolah',
-          icon: Building2,
-          badgeCount: 0,
-          badgeTone: 'bg-[#FF5C35] text-white',
-        },
-        {
-          key: 'profil',
-          target: 'pengaturan',
-          label: 'Profil',
-          icon: User,
-          badgeCount: 0,
-          badgeTone: 'bg-[#FF5C35] text-white',
-        },
-      ]
-    : [
-        {
-          key: 'dashboard',
-          target: 'dashboard',
-          label: 'Beranda',
-          icon: LayoutGrid,
-          badgeCount: pendingRemindersCount,
-          badgeTone: 'bg-[#141418] text-[#FFC224]',
-        },
-        {
-          key: 'absensi',
-          target: 'absensi',
-          label: 'Absensi',
-          icon: UserCheck,
-          badgeCount: 0,
-          badgeTone: 'bg-[#FF5C35] text-white',
-        },
-        {
-          key: 'jurnal',
-          target: 'jurnal-harian',
-          label: 'Jurnal',
-          icon: BookOpen,
-          badgeCount: 0,
-          badgeTone: 'bg-[#FF5C35] text-white',
-        },
-        {
-          key: 'layanan',
-          target: 'layanan-bk',
-          label: 'Layanan',
-          icon: HeartHandshake,
-          badgeCount: rujukanBaruCount,
-          badgeTone: 'bg-[#FF5C35] text-white',
-        },
-        {
-          key: 'pusat-berkas',
-          target: 'pusat-berkas',
-          label: 'Dokumen BK',
-          icon: FileText,
-          badgeCount: 0,
-          badgeTone: 'bg-[#FF5C35] text-white',
-        },
-        {
-          key: 'profil',
-          target: 'pengaturan',
-          label: 'Profil',
-          icon: User,
-          badgeCount: 0,
-          badgeTone: 'bg-[#FF5C35] text-white',
-        },
-      ];
 
   return (
     <aside
+      ref={asideRef}
       data-component="side-nav"
-      data-collapsed={collapsed ? 'true' : 'false'}
       aria-label="Navigasi Utama ELING BK"
-      className={`hidden md:flex fixed inset-y-0 left-0 z-40 w-[88px] ${
-        collapsed ? 'lg:w-[88px]' : 'lg:w-[244px]'
-      } flex-col justify-between bg-white border-r-[1.8px] border-[#141418] select-none transition-[width] duration-200 ease-out`}
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => {
+        setIsHovered(false);
+        setShowRoleMenu(false);
+      }}
+      onClick={handlePanelClick}
+      className={`glass-sidebar hidden md:flex fixed top-3 left-3 bottom-3 z-50 flex-col rounded-[22px] text-[#141418] transition-[width] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] select-none overflow-hidden ${
+        isExpanded ? 'w-[232px]' : 'w-[64px]'
+      }`}
     >
-      {/* Top: Brand Mark */}
-      <div className="flex flex-col min-h-0 flex-1">
+      {/* Top: Logo ELING BK + Tombol Semat (Pin) */}
+      <div className="px-2.5 pt-3 pb-2 flex items-center justify-between gap-2 shrink-0">
         <button
           type="button"
           onClick={() => onNavigate(showSuperAdminNav ? 'persetujuan-sekolah' : 'dashboard')}
-          title="ELING BK"
-          aria-label="ELING BK - Beranda"
-          className={`px-2 ${
-            collapsed ? 'lg:px-2 lg:justify-center' : 'lg:px-4 lg:justify-start'
-          } h-[64px] border-b-[1.8px] border-[#141418]/12 flex items-center justify-center gap-2.5 cursor-pointer shrink-0 hover:bg-[#FAF9F5] transition-colors`}
+          title="ELING BK - Beranda"
+          className="flex items-center gap-2 min-w-0 cursor-pointer"
         >
-          <span className="w-9 h-9 rounded-[10px] bg-white border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center p-0.5 shrink-0">
+          <span className="w-[38px] h-[38px] rounded-[12px] bg-[#FAF9F5] border border-[#141418]/10 flex items-center justify-center shrink-0 overflow-hidden p-1 ml-[2px]">
             <img
               src={elingLogoMark}
               alt="Logo ELING BK"
               className="w-full h-full object-contain"
             />
           </span>
-          {!collapsed && (
-            <div className="hidden lg:flex flex-col items-start min-w-0">
-              <span
-                className="text-[18px] font-extrabold text-[#141418] tracking-[-0.04em] leading-none whitespace-nowrap"
-                style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
-              >
-                ELING BK<span className="text-[#FF5C35]">.</span>
-              </span>
-              <span
-                className={`mt-1 px-1.5 py-0.5 rounded-[5px] border border-[#141418] font-mono text-[8.5px] font-bold uppercase tracking-wider leading-none ${roleBadgeClass}`}
-              >
-                {roleBadgeLabel}
-              </span>
-            </div>
-          )}
+          <span
+            className={`min-w-0 overflow-hidden transition-all duration-200 ${
+              isExpanded ? 'opacity-100 w-auto' : 'opacity-0 w-0 pointer-events-none'
+            }`}
+          >
+            <span
+              className="block text-[16px] font-extrabold tracking-[-0.03em] text-[#141418] leading-none whitespace-nowrap"
+              style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+            >
+              ELING BK<span className="text-[#FF5C35]">.</span>
+            </span>
+            <span className="block text-[9.5px] font-semibold text-[#52525B] mt-0.5 whitespace-nowrap">
+              Bimbingan Konseling
+            </span>
+          </span>
         </button>
 
-        {/* School summary (laptop expanded only) */}
-        {!collapsed && (
-          <div className="hidden lg:block px-4 py-2.5 border-b border-[#141418]/10 bg-[#FAF9F5]/70">
-            <p className="text-[11px] font-extrabold text-[#141418] truncate leading-tight">
-              {schoolCfg.schoolName || 'SMP N 2 Susukan'}
-            </p>
-            {schoolCfg.npsn && (
-              <p className="font-mono text-[9.5px] font-bold text-[#52525B] truncate mt-0.5">
-                NPSN {schoolCfg.npsn}
-              </p>
-            )}
-          </div>
+        {isExpanded && (
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.9 }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onTogglePin();
+              if (isPinned) setIsTapExpanded(false);
+            }}
+            aria-label={isPinned ? 'Lepas sematan sidebar' : 'Sematkan sidebar agar tetap lebar'}
+            title={isPinned ? 'Lepas sematan' : 'Sematkan sidebar'}
+            className={`w-7 h-7 rounded-[9px] border flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+              isPinned
+                ? 'bg-[#FFC224] text-[#141418] border-[#141418]/25'
+                : 'bg-[#FAF9F5] text-[#52525B] border-[#141418]/10 hover:text-[#141418]'
+            }`}
+          >
+            {isPinned ? <Pin className="w-3.5 h-3.5 stroke-[2.2]" /> : <PinOff className="w-3.5 h-3.5 stroke-[2]" />}
+          </motion.button>
         )}
-
-        {/* Navigation Items */}
-        <nav
-          className={`flex-1 overflow-y-auto custom-scrollbar px-1.5 ${
-            collapsed ? 'lg:px-1.5' : 'lg:px-3'
-          } py-3 space-y-1.5`}
-        >
-          {navItems.map((item) => {
-            const active = isNavActive(item.key);
-            const IconComponent = item.icon;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => onNavigate(item.target)}
-                title={item.label}
-                aria-label={item.label}
-                aria-current={active ? 'page' : undefined}
-                className={`relative w-full min-h-[54px] ${
-                  collapsed
-                    ? 'lg:min-h-[54px] lg:flex-col lg:justify-center lg:gap-1 lg:px-1.5 lg:py-2'
-                    : 'lg:min-h-[46px] lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:py-0'
-                } flex flex-col items-center justify-center gap-1 px-1.5 py-2 rounded-[12px] transition-colors cursor-pointer active:translate-y-[1.5px] ${
-                  active
-                    ? 'text-[#141418] font-extrabold'
-                    : 'bg-transparent text-[#52525B] hover:bg-[#FAF9F5] hover:text-[#141418] font-bold'
-                }`}
-              >
-                {active && (
-                  <motion.span
-                    layoutId="side-nav-morph-pill"
-                    transition={SHAPE_MORPH_SPRING}
-                    aria-hidden="true"
-                    className="absolute inset-0 rounded-[12px] bg-[#FFC224] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418]"
-                  />
-                )}
-                <span className="relative z-10 shrink-0">
-                  <IconComponent className={`w-5 h-5 ${active ? 'stroke-[2.4]' : 'stroke-[2]'}`} />
-                  {item.badgeCount > 0 && (
-                    <span
-                      aria-label={`${item.badgeCount} perlu perhatian`}
-                      className={`absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full ${item.badgeTone} border border-[#141418] font-mono text-[8.5px] font-bold leading-none flex items-center justify-center tabular-nums ${
-                        collapsed ? '' : 'lg:hidden'
-                      }`}
-                    >
-                      {item.badgeCount > 99 ? '99+' : item.badgeCount}
-                    </span>
-                  )}
-                </span>
-                <span
-                  className={`relative z-10 text-[10px] leading-[1.15] text-center max-w-full ${
-                    collapsed
-                      ? 'line-clamp-2'
-                      : 'line-clamp-2 lg:line-clamp-none lg:text-[13px] lg:leading-none lg:text-left lg:truncate'
-                  }`}
-                >
-                  {item.label}
-                </span>
-                {item.badgeCount > 0 && !collapsed && (
-                  <span
-                    className={`relative z-10 hidden lg:inline-flex ml-auto px-1.5 py-0.5 rounded-full ${item.badgeTone} border border-[#141418] font-mono text-[9.5px] font-bold leading-none tabular-nums`}
-                  >
-                    {item.badgeCount > 99 ? '99+' : item.badgeCount}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
       </div>
 
-      {/* Bottom: Collapse toggle (laptop only) + Logout */}
-      <div
-        className={`p-1.5 ${
-          collapsed ? 'lg:p-1.5' : 'lg:p-3'
-        } border-t-[1.8px] border-[#141418]/12 shrink-0 space-y-1.5`}
-      >
-        {onToggleCollapse && (
-          <button
+      {/* Tombol Plus (+) Input Cepat */}
+      {!showSuperAdminNav && (
+        <div className="px-2.5 pb-2 shrink-0">
+          <motion.button
             type="button"
-            onClick={onToggleCollapse}
-            title={collapsed ? 'Luaskan menu' : 'Lipat menu'}
-            aria-label={collapsed ? 'Luaskan menu' : 'Lipat menu'}
-            aria-expanded={!collapsed}
-            className={`hidden lg:flex w-full ${
-              collapsed
-                ? 'min-h-[44px] flex-col items-center justify-center gap-0.5 px-1.5 py-1.5'
-                : 'min-h-[40px] flex-row items-center justify-start gap-2.5 px-3'
-            } rounded-[12px] bg-[#FAF9F5] hover:bg-[#ECEAE2] text-[#141418] border-[1.6px] border-[#141418] text-[12px] font-extrabold cursor-pointer transition-colors active:translate-y-[1px]`}
+            whileTap={{ scale: 0.95 }}
+            onClick={() => onOpenQuickInput('sidebar')}
+            title="Input Baru"
+            aria-label="Buka menu input baru"
+            className={`w-full h-[38px] rounded-[12px] bg-[#FFC224] hover:bg-[#f5b718] text-[#141418] border border-[#141418]/15 shadow-[0_2px_8px_rgba(255,194,36,0.28)] flex items-center cursor-pointer transition-colors overflow-hidden ${
+              isExpanded ? 'px-3 justify-start gap-2' : 'justify-center'
+            }`}
           >
-            {collapsed ? (
-              <>
-                <PanelLeftOpen className="w-4 h-4 shrink-0 stroke-[2.2]" />
-                <span className="text-[9.5px] leading-tight">Luaskan</span>
-              </>
-            ) : (
-              <>
-                <PanelLeftClose className="w-4 h-4 shrink-0 stroke-[2.2]" />
-                <span className="truncate">Lipat Menu</span>
-              </>
+            <Plus className="w-4 h-4 stroke-[2.6] shrink-0" />
+            {isExpanded && (
+              <span className="text-[12px] font-extrabold whitespace-nowrap">
+                Input Baru
+              </span>
             )}
-          </button>
-        )}
+          </motion.button>
+        </div>
+      )}
 
-        {onLogout && (
-          <button
-            type="button"
-            onClick={onLogout}
-            title="Keluar"
-            aria-label="Keluar"
-            className={`w-full ${
-              collapsed
-                ? 'min-h-[48px] flex-col justify-center gap-0.5 px-1.5 py-1.5'
-                : 'min-h-[48px] flex-col justify-center gap-0.5 px-1.5 py-1.5 lg:min-h-[44px] lg:flex-row lg:justify-start lg:gap-2.5 lg:px-3 lg:py-0'
-            } flex items-center rounded-[12px] bg-[#FFF0EC] hover:bg-[#FFE0D7] text-[#B42318] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] text-[12.5px] font-extrabold cursor-pointer active:translate-y-[1.5px] active:shadow-none transition-colors`}
-          >
-            <LogOut className="w-4.5 h-4.5 shrink-0 stroke-[2.2]" />
+      {/* Navigation Groups */}
+      <nav className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-2.5 py-1 space-y-2.5 custom-scrollbar">
+        {navGroups.map((group, groupIdx) => (
+          <div key={group.id} className="space-y-0.5">
+            {isExpanded ? (
+              <p className="px-2 pt-1 pb-0.5 font-mono text-[9px] font-bold uppercase tracking-[0.09em] text-[#52525B] whitespace-nowrap">
+                {group.label}
+              </p>
+            ) : (
+              groupIdx > 0 && (
+                <div className="my-1.5 mx-auto w-6 border-t border-[#141418]/10" aria-hidden="true" />
+              )
+            )}
+
+            {group.items.map((item) => {
+              const IconComp = item.icon;
+              const active = isNavItemActive(item, currentView);
+              const badgeCount =
+                item.badgeSource === 'rujukan'
+                  ? rujukanBaruCount
+                  : item.badgeSource === 'pending'
+                    ? pendingRemindersCount
+                    : 0;
+
+              return (
+                <motion.button
+                  key={item.key}
+                  type="button"
+                  whileTap={{ scale: 0.96 }}
+                  onClick={() => onNavigate(item.key)}
+                  title={!isExpanded ? item.label : undefined}
+                  aria-current={active ? 'page' : undefined}
+                  className={`relative w-full h-[38px] rounded-[11px] flex items-center cursor-pointer transition-colors ${
+                    isExpanded ? 'px-2 gap-2.5 justify-start' : 'justify-center'
+                  } ${
+                    active
+                      ? 'text-[#141418]'
+                      : 'text-[#141418] hover:bg-white/65'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="side-nav-mustard-bubble"
+                      transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                      className="absolute inset-0 rounded-[11px] bg-[#FFC224] border border-[#141418]/15 shadow-[0_2px_8px_rgba(255,194,36,0.3)]"
+                    />
+                  )}
+
+                  <span className="relative z-10 flex items-center justify-center shrink-0">
+                    <span
+                      className={`w-[26px] h-[26px] rounded-[8px] flex items-center justify-center border border-[#141418]/15 ${
+                        active ? 'bg-white/75 text-[#141418]' : item.iconBoxClass
+                      }`}
+                    >
+                      <IconComp className="w-[14px] h-[14px] stroke-[2.3]" />
+                    </span>
+                    {!isExpanded && badgeCount > 0 && (
+                      <span
+                        className={`absolute -top-1.5 -right-1.5 min-w-[15px] h-[15px] px-1 rounded-full text-[8.5px] font-extrabold flex items-center justify-center leading-none tabular-nums shadow-xs ${
+                          item.badgeSource === 'rujukan'
+                            ? 'bg-[#FF5C35] text-white'
+                            : 'bg-[#141418] text-white'
+                        }`}
+                      >
+                        {badgeCount > 99 ? '99+' : badgeCount}
+                      </span>
+                    )}
+                  </span>
+
+                  {isExpanded && (
+                    <span className="relative z-10 flex-1 text-left text-[12px] font-bold whitespace-nowrap overflow-hidden">
+                      {item.label}
+                    </span>
+                  )}
+
+                  {isExpanded && badgeCount > 0 && (
+                    <span
+                      className={`relative z-10 px-1.5 py-0.5 min-w-[18px] rounded-full text-[9px] font-extrabold text-center leading-none tabular-nums shrink-0 ${
+                        item.badgeSource === 'rujukan'
+                          ? 'bg-[#FF5C35] text-white'
+                          : 'bg-[#141418] text-white'
+                      }`}
+                    >
+                      {badgeCount > 99 ? '99+' : badgeCount}
+                    </span>
+                  )}
+                </motion.button>
+              );
+            })}
+          </div>
+        ))}
+      </nav>
+
+      {/* Bottom Profile Section */}
+      <div className="px-2.5 pt-2 pb-2.5 border-t border-white/70 bg-white/40 shrink-0 space-y-1.5">
+        <div
+          className={`flex items-center gap-2 min-w-0 ${
+            isExpanded ? 'px-0.5' : 'justify-center'
+          }`}
+        >
+          {activeCounselor?.avatar &&
+          /^(https?:|data:image\/|\/)/i.test(activeCounselor.avatar) ? (
+            <img
+              src={activeCounselor.avatar}
+              alt={activeCounselor.name || 'Guru BK'}
+              title={!isExpanded ? activeCounselor.name : undefined}
+              className="w-8 h-8 rounded-[10px] object-cover border border-[#141418]/15 shrink-0"
+            />
+          ) : (
             <span
-              className={
-                collapsed
-                  ? 'text-[9.5px] leading-tight'
-                  : 'text-[9.5px] leading-tight lg:text-[12.5px] lg:truncate'
-              }
+              title={!isExpanded ? activeCounselor?.name : undefined}
+              className="w-8 h-8 rounded-[10px] bg-[#FFC224] text-[#141418] border border-[#141418]/15 text-[11px] font-extrabold flex items-center justify-center shrink-0"
             >
-              Keluar
+              {avatarInitials || 'BK'}
             </span>
-          </button>
-        )}
+          )}
+
+          {isExpanded && (
+            <div className="min-w-0 flex-1">
+              <p className="text-[11.5px] font-extrabold text-[#141418] leading-tight truncate">
+                {activeCounselor?.name || 'Guru BK'}
+              </p>
+              <p className="text-[10px] font-medium text-[#52525B] leading-tight truncate mt-0.5">
+                {schoolCfg.schoolName || 'Sekolah'}
+              </p>
+            </div>
+          )}
+        </div>
+
+        {/* Role Switcher (khusus Super Admin, tampil saat melebar) */}
+        <AnimatePresence>
+          {isExpanded && isUserSuperAdmin && onSwitchActiveRole && showRoleMenu && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.15 }}
+              className="overflow-hidden"
+            >
+              <div className="grid grid-cols-3 gap-1 pt-0.5">
+                {ROLE_OPTIONS.map((r) => {
+                  const selected = effectiveActiveRole === r.id;
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => {
+                        onSwitchActiveRole(r.id);
+                        setShowRoleMenu(false);
+                      }}
+                      className={`py-1 rounded-[8px] text-[10px] font-bold border cursor-pointer transition-colors ${
+                        selected
+                          ? 'bg-[#FFC224] text-[#141418] border-[#141418]/25'
+                          : 'bg-white text-[#52525B] border-[#141418]/12 hover:text-[#141418]'
+                      }`}
+                    >
+                      {r.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Action row: Ganti Peran, Pengaturan, Keluar */}
+        <div
+          className={`flex items-center gap-1 ${
+            isExpanded ? 'flex-row' : 'flex-col'
+          }`}
+        >
+          {isExpanded && isUserSuperAdmin && onSwitchActiveRole && (
+            <button
+              type="button"
+              onClick={() => setShowRoleMenu((v) => !v)}
+              title="Ganti peran akun"
+              className={`h-8 flex-1 px-2 rounded-[9px] border flex items-center justify-center gap-1 text-[10.5px] font-bold cursor-pointer transition-colors whitespace-nowrap ${
+                showRoleMenu
+                  ? 'bg-[#FFC224] text-[#141418] border-[#141418]/25'
+                  : 'bg-white text-[#141418] border-[#141418]/12 hover:bg-[#ECEAE2]/60'
+              }`}
+            >
+              <Repeat className="w-3 h-3 shrink-0" />
+              <span>Peran</span>
+            </button>
+          )}
+
+          {!showSuperAdminNav && (
+            <button
+              type="button"
+              onClick={() => onNavigate('pengaturan')}
+              title="Pengaturan"
+              aria-label="Pengaturan"
+              className={`h-8 rounded-[9px] border flex items-center justify-center cursor-pointer transition-colors ${
+                isExpanded ? 'w-8 shrink-0' : 'w-9'
+              } ${
+                currentView === 'pengaturan'
+                  ? 'bg-[#FFC224] text-[#141418] border-[#141418]/25'
+                  : 'bg-white text-[#52525B] border-[#141418]/12 hover:text-[#141418]'
+              }`}
+            >
+              <Settings className="w-3.5 h-3.5 stroke-[2.1]" />
+            </button>
+          )}
+
+          {onLogout && (
+            <button
+              type="button"
+              onClick={onLogout}
+              title="Keluar"
+              aria-label="Keluar"
+              className={`h-8 rounded-[9px] bg-white hover:bg-[#FFF0EC] border border-[#141418]/12 text-[#B42318] flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                isExpanded ? 'px-2 shrink-0' : 'w-9'
+              }`}
+            >
+              <LogOut className="w-3.5 h-3.5 stroke-[2.1] shrink-0" />
+              {isExpanded && !isUserSuperAdmin && (
+                <span className="text-[10.5px] font-bold whitespace-nowrap">Keluar</span>
+              )}
+            </button>
+          )}
+        </div>
       </div>
     </aside>
   );

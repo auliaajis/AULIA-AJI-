@@ -1,16 +1,20 @@
 import React from 'react';
+import { motion } from 'motion/react';
 import {
-  LayoutGrid,
+  Home,
+  Users,
+  Plus,
   HeartHandshake,
-  UserCheck,
-  User,
+  Menu,
   Building2,
-  FileText,
+  User,
   LogOut,
 } from 'lucide-react';
-import { motion } from 'motion/react';
 import { ActiveRoleMode } from '../types';
-import { SHAPE_MORPH_SPRING } from '../utils/shapeMorph';
+import {
+  isBottomCapsuleTabActive,
+  isMobileMenuActive,
+} from '../utils/navigationConfig';
 
 interface BottomNavBarProps {
   currentView: string;
@@ -21,6 +25,9 @@ interface BottomNavBarProps {
   pendingRemindersCount?: number;
   isSuperAdmin?: boolean;
   activeRole?: ActiveRoleMode;
+  isMenuOpen?: boolean;
+  onToggleMenu: () => void;
+  onOpenQuickInput: (anchor: 'mobile') => void;
   onLogout?: () => void;
 }
 
@@ -31,10 +38,13 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   pendingRemindersCount = 0,
   isSuperAdmin = false,
   activeRole,
+  isMenuOpen = false,
+  onToggleMenu,
+  onOpenQuickInput,
   onLogout,
 }) => {
   if (isSuperAdmin || activeRole === 'super_admin') {
-    const superAdminItems = [
+    const superItems = [
       {
         key: 'persetujuan-sekolah',
         label: 'Sekolah',
@@ -54,7 +64,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
         label: 'Keluar',
         icon: LogOut,
         active: false,
-        onClick: () => onLogout && onLogout(),
+        onClick: () => onLogout?.(),
       },
     ];
 
@@ -62,36 +72,41 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
       <nav
         data-component="bottom-nav"
         aria-label="Navigasi Super Admin"
-        className="neo-bottom-nav bottom-nav-bar md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t-[1.8px] border-[#141418] px-3 py-2"
+        className="neo-bottom-nav bottom-nav-bar md:hidden fixed left-3 right-3 bottom-[max(10px,env(safe-area-inset-bottom))] z-40 pointer-events-none"
       >
-        <div className="grid grid-cols-3 gap-2 items-center">
-          {superAdminItems.map((item) => {
-            const IconComponent = item.icon;
-            const isLogout = item.key === 'logout';
+        <div className="pointer-events-auto glass-capsule mx-auto max-w-[380px] h-[54px] rounded-full px-2 flex items-center justify-around">
+          {superItems.map((item) => {
+            const IconComp = item.icon;
             return (
-              <button
+              <motion.button
                 key={item.key}
                 type="button"
+                whileTap={{ scale: 0.9 }}
+                transition={{ type: 'spring', stiffness: 520, damping: 24 }}
                 onClick={item.onClick}
-                className={`relative min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-[14px] px-2 py-1.5 transition-colors cursor-pointer select-none ${
-                  item.active
-                    ? 'text-[#141418]'
-                    : isLogout
-                      ? 'text-[#FF5C35] hover:bg-[#FFF0EC]'
-                      : 'text-[#52525B] hover:text-[#141418]'
-                }`}
+                className="relative flex flex-col items-center justify-center w-[78px] h-full cursor-pointer select-none"
               >
-                {item.active && (
-                  <motion.span
-                    layoutId="bottom-nav-super-morph-pill"
-                    transition={SHAPE_MORPH_SPRING}
-                    aria-hidden="true"
-                    className="absolute inset-0 rounded-[14px] bg-[#FFC224] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418]"
-                  />
+                {item.active ? (
+                  <motion.div
+                    layoutId="mobile-capsule-mustard-bubble"
+                    transition={{ type: 'spring', stiffness: 460, damping: 28 }}
+                    className="-translate-y-1 flex flex-col items-center justify-center px-3 py-1 rounded-[16px] bg-[#FFC224] text-[#141418] border border-[#141418]/15 shadow-[0_3px_10px_rgba(255,194,36,0.38)]"
+                  >
+                    <IconComp className="w-[17px] h-[17px] stroke-[2.3]" />
+                    <span className="mt-0.5 text-[9px] font-extrabold leading-none whitespace-nowrap">
+                      {item.label}
+                    </span>
+                  </motion.div>
+                ) : (
+                  <span
+                    className={`w-9 h-9 rounded-full flex items-center justify-center ${
+                      item.key === 'logout' ? 'text-[#B42318]' : 'text-[#27272A]'
+                    }`}
+                  >
+                    <IconComp className="w-[18px] h-[18px] stroke-[2]" />
+                  </span>
                 )}
-                <IconComponent className={`relative z-10 w-5 h-5 ${item.active ? 'stroke-[2.4]' : 'stroke-[2]'}`} />
-                <span className="relative z-10 text-[11px] font-bold leading-none">{item.label}</span>
-              </button>
+              </motion.button>
             );
           })}
         </div>
@@ -99,173 +114,141 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
     );
   }
 
-  const isNavActive = (key: string) => {
-    if (key === 'dashboard') {
-      return [
-        'dashboard',
-        'data-siswa',
-        'profil-siswa',
-        'profil',
-        'jurnal-harian',
-        'jurnal',
-        'laporan-rekap',
-        'laporan',
-        'studio-pdf',
-        'pdf-maker',
-        'evaluasi-bk',
-        'evaluasi-program',
-        'evaluasi',
-        'rujukan-piket',
-        'rujukan',
-        'catat',
-        'catat-pelanggaran',
-        'catat-kasus',
-        'arsip-pembinaan',
-        'arsip-pelanggaran',
-        'arsip-restitusi',
-        'pelanggaran',
-        'pembinaan-pendisiplinan',
-        'pembinaan',
-        'pendisiplinan',
-        'peringatan',
-        'lainnya',
-        'menu-lainnya',
-      ].includes(currentView);
-    }
-    if (key === 'layanan') {
-      return [
-        'layanan-bk',
-        'layanan',
-        'tambah-layanan',
-        'input-konseling',
-        'layanan-konseling',
-        'konseling',
-        'form-layanan',
-        'riwayat-layanan',
-        'riwayat',
-        'riwayat-konseling',
-        'home-visit',
-        'homevisit',
-        'panggilan-ortu',
-        'panggilan-orang-tua',
-        'panggilan',
-        'surat-panggilan',
-      ].includes(currentView);
-    }
-    if (key === 'absensi') {
-      return ['absensi'].includes(currentView);
-    }
-    if (key === 'dokumen-bk') {
-      return [
-        'dokumen-bk',
-        'pusat-berkas',
-        'studio-pdf',
-        'pdf-maker',
-        'studio-pdf-maker',
-      ].includes(currentView);
-    }
-    if (key === 'profil') {
-      return [
-        'pengaturan',
-        'diagnosa-data',
-        'kelola-guru-piket',
-        'guru-piket',
-        'backup-restore',
-        'google-sync',
-        'asesmen-bk',
-        'asesmen',
-      ].includes(currentView);
-    }
-    return false;
-  };
+  const berandaActive = !isMenuOpen && isBottomCapsuleTabActive('dashboard', currentView);
+  const siswaActive = !isMenuOpen && isBottomCapsuleTabActive('data-siswa', currentView);
+  const layananActive = !isMenuOpen && isBottomCapsuleTabActive('layanan-bk', currentView);
+  const menuActive = isMenuOpen || isMobileMenuActive(currentView);
 
-  const navItems = [
+  const items: Array<{
+    key: 'dashboard' | 'data-siswa' | 'plus' | 'layanan-bk' | 'menu';
+    label: string;
+    icon: typeof Home;
+    active: boolean;
+    badge?: number;
+    badgeTone?: 'coral' | 'dark';
+    onClick: () => void;
+  }> = [
     {
       key: 'dashboard',
-      target: 'dashboard',
       label: 'Beranda',
-      icon: LayoutGrid,
-      badgeCount: pendingRemindersCount,
-      badgeTone: 'bg-[#141418] text-[#FFC224]',
+      icon: Home,
+      active: berandaActive,
+      badge: pendingRemindersCount,
+      badgeTone: 'dark',
+      onClick: () => onNavigate('dashboard'),
     },
     {
-      key: 'layanan',
-      target: 'layanan-bk',
-      label: 'Layanan',
+      key: 'data-siswa',
+      label: 'Siswa',
+      icon: Users,
+      active: siswaActive,
+      onClick: () => onNavigate('data-siswa'),
+    },
+    {
+      key: 'plus',
+      label: 'Tambah',
+      icon: Plus,
+      active: false,
+      onClick: () => onOpenQuickInput('mobile'),
+    },
+    {
+      key: 'layanan-bk',
+      label: 'Data Layanan',
       icon: HeartHandshake,
-      badgeCount: rujukanBaruCount,
-      badgeTone: 'bg-[#FF5C35] text-white',
+      active: layananActive,
+      onClick: () => onNavigate('layanan-bk'),
     },
     {
-      key: 'absensi',
-      target: 'absensi',
-      label: 'Absensi',
-      icon: UserCheck,
-      badgeCount: 0,
-      badgeTone: 'bg-[#FF5C35] text-white',
-    },
-    {
-      key: 'dokumen-bk',
-      target: 'pusat-berkas',
-      label: 'Dokumen BK',
-      icon: FileText,
-      badgeCount: 0,
-      badgeTone: 'bg-[#FF5C35] text-white',
-    },
-    {
-      key: 'profil',
-      target: 'pengaturan',
-      label: 'Profil',
-      icon: User,
-      badgeCount: 0,
-      badgeTone: 'bg-[#FF5C35] text-white',
+      key: 'menu',
+      label: 'Menu',
+      icon: Menu,
+      active: menuActive,
+      badge: rujukanBaruCount,
+      badgeTone: 'coral',
+      onClick: onToggleMenu,
     },
   ];
 
   return (
     <nav
       data-component="bottom-nav"
-      aria-label="Navigasi Utama ELING BK"
-      className="neo-bottom-nav bottom-nav-bar md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t-[1.8px] border-[#141418] px-2 pt-2 pb-2.5"
+      aria-label="Navigasi Utama HP"
+      className="neo-bottom-nav bottom-nav-bar md:hidden fixed left-3 right-3 bottom-[max(10px,env(safe-area-inset-bottom))] z-40 pointer-events-none"
     >
-      <div className="grid grid-cols-5 gap-1 items-center">
-        {navItems.map((item) => {
-          const active = isNavActive(item.key);
-          const IconComponent = item.icon;
+      <div className="pointer-events-auto glass-capsule mx-auto max-w-[400px] h-[54px] rounded-full px-1.5 grid grid-cols-5 items-center overflow-visible">
+        {items.map((item) => {
+          const IconComp = item.icon;
+
+          if (item.key === 'plus') {
+            return (
+              <div key={item.key} className="flex items-center justify-center">
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.88 }}
+                  transition={{ type: 'spring', stiffness: 560, damping: 22 }}
+                  onClick={item.onClick}
+                  aria-label="Input baru"
+                  title="Input baru"
+                  className="-translate-y-1 w-[42px] h-[42px] rounded-full bg-[#FFC224] hover:bg-[#f5b718] text-[#141418] border border-[#141418]/18 ring-[3px] ring-white/80 shadow-[0_4px_14px_rgba(20,20,24,0.16)] flex items-center justify-center cursor-pointer select-none"
+                >
+                  <Plus className="w-5 h-5 stroke-[2.6]" />
+                </motion.button>
+              </div>
+            );
+          }
+
           return (
-            <button
+            <motion.button
               key={item.key}
               type="button"
-              onClick={() => onNavigate(item.target)}
-              className={`min-h-[54px] relative flex flex-col items-center justify-center gap-1 rounded-[14px] px-1.5 py-1.5 transition-colors cursor-pointer select-none active:translate-y-[1.5px] ${
-                active
-                  ? 'text-[#141418]'
-                  : 'bg-transparent text-[#52525B] hover:text-[#141418]'
-              }`}
+              whileTap={{ scale: 0.9 }}
+              transition={{ type: 'spring', stiffness: 520, damping: 24 }}
+              onClick={item.onClick}
+              aria-label={item.label}
+              aria-current={item.active ? 'page' : undefined}
+              className="relative flex flex-col items-center justify-center h-full cursor-pointer select-none"
             >
-              {active && (
-                <motion.span
-                  layoutId="bottom-nav-morph-pill"
-                  transition={SHAPE_MORPH_SPRING}
-                  aria-hidden="true"
-                  className="absolute inset-0 rounded-[14px] bg-[#FFC224] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418]"
-                />
-              )}
-              <div className="relative z-10">
-                <IconComponent className={`w-5 h-5 ${active ? 'stroke-[2.4]' : 'stroke-[1.9]'}`} />
-                {item.badgeCount > 0 && (
-                  <span
-                    aria-label={`${item.badgeCount} perlu perhatian`}
-                    className={`absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full ${item.badgeTone} border border-[#141418] font-mono text-[8.5px] font-bold leading-none flex items-center justify-center tabular-nums`}
-                  >
-                    {item.badgeCount > 99 ? '99+' : item.badgeCount}
+              {item.active ? (
+                <motion.div
+                  layoutId="mobile-capsule-mustard-bubble"
+                  transition={{ type: 'spring', stiffness: 460, damping: 28 }}
+                  className="-translate-y-1 flex flex-col items-center justify-center min-w-[50px] px-2 py-1 rounded-[16px] bg-[#FFC224] text-[#141418] border border-[#141418]/15 shadow-[0_3px_10px_rgba(255,194,36,0.38)]"
+                >
+                  <span className="relative">
+                    <IconComp className="w-[17px] h-[17px] stroke-[2.3]" />
+                    {item.badge && item.badge > 0 ? (
+                      <span
+                        className={`absolute -top-1.5 -right-2 min-w-[14px] h-[14px] px-1 rounded-full text-[8.5px] font-extrabold flex items-center justify-center leading-none tabular-nums ${
+                          item.badgeTone === 'coral'
+                            ? 'bg-[#FF5C35] text-white'
+                            : 'bg-[#141418] text-white'
+                        }`}
+                      >
+                        {item.badge > 99 ? '99+' : item.badge}
+                      </span>
+                    ) : null}
                   </span>
-                )}
-              </div>
-              <span className={`relative z-10 text-[11px] leading-none whitespace-nowrap ${active ? 'font-extrabold text-[#141418]' : 'font-semibold'}`}>
-                {item.label}
-              </span>
-            </button>
+                  <span className="mt-0.5 text-[8.5px] font-extrabold leading-none whitespace-nowrap">
+                    {item.label === 'Data Layanan' ? 'Layanan' : item.label}
+                  </span>
+                </motion.div>
+              ) : (
+                <span className="relative w-9 h-9 rounded-full text-[#27272A] hover:text-[#141418] flex items-center justify-center transition-colors">
+                  <IconComp className="w-[18px] h-[18px] stroke-[2]" />
+                  {item.badge && item.badge > 0 ? (
+                    <span
+                      className={`absolute top-1 right-0.5 min-w-[14px] h-[14px] px-1 rounded-full text-[8.5px] font-extrabold flex items-center justify-center leading-none tabular-nums ${
+                        item.badgeTone === 'coral'
+                          ? 'bg-[#FF5C35] text-white'
+                          : 'bg-[#141418] text-white'
+                      }`}
+                    >
+                      {item.badge > 99 ? '99+' : item.badge}
+                    </span>
+                  ) : null}
+                </span>
+              )}
+            </motion.button>
           );
         })}
       </div>

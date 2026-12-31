@@ -1,4 +1,5 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
+import { motion } from 'motion/react';
 import {
   Student,
   ViolationRecord,
@@ -7,7 +8,6 @@ import {
   StudentAchievement,
   Counselor,
   ProgramEvaluation,
-  BKJournalEntry,
   ActiveRoleMode,
   ClassAttendanceRecord,
 } from '../types';
@@ -16,39 +16,43 @@ import { buildSchoolClassGroups, useSchoolCustomClasses } from '../utils/schoolC
 import { WaliKelasConfig } from '../utils/classNormalizer';
 import { isRealNonDummyService, isRealNonDummyViolation } from '../utils/purgeDummyData';
 import {
-  formatCompactRujukanTime,
+  formatCompactRujukanDate,
   getRujukanCategoryLabel,
   getRujukanItemStatus,
+  getRujukanReporterName,
   getRujukanSpecificBehaviors,
   getViolationSortMs,
   isCaseDelegatedToWali,
   isRujukanBaruPiket,
 } from '../utils/rujukanHelper';
 import {
-  UserCheck,
-  BookOpen,
-  HeartHandshake,
-  Users,
-  BarChart3,
-  ClipboardCheck,
-  Award,
-  ShieldAlert,
+  Search,
   ChevronRight,
-  Grid,
   X,
   Check,
   AlertTriangle,
-  User,
-  FileText,
+  HeartHandshake,
+  UserCheck,
+  Award,
+  Inbox,
   Clock,
 } from 'lucide-react';
-import {
-  isAdministrator,
-  getAssignedRombelList,
-  shouldFilterByAssignedClasses,
-  isClassAllowed,
-} from '../utils/accessControl';
+import { isAdministrator } from '../utils/accessControl';
 import { getActiveSchoolId, getSchoolConfig } from '../utils/schoolConfig';
+import DashboardMonitorAnalyticsCard from './DashboardMonitorAnalyticsCard';
+import DashboardAttentionModal, {
+  AttentionItem,
+  getAttentionBadgeClass,
+} from './DashboardAttentionModal';
+
+export interface AttentionHandlePayload {
+  studentId?: string;
+  studentName: string;
+  studentClass: string;
+  problem: string;
+  description: string;
+  violation?: ViolationRecord;
+}
 
 interface DashboardViewProps {
   students: Student[];
@@ -80,6 +84,8 @@ interface DashboardViewProps {
     }
   ) => void;
   onNavigateToForm: (form: string, selectStudentId?: string) => void;
+  onHandleAttentionItem?: (payload: AttentionHandlePayload) => void;
+  onOpenMenu?: () => void;
   onOpenViolationDetail?: (violation: ViolationRecord) => void;
   onTindakLanjuti?: (violation: ViolationRecord) => void;
   onUpdateViolationStatus?: (id: string, status: any, progress: string) => void;
@@ -91,23 +97,6 @@ interface DashboardViewProps {
   onLogout?: () => void;
 }
 
-const DAILY_BK_TIPS: string[] = [
-  'Luangkan waktu sejenak menandai kasus prioritas minggu depan agar Senin pagi lebih tenang dan terarah.',
-  'Siswa yang sering telat biasanya bukan malas, tapi kurang tidur. Coba tanya jam tidurnya dulu.',
-  'Sebelum menasihati siswa yang emosional, dengarkan ceritanya 3 menit tanpa menyela agar ia merasa aman.',
-  'Anak SMP lebih terbuka diajak bicara sambil duduk sejajar dan santai, bukan berhadapan di meja formal.',
-  'Jika dua siswa berkonflik, tanyakan dulu apa kebutuhan mereka yang belum terpenuhi sebelum mencari siapa yang salah.',
-  'Catat 1 hal positif kecil dari siswa yang sedang dalam pembinaan, lalu sampaikan ke wali kelas atau orang tuanya.',
-  'Siswa yang nilainya tiba-tiba turun atau menjadi pendiam sering menyimpan masalah di rumah—lakukan check-in singkat.',
-];
-
-const toLocalYmd = (d: Date): string => {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-};
-
 const getInitials = (name: string): string => {
   const clean = String(name || 'BK')
     .replace(/,\s*(S\.?Pd|M\.?Pd|S\.?Psi|S\.?Ag|S\.?Kom|M\.?Si).*$/i, '')
@@ -118,37 +107,96 @@ const getInitials = (name: string): string => {
   return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 };
 
+const getTimeGreeting = (date: Date): string => {
+  const h = date.getHours();
+  if (h < 11) return 'Selamat pagi,';
+  if (h < 15) return 'Selamat siang,';
+  if (h < 18) return 'Selamat sore,';
+  return 'Selamat malam,';
+};
+
+const toSortMs = (dateStr?: string, timeStr?: string, fallback?: string | number): number => {
+  const d = String(dateStr || '').slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+    const tRaw = String(timeStr || '00:00').replace('.', ':').slice(0, 5);
+    const t = /^\d{2}:\d{2}$/.test(tRaw) ? tRaw : '00:00';
+    const ms = new Date(`${d}T${t}:00`).getTime();
+    if (!Number.isNaN(ms)) return ms;
+  }
+  if (typeof fallback === 'number' && !Number.isNaN(fallback)) return fallback;
+  if (typeof fallback === 'string') {
+    const ms = new Date(fallback).getTime();
+    if (!Number.isNaN(ms)) return ms;
+  }
+  return 0;
+};
+
+const useCountUp = (target: number, durationMs = 1000): number => {
+  const [val, setVal] = useState(0);
+  const hasInitializedRef = useRef(false);
+
+  useEffect(() => {
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (prefersReduced || hasInitializedRef.current) {
+      setVal(target);
+      hasInitializedRef.current = true;
+      return;
+    }
+
+    let rafId = 0;
+    const startTs = performance.now();
+    const tick = (now: number) => {
+      const elapsed = now - startTs;
+      const t = Math.min(1, elapsed / durationMs);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setVal(Math.round(target * eased));
+      if (t < 1) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        setVal(target);
+        hasInitializedRef.current = true;
+      }
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [target, durationMs]);
+
+  return val;
+};
+
 export default function DashboardView({
   students = [],
   totalSchoolStudentsCount,
-  assignedOnlyStudentsCount,
-  totalServicesCount,
   isLoadingCounts = false,
-  showAllSchoolStudents = true,
   violations = [],
   services = [],
   achievements = [],
-  serviceEvaluations = [],
-  programEvaluations = [],
   activeCounselor,
   activeRole,
   onNavigateToTab,
   onNavigateToForm,
+  onHandleAttentionItem,
+  onOpenMenu,
   onOpenViolationDetail,
-  onTindakLanjuti,
+  onUpdateViolationStatus,
   onOpenOnboardingAction,
 }: DashboardViewProps) {
   const [now, setNow] = useState<Date>(() => new Date());
-  const [showTipBanner, setShowTipBanner] = useState<boolean>(true);
+  const [studentQuery, setStudentQuery] = useState<string>('');
+  const [searchFocused, setSearchFocused] = useState<boolean>(false);
+  const [showAttentionModal, setShowAttentionModal] = useState<boolean>(false);
   const [dismissedOnboarding, setDismissedOnboarding] = useState<boolean>(false);
-  const [showAllPriority, setShowAllPriority] = useState<boolean>(false);
+  const searchWrapRef = useRef<HTMLDivElement | null>(null);
+
   const schoolId = activeCounselor?.schoolId || getActiveSchoolId();
   const schoolCfg = getSchoolConfig(schoolId);
-  const isAdmin = useMemo(() => isAdministrator(activeCounselor, activeRole), [activeCounselor, activeRole]);
-  const assignedRombels = useMemo(() => getAssignedRombelList(activeCounselor), [activeCounselor]);
-  const isAmpuFilteredNow = useMemo(
-    () => shouldFilterByAssignedClasses(activeCounselor, activeRole, showAllSchoolStudents),
-    [activeCounselor, activeRole, showAllSchoolStudents]
+  const isAdmin = useMemo(
+    () => isAdministrator(activeCounselor, activeRole),
+    [activeCounselor, activeRole]
   );
 
   useEffect(() => {
@@ -156,10 +204,23 @@ export default function DashboardView({
     return () => window.clearInterval(timer);
   }, []);
 
-  // Real Firestore cloud collection for daily journals, wali kelas, and attendance history
-  const [dailyJournals, setDailyJournals] = useState<BKJournalEntry[]>(() =>
-    getCloudCollectionData<BKJournalEntry>('bk_daily_journals', schoolId)
-  );
+  // Close search dropdown on outside click
+  useEffect(() => {
+    if (!searchFocused) return;
+    const onOutside = (e: MouseEvent | TouchEvent) => {
+      if (searchWrapRef.current && !searchWrapRef.current.contains(e.target as Node)) {
+        setSearchFocused(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('touchstart', onOutside);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('touchstart', onOutside);
+    };
+  }, [searchFocused]);
+
+  // Real Firestore cloud collections for wali kelas & attendance history
   const [waliKelasList, setWaliKelasList] = useState<WaliKelasConfig[]>(() =>
     getCloudCollectionData<WaliKelasConfig>('bk_walikelas_config', schoolId)
   );
@@ -168,14 +229,8 @@ export default function DashboardView({
   );
 
   useEffect(() => {
-    setDailyJournals(getCloudCollectionData<BKJournalEntry>('bk_daily_journals', schoolId));
     setWaliKelasList(getCloudCollectionData<WaliKelasConfig>('bk_walikelas_config', schoolId));
     setAttendanceHistory(getCloudCollectionData<ClassAttendanceRecord>('bk_attendance_history', schoolId));
-    const unsubJ = subscribeCloudCollection<BKJournalEntry>(
-      'bk_daily_journals',
-      (list) => setDailyJournals(list),
-      schoolId
-    );
     const unsubW = subscribeCloudCollection<WaliKelasConfig>(
       'bk_walikelas_config',
       (list) => setWaliKelasList(list),
@@ -187,7 +242,6 @@ export default function DashboardView({
       schoolId
     );
     return () => {
-      unsubJ();
       unsubW();
       unsubA();
     };
@@ -198,10 +252,10 @@ export default function DashboardView({
     [students]
   );
 
-  const realStudentTotal = useMemo(() => {
-    if (isAmpuFilteredNow) return Math.max(activeStudents.length, assignedOnlyStudentsCount ?? 0);
-    return Math.max(activeStudents.length, totalSchoolStudentsCount ?? 0);
-  }, [isAmpuFilteredNow, activeStudents.length, assignedOnlyStudentsCount, totalSchoolStudentsCount]);
+  const realStudentTotal = useMemo(
+    () => Math.max(activeStudents.length, totalSchoolStudentsCount ?? 0),
+    [activeStudents.length, totalSchoolStudentsCount]
+  );
 
   const { customClasses: schoolCustomClasses } = useSchoolCustomClasses(schoolId);
   const schoolClassGroups = useMemo(
@@ -220,498 +274,604 @@ export default function DashboardView({
     [services]
   );
 
-  const realServiceTotal = useMemo(() => {
-    if (!isAmpuFilteredNow && typeof totalServicesCount === 'number') {
-      return Math.max(realServices.length, totalServicesCount);
-    }
-    return realServices.length;
-  }, [isAmpuFilteredNow, totalServicesCount, realServices.length]);
-
-  const realAchievementCount = useMemo(
-    () => (achievements || []).filter((a) => a && (a as any).isDeleted !== true).length,
+  const realAchievements = useMemo(
+    () => (achievements || []).filter((a) => a && a.isDeleted !== true),
     [achievements]
   );
 
-  const activeJournals = useMemo(() => {
-    const base = (dailyJournals || []).filter((j) => j && j.isDeleted !== true);
-    if (!isAmpuFilteredNow || assignedRombels.length === 0) return base;
-    return base.filter((j) => {
-      const target = String(j.target || '').trim();
-      const targetLower = target.toLowerCase();
-      if (!target || targetLower.includes('semua') || targetLower.includes('umum') || targetLower.includes('individu') || targetLower.includes('kelompok')) {
-        if (Array.isArray(j.absentStudents) && j.absentStudents.length > 0) {
-          return j.absentStudents.some((st) => isClassAllowed(st.className || '', assignedRombels));
-        }
-        return true;
-      }
-      if (/^[789][a-zA-Z]?$/i.test(target.replace(/kelas\s*/i, '').replace(/\s+/g, ''))) {
-        return isClassAllowed(target, assignedRombels);
-      }
-      return true;
-    });
-  }, [dailyJournals, isAmpuFilteredNow, assignedRombels]);
-
-  const todayStr = useMemo(() => toLocalYmd(now), [now]);
-
-  const agendaTodayCount = useMemo(
-    () => activeJournals.filter((j) => String(j.date || '').slice(0, 10) === todayStr).length,
-    [activeJournals, todayStr]
-  );
-
-  const newPiketOnlyList = useMemo(
-    () => realViolations.filter((v) => isRujukanBaruPiket(v) && !v.archivedFromRujukan),
-    [realViolations]
-  );
-
-  const rujukanBaruPiketCount = useMemo(
-    () => newPiketOnlyList.filter((v) => getRujukanItemStatus(v) === 'Baru').length,
-    [newPiketOnlyList]
-  );
-
-  const todayCompactReferrals = useMemo(() => {
-    return newPiketOnlyList
-      .filter(
-        (v) =>
-          getRujukanItemStatus(v) === 'Baru' &&
-          String(v.date || '').slice(0, 10) === todayStr
-      )
-      .sort((a, b) => getViolationSortMs(b) - getViolationSortMs(a))
+  // Quick student search results in header
+  const quickSearchMatches = useMemo(() => {
+    const q = studentQuery.trim().toLowerCase();
+    if (!q) return [];
+    return activeStudents
+      .filter((s) => {
+        const hay = `${s.name || ''} ${s.class || ''} ${s.nis || ''} ${s.nisn || ''}`.toLowerCase();
+        return hay.includes(q);
+      })
       .slice(0, 5);
-  }, [newPiketOnlyList, todayStr]);
+  }, [activeStudents, studentQuery]);
 
-  // Real Evaluasi Program summary from Firestore evaluations & services
-  const evalStats = useMemo(() => {
-    const activeProg = (programEvaluations || []).filter(
-      (e) => e && e.isDeleted !== true && e.evaluationScope !== 'prota-dinamis'
-    );
-    const programOnly = activeProg.filter(
-      (e) =>
-        e.evaluationScope === 'program' ||
-        e.evaluationScope === 'rencana-tahunan' ||
-        e.evaluationScope === 'kebutuhan-awal' ||
-        !e.serviceId
-    );
-
-    if (programOnly.length > 0) {
-      const done = programOnly.filter(
-        (e) => e.statusTindakLanjut === 'Selesai' || e.statusKetercapaian === 'Tercapai'
-      ).length;
-      const total = programOnly.length;
-      const pending = Math.max(0, total - done);
-      const percent = total > 0 ? Math.round((done / total) * 100) : 0;
-      return { total, done, pending, percent };
-    }
-
-    const evalServiceIds = new Set<string>();
-    [...activeProg, ...(serviceEvaluations || [])].forEach((e) => {
-      if (e && e.isDeleted !== true && e.serviceId) {
-        evalServiceIds.add(String(e.serviceId).trim());
-      }
-    });
-    const total = realServices.length > 0 ? realServices.length : evalServiceIds.size;
-    const done =
-      realServices.length > 0
-        ? realServices.filter((s) => evalServiceIds.has(String(s.id).trim())).length
-        : evalServiceIds.size;
-    const pending = Math.max(0, total - done);
-    const percent = total > 0 ? Math.round((done / total) * 100) : 0;
-    return { total, done, pending, percent };
-  }, [programEvaluations, serviceEvaluations, realServices]);
-
-  // Real student case handling monitor from Firestore violations (grouped by unique student)
+  /**
+   * 2. MONITOR PENANGANAN — satu sumber data (`realViolations`), saling lepas:
+   * Setiap kasus masuk TEPAT ke 1 kategori sehingga:
+   * Total Kasus === Baru + Proses + Dilimpahkan + Selesai
+   * Persen Tuntas === Math.round((Selesai / Total Kasus) * 100)
+   */
   const handlingStats = useMemo(() => {
-    const statusByStudent = new Map<string, 'Baru' | 'Sudah Ditindaklanjuti' | 'Selesai'>();
-    const delegatedStudents = new Set<string>();
-    const rank = { Baru: 3, 'Sudah Ditindaklanjuti': 2, Selesai: 1 } as const;
+    let baru = 0;
+    let proses = 0;
+    let dilimpahkan = 0;
+    let selesai = 0;
 
     realViolations.forEach((v) => {
-      const key = String(
-        v.studentId ||
-          (v as any).nisn ||
-          `${String(v.studentName || '').trim().toLowerCase()}|${String(v.studentClass || '').trim().toLowerCase()}`
-      ).trim();
-      if (!key) return;
-      const st = getRujukanItemStatus(v);
-      const prev = statusByStudent.get(key);
-      if (!prev || rank[st] > rank[prev]) {
-        statusByStudent.set(key, st);
-      }
       if (!v.archivedFromRujukan && isCaseDelegatedToWali(v)) {
-        delegatedStudents.add(key);
+        dilimpahkan += 1;
+        return;
+      }
+      const st = getRujukanItemStatus(v);
+      if (st === 'Selesai') {
+        selesai += 1;
+      } else if (st === 'Sudah Ditindaklanjuti') {
+        proses += 1;
+      } else {
+        baru += 1;
       }
     });
 
-    let perluPenanganan = 0;
-    let sedangProses = 0;
-    let selesai = 0;
-    statusByStudent.forEach((st) => {
-      if (st === 'Baru') perluPenanganan += 1;
-      else if (st === 'Sudah Ditindaklanjuti') sedangProses += 1;
-      else selesai += 1;
-    });
-
-    const totalSiswa = statusByStudent.size;
-    const totalKasus = realViolations.length;
-    const dilimpahkan = delegatedStudents.size;
-    const selesaiPercent = totalSiswa > 0 ? Math.round((selesai / totalSiswa) * 100) : 0;
-    const prosesPercent = totalSiswa > 0 ? Math.round((sedangProses / totalSiswa) * 100) : 0;
+    const totalKasus = baru + proses + dilimpahkan + selesai;
+    const selesaiPercent = totalKasus > 0 ? Math.round((selesai / totalKasus) * 100) : 0;
+    const baruPct = totalKasus > 0 ? (baru / totalKasus) * 100 : 0;
+    const prosesPct = totalKasus > 0 ? (proses / totalKasus) * 100 : 0;
+    const dilimpahkanPct = totalKasus > 0 ? (dilimpahkan / totalKasus) * 100 : 0;
+    const selesaiPct = totalKasus > 0 ? (selesai / totalKasus) * 100 : 0;
 
     return {
-      totalSiswa,
       totalKasus,
-      perluPenanganan,
-      sedangProses,
+      baru,
+      proses,
       dilimpahkan,
       selesai,
       selesaiPercent,
-      prosesPercent,
+      baruPct,
+      prosesPct,
+      dilimpahkanPct,
+      selesaiPct,
     };
   }, [realViolations]);
 
-  // Real-data reminders for overdue referrals, pending services, and pending evaluations
-  const pendingReminders = useMemo(() => {
-    const rujukanTertunda = newPiketOnlyList.filter((v) => {
-      if (getRujukanItemStatus(v) !== 'Baru') return false;
-      const d = String(v.date || '').slice(0, 10);
-      return Boolean(d && d < todayStr);
-    }).length;
+  const animTotalKasus = useCountUp(handlingStats.totalKasus, 950);
+  const animBaru = useCountUp(handlingStats.baru, 950);
+  const animProses = useCountUp(handlingStats.proses, 950);
+  const animDilimpahkan = useCountUp(handlingStats.dilimpahkan, 950);
+  const animSelesai = useCountUp(handlingStats.selesai, 950);
+  const animSelesaiPercent = useCountUp(handlingStats.selesaiPercent, 1050);
 
-    const layananTertunda = realServices.filter((s) => {
-      const st = String(s.status || '').trim().toLowerCase();
-      return st !== 'selesai' && st !== 'tuntas' && st !== 'batal' && st !== 'dibatalkan';
-    }).length;
-
-    const evaluasiTertunda = evalStats.pending;
-
-    return {
-      rujukanTertunda,
-      layananTertunda,
-      evaluasiTertunda,
-      total: rujukanTertunda + layananTertunda + evaluasiTertunda,
-    };
-  }, [newPiketOnlyList, realServices, evalStats.pending, todayStr]);
-
-  // Priority at-risk students list for 1-tap follow-up
-  const priorityRiskStudents = useMemo(() => {
-    type PriorityEntry = {
-      key: string;
-      studentId: string;
-      studentName: string;
-      studentClass: string;
-      points: number;
-      unhandledCount: number;
-      inProgressCount: number;
-      alpaCount: number;
-      latestViolation: ViolationRecord | null;
-      latestMs: number;
-      urgencyScore: number;
-      tier: 'Kritis' | 'Segera' | 'Pantau';
-      reasonSummary: string;
-    };
-
-    const byStudentKey = new Map<string, PriorityEntry>();
+  /**
+   * 4. PERLU PERHATIAN — 1 daftar gabungan urut paling mendesak:
+   * - Rujukan Guru (status Baru dari guru lain, tampilkan nama guru pelapor)
+   * - Tindak Lanjut (kasus proses / rujukan belum selesai)
+   * - Perlu Dibina (siswa dari akumulasi Alpa >= 2 atau poin >= 15)
+   */
+  const allAttentionItems = useMemo<AttentionItem[]>(() => {
+    const items: AttentionItem[] = [];
+    const seenStudentIds = new Set<string>();
+    const seenStudentNames = new Set<string>();
     const studentById = new Map<string, Student>();
     const studentByNameClass = new Map<string, Student>();
 
     activeStudents.forEach((st) => {
       if (st.id) studentById.set(String(st.id), st);
-      const ncKey = `${String(st.name || '').trim().toLowerCase()}|${String(st.class || '').trim().toLowerCase()}`;
-      if (st.name) studentByNameClass.set(ncKey, st);
+      if (st.name) {
+        studentByNameClass.set(
+          `${st.name.trim().toLowerCase()}|${String(st.class || '').trim().toLowerCase()}`,
+          st
+        );
+      }
     });
 
-    const getOrCreate = (st: Student | null, fallbackName: string, fallbackClass: string, fallbackId: string): PriorityEntry => {
-      const resolvedId = st?.id || fallbackId;
-      const resolvedName = st?.name || fallbackName || 'Siswa';
-      const resolvedClass = st?.class || fallbackClass || '-';
-      const key = resolvedId && resolvedId !== 'manual'
-        ? `id:${resolvedId}`
-        : `nc:${resolvedName.trim().toLowerCase()}|${resolvedClass.trim().toLowerCase()}`;
-      let entry = byStudentKey.get(key);
-      if (!entry) {
-        entry = {
-          key,
-          studentId: resolvedId,
-          studentName: resolvedName,
-          studentClass: resolvedClass,
-          points: Number(st?.violationPoints || 0),
-          unhandledCount: 0,
-          inProgressCount: 0,
-          alpaCount: 0,
-          latestViolation: null,
-          latestMs: 0,
-          urgencyScore: 0,
-          tier: 'Pantau',
-          reasonSummary: '',
-        };
-        byStudentKey.set(key, entry);
+    const markStudentSeen = (id: string, name: string, cls: string) => {
+      if (id && id !== 'manual') seenStudentIds.add(String(id));
+      if (name) {
+        seenStudentNames.add(`${name.trim().toLowerCase()}|${cls.trim().toLowerCase()}`);
       }
-      return entry;
     };
 
-    // 1. Violations & unhandled cases
-    realViolations.forEach((v) => {
-      const matchedSt =
+    const isStudentSeen = (id: string, name: string, cls: string) => {
+      if (id && id !== 'manual' && seenStudentIds.has(String(id))) return true;
+      return seenStudentNames.has(`${name.trim().toLowerCase()}|${cls.trim().toLowerCase()}`);
+    };
+
+    const resolveStudent = (v: ViolationRecord) => {
+      return (
         (v.studentId && studentById.get(String(v.studentId))) ||
         studentByNameClass.get(
           `${String(v.studentName || '').trim().toLowerCase()}|${String(v.studentClass || '').trim().toLowerCase()}`
         ) ||
-        null;
-      const entry = getOrCreate(matchedSt, v.studentName, v.studentClass, v.studentId);
-      const itemStatus = getRujukanItemStatus(v);
-      const sortMs = getViolationSortMs(v);
+        null
+      );
+    };
 
-      if (itemStatus === 'Baru') {
-        entry.unhandledCount += 1;
-      } else if (itemStatus === 'Sudah Ditindaklanjuti') {
-        entry.inProgressCount += 1;
-      }
-      if (/alpa|alpha|membolos/i.test(`${v.category || ''} ${v.notes || ''}`)) {
-        entry.alpaCount += 1;
-      }
-      if (!matchedSt && Number(v.pointsAdded || 0) > 0) {
-        entry.points += Number(v.pointsAdded || 0);
-      }
-      if (itemStatus !== 'Selesai' && (!entry.latestViolation || sortMs >= entry.latestMs)) {
-        entry.latestViolation = v;
-        entry.latestMs = sortMs;
-      }
+    // A. Rujukan Guru berstatus Baru
+    realViolations
+      .filter(
+        (v) =>
+          isRujukanBaruPiket(v) &&
+          !v.archivedFromRujukan &&
+          getRujukanItemStatus(v) === 'Baru' &&
+          !isCaseDelegatedToWali(v)
+      )
+      .sort((a, b) => getViolationSortMs(b) - getViolationSortMs(a))
+      .forEach((v) => {
+        const matched = resolveStudent(v);
+        const sId = matched?.id || v.studentId || '';
+        const sName = matched?.name || v.studentName || 'Siswa';
+        const sClass = matched?.class || v.studentClass || '-';
+        const cat = getRujukanCategoryLabel(v);
+        const behavior = getRujukanSpecificBehaviors(v)[0];
+        const reason =
+          behavior && behavior.toLowerCase() !== cat.toLowerCase()
+            ? `${cat} — ${behavior}`
+            : cat;
+        const pts = Number(matched?.violationPoints || v.pointsAdded || 0);
+        items.push({
+          key: `rujukan-${v.id}`,
+          kind: 'Rujukan Guru',
+          studentId: sId,
+          studentName: sName,
+          studentClass: sClass,
+          reason,
+          reporterName: getRujukanReporterName(v),
+          urgencyScore: 1000 + Math.min(200, pts * 2),
+          sortMs: getViolationSortMs(v),
+          violation: v,
+        });
+        markStudentSeen(sId, sName, sClass);
+      });
+
+    // B. Tindak Lanjut (kasus belum selesai yang bukan Rujukan Guru Baru)
+    const followUpCandidates = realViolations
+      .filter((v) => {
+        if (isCaseDelegatedToWali(v)) return false;
+        const st = getRujukanItemStatus(v);
+        if (st === 'Selesai') return false;
+        if (isRujukanBaruPiket(v) && !v.archivedFromRujukan && st === 'Baru') return false;
+        return true;
+      })
+      .sort((a, b) => getViolationSortMs(b) - getViolationSortMs(a));
+
+    followUpCandidates.forEach((v) => {
+      const matched = resolveStudent(v);
+      const sId = matched?.id || v.studentId || '';
+      const sName = matched?.name || v.studentName || 'Siswa';
+      const sClass = matched?.class || v.studentClass || '-';
+      if (isStudentSeen(sId, sName, sClass)) return;
+
+      const st = getRujukanItemStatus(v);
+      const cat = getRujukanCategoryLabel(v);
+      const pts = Number(matched?.violationPoints || v.pointsAdded || 0);
+      const reason =
+        v.delegation?.status === 'dikembalikan_bk'
+          ? `Dikembalikan wali · ${cat}`
+          : st === 'Baru'
+            ? `Belum ditangani · ${cat}`
+            : `Dalam proses · ${cat}`;
+      items.push({
+        key: `tindak-${v.id}`,
+        kind: 'Tindak Lanjut',
+        studentId: sId,
+        studentName: sName,
+        studentClass: sClass,
+        reason,
+        urgencyScore: (st === 'Baru' ? 750 : 600) + Math.min(180, pts * 2),
+        sortMs: getViolationSortMs(v),
+        violation: v,
+      });
+      markStudentSeen(sId, sName, sClass);
     });
 
-    // 2. Attendance Alpa records from bk_attendance_history
+    // C. Perlu Dibina (akumulasi Alpa >= 2 atau poin >= 15)
+    const alpaByKey = new Map<string, number>();
+    const studentMetaByKey = new Map<string, { id: string; name: string; cls: string; pts: number }>();
+
+    activeStudents.forEach((st) => {
+      const key = st.id
+        ? `id:${st.id}`
+        : `nc:${(st.name || '').trim().toLowerCase()}|${(st.class || '').trim().toLowerCase()}`;
+      studentMetaByKey.set(key, {
+        id: st.id || '',
+        name: st.name || 'Siswa',
+        cls: st.class || '-',
+        pts: Number(st.violationPoints || 0),
+      });
+    });
+
     attendanceHistory.forEach((rec) => {
-      if (!rec || !Array.isArray(rec.records)) return;
+      if (!rec || rec.isDeleted === true || !Array.isArray(rec.records)) return;
       rec.records.forEach((r: any) => {
         const status = String(r?.status || '').toUpperCase();
         if (status !== 'A' && status !== 'ALPA') return;
-        const matchedSt =
+        const matched =
           (r.studentId && studentById.get(String(r.studentId))) ||
           studentByNameClass.get(
             `${String(r.studentName || r.name || '').trim().toLowerCase()}|${String(rec.class || '').trim().toLowerCase()}`
           ) ||
           null;
-        if (!matchedSt && !r.studentName && !r.name) return;
-        const entry = getOrCreate(matchedSt, r.studentName || r.name || 'Siswa', rec.class || '-', r.studentId || '');
-        entry.alpaCount += 1;
+        const id = matched?.id || r.studentId || '';
+        const name = matched?.name || r.studentName || r.name || 'Siswa';
+        const cls = matched?.class || rec.class || '-';
+        const key = id
+          ? `id:${id}`
+          : `nc:${name.trim().toLowerCase()}|${cls.trim().toLowerCase()}`;
+        alpaByKey.set(key, (alpaByKey.get(key) || 0) + 1);
+        if (!studentMetaByKey.has(key)) {
+          studentMetaByKey.set(key, {
+            id,
+            name,
+            cls,
+            pts: Number(matched?.violationPoints || 0),
+          });
+        }
       });
     });
 
-    // 3. Students with high violation points even without active referral
-    activeStudents.forEach((st) => {
-      if (Number(st.violationPoints || 0) >= 15) {
-        getOrCreate(st, st.name, st.class, st.id);
-      }
-    });
-
-    // Recent counseling discount (within 14 days) so unassisted students rank higher
-    const recentThresholdMs = Date.now() - 14 * 24 * 60 * 60 * 1000;
-    const recentlyCounseledIds = new Set<string>();
-    realServices.forEach((srv) => {
-      const srvMs = srv.date ? new Date(srv.date).getTime() : 0;
-      if (srvMs >= recentThresholdMs && Array.isArray(srv.students)) {
-        srv.students.forEach((st) => {
-          if (st?.id) recentlyCounseledIds.add(String(st.id));
-        });
-      }
-    });
-
-    const list: PriorityEntry[] = [];
-    byStudentKey.forEach((entry) => {
-      if (
-        entry.unhandledCount === 0 &&
-        entry.inProgressCount === 0 &&
-        entry.points < 15 &&
-        entry.alpaCount < 2
-      ) {
-        return;
-      }
-
-      let score =
-        entry.unhandledCount * 40 +
-        entry.inProgressCount * 15 +
-        entry.alpaCount * 12 +
-        entry.points;
-      if (entry.studentId && recentlyCounseledIds.has(entry.studentId)) {
-        score = Math.max(1, score - 12);
-      }
-      entry.urgencyScore = score;
-
-      if (entry.unhandledCount >= 2 || entry.points >= 40 || entry.alpaCount >= 4) {
-        entry.tier = 'Kritis';
-      } else if (entry.unhandledCount >= 1 || entry.points >= 20 || entry.alpaCount >= 2) {
-        entry.tier = 'Segera';
-      } else {
-        entry.tier = 'Pantau';
-      }
+    studentMetaByKey.forEach((meta, key) => {
+      const alpa = alpaByKey.get(key) || 0;
+      const pts = meta.pts;
+      if (alpa < 2 && pts < 15) return;
+      if (isStudentSeen(meta.id, meta.name, meta.cls)) return;
 
       const parts: string[] = [];
-      if (entry.unhandledCount > 0) parts.push(`${entry.unhandledCount} belum dibina`);
-      else if (entry.inProgressCount > 0) parts.push(`${entry.inProgressCount} proses`);
-      if (entry.alpaCount > 0) parts.push(`${entry.alpaCount} Alpa`);
-      if (entry.points > 0) parts.push(`${entry.points} poin`);
-      entry.reasonSummary = parts.join(' · ') || 'Perlu pemantauan';
-
-      list.push(entry);
+      if (alpa > 0) parts.push(`${alpa}x Alpa`);
+      if (pts > 0) parts.push(`${pts} poin`);
+      items.push({
+        key: `dibina-${key}`,
+        kind: 'Perlu Dibina',
+        studentId: meta.id,
+        studentName: meta.name,
+        studentClass: meta.cls,
+        reason: parts.join(' · '),
+        urgencyScore: 200 + alpa * 25 + pts * 2,
+        sortMs: 0,
+      });
+      markStudentSeen(meta.id, meta.name, meta.cls);
     });
 
-    return list.sort((a, b) => {
+    return items.sort((a, b) => {
       if (b.urgencyScore !== a.urgencyScore) return b.urgencyScore - a.urgencyScore;
-      return b.latestMs - a.latestMs;
+      return b.sortMs - a.sortMs;
     });
-  }, [activeStudents, realViolations, attendanceHistory, realServices]);
+  }, [activeStudents, realViolations, attendanceHistory]);
 
-  const visiblePriorityStudents = useMemo(
-    () => (showAllPriority ? priorityRiskStudents : priorityRiskStudents.slice(0, 4)),
-    [priorityRiskStudents, showAllPriority]
-  );
+  const topAttentionItems = useMemo(() => allAttentionItems.slice(0, 5), [allAttentionItems]);
+
+  /**
+   * KEGIATAN TERBARU — maksimal 3 baris gabungan dari:
+   * Layanan, Absensi, Kedisiplinan, Apresiasi
+   */
+  const recentActivities = useMemo(() => {
+    type RecentRow = {
+      key: string;
+      typeLabel: string;
+      title: string;
+      subtitle: string;
+      dateLabel: string;
+      sortMs: number;
+      targetView: string;
+      iconBoxClass: string;
+      icon: 'layanan' | 'absensi' | 'kedisiplinan' | 'apresiasi';
+    };
+
+    const rows: RecentRow[] = [];
+
+    realServices.forEach((s) => {
+      const studentName = s.students?.[0]?.name || s.targetType || 'Layanan BK';
+      rows.push({
+        key: `srv-${s.id}`,
+        typeLabel: 'Layanan',
+        title: s.serviceType || 'Layanan BK',
+        subtitle: studentName,
+        dateLabel: formatCompactRujukanDate(s.date),
+        sortMs: toSortMs(s.date, s.startTime),
+        targetView: 'layanan-bk',
+        iconBoxClass: 'bg-[#2D6BFF] text-white',
+        icon: 'layanan',
+      });
+    });
+
+    realViolations.forEach((v) => {
+      rows.push({
+        key: `vio-${v.id}`,
+        typeLabel: 'Kedisiplinan',
+        title: `${v.studentName || 'Siswa'}${v.studentClass ? ` (${v.studentClass})` : ''}`,
+        subtitle: getRujukanCategoryLabel(v),
+        dateLabel: formatCompactRujukanDate(v.date),
+        sortMs: getViolationSortMs(v),
+        targetView: 'rujukan-piket',
+        iconBoxClass: 'bg-[#FF5C35] text-white',
+        icon: 'kedisiplinan',
+      });
+    });
+
+    attendanceHistory.forEach((rec) => {
+      if (!rec || rec.isDeleted === true) return;
+      const absentCount = Array.isArray(rec.records)
+        ? rec.records.filter((r: any) => ['A', 'I', 'S', 'ALPA', 'IZIN', 'SAKIT'].includes(String(r?.status || '').toUpperCase())).length
+        : 0;
+      rows.push({
+        key: `att-${rec.id}`,
+        typeLabel: 'Absensi',
+        title: `Absensi Kelas ${rec.class || '-'}`,
+        subtitle: absentCount > 0 ? `${absentCount} tidak hadir` : 'Semua hadir',
+        dateLabel: formatCompactRujukanDate(rec.date),
+        sortMs: toSortMs(rec.date, undefined, rec.lastUpdatedIso || rec.updatedAt),
+        targetView: 'absensi',
+        iconBoxClass: 'bg-[#00C875] text-[#141418]',
+        icon: 'absensi',
+      });
+    });
+
+    realAchievements.forEach((a) => {
+      rows.push({
+        key: `ach-${a.id}`,
+        typeLabel: 'Apresiasi',
+        title: a.achievementName || 'Apresiasi Siswa',
+        subtitle: `${a.studentName || 'Siswa'}${a.pointsReward ? ` (+${a.pointsReward})` : ''}`,
+        dateLabel: formatCompactRujukanDate(a.date),
+        sortMs: toSortMs(a.date, a.time),
+        targetView: 'apresiasi',
+        iconBoxClass: 'bg-[#FFC224] text-[#141418]',
+        icon: 'apresiasi',
+      });
+    });
+
+    return rows.sort((a, b) => b.sortMs - a.sortMs).slice(0, 3);
+  }, [realServices, realViolations, attendanceHistory, realAchievements]);
 
   const showOnboardingGuide =
     !dismissedOnboarding &&
     !isLoadingCounts &&
-    (realStudentTotal === 0 || activeClassCount === 0 || waliKelasList.length === 0) &&
     (realStudentTotal === 0 || activeClassCount === 0);
 
   const counselorName = activeCounselor?.name || 'Guru BK';
   const roleText = isAdmin ? 'Admin Sekolah' : 'Guru BK';
   const schoolNameUpper = String(schoolCfg.schoolName || 'Sekolah Aktif').toUpperCase();
   const initials = getInitials(counselorName);
-  const todayTip = DAILY_BK_TIPS[now.getDay()] || DAILY_BK_TIPS[1];
+  const hasPhotoAvatar =
+    Boolean(activeCounselor?.avatar) &&
+    /^(https?:|data:image\/|\/)/i.test(String(activeCounselor?.avatar || ''));
 
-  const handleTindakLanjuti = (v: ViolationRecord) => {
-    if (onTindakLanjuti) {
-      onTindakLanjuti(v);
+  const handleTangani = (item: AttentionItem) => {
+    const payload: AttentionHandlePayload = {
+      studentId: item.studentId || undefined,
+      studentName: item.studentName,
+      studentClass: item.studentClass,
+      problem: `${item.kind}: ${item.reason}`,
+      description:
+        item.kind === 'Rujukan Guru' && item.reporterName
+          ? `Tindak lanjut rujukan dari ${item.reporterName}. ${item.violation?.notes || item.reason}`
+          : item.violation?.notes || item.reason,
+      violation: item.violation,
+    };
+
+    if (onHandleAttentionItem) {
+      onHandleAttentionItem(payload);
       return;
     }
-    if (onOpenViolationDetail) {
-      onOpenViolationDetail(v);
-      return;
+
+    if (item.violation && onUpdateViolationStatus) {
+      onUpdateViolationStatus(
+        item.violation.id,
+        'Guru BK',
+        'Sedang ditangani melalui Layanan BK.'
+      );
     }
-    onNavigateToTab('rujukan-piket', v.studentName);
+    onNavigateToForm('tambah-layanan', item.studentId || undefined);
   };
 
-  const mainMenuItems = [
-    {
-      id: 'data-siswa',
-      title: 'Siswa',
-      desc: activeClassCount > 0 ? `${activeClassCount} rombel aktif` : 'Daftar siswa & rombel',
-      icon: Users,
-      iconBg: 'bg-[#00B4D8] text-[#141418]',
-      badge: `${isLoadingCounts && realStudentTotal === 0 ? '...' : realStudentTotal} Siswa`,
-      badgeClass: 'bg-[#E0F7FC] text-[#005B6E] border-[#00B4D8]',
-      target: 'data-siswa',
-    },
-    {
-      id: 'absensi',
-      title: 'Absensi',
-      desc: 'Catat hadir H/I/S/A',
-      icon: UserCheck,
-      iconBg: 'bg-[#00C875] text-[#141418]',
-      badge: activeClassCount > 0 ? `${activeClassCount} Kelas` : 'Belum ada',
-      badgeClass: 'bg-[#E7FBF0] text-[#05603A] border-[#00C875]',
-      target: 'absensi',
-    },
-    {
-      id: 'layanan-bk',
-      title: 'Layanan BK',
-      desc: 'Konseling & tindak lanjut',
-      icon: HeartHandshake,
-      iconBg: 'bg-[#2D6BFF] text-white',
-      badge: `${isLoadingCounts && realServiceTotal === 0 ? '...' : realServiceTotal} Data`,
-      badgeClass: 'bg-[#E8F0FF] text-[#143B9E] border-[#2D6BFF]',
-      target: 'layanan-bk',
-    },
-    {
-      id: 'jurnal-harian',
-      title: 'Jurnal',
-      desc: 'Kegiatan & catatan BK',
-      icon: BookOpen,
-      iconBg: 'bg-[#FFC224] text-[#141418]',
-      badge: agendaTodayCount > 0 ? `${agendaTodayCount} Hari Ini` : 'Belum diisi',
-      badgeClass: agendaTodayCount > 0
-        ? 'bg-[#E7FBF0] text-[#05603A] border-[#00C875]'
-        : 'bg-[#FFF3CC] text-[#7A5300] border-[#FFC224]',
-      target: 'jurnal-harian',
-    },
-    {
-      id: 'laporan-rekap',
-      title: 'Rekap',
-      desc: 'Laporan bulanan & PDF',
-      icon: BarChart3,
-      iconBg: 'bg-[#FF5C35] text-white',
-      badge: 'Siap Cetak',
-      badgeClass: 'bg-[#FFEAE4] text-[#9E2B10] border-[#FF5C35]',
-      target: 'laporan-rekap',
-    },
-    {
-      id: 'evaluasi-program',
-      title: 'Evaluasi',
-      desc: 'Layanan & Program BK',
-      icon: ClipboardCheck,
-      iconBg: 'bg-[#FF3B9A] text-white',
-      badge: `${evalStats.done}/${evalStats.total} Dinilai`,
-      badgeClass: 'bg-[#FFE6F2] text-[#9E1053] border-[#FF3B9A]',
-      target: 'evaluasi-program',
-    },
-    {
-      id: 'rujukan-piket',
-      title: 'Kedisiplinan',
-      desc: 'Catatan & tindak lanjut kasus',
-      icon: ShieldAlert,
-      iconBg: 'bg-[#E63946] text-white',
-      badge: rujukanBaruPiketCount > 0 ? `${rujukanBaruPiketCount} Baru` : `${realViolations.length} Kasus`,
-      badgeClass: rujukanBaruPiketCount > 0
-        ? 'bg-[#FFE5E7] text-[#9B1C26] border-[#E63946]'
-        : 'bg-[#F4F4F5] text-[#3F3F46] border-[#71717A]',
-      target: 'rujukan-piket',
-    },
-    {
-      id: 'apresiasi',
-      title: 'Apresiasi',
-      desc: 'Kredit positif & potong poin',
-      icon: Award,
-      iconBg: 'bg-[#059669] text-white',
-      badge: `${realAchievementCount} Kredit`,
-      badgeClass: 'bg-[#E7FBF0] text-[#05603A] border-[#059669]',
-      target: 'apresiasi',
-    },
-  ];
+  const handleOpenAttentionRow = (item: AttentionItem) => {
+    if (item.violation && onOpenViolationDetail) {
+      onOpenViolationDetail(item.violation);
+      return;
+    }
+    if (item.violation) {
+      onNavigateToTab('rujukan-piket', item.studentName);
+      return;
+    }
+    onNavigateToTab('profil-siswa', item.studentId || item.studentName);
+  };
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = studentQuery.trim();
+    setSearchFocused(false);
+    onNavigateToTab('data-siswa', q || undefined);
+  };
+
+  const handleFourDotMenuClick = () => {
+    if (typeof window !== 'undefined' && window.innerWidth < 768 && onOpenMenu) {
+      onOpenMenu();
+      return;
+    }
+    onNavigateToTab('lainnya');
+  };
+
+  const timeGreeting = getTimeGreeting(now);
+  const schoolNameReadable = String(schoolCfg.schoolName || 'Sekolah Aktif');
 
   return (
-    <div className="space-y-4 pb-4 overflow-x-clip">
-      {/* 1. SAPAAN + AVATAR INITIALS */}
-      <section data-aos="fade-up" data-aos-duration="600" className="flex items-start justify-between gap-3 pt-1">
-        <div className="min-w-0">
-          <h1
-            className="text-[26px] font-extrabold text-[#141418] leading-[1.08] tracking-[-0.03em] break-words"
-            style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
-          >
-            Halo, {counselorName},
-          </h1>
-          <p className="mt-1.5 text-[12px] font-bold text-[#52525B] tracking-wide">
-            {roleText} &bull; {schoolNameUpper}
-          </p>
+    <div className="relative space-y-4 pb-6 overflow-x-clip">
+      {/* Subtle warm golden ambient glow top-right matching mockup */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-10 -right-10 w-64 h-64 rounded-full opacity-55 -z-10"
+        style={{
+          background:
+            'radial-gradient(circle, rgba(255, 209, 71, 0.36) 0%, rgba(255, 229, 148, 0.14) 45%, rgba(250, 249, 245, 0) 75%)',
+        }}
+      />
+
+      {/* 1. KEPALA: sapaan ikut waktu, nama lengkap besar, peran & sekolah, foto bulat + menu kotak 4, kolom cari siswa kaca buram */}
+      <motion.section
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+        className="space-y-3.5 pt-1"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px] font-semibold text-[#52525B] leading-snug">
+              {timeGreeting}
+            </p>
+            <h1
+              className="mt-0.5 text-[27px] sm:text-[32px] font-extrabold text-[#141418] leading-[1.06] tracking-[-0.03em] break-words"
+              style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+            >
+              {counselorName}
+            </h1>
+            <div className="mt-2 flex items-center gap-2 min-w-0">
+              <span
+                aria-hidden="true"
+                className="w-3.5 h-1.5 rounded-full bg-gradient-to-r from-[#FFC224] to-[#FFE082] shrink-0"
+              />
+              <p className="text-[12px] font-semibold text-[#52525B] leading-snug truncate">
+                {roleText} &bull; {schoolNameReadable}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0 pt-1">
+            <button
+              type="button"
+              onClick={() => onNavigateToTab('pengaturan')}
+              aria-label="Buka Profil Saya"
+              title="Buka Profil & ganti foto"
+              className="w-[54px] h-[54px] rounded-full bg-white p-[3px] border border-[#FFC224]/70 shadow-[0_4px_14px_rgba(20,20,24,0.1)] shrink-0 cursor-pointer active:scale-95 transition-transform"
+            >
+              <span
+                className="w-full h-full rounded-full overflow-hidden bg-[#FFC224] flex items-center justify-center font-extrabold text-[15px] text-[#141418]"
+                style={{ fontFamily: '"Space Mono", monospace' }}
+              >
+                {hasPhotoAvatar ? (
+                  <img
+                    referrerPolicy="no-referrer"
+                    src={activeCounselor!.avatar}
+                    alt={counselorName}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  initials
+                )}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleFourDotMenuClick}
+              aria-label="Buka Menu"
+              title="Buka Menu"
+              className="w-11 h-11 rounded-[14px] bg-white/90 hover:bg-white border border-white shadow-[0_4px_14px_rgba(20,20,24,0.08)] text-[#141418] flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                className="w-[18px] h-[18px]"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <circle cx="8" cy="8" r="2.3" />
+                <circle cx="16" cy="8" r="2.3" />
+                <circle cx="8" cy="16" r="2.3" />
+                <circle cx="16" cy="16" r="2.3" />
+              </svg>
+            </button>
+          </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => onNavigateToTab('pengaturan')}
-          aria-label="Buka Profil Saya"
-          className="w-12 h-12 rounded-[14px] bg-[#FFC224] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center font-extrabold text-[15px] text-[#141418] shrink-0 cursor-pointer active:translate-y-[1.5px] active:shadow-none transition-all"
-          style={{ fontFamily: '"Space Mono", monospace' }}
-        >
-          {initials}
-        </button>
-      </section>
+        {/* Kolom Cari Siswa (kaca buram) */}
+        <div ref={searchWrapRef} className="relative">
+          <form onSubmit={handleSearchSubmit} className="relative flex items-center">
+            <Search className="w-4 h-4 text-[#52525B] absolute left-4 pointer-events-none z-10" />
+            <input
+              type="text"
+              value={studentQuery}
+              onFocus={() => setSearchFocused(true)}
+              onChange={(e) => {
+                setStudentQuery(e.target.value);
+                setSearchFocused(true);
+              }}
+              placeholder="Cari siswa"
+              aria-label="Cari siswa"
+              className="glass-search-input w-full pl-11 pr-9 h-[44px] text-[13.5px] font-medium text-[#141418] placeholder:text-[#52525B]/80 focus:outline-none"
+            />
+            {studentQuery && (
+              <button
+                type="button"
+                onClick={() => setStudentQuery('')}
+                aria-label="Hapus pencarian"
+                className="absolute right-3 w-6 h-6 rounded-full hover:bg-black/8 text-[#52525B] flex items-center justify-center cursor-pointer z-10"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </form>
 
-      {/* 1B. PANDUAN LANGKAH AWAL SEKOLAH BARU (Muncul saat data kelas/siswa masih kosong) */}
+          {searchFocused && studentQuery.trim().length > 0 && (
+            <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 rounded-[16px] bg-white/95 backdrop-blur-md border border-[#141418]/10 shadow-[0_12px_28px_rgba(20,20,24,0.12)] overflow-hidden">
+              {quickSearchMatches.length === 0 ? (
+                <button
+                  type="button"
+                  onClick={handleSearchSubmit}
+                  className="w-full px-3.5 py-3 text-left text-[12px] font-medium text-[#52525B] hover:bg-[#FAF9F5] cursor-pointer"
+                >
+                  Tidak ada hasil langsung. Tekan untuk cari &ldquo;{studentQuery.trim()}&rdquo; di halaman Siswa.
+                </button>
+              ) : (
+                <div className="divide-y divide-[#141418]/8">
+                  {quickSearchMatches.map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => {
+                        setSearchFocused(false);
+                        setStudentQuery('');
+                        onNavigateToTab('profil-siswa', st.id || st.name);
+                      }}
+                      className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[#FFF8E1]/70 cursor-pointer transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-[12.5px] font-extrabold text-[#141418] truncate">
+                          {st.name}
+                        </p>
+                        <p className="text-[11px] font-medium text-[#52525B] truncate">
+                          Kelas {st.class || '-'}{st.nis ? ` · NIS ${st.nis}` : ''}
+                        </p>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-[#52525B] shrink-0" />
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={handleSearchSubmit}
+                    className="w-full px-3.5 py-2 bg-[#FAF9F5] text-center text-[11.5px] font-bold text-[#141418] hover:bg-[#ECEAE2]/70 cursor-pointer"
+                  >
+                    Lihat semua hasil di halaman Siswa
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </motion.section>
+
+      {/* Panduan awal (muncul hanya jika sekolah benar-benar belum punya data kelas/siswa) */}
       {showOnboardingGuide && (
-        <section data-aos="fade-up" data-aos-duration="600" data-aos-delay="50" className="neo-card overflow-hidden">
-          <div className="px-4 py-3 bg-[#FFF3CC] border-b-[1.8px] border-[#141418] flex items-center justify-between gap-2">
+        <section className="neo-card overflow-hidden">
+          <div className="px-4 py-2.5 bg-[#FFF3CC] border-b border-[#141418]/12 flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#7A5300]">
+              <p className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#7A5300]">
                 Panduan Langkah Awal Sekolah
               </p>
               <h2
-                className="text-[15px] font-extrabold text-[#141418] leading-snug"
+                className="text-[14px] font-extrabold text-[#141418] leading-snug"
                 style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
               >
                 Siapkan Data Sekolah dalam 3 Langkah
@@ -721,78 +881,42 @@ export default function DashboardView({
               type="button"
               onClick={() => setDismissedOnboarding(true)}
               aria-label="Sembunyikan panduan awal"
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl hover:bg-black/10 text-[#141418] shrink-0 cursor-pointer"
+              className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-black/10 text-[#141418] shrink-0 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
-
-          <div className="divide-y md:divide-y-0 md:grid md:grid-cols-3 md:divide-x divide-[#141418]/12 neo-stack-mobile">
+          <div className="divide-y md:divide-y-0 md:grid md:grid-cols-3 md:divide-x divide-[#141418]/10">
             {[
-              {
-                num: '01',
-                title: 'Buat Daftar Kelas',
-                desc: 'Tambahkan rombel sesuai sekolah Anda (mis. 7A-7D).',
-                done: activeClassCount > 0,
-                cta: activeClassCount > 0 ? 'Kelola' : 'Buat Kelas',
-                action: 'kelas' as const,
-              },
-              {
-                num: '02',
-                title: 'Import Data Siswa',
-                desc: 'Unggah file Excel daftar siswa atau tambah manual.',
-                done: realStudentTotal > 0,
-                cta: realStudentTotal > 0 ? 'Lihat Siswa' : 'Import Excel',
-                action: 'import-siswa' as const,
-              },
-              {
-                num: '03',
-                title: 'Lengkapi Wali Kelas',
-                desc: 'Import Excel wali kelas untuk notifikasi & laporan BK.',
-                done: waliKelasList.length > 0,
-                cta: waliKelasList.length > 0 ? 'Kelola' : 'Atur Wali',
-                action: 'walikelas' as const,
-              },
-            ].map((stepItem) => (
-              <div
-                key={stepItem.num}
-                className="px-4 py-3.5 flex md:flex-col items-center md:items-start justify-between gap-3"
-              >
-                <div className="flex items-start gap-3 min-w-0 flex-1">
+              { num: '01', title: 'Buat Kelas', done: activeClassCount > 0, cta: activeClassCount > 0 ? 'Kelola' : 'Buat Kelas', action: 'kelas' as const },
+              { num: '02', title: 'Import Siswa', done: realStudentTotal > 0, cta: realStudentTotal > 0 ? 'Lihat Siswa' : 'Import Excel', action: 'import-siswa' as const },
+              { num: '03', title: 'Wali Kelas', done: waliKelasList.length > 0, cta: waliKelasList.length > 0 ? 'Kelola' : 'Atur Wali', action: 'walikelas' as const },
+            ].map((step) => (
+              <div key={step.num} className="px-4 py-3 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
                   <span
-                    className={`w-7 h-7 rounded-lg border-[1.6px] border-[#141418] flex items-center justify-center font-mono text-[11px] font-bold shrink-0 mt-0.5 ${
-                      stepItem.done ? 'bg-[#00C875] text-[#141418]' : 'bg-[#FAF9F5] text-[#141418]'
+                    className={`w-6 h-6 rounded-md border border-[#141418]/15 flex items-center justify-center font-mono text-[10px] font-bold shrink-0 ${
+                      step.done ? 'bg-[#00C875] text-[#141418]' : 'bg-[#FAF9F5] text-[#141418]'
                     }`}
                   >
-                    {stepItem.done ? <Check className="w-3.5 h-3.5 stroke-[3]" /> : stepItem.num}
+                    {step.done ? <Check className="w-3 h-3 stroke-[3]" /> : step.num}
                   </span>
-                  <div className="min-w-0">
-                    <p className="text-[13px] font-extrabold text-[#141418] leading-snug">
-                      {stepItem.title}
-                      <span className="font-normal text-[#52525B]"> · {stepItem.done ? 'Selesai' : 'Belum diisi'}</span>
-                    </p>
-                    <p className="text-[11.5px] font-medium text-[#52525B] mt-0.5 leading-snug">
-                      {stepItem.desc}
-                    </p>
-                  </div>
+                  <span className="text-[12.5px] font-bold text-[#141418] truncate">{step.title}</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => {
                     if (onOpenOnboardingAction) {
-                      onOpenOnboardingAction(stepItem.action);
-                    } else if (stepItem.action === 'import-siswa') {
+                      onOpenOnboardingAction(step.action);
+                    } else if (step.action === 'import-siswa') {
                       onNavigateToTab('data-siswa');
                     } else {
-                      try {
-                        sessionStorage.setItem('bk_settings_subtab', stepItem.action);
-                      } catch {}
                       onNavigateToTab('pengaturan');
                     }
                   }}
-                  className="min-h-[44px] md:w-full px-3.5 rounded-[12px] bg-[#141418] text-white text-[12px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-transform"
+                  className="h-8 px-2.5 rounded-[9px] bg-[#141418] text-white text-[11px] font-bold whitespace-nowrap cursor-pointer"
                 >
-                  {stepItem.cta}
+                  {step.cta}
                 </button>
               </div>
             ))}
@@ -800,298 +924,117 @@ export default function DashboardView({
         </section>
       )}
 
-      {/* 2. BLACK CARD: MONITOR PENANGANAN SISWA */}
-      <section data-aos="fade-up" data-aos-duration="600" data-aos-delay="60" className="neo-card-dark p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span
-              className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                handlingStats.perluPenanganan > 0 ? 'bg-[#FF5C35]' : 'bg-[#00C875]'
-              }`}
-            />
-            <span className="font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-[#FFC224] truncate">
-              MONITOR PENANGANAN SISWA
-            </span>
-          </div>
-          <span className="font-mono text-[10.5px] font-bold text-white/90 whitespace-nowrap shrink-0 tabular-nums">
-            {handlingStats.selesaiPercent}% Tuntas
-          </span>
-        </div>
+      {/* 2. SATU KARTU GELAP TERPADU: MONITOR & GRAFIK */}
+      <DashboardMonitorAnalyticsCard
+        monitorStats={handlingStats}
+        animTotalKasus={animTotalKasus}
+        animBaru={animBaru}
+        animProses={animProses}
+        animDilimpahkan={animDilimpahkan}
+        animSelesai={animSelesai}
+        animSelesaiPercent={animSelesaiPercent}
+        services={realServices}
+        violations={realViolations}
+        attendanceHistory={attendanceHistory}
+        achievements={realAchievements}
+        now={now}
+        onNavigateToTab={(tab) => onNavigateToTab(tab)}
+      />
 
-        <div className="flex items-end justify-between gap-3">
-          <div className="min-w-0 flex-1">
+      {/* 4. PERLU PERHATIAN (1 daftar gabungan maksimal 5 teratas) */}
+      <section className="neo-card overflow-hidden">
+        <div className="px-4 py-3 bg-[#FAF9F5] border-b border-[#141418]/10 flex items-center justify-between gap-2">
+          <div className="min-w-0">
             <h2
-              className="text-[19px] font-extrabold text-white leading-tight tracking-[-0.02em] truncate tabular-nums"
-              style={{ fontFamily: '"Bricolage Grotesque", sans-serif', color: '#FFFFFF' }}
-            >
-              {handlingStats.totalSiswa === 0
-                ? 'Semua Siswa Aman'
-                : handlingStats.perluPenanganan > 0
-                  ? `${handlingStats.perluPenanganan} Perlu Penanganan`
-                  : `${handlingStats.selesai} / ${handlingStats.totalSiswa} Tuntas`}
-            </h2>
-            <p className="text-[11.5px] font-medium text-white/75 mt-1 truncate tabular-nums">
-              {handlingStats.totalSiswa === 0
-                ? 'Belum ada kasus siswa aktif saat ini'
-                : `${handlingStats.totalKasus} kasus • ${handlingStats.sedangProses} proses • ${handlingStats.dilimpahkan} dilimpahkan • ${handlingStats.selesai} selesai`}
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => onNavigateToTab('rujukan-piket')}
-            className="min-h-[44px] px-3.5 rounded-[12px] bg-[#00C875] text-[#141418] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#FFFFFF] text-[12.5px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer active:translate-y-[1.5px] active:shadow-none transition-all"
-          >
-            Monitor Siswa
-          </button>
-        </div>
-
-        <div className="space-y-2">
-          <div className="h-2.5 w-full rounded-full bg-white/15 border border-white/25 overflow-hidden flex">
-            <div
-              className="h-full bg-[#00C875] transition-all duration-300"
-              style={{ width: `${Math.min(100, Math.max(0, handlingStats.selesaiPercent))}%` }}
-            />
-            <div
-              className="h-full bg-[#FFC224] transition-all duration-300"
-              style={{ width: `${Math.min(100 - handlingStats.selesaiPercent, Math.max(0, handlingStats.prosesPercent))}%` }}
-            />
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[9.5px] font-bold tabular-nums">
-            <span className="text-[#FF9E88]">Baru: {handlingStats.perluPenanganan}</span>
-            <span className="text-[#FFE08A]">Proses: {handlingStats.sedangProses}</span>
-            <span className="text-[#9BB8FF]">Dilimpahkan: {handlingStats.dilimpahkan}</span>
-            <span className="text-[#7CF0BE]">Selesai: {handlingStats.selesai}</span>
-          </div>
-        </div>
-      </section>
-
-      {/* 3. MENU UTAMA HEADER */}
-      <section data-aos="fade-up" data-aos-duration="600" data-aos-delay="80" className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-[11px] font-bold uppercase tracking-[0.08em] text-[#52525B]">
-            MENU ELING BK
-          </span>
-          <span className="px-2.5 py-0.5 rounded-full bg-white border-[1.4px] border-[#141418]/25 font-mono text-[10.5px] font-bold text-[#141418]">
-            8 Modul
-          </span>
-        </div>
-
-        {/* ADAPTIVE TACTILE MODULE GRID (HP: 2 col unchanged, Tablet: 2 col, Laptop: 4 col) */}
-        <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-4 gap-3">
-          {mainMenuItems.map((item) => {
-            const IconComp = item.icon;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                data-gsap-card
-                onClick={() => onNavigateToTab(item.target)}
-                className="neo-card-interactive p-3.5 text-left flex flex-col justify-between min-h-[144px] cursor-pointer"
-              >
-                <div className="flex items-start justify-between gap-2 w-full">
-                  <span className={`w-11 h-11 rounded-[14px] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center shrink-0 ${item.iconBg}`}>
-                    <IconComp className="w-5 h-5 stroke-[2.2]" />
-                  </span>
-                  <span className={`px-2 py-0.5 rounded-full border-[1.3px] font-mono text-[9.5px] font-bold leading-tight whitespace-nowrap truncate max-w-[92px] tabular-nums ${item.badgeClass}`}>
-                    {item.badge}
-                  </span>
-                </div>
-
-                <div className="mt-4">
-                  <h3
-                    className="text-[16px] font-extrabold text-[#141418] leading-tight tracking-[-0.02em]"
-                    style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
-                  >
-                    {item.title}
-                  </h3>
-                  <p className="text-[11.5px] font-medium text-[#52525B] mt-0.5 leading-snug">
-                    {item.desc}
-                  </p>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="grid grid-cols-2 gap-3">
-        {/* PUSAT BERKAS (Semua dokumen resmi PDF di satu tempat) */}
-        <button
-          type="button"
-          data-gsap-card
-          onClick={() => onNavigateToTab('pusat-berkas')}
-          className="neo-card-interactive w-full p-3 bg-[#FFFFFF] flex items-center justify-between gap-2.5 text-left cursor-pointer"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="w-10 h-10 rounded-[12px] bg-[#FFC224] text-[#141418] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center shrink-0">
-              <FileText className="w-5 h-5 stroke-[2.2]" />
-            </span>
-            <div className="min-w-0">
-              <h3
-                className="text-[14px] font-extrabold text-[#141418] leading-tight truncate"
-                style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
-              >
-                Dokumen BK
-              </h3>
-              <p className="text-[11px] font-semibold text-[#52525B] truncate mt-0.5">
-                Buat dan cetak rekap, laporan, dan surat.
-              </p>
-            </div>
-          </div>
-          <span className="w-8 h-8 rounded-[10px] bg-[#FAF9F5] border-[1.5px] border-[#141418] flex items-center justify-center shrink-0">
-            <ChevronRight className="w-4 h-4 text-[#141418]" />
-          </span>
-        </button>
-
-        {/* MENU LAINNYA (Berisi Prota, Evaluasi, Surat Panggilan, Diagnosa Data & Pengaturan) */}
-        <button
-          type="button"
-          data-gsap-card
-          onClick={() => onNavigateToTab('lainnya')}
-          className="neo-card-interactive w-full p-3 bg-[#FFFFFF] flex items-center justify-between gap-2.5 text-left cursor-pointer"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="w-10 h-10 rounded-[12px] bg-[#ECEAE2] text-[#141418] border-[1.8px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center shrink-0">
-              <Grid className="w-5 h-5 stroke-[2.2]" />
-            </span>
-            <div className="min-w-0">
-              <h3
-                className="text-[14px] font-extrabold text-[#141418] leading-tight truncate"
-                style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
-              >
-                Menu Lainnya
-              </h3>
-              <p className="text-[11px] font-semibold text-[#52525B] truncate mt-0.5">
-                Prota, Evaluasi, Surat Panggilan, Diagnosa Data &amp; Pengaturan
-              </p>
-            </div>
-          </div>
-          <span className="w-8 h-8 rounded-[10px] bg-[#FAF9F5] border-[1.5px] border-[#141418] flex items-center justify-center shrink-0">
-            <ChevronRight className="w-4 h-4 text-[#141418]" />
-          </span>
-        </button>
-        </div>
-      </section>
-
-      {/* 4 & 5. PRIORITAS TINDAK LANJUT + PERLU DIBINA HARI INI (HP: 1 col full width, Tablet/Laptop: 2 col) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start neo-stack-mobile">
-      {/* 4. KARTU PRIORITAS SISWA BERISIKO + SATU KETUK TINDAK LANJUT */}
-      <section data-aos="fade-up" data-aos-duration="600" data-aos-delay="100" className="neo-card overflow-hidden min-w-0">
-        <div className="px-4 py-3 border-b-[1.8px] border-[#141418] bg-[#FAF9F5]">
-          <div className="flex items-center justify-between gap-2 min-w-0">
-            <h2
-              className="text-[14.5px] sm:text-[15px] font-extrabold text-[#141418] leading-tight flex items-center gap-1.5 whitespace-nowrap min-w-0"
+              className="text-[15px] font-extrabold text-[#141418] leading-tight flex items-center gap-1.5"
               style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
             >
               <AlertTriangle className="w-4 h-4 text-[#FF5C35] shrink-0" />
-              <span>Prioritas Tindak Lanjut</span>
+              <span>Perlu Perhatian</span>
             </h2>
-            <span className="px-2 py-0.5 rounded-full bg-white border-[1.4px] border-[#141418] font-mono text-[10.5px] font-bold text-[#141418] tabular-nums whitespace-nowrap shrink-0">
-              {priorityRiskStudents.length} Siswa
-            </span>
+            <p className="text-[11px] font-medium text-[#52525B] mt-0.5 leading-snug">
+              Gabungan rujukan guru, tindak lanjut &amp; pembinaan
+            </p>
           </div>
-          <p className="text-[11px] font-medium text-[#52525B] mt-1 leading-snug">
-            Berdasarkan rujukan baru, Alpa, dan poin
-          </p>
+          <span className="px-2 py-0.5 rounded-full bg-white border border-[#141418]/12 font-mono text-[10.5px] font-bold text-[#141418] tabular-nums whitespace-nowrap shrink-0">
+            {allAttentionItems.length} Total
+          </span>
         </div>
 
-        {priorityRiskStudents.length === 0 ? (
-          <div className="p-4 text-center">
-            <p className="text-[12.5px] font-medium text-[#52525B]">
-              Belum ada siswa yang masuk daftar prioritas mendesak saat ini.
+        {topAttentionItems.length === 0 ? (
+          <div className="p-5 text-center space-y-2">
+            <p className="text-[12.5px] font-bold text-[#141418]">
+              Tidak ada kasus mendesak saat ini
+            </p>
+            <p className="text-[11px] font-medium text-[#52525B]">
+              Rujukan baru, tindak lanjut, dan siswa perlu dibina akan muncul di sini.
             </p>
           </div>
         ) : (
           <>
-            <div className="divide-y divide-[#141418]/12">
-              {visiblePriorityStudents.map((item) => {
-                const tierBadgeClass =
-                  item.tier === 'Kritis'
-                    ? 'bg-[#FFE5E0] text-[#B42318] border-[#141418]'
-                    : item.tier === 'Segera'
-                      ? 'bg-[#FFF3CC] text-[#7A5300] border-[#141418]'
-                      : 'bg-[#E7FBF0] text-[#05603A] border-[#141418]';
-                const openFollowUp = () => {
-                  if (item.latestViolation) {
-                    handleTindakLanjuti(item.latestViolation);
-                  } else {
-                    onNavigateToForm('tambah-layanan', item.studentId || undefined);
-                  }
-                };
-                return (
-                  <div
-                    key={item.key}
-                    onClick={openFollowUp}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        openFollowUp();
-                      }
-                    }}
-                    className="px-4 py-3.5 flex flex-col gap-2.5 hover:bg-[#FFF8E1]/60 transition-colors cursor-pointer min-w-0"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-[13.5px] font-extrabold text-[#141418] leading-snug break-words">
-                        {item.studentName}
-                      </p>
-                      <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11.5px] font-medium text-[#52525B] tabular-nums leading-snug">
-                        <span className="font-bold text-[#141418]">{item.studentClass}</span>
-                        <span aria-hidden="true" className="text-[#52525B]/60">·</span>
-                        <span
-                          className={`inline-flex items-center px-1.5 py-[1px] rounded-md border-[1.3px] text-[10px] font-extrabold leading-tight tracking-wide ${tierBadgeClass}`}
-                        >
-                          {item.tier}
-                        </span>
-                        <span aria-hidden="true" className="text-[#52525B]/60">·</span>
-                        <span>{item.reasonSummary}</span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 min-w-0">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openFollowUp();
-                        }}
-                        className="min-h-[40px] flex-1 min-w-0 px-3 rounded-[11px] bg-[#00685f] hover:bg-[#005049] text-white text-[12px] font-extrabold whitespace-nowrap cursor-pointer active:scale-[0.98] transition-all flex items-center justify-center gap-1.5"
+            <div className="divide-y divide-[#141418]/10">
+              {topAttentionItems.map((item) => (
+                <div
+                  key={item.key}
+                  onClick={() => handleOpenAttentionRow(item)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleOpenAttentionRow(item);
+                    }
+                  }}
+                  className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-[#FFF8E1]/55 transition-colors cursor-pointer"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`inline-flex items-center px-1.5 py-[1px] rounded-md border text-[9.5px] font-extrabold leading-tight whitespace-nowrap ${getAttentionBadgeClass(
+                          item.kind
+                        )}`}
                       >
-                        <HeartHandshake className="w-3.5 h-3.5 shrink-0" />
-                        <span>Tindak Lanjuti</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onNavigateToTab('profil-siswa', item.studentId || item.studentName);
-                        }}
-                        className="min-h-[40px] shrink-0 px-3.5 rounded-[11px] bg-[#FAF9F5] hover:bg-[#ECEAE2] text-[#141418] border-[1.5px] border-[#141418]/30 text-[12px] font-bold whitespace-nowrap cursor-pointer flex items-center justify-center gap-1.5 transition-colors"
-                      >
-                        <User className="w-3.5 h-3.5 shrink-0" />
-                        <span>Profil</span>
-                      </button>
+                        {item.kind}
+                      </span>
+                      <span className="text-[11px] font-bold text-[#52525B]">
+                        {item.studentClass}
+                      </span>
                     </div>
+                    <p className="text-[13px] font-extrabold text-[#141418] leading-snug break-words">
+                      {item.studentName}
+                    </p>
+                    <p className="text-[11.5px] font-medium text-[#52525B] leading-snug break-words">
+                      {item.reason}
+                      {item.kind === 'Rujukan Guru' && item.reporterName
+                        ? ` · Pelapor: ${item.reporterName}`
+                        : ''}
+                    </p>
                   </div>
-                );
-              })}
+
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleTangani(item);
+                    }}
+                    className="h-9 px-3 rounded-[10px] bg-[#FFC224] hover:bg-[#f5b718] text-[#141418] border border-[#141418]/15 text-[11.5px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-transform inline-flex items-center gap-1"
+                  >
+                    <HeartHandshake className="w-3.5 h-3.5 shrink-0" />
+                    <span>Tangani</span>
+                  </button>
+                </div>
+              ))}
             </div>
 
-            {priorityRiskStudents.length > 4 && (
-              <div className="px-4 py-2.5 border-t border-[#141418]/12 bg-[#FAF9F5]">
+            {allAttentionItems.length > 5 && (
+              <div className="px-4 py-2.5 bg-[#FAF9F5] border-t border-[#141418]/10">
                 <button
                   type="button"
-                  onClick={() => setShowAllPriority((prev) => !prev)}
-                  className="w-full min-h-[40px] px-3 rounded-[10px] bg-white hover:bg-[#FFF4CC] text-[#141418] border-[1.5px] border-[#141418] text-[12px] font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  onClick={() => setShowAttentionModal(true)}
+                  className="w-full h-9 px-3 rounded-[10px] bg-white hover:bg-[#FFF3CC]/70 text-[#141418] border border-[#141418]/14 text-[12px] font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >
-                  <span>
-                    {showAllPriority
-                      ? 'Tampilkan Ringkas (4 Teratas)'
-                      : `Lihat Semua Prioritas (${priorityRiskStudents.length - 4} lainnya)`}
-                  </span>
-                  <ChevronRight className={`w-3.5 h-3.5 shrink-0 transition-transform ${showAllPriority ? '-rotate-90' : ''}`} />
+                  <span>Lihat Semua ({allAttentionItems.length})</span>
+                  <ChevronRight className="w-3.5 h-3.5 shrink-0" />
                 </button>
               </div>
             )}
@@ -1099,55 +1042,60 @@ export default function DashboardView({
         )}
       </section>
 
-      {/* 5. PERLU DIBINA HARI INI (REAL DATA ONLY) */}
-      <section data-aos="fade-up" data-aos-duration="600" data-aos-delay="120" className="neo-card overflow-hidden min-w-0">
-        <div className="px-3.5 py-3 border-b-[1.8px] border-[#141418] bg-[#141418] text-white flex items-center justify-between gap-2">
-          <span className="font-mono text-[11px] font-bold uppercase tracking-[0.05em] whitespace-nowrap">
-            Perlu Dibina Hari Ini
-          </span>
-          <span className="px-2 py-0.5 rounded-full bg-[#FFC224] text-[#141418] font-mono text-[10px] font-bold tabular-nums whitespace-nowrap shrink-0">
-            {todayCompactReferrals.length} Baru
+      {/* KEGIATAN TERBARU (maksimal 3 baris gabungan layanan, absensi, kedisiplinan, apresiasi) */}
+      <section className="neo-card overflow-hidden">
+        <div className="px-4 py-2.5 bg-[#FAF9F5] border-b border-[#141418]/10 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Clock className="w-3.5 h-3.5 text-[#52525B] shrink-0" />
+            <h2
+              className="text-[13px] font-extrabold text-[#141418] leading-tight"
+              style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
+            >
+              Kegiatan Terbaru
+            </h2>
+          </div>
+          <span className="font-mono text-[9.5px] font-bold text-[#52525B] whitespace-nowrap">
+            3 terakhir
           </span>
         </div>
 
-        {todayCompactReferrals.length === 0 ? (
-          <div className="p-4 text-center space-y-2.5">
-            <p className="text-[12.5px] font-medium text-[#52525B]">
-              Belum ada rujukan baru hari ini.
-            </p>
-            <button
-              type="button"
-              onClick={() => onNavigateToTab('rujukan-piket')}
-              className="neo-btn-sm px-3.5 py-1.5 bg-[#E7FBF0] text-[#141418] text-[12px] inline-flex items-center gap-1"
-            >
-              <span>Lihat {realViolations.length} Rujukan</span>
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
+        {recentActivities.length === 0 ? (
+          <div className="px-4 py-4 text-center text-[12px] font-medium text-[#52525B]">
+            Belum ada kegiatan terbaru yang tercatat.
           </div>
         ) : (
-          <div className="divide-y divide-[#141418]/15">
-            {todayCompactReferrals.map((v) => {
-              const catLabel = getRujukanCategoryLabel(v);
-              const firstBehavior = getRujukanSpecificBehaviors(v)[0];
-              const categoryDisplay =
-                firstBehavior && firstBehavior.toLowerCase() !== catLabel.toLowerCase()
-                  ? `${catLabel} - ${firstBehavior}`
-                  : catLabel;
+          <div className="divide-y divide-[#141418]/8">
+            {recentActivities.map((row) => {
+              const IconComp =
+                row.icon === 'layanan'
+                  ? HeartHandshake
+                  : row.icon === 'absensi'
+                    ? UserCheck
+                    : row.icon === 'apresiasi'
+                      ? Award
+                      : Inbox;
               return (
                 <button
-                  key={v.id}
+                  key={row.key}
                   type="button"
-                  onClick={() => handleTindakLanjuti(v)}
-                  className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left hover:bg-[#FFF4CC] transition-colors cursor-pointer"
+                  onClick={() => onNavigateToTab(row.targetView)}
+                  className="w-full px-4 py-2.5 flex items-center gap-3 text-left hover:bg-[#FAF9F5] transition-colors cursor-pointer"
                 >
+                  <span
+                    className={`w-8 h-8 rounded-[10px] border border-[#141418]/12 flex items-center justify-center shrink-0 ${row.iconBoxClass}`}
+                  >
+                    <IconComp className="w-4 h-4 stroke-[2.2]" />
+                  </span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-[13px] font-extrabold text-[#141418] truncate">
-                      {v.studentName || 'Siswa'} {v.studentClass ? `• ${v.studentClass}` : ''}
+                    <p className="text-[12.5px] font-bold text-[#141418] truncate leading-snug">
+                      {row.title}
                     </p>
-                    <p className="text-[11.5px] text-[#52525B] truncate">{categoryDisplay}</p>
+                    <p className="text-[11px] font-medium text-[#52525B] truncate leading-snug">
+                      {row.typeLabel} · {row.subtitle}
+                    </p>
                   </div>
-                  <span className="font-mono text-[10px] font-bold text-[#141418] bg-[#FAF9F5] border border-[#141418] rounded-full px-2 py-0.5 shrink-0 tabular-nums">
-                    {formatCompactRujukanTime(v)}
+                  <span className="font-mono text-[10px] font-bold text-[#52525B] whitespace-nowrap shrink-0 tabular-nums">
+                    {row.dateLabel}
                   </span>
                 </button>
               );
@@ -1155,93 +1103,14 @@ export default function DashboardView({
           </div>
         )}
       </section>
-      </div>
 
-      {/* 6. PENGINGAT RUJUKAN & LAYANAN TERTUNDA + TIPS BK HARIAN */}
-      <div className={`grid grid-cols-1 gap-4 items-stretch neo-stack-mobile ${showTipBanner ? 'md:grid-cols-2' : ''}`}>
-        <section data-aos="fade-up" data-aos-duration="600" data-aos-delay="120" className="neo-card overflow-hidden">
-          <div className="px-3.5 py-2.5 border-b-[1.8px] border-[#141418] bg-[#FAF9F5] flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <Clock className="w-4 h-4 text-[#FF5C35] shrink-0" />
-              <span className="font-mono text-[10.5px] font-bold uppercase tracking-[0.05em] text-[#141418] truncate">
-                Pengingat Tertunda
-              </span>
-            </div>
-            <span
-              className={`px-2 py-0.5 rounded-full font-mono text-[9.5px] font-bold tabular-nums border border-[#141418] ${
-                pendingReminders.total > 0
-                  ? 'bg-[#FFE5E0] text-[#B42318]'
-                  : 'bg-[#E7FBF0] text-[#05603A]'
-              }`}
-            >
-              {pendingReminders.total > 0 ? `${pendingReminders.total} Perlu Cek` : 'Aman'}
-            </span>
-          </div>
-
-          <div className="divide-y divide-[#141418]/12">
-            {[
-              {
-                label: 'Rujukan belum ditangani (> 1 hari)',
-                count: pendingReminders.rujukanTertunda,
-                target: 'rujukan-piket',
-                accent: 'bg-[#FF5C35] text-white',
-              },
-              {
-                label: 'Layanan belum selesai / terjadwal',
-                count: pendingReminders.layananTertunda,
-                target: 'riwayat-layanan',
-                accent: 'bg-[#2D6BFF] text-white',
-              },
-              {
-                label: 'Layanan belum dievaluasi',
-                count: pendingReminders.evaluasiTertunda,
-                target: 'evaluasi-bk',
-                accent: 'bg-[#FFC224] text-[#141418]',
-              },
-            ].map((rem) => (
-              <button
-                key={rem.label}
-                type="button"
-                onClick={() => onNavigateToTab(rem.target)}
-                className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[#FFF4CC] transition-colors cursor-pointer"
-              >
-                <span className="text-[12px] font-bold text-[#141418] truncate">{rem.label}</span>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <span
-                    className={`min-w-[26px] px-1.5 py-0.5 rounded-full text-center font-mono text-[10px] font-bold tabular-nums border border-[#141418] ${
-                      rem.count > 0 ? rem.accent : 'bg-[#FAF9F5] text-[#52525B]'
-                    }`}
-                  >
-                    {rem.count}
-                  </span>
-                  <ChevronRight className="w-3.5 h-3.5 text-[#52525B]" />
-                </div>
-              </button>
-            ))}
-          </div>
-        </section>
-
-        {showTipBanner && (
-          <section data-aos="fade-up" data-aos-duration="600" data-aos-delay="140" className="neo-card bg-[#FFF8E1] p-4 flex items-start justify-between gap-2.5">
-            <div className="min-w-0">
-              <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#7A5300]">
-                Tips BK Hari Ini
-              </p>
-              <p className="text-[12.5px] font-medium text-[#141418] mt-1.5 leading-relaxed">
-                {todayTip}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowTipBanner(false)}
-              aria-label="Tutup Tips"
-              className="p-1 rounded-lg hover:bg-black/10 text-[#141418] shrink-0 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </section>
-        )}
-      </div>
+      <DashboardAttentionModal
+        isOpen={showAttentionModal}
+        items={allAttentionItems}
+        onClose={() => setShowAttentionModal(false)}
+        onTangani={handleTangani}
+        onOpenItem={handleOpenAttentionRow}
+      />
     </div>
   );
 }

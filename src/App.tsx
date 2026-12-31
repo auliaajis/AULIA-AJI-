@@ -3,7 +3,7 @@ import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import LandingView from './components/LandingView';
 import SideNavRail from './components/SideNavRail';
-import DashboardView from './components/DashboardView';
+import DashboardView, { AttentionHandlePayload } from './components/DashboardView';
 import DataSiswaView from './components/DataSiswaView';
 import CatatPelanggaranForm from './components/CatatPelanggaranForm';
 import CatatApresiasiForm from './components/CatatApresiasiForm';
@@ -28,6 +28,10 @@ import ErrorBoundary from './components/ErrorBoundary';
 import ToastContainer from './components/ToastContainer';
 import NeoDialogModal from './components/NeoDialogModal';
 import BottomNavBar from './components/BottomNavBar';
+import QuickInputMenu from './components/QuickInputMenu';
+import MobileMenuSheet from './components/MobileMenuSheet';
+import ElingMascotWidget from './components/ElingMascotWidget';
+import { SIDEBAR_PINNED_STORAGE_KEY, QuickInputId } from './utils/navigationConfig';
 import PageHeaderBanner from './components/PageHeaderBanner';
 import LainnyaView from './components/LainnyaView';
 import PeringatanView, { PeringatanFilterTab } from './components/PeringatanView';
@@ -379,23 +383,31 @@ function AuthenticatedBkApp() {
     }, 500);
   }, [unauthPhase, clearLandingFadeTimers]);
   const [currentView, setCurrentView] = useState<string>('dashboard');
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
+  const [isSidebarPinned, setIsSidebarPinned] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('bk_sidebar_collapsed') === '1';
+      return localStorage.getItem(SIDEBAR_PINNED_STORAGE_KEY) === '1';
     } catch {
       return false;
     }
   });
-  const handleToggleSidebarCollapse = useCallback(() => {
-    setIsSidebarCollapsed((prev) => {
+  const handleToggleSidebarPin = useCallback(() => {
+    setIsSidebarPinned((prev) => {
       const next = !prev;
       try {
-        localStorage.setItem('bk_sidebar_collapsed', next ? '1' : '0');
+        localStorage.setItem(SIDEBAR_PINNED_STORAGE_KEY, next ? '1' : '0');
       } catch {
         // ignore storage errors
       }
       return next;
     });
+  }, []);
+  const [quickInputOpen, setQuickInputOpen] = useState<boolean>(false);
+  const [quickInputAnchor, setQuickInputAnchor] = useState<'header' | 'sidebar' | 'mobile'>('mobile');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+  const handleOpenQuickInput = useCallback((anchor: 'header' | 'sidebar' | 'mobile') => {
+    setMobileMenuOpen(false);
+    setQuickInputAnchor(anchor);
+    setQuickInputOpen(true);
   }, []);
   const [peringatanFilter, setPeringatanFilter] = useState<PeringatanFilterTab>('semua');
   const [preSelectedStudentId, setPreSelectedStudentId] = useState<string | undefined>(undefined);
@@ -710,6 +722,7 @@ function AuthenticatedBkApp() {
         phone: updatedSuper.phone,
         counselorId: resolvedCid,
         schoolId: preservedSchoolId || undefined,
+        avatar: updatedSuper.avatar || '',
         allowedClasses: resolvedAssigned,
         assignedClassIds: resolvedAssigned,
         assignedRombel: resolvedAssigned
@@ -777,7 +790,8 @@ function AuthenticatedBkApp() {
       isBlocked: updated.isBlocked,
       schoolId: targetSchoolId,
       schoolName: updated.schoolName,
-      schoolNpsn: updated.schoolNpsn
+      schoolNpsn: updated.schoolNpsn,
+      avatar: updated.avatar || ''
     }).catch(console.warn);
     saveToFirestore('bk_counselors', updated, targetSchoolId);
     updateAccountRequestInCloud(updated).catch(console.warn);
@@ -1818,6 +1832,38 @@ function AuthenticatedBkApp() {
     }
   };
 
+  // Aksi cepat dari tombol Plus (+) — selalu membuka form input dari halaman mana pun
+  const handleQuickInputSelect = (id: QuickInputId) => {
+    setMobileMenuOpen(false);
+    if (isSuperAdmin(activeCounselor) && activeRole === 'super_admin') {
+      setActiveRole('guru_bk');
+      try {
+        localStorage.setItem(SIKAP_ACTIVE_ROLE_KEY, 'guru_bk');
+        localStorage.setItem(SIKAP_ROLE_EXPLICIT_KEY, 'true');
+      } catch {}
+    }
+
+    if (id === 'layanan-bk') {
+      setPreSelectedStudentId(undefined);
+      setPresetServiceData(null);
+      setCurrentView('tambah-layanan');
+    } else if (id === 'absensi') {
+      setCurrentView('absensi');
+    } else if (id === 'kedisiplinan') {
+      setRujukanInitialSearch('');
+      setCurrentView('rujukan-piket');
+    } else if (id === 'apresiasi') {
+      setPreSelectedStudentId(undefined);
+      setCurrentView('apresiasi');
+    } else if (id === 'kegiatan-jurnal') {
+      setPresetJournalData({
+        activityType: 'Bimbingan Klasikal',
+        status: 'Selesai',
+      });
+      setCurrentView('jurnal-harian');
+    }
+  };
+
   // State trigger: Add standard student
   const handleAddStudent = (newStudent: Omit<Student, 'id' | 'initials'>) => {
     const schoolValidation = getValidatedSchoolIdentity(activeCounselor);
@@ -2484,6 +2530,59 @@ function AuthenticatedBkApp() {
       };
       pushActivityLog(newLog);
     }
+  };
+
+  const handleHandleAttentionItem = (payload: AttentionHandlePayload) => {
+    const currentSchoolId = getActiveSchoolId();
+    const matchedStudent = filteredStudents.find(
+      (s) =>
+        (payload.studentId && s.id === payload.studentId) ||
+        (s.name &&
+          payload.studentName &&
+          s.name.trim().toLowerCase() === payload.studentName.trim().toLowerCase())
+    );
+    const targetStudentId = matchedStudent?.id || payload.studentId;
+
+    if (payload.violation) {
+      const targetV = violations.find((v) => v.id === payload.violation!.id) || payload.violation;
+      const updatedV: ViolationRecord = {
+        ...targetV,
+        handledBy: 'Guru BK',
+        pembinaanStatus: 'Proses',
+        handlingProgress:
+          targetV.handlingProgress || 'Sedang ditangani melalui Layanan BK.',
+      };
+      setViolations((prev) => prev.map((v) => (v.id === updatedV.id ? updatedV : v)));
+      saveToFirestore('bk_violations', updatedV, currentSchoolId);
+      showToast(`Status rujukan ${payload.studentName} diubah jadi Proses.`, 'info');
+    }
+
+    setPresetServiceData({
+      serviceType: 'Layanan Konseling Perorangan (Individual)',
+      bkComponent: 'Layanan Responsif',
+      targetType: 'Individu',
+      problem: payload.problem,
+      description: payload.description,
+      studentIds: targetStudentId ? [targetStudentId] : [],
+      status: 'Terjadwal',
+      scheduleDate: new Date().toISOString().slice(0, 10),
+      linkedViolationId: payload.violation?.id,
+      linkedTicketId: payload.violation?.ticketId,
+      violationContext: payload.violation
+        ? {
+            category: payload.violation.category || payload.problem,
+            pointsAdded: payload.violation.pointsAdded || 0,
+            date: payload.violation.date,
+            notes: payload.violation.notes,
+            ticketId: payload.violation.ticketId,
+            violationId: payload.violation.id,
+          }
+        : undefined,
+    });
+    if (targetStudentId) {
+      setPreSelectedStudentId(targetStudentId);
+    }
+    setCurrentView('tambah-layanan');
   };
 
   const handleUpdateServiceStatus = (
@@ -3824,6 +3923,8 @@ function AuthenticatedBkApp() {
             activeRole={effectiveActiveRole}
             onNavigateToTab={handleNavigateToTab}
             onNavigateToForm={handleNavigateToForm}
+            onHandleAttentionItem={handleHandleAttentionItem}
+            onOpenMenu={() => setMobileMenuOpen(true)}
             onTindakLanjuti={(v) => setPembinaanTargetViolation(v)}
             onOpenViolationDetail={(v) => {
               setViolationInitialTab('arsip');
@@ -4042,197 +4143,42 @@ function AuthenticatedBkApp() {
         );
       case 'layanan-bk':
       case 'layanan':
+        return (
+          <RiwayatLayananView
+            services={filteredServices}
+            homeVisits={filteredHomeVisits}
+            students={filteredStudents}
+            serviceEvaluations={serviceEvaluations}
+            activeCounselor={activeCounselor}
+            onNavigateToTab={handleNavigateToTab}
+            onNavigateToForm={handleNavigateToForm}
+            onEditService={(srv) => setEditingService(srv)}
+            onUpdateService={handleUpdateService}
+            onUpdateServiceStatus={(id, st) => handleUpdateServiceStatus(id, st)}
+            onSaveServiceEvaluation={handleSaveServiceEvaluation}
+            onDeleteService={handleDeleteService}
+            onEvaluateService={(srv) => setGlobalEvalServiceTarget(srv)}
+            onOpenPusatBerkas={handleOpenPusatBerkas}
+          />
+        );
       case 'home-visit':
       case 'homevisit':
+        return (
+          <HomeVisitView
+            students={filteredStudents}
+            activeCounselor={activeCounselor}
+            onOpenPusatBerkas={handleOpenPusatBerkas}
+          />
+        );
       case 'panggilan-orang-tua':
       case 'panggilan-ortu':
       case 'panggilan':
-        {
-          const activeTab = (currentView === 'home-visit' || currentView === 'homevisit')
-            ? 'homevisit' 
-            : (currentView === 'panggilan-orang-tua' || currentView === 'panggilan-ortu' || currentView === 'panggilan')
-            ? 'panggilan' 
-            : layananSubTab;
-
-          const LAYANAN_TAB_ORDER: Record<string, number> = { sesi: 0, homevisit: 1, panggilan: 2 };
-          const handleSwitchLayananSubTab = (newTab: 'sesi' | 'homevisit' | 'panggilan') => {
-            const currentIdx = LAYANAN_TAB_ORDER[activeTab] ?? 0;
-            const nextIdx = LAYANAN_TAB_ORDER[newTab] ?? 0;
-            setLayananTabDirection(nextIdx >= currentIdx ? 1 : -1);
-            setLayananSubTab(newTab);
-            if (currentView !== 'layanan-bk') setCurrentView('layanan-bk');
-          };
-
-          const layananSubTabVariants = {
-            enter: (direction: number) => ({
-              x: direction > 0 ? 36 : -36,
-              opacity: 0,
-              filter: 'blur(3px)',
-            }),
-            center: {
-              x: 0,
-              opacity: 1,
-              filter: 'blur(0px)',
-              transition: {
-                duration: 0.28,
-                ease: [0.16, 1, 0.3, 1] as const,
-              },
-            },
-            exit: (direction: number) => ({
-              x: direction > 0 ? -36 : 36,
-              opacity: 0,
-              filter: 'blur(3px)',
-              transition: {
-                duration: 0.2,
-                ease: [0.16, 1, 0.3, 1] as const,
-              },
-            }),
-          };
-
-          return (
-            <div className="space-y-4 animate-in fade-in duration-300">
-              {/* Top Sub-tab Switcher: Sesi Layanan vs Home Visit vs Panggilan Orang Tua */}
-              <div className="flex items-center gap-1.5 p-1.5 bg-gray-100 rounded-2xl border border-[#bcc9c6]/40 w-fit flex-wrap shadow-2xs">
-                <button
-                  type="button"
-                  onClick={() => handleSwitchLayananSubTab('sesi')}
-                  className={`relative px-4 py-2 rounded-xl text-xs font-extrabold transition-all duration-200 cursor-pointer flex items-center gap-2 select-none active:scale-98 whitespace-nowrap ${
-                    activeTab === 'sesi'
-                      ? 'text-white'
-                      : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-gray-200/50'
-                  }`}
-                >
-                  {activeTab === 'sesi' && (
-                    <motion.div
-                      layoutId="layanan-subtab-pill-indicator"
-                      className="absolute inset-0 bg-[#00685f] rounded-xl shadow-xs"
-                      transition={{ type: 'spring', stiffness: 500, damping: 35 }}
-                    />
-                  )}
-                  <HeartHandshake className="w-4 h-4 relative z-10" />
-                  <span className="relative z-10">Daftar Layanan BK</span>
-                  <span
-                    className={`relative z-10 px-1.5 py-0.5 text-[10px] rounded-full font-black transition-colors tabular-nums ${
-                      activeTab === 'sesi'
-                        ? 'bg-white/20 text-white'
-                        : 'bg-gray-200 text-[#3d4947]'
-                    }`}
-                  >
-                    {filteredServices.length}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSwitchLayananSubTab('homevisit')}
-                  className={`relative px-4 py-2 rounded-xl text-xs font-extrabold transition-all duration-200 cursor-pointer flex items-center gap-2 select-none active:scale-98 whitespace-nowrap ${
-                    activeTab === 'homevisit'
-                      ? 'text-white'
-                      : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-gray-200/50'
-                  }`}
-                >
-                  {activeTab === 'homevisit' && (
-                    <motion.div
-                      layoutId="layanan-subtab-pill-indicator"
-                      className="absolute inset-0 bg-[#00685f] rounded-xl shadow-xs"
-                      transition={{ type: 'spring', stiffness: 500, damping: 35 }}
-                    />
-                  )}
-                  <Home className="w-4 h-4 relative z-10" />
-                  <span className="relative z-10">Home Visit</span>
-                  <span
-                    className={`relative z-10 px-1.5 py-0.5 text-[10px] rounded-full font-black transition-colors tabular-nums ${
-                      activeTab === 'homevisit'
-                        ? 'bg-white/20 text-white'
-                        : 'bg-gray-200 text-[#3d4947]'
-                    }`}
-                  >
-                    {filteredHomeVisits.length}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSwitchLayananSubTab('panggilan')}
-                  className={`relative px-4 py-2 rounded-xl text-xs font-extrabold transition-all duration-200 cursor-pointer flex items-center gap-2 select-none active:scale-98 whitespace-nowrap ${
-                    activeTab === 'panggilan'
-                      ? 'text-white'
-                      : 'text-[#3d4947] hover:text-[#0b1c30] hover:bg-gray-200/50'
-                  }`}
-                >
-                  {activeTab === 'panggilan' && (
-                    <motion.div
-                      layoutId="layanan-subtab-pill-indicator"
-                      className="absolute inset-0 bg-[#00685f] rounded-xl shadow-xs"
-                      transition={{ type: 'spring', stiffness: 500, damping: 35 }}
-                    />
-                  )}
-                  <Mail className="w-4 h-4 relative z-10" />
-                  <span className="relative z-10">Panggilan Orang Tua</span>
-                </button>
-              </div>
-
-              {/* Sub-tab Content */}
-              <div className="overflow-hidden">
-                <AnimatePresence mode="wait" custom={layananTabDirection} initial={false}>
-                  {activeTab === 'homevisit' ? (
-                    <motion.div
-                      key="layanan-subtab-homevisit"
-                      custom={layananTabDirection}
-                      variants={layananSubTabVariants}
-                      initial="enter"
-                      animate="center"
-                      exit="exit"
-                    >
-                      <HomeVisitView
-                        students={filteredStudents}
-                        activeCounselor={activeCounselor}
-                        onOpenPusatBerkas={handleOpenPusatBerkas}
-                      />
-                    </motion.div>
-                  ) : activeTab === 'panggilan' ? (
-                    <motion.div
-                      key="layanan-subtab-panggilan"
-                      custom={layananTabDirection}
-                      variants={layananSubTabVariants}
-                      initial="enter"
-                      animate="center"
-                      exit="exit"
-                    >
-                      <PanggilanOrangTuaView
-                        students={filteredStudents}
-                        activeCounselor={activeCounselor}
-                      />
-                    </motion.div>
-                  ) : (
-                    <motion.div
-                      key="layanan-subtab-sesi"
-                      custom={layananTabDirection}
-                      variants={layananSubTabVariants}
-                      initial="enter"
-                      animate="center"
-                      exit="exit"
-                    >
-                      <RiwayatLayananView
-                        services={filteredServices}
-                        students={filteredStudents}
-                        serviceEvaluations={serviceEvaluations}
-                        activeCounselor={activeCounselor}
-                        onNavigateToTab={handleNavigateToTab}
-                        onNavigateToForm={handleNavigateToForm}
-                        onEditService={(srv) => setEditingService(srv)}
-                        onUpdateService={handleUpdateService}
-                        onUpdateServiceStatus={(id, st) => handleUpdateServiceStatus(id, st)}
-                        onSaveServiceEvaluation={handleSaveServiceEvaluation}
-                        onDeleteService={handleDeleteService}
-                        onEvaluateService={(srv) => setGlobalEvalServiceTarget(srv)}
-                        onOpenPusatBerkas={handleOpenPusatBerkas}
-                      />
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
-            </div>
-          );
-    }
+        return (
+          <PanggilanOrangTuaView
+            students={filteredStudents}
+            activeCounselor={activeCounselor}
+          />
+        );
       case 'tambah-layanan':
       case 'input-konseling':
       case 'layanan-konseling':
@@ -4269,6 +4215,7 @@ function AuthenticatedBkApp() {
         return (
           <RiwayatLayananView
             services={filteredServices}
+            homeVisits={filteredHomeVisits}
             students={filteredStudents}
             serviceEvaluations={serviceEvaluations}
             activeCounselor={activeCounselor}
@@ -4466,6 +4413,8 @@ function AuthenticatedBkApp() {
             activeRole={effectiveActiveRole}
             onNavigateToTab={handleNavigateToTab}
             onNavigateToForm={handleNavigateToForm}
+            onHandleAttentionItem={handleHandleAttentionItem}
+            onOpenMenu={() => setMobileMenuOpen(true)}
             onTindakLanjuti={(v) => setPembinaanTargetViolation(v)}
             onOpenViolationDetail={(v) => {
               setViolationInitialTab('arsip');
@@ -4661,6 +4610,8 @@ function AuthenticatedBkApp() {
             activeRole={effectiveActiveRole}
             onNavigateToTab={handleNavigateToTab}
             onNavigateToForm={handleNavigateToForm}
+            onHandleAttentionItem={handleHandleAttentionItem}
+            onOpenMenu={() => setMobileMenuOpen(true)}
             onTindakLanjuti={(v) => setPembinaanTargetViolation(v)}
             onOpenViolationDetail={(v) => {
               setViolationInitialTab('arsip');
@@ -4886,62 +4837,62 @@ function AuthenticatedBkApp() {
   const getPageTitle = (view: string) => {
     switch (view) {
       case 'data-siswa':
-        return searchQuery ? `Data Siswa (Pencarian: "${searchQuery}")` : 'Data Siswa Sekolah';
+        return searchQuery ? `Siswa (Pencarian: "${searchQuery}")` : 'Siswa';
       case 'kelola-guru-piket':
       case 'guru-piket':
         return 'Kelola Guru Pencatat';
       case 'absensi':
-        return selectedAbsensiClass ? `Presensi Kelas ${selectedAbsensiClass}` : 'Absen Siswa Hari Ini';
+        return selectedAbsensiClass ? `Absensi Kelas ${selectedAbsensiClass}` : 'Absensi';
       case 'rujukan-piket':
       case 'rujukan':
       case 'catat':
       case 'catat-pelanggaran':
       case 'catat-kasus':
-        return 'Rujukan dari Catatan Kedisiplinan';
+        return 'Kedisiplinan';
       case 'arsip-pembinaan':
       case 'arsip-pelanggaran':
       case 'arsip-restitusi':
       case 'pelanggaran':
-        return 'Arsip Pembinaan & Riwayat Pelanggaran';
+        return 'Arsip Pembinaan';
       case 'tambah-layanan':
       case 'input-konseling':
       case 'layanan-konseling':
       case 'konseling':
       case 'form-layanan':
-        return 'Konseling Individual';
+        return 'Input Layanan BK';
       case 'layanan-bk':
       case 'layanan':
-        return 'Layanan Konseling & Rapat Kasus';
+        return 'Data Layanan';
       case 'laporan-rekap':
       case 'laporan':
-        return 'Laporan & Rekapitulasi BK';
+        return 'Rekap';
       case 'evaluasi-bk':
       case 'evaluasi-program':
       case 'evaluasi':
-        return 'Evaluasi Program';
+        return 'Evaluasi';
       case 'prota':
       case 'program-tahunan':
         return 'Program Tahunan (Prota)';
       case 'jurnal-harian':
       case 'jurnal':
-        return 'Jurnal Harian Guru BK';
+        return 'Jurnal BK';
       case 'persetujuan-sekolah':
-        return 'Dashboard Super Admin';
+        return 'Kelola Sekolah';
       case 'diagnosa-data':
-        return 'Diagnosa Data & Pemulihan Sekolah';
+        return 'Diagnosa Data';
       case 'pengaturan':
-        return isSuperAdminViewActive ? 'Profil Super Admin' : 'Pengaturan Profil & Sekolah';
+        return isSuperAdminViewActive ? 'Profil Super Admin' : 'Pengaturan';
       case 'google-sync':
-        return 'Cadangan Data & Sinkronisasi Drive';
+        return 'Sinkronisasi Drive';
       case 'backup-restore':
-        return 'Backup & Restore Semua Data';
+        return 'Backup & Restore';
       case 'asesmen-bk':
       case 'asesmen':
         return 'Asesmen & AKPD Siswa';
       case 'pembinaan-pendisiplinan':
       case 'pembinaan':
       case 'pendisiplinan':
-        return 'Pembinaan & Pendisiplinan Positif';
+        return 'Pembinaan & Pendisiplinan';
       case 'dokumen-bk':
       case 'pusat-berkas':
       case 'studio-pdf':
@@ -4950,22 +4901,22 @@ function AuthenticatedBkApp() {
         return 'Dokumen BK';
       case 'apresiasi':
       case 'catat-apresiasi':
-        return 'Apresiasi & Prestasi Siswa';
+        return 'Apresiasi';
       case 'panggilan-ortu':
       case 'panggilan-orang-tua':
       case 'surat-panggilan':
-        return 'Surat Panggilan Orang Tua';
+        return 'Panggilan Orang Tua';
       case 'riwayat-layanan':
       case 'riwayat':
       case 'riwayat-konseling':
-        return 'Riwayat Layanan Bimbingan & Konseling';
+        return 'Data Layanan';
       case 'profil-siswa':
       case 'profil':
-        return 'Profil Siswa Khusus Guru BK';
+        return 'Profil Siswa';
       case 'peringatan':
-        return 'Pusat Peringatan & Tindak Lanjut';
+        return 'Peringatan & Tindak Lanjut';
       default:
-        return 'Bimbingan Konseling';
+        return 'Beranda';
     }
   };
 
@@ -4973,17 +4924,17 @@ function AuthenticatedBkApp() {
     <MotionConfig reducedMotion="user">
     <div
       className="neo-outer-bg app-root"
-      data-sidebar-collapsed={isSidebarCollapsed ? 'true' : 'false'}
+      data-sidebar-pinned={isSidebarPinned ? 'true' : 'false'}
     >
       <div className="neo-phone-shell flex flex-col app-main-column">
-        {/* Top Header bar: SIKAP-BK. + Role Pill + Date Pill + Menu */}
+        {/* Top Header bar: ELING BK + School + Role Pill + Search + Date + Quick Input (+) */}
         <Header
           activeCounselor={activeCounselor}
           allCounselors={allCounselors}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           onNavigateToStudent={handleNavigateToStudentTab}
-          onToggleSidebar={() => setCurrentView('lainnya')}
+          onToggleSidebar={() => setMobileMenuOpen((v) => !v)}
           services={filteredServices}
           violations={filteredViolations}
           homeVisits={filteredHomeVisits}
@@ -4992,6 +4943,7 @@ function AuthenticatedBkApp() {
           onNavigateToForm={handleNavigateToForm}
           onEditService={(srv) => setEditingService(srv)}
           onAddServiceOnDate={() => handleNavigateToForm('tambah-layanan')}
+          onOpenQuickInput={handleOpenQuickInput}
           onLogout={handleLogout}
           activeRole={effectiveActiveRole}
           onSwitchActiveRole={handleSwitchActiveRole}
@@ -5073,26 +5025,50 @@ function AuthenticatedBkApp() {
             </div>
           )}
           <div className="max-w-[1280px] mx-auto app-content-container">
-            {/* Tombol Kembali & Judul Halaman Aktif (Neo-Swiss Compact Bar) */}
-            {currentView !== 'dashboard' && currentView !== 'persetujuan-sekolah' && currentView !== 'lainnya' && currentView !== 'tambah-layanan' && currentView !== 'input-konseling' && currentView !== 'layanan-konseling' && currentView !== 'konseling' && currentView !== 'form-layanan' && (
-              <div className="mb-3.5 neo-card p-3 flex items-center justify-between gap-2.5">
+            {/* Tombol Kembali & Judul Halaman Aktif (hanya untuk halaman yang belum punya judul sendiri) */}
+            {![
+              'dashboard',
+              'persetujuan-sekolah',
+              'lainnya',
+              'menu-lainnya',
+              'layanan-bk',
+              'layanan',
+              'riwayat-layanan',
+              'riwayat',
+              'riwayat-konseling',
+              'data-siswa',
+              'absensi',
+              'jurnal-harian',
+              'jurnal',
+              'laporan-rekap',
+              'laporan',
+              'evaluasi-program',
+              'evaluasi-bk',
+              'evaluasi',
+              'tambah-layanan',
+              'input-konseling',
+              'layanan-konseling',
+              'konseling',
+              'form-layanan',
+            ].includes(currentView) && (
+              <div className="mb-3 neo-card px-3 py-2.5 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <button
                     type="button"
                     onClick={() => setCurrentView(isSuperAdminViewActive ? 'persetujuan-sekolah' : 'dashboard')}
-                    className="w-9 h-9 rounded-[10px] bg-[#FFC224] border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] flex items-center justify-center text-[#141418] cursor-pointer shrink-0 active:translate-y-[1.5px] active:shadow-none"
-                    title={isSuperAdminViewActive ? 'Kembali ke Dashboard Super Admin' : 'Kembali ke Beranda'}
+                    className="w-8 h-8 rounded-[9px] bg-[#FFC224] border border-[#141418]/15 shadow-2xs flex items-center justify-center text-[#141418] cursor-pointer shrink-0 active:scale-95 transition-transform"
+                    title={isSuperAdminViewActive ? 'Kembali ke Kelola Sekolah' : 'Kembali ke Beranda'}
                     aria-label="Kembali"
                   >
-                    <ArrowLeft className="w-4 h-4 stroke-[2.5]" />
+                    <ArrowLeft className="w-4 h-4 stroke-[2.3]" />
                   </button>
 
                   <div className="min-w-0">
-                    <p className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#52525B] leading-none">
-                      ELING BK • Halaman
+                    <p className="font-mono text-[9px] font-bold uppercase tracking-wider text-[#52525B] leading-none">
+                      ELING BK
                     </p>
                     <h1
-                      className="text-[17px] font-extrabold text-[#141418] tracking-[-0.02em] truncate leading-tight mt-0.5"
+                      className="text-[15px] font-extrabold text-[#141418] tracking-[-0.02em] truncate leading-tight mt-0.5"
                       style={{ fontFamily: '"Bricolage Grotesque", sans-serif' }}
                     >
                       {getPageTitle(currentView)}
@@ -5122,31 +5098,83 @@ function AuthenticatedBkApp() {
       {/* Global Toast Notifications Banner */}
       <ToastContainer />
 
-      {/* Adaptive Left Sidebar (Tablet: compact icon+label rail, Laptop: full collapsible sidebar) */}
+      {/* Floating White Cream Expandable Sidebar (Tablet & Laptop) */}
       <SideNavRail
         currentView={currentView}
-        onNavigate={handleNavigateToTab}
+        onNavigate={(tab) => {
+          setMobileMenuOpen(false);
+          handleNavigateToTab(tab);
+        }}
         activeCounselor={activeCounselor}
         activeRole={effectiveActiveRole}
         rujukanBaruCount={rujukanBaruCount}
         pendingRemindersCount={pendingRemindersCount}
         isSuperAdminView={isSuperAdminViewActive}
+        isPinned={isSidebarPinned}
+        onTogglePin={handleToggleSidebarPin}
+        onOpenQuickInput={handleOpenQuickInput}
+        onSwitchActiveRole={handleSwitchActiveRole}
         onLogout={handleLogout}
-        collapsed={isSidebarCollapsed}
-        onToggleCollapse={handleToggleSidebarCollapse}
       />
 
-      {/* Mobile Bottom Navigation Bar (< 768px only) */}
+      {/* Floating White Cream Mobile Capsule Pill (< 768px only) */}
       <BottomNavBar
         currentView={currentView}
-        onNavigate={handleNavigateToTab}
+        onNavigate={(tab) => {
+          setMobileMenuOpen(false);
+          handleNavigateToTab(tab);
+        }}
         studentCount={effectiveNavStudentCount}
         isLoadingStudentCount={isLoadingCounts}
         rujukanBaruCount={rujukanBaruCount}
         pendingRemindersCount={pendingRemindersCount}
         isSuperAdmin={isSuperAdminViewActive}
         activeRole={effectiveActiveRole}
+        isMenuOpen={mobileMenuOpen}
+        onToggleMenu={() => {
+          setQuickInputOpen(false);
+          setMobileMenuOpen((v) => !v);
+        }}
+        onOpenQuickInput={handleOpenQuickInput}
         onLogout={handleLogout}
+      />
+
+      {/* Quick Input Menu (5 pilihan khusus input dari halaman mana pun) */}
+      <QuickInputMenu
+        isOpen={quickInputOpen}
+        anchor={quickInputAnchor}
+        onClose={() => setQuickInputOpen(false)}
+        onSelect={handleQuickInputSelect}
+      />
+
+      {/* Mobile Grouped Menu Sheet (item di luar kapsul bawah HP) */}
+      <MobileMenuSheet
+        isOpen={mobileMenuOpen}
+        currentView={currentView}
+        activeCounselor={activeCounselor}
+        activeRole={effectiveActiveRole}
+        rujukanBaruCount={rujukanBaruCount}
+        onClose={() => setMobileMenuOpen(false)}
+        onNavigate={handleNavigateToTab}
+        onSwitchActiveRole={handleSwitchActiveRole}
+        onLogout={handleLogout}
+      />
+
+      {/* Karakter Pengingat Melayang Eling (Berbatik Guru BK) */}
+      <ElingMascotWidget
+        currentView={currentView}
+        activeCounselor={activeCounselor}
+        activeRole={effectiveActiveRole}
+        schoolId={getActiveSchoolId()}
+        students={filteredStudents}
+        violations={filteredViolations}
+        services={filteredServices}
+        isSidebarPinned={isSidebarPinned}
+        onNavigateToTab={handleNavigateToTab}
+        onOpenAbsensiClass={(cls) => {
+          setSelectedAbsensiClass(cls);
+          setCurrentView('absensi');
+        }}
       />
 
       {/* Modal Form Pembinaan 3 Langkah (Tindak Lanjut Rujukan Piket & Riwayat Lama) */}
