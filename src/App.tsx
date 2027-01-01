@@ -5170,11 +5170,23 @@ function AuthenticatedBkApp() {
         violations={filteredViolations}
         services={filteredServices}
         isSidebarPinned={isSidebarPinned}
+        selectedProfileStudent={
+          currentView === 'profil-siswa' || currentView === 'profil'
+            ? filteredStudents.find(
+                (s) =>
+                  s.id === selectedProfileStudentId ||
+                  (s.name &&
+                    s.name.trim().toLowerCase() ===
+                      String(selectedProfileStudentId || '').trim().toLowerCase())
+              ) || filteredStudents[0] || null
+            : null
+        }
         onNavigateToTab={handleNavigateToTab}
         onOpenAbsensiClass={(cls) => {
           setSelectedAbsensiClass(cls);
           setCurrentView('absensi');
         }}
+        onOpenCatatLayanan={(studentId) => handleNavigateToForm('tambah-layanan', studentId)}
       />
 
       {/* Modal Form Pembinaan 3 Langkah (Tindak Lanjut Rujukan Piket & Riwayat Lama) */}

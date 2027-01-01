@@ -1,5 +1,9 @@
-import elingKorpriHijabImg from '../assets/images/eling_korpri_hijab.png';
-import elingKorpriBapakImg from '../assets/images/eling_korpri_bapak.png';
+import elingMaskotIbuImg from '../assets/images/eling_maskot_ibu.png';
+import elingHeadIbuImg from '../assets/images/eling_head_ibu.png';
+import elingMaskotNonHijabImg from '../assets/images/eling_maskot_nonhijab.png';
+import elingHeadNonHijabImg from '../assets/images/eling_head_nonhijab.png';
+import elingMaskotBapakImg from '../assets/images/eling_maskot_bapak.png';
+import elingHeadBapakImg from '../assets/images/eling_head_bapak.png';
 import type { Counselor } from '../types';
 
 export type ElingAvatarChoice = 'hijab' | 'nonhijab' | 'bapak';
@@ -21,6 +25,7 @@ export interface ElingAvatarMeta {
   label: string;
   salutation: 'Bu' | 'Pak';
   image: string;
+  headImage: string;
 }
 
 export const ELING_AVATAR_OPTIONS: ElingAvatarMeta[] = [
@@ -28,13 +33,22 @@ export const ELING_AVATAR_OPTIONS: ElingAvatarMeta[] = [
     id: 'hijab',
     label: 'Ibu Berhijab',
     salutation: 'Bu',
-    image: elingKorpriHijabImg,
+    image: elingMaskotIbuImg,
+    headImage: elingHeadIbuImg,
+  },
+  {
+    id: 'nonhijab',
+    label: 'Ibu Tanpa Hijab',
+    salutation: 'Bu',
+    image: elingMaskotNonHijabImg,
+    headImage: elingHeadNonHijabImg,
   },
   {
     id: 'bapak',
     label: 'Bapak',
     salutation: 'Pak',
-    image: elingKorpriBapakImg,
+    image: elingMaskotBapakImg,
+    headImage: elingHeadBapakImg,
   },
 ];
 
@@ -137,9 +151,9 @@ export const loadElingPrefs = (counselor?: Counselor | null): ElingPreferences =
     const avatar: ElingAvatarChoice =
       parsed?.avatar === 'bapak'
         ? 'bapak'
-        : parsed?.avatar === 'hijab'
-          ? 'hijab'
-          : parsed?.avatar === 'nonhijab'
+        : parsed?.avatar === 'nonhijab'
+          ? 'nonhijab'
+          : parsed?.avatar === 'hijab'
             ? 'hijab'
             : inferredAvatar;
     const visibility: ElingVisibility =
@@ -178,9 +192,8 @@ export const saveElingPrefs = (
 };
 
 export const getElingAvatarMeta = (choice: ElingAvatarChoice): ElingAvatarMeta => {
-  const normalized = choice === 'bapak' ? 'bapak' : 'hijab';
   return (
-    ELING_AVATAR_OPTIONS.find((opt) => opt.id === normalized) || ELING_AVATAR_OPTIONS[0]
+    ELING_AVATAR_OPTIONS.find((opt) => opt.id === choice) || ELING_AVATAR_OPTIONS[0]
   );
 };
 
@@ -214,4 +227,31 @@ export const getDailyEncouragement = (date: Date): string => {
   const diff = date.getTime() - start.getTime();
   const dayOfYear = Math.floor(diff / 86400000);
   return ELING_DAILY_ENCOURAGEMENTS[Math.abs(dayOfYear) % ELING_DAILY_ENCOURAGEMENTS.length];
+};
+
+const getSeenAutoIdsKey = (counselor?: Counselor | null): string =>
+  `eling_bk_seen_auto_ids_${getElingAccountKey(counselor)}`;
+
+export const loadSeenElingAutoIds = (counselor?: Counselor | null): Set<string> => {
+  try {
+    const raw = localStorage.getItem(getSeenAutoIdsKey(counselor));
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    if (!Array.isArray(arr)) return new Set();
+    return new Set(arr.filter((x) => typeof x === 'string'));
+  } catch {
+    return new Set();
+  }
+};
+
+export const markElingAutoIdsSeen = (
+  counselor: Counselor | null | undefined,
+  ids: string[]
+): void => {
+  if (!ids || ids.length === 0) return;
+  try {
+    const current = Array.from(loadSeenElingAutoIds(counselor));
+    const merged = Array.from(new Set([...current, ...ids])).slice(-200);
+    localStorage.setItem(getSeenAutoIdsKey(counselor), JSON.stringify(merged));
+  } catch {}
 };

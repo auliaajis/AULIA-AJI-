@@ -55,12 +55,12 @@ export const ElingProfileSettingsCard: React.FC<ElingProfileSettingsCardProps> =
         </div>
       </div>
 
-      {/* 2 pilihan wajah karakter Eling Korpri */}
+      {/* 3 pilihan wajah karakter Eling Korpri */}
       <div className="space-y-1.5">
         <p className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#52525B]">
           Pilih Wajah Eling
         </p>
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-3 gap-2">
           {ELING_AVATAR_OPTIONS.map((opt) => {
             const selected = prefs.avatar === opt.id;
             return (

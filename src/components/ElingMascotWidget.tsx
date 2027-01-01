@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import {
   ActiveRoleMode,
+  AttendanceDoc,
   ClassAttendanceRecord,
   CounselingService,
   Counselor,
@@ -17,6 +18,11 @@ import {
   ViolationRecord,
 } from '../types';
 import { getCloudCollectionData, subscribeCloudCollection } from '../utils/firestoreSync';
+import {
+  fetchSchoolAttendances,
+  mergeAttendancesToClassRecords,
+} from '../utils/attendanceSync';
+import { isValidSchoolId } from '../utils/schoolConfig';
 import { buildSchoolClassGroups, useSchoolCustomClasses } from '../utils/schoolClasses';
 import { getAssignedRombelList, isAdministrator } from '../utils/accessControl';
 import {
@@ -37,9 +43,14 @@ import {
   getElingTimeGreeting,
   getTeacherPoliteCall,
   loadElingPrefs,
+  loadSeenElingAutoIds,
+  markElingAutoIdsSeen,
   saveElingPrefs,
 } from '../utils/elingConfig';
 import ElingChatModal from './ElingChatModal';
+import { buildElingPageInsights, ElingInsightItem } from '../utils/elingInsights';
+
+const AUTO_POP_PREFIXES = ['ref-', 'abs-', 'due-', 'del-in-', 'del-ret-'];
 
 interface ElingReminder {
   id: string;
@@ -57,8 +68,10 @@ interface ElingMascotWidgetProps {
   violations: ViolationRecord[];
   services: CounselingService[];
   isSidebarPinned?: boolean;
+  selectedProfileStudent?: Student | null;
   onNavigateToTab: (tab: string, searchQuery?: string) => void;
   onOpenAbsensiClass: (className: string) => void;
+  onOpenCatatLayanan?: (studentId?: string) => void;
 }
 
 const FORM_VIEWS = new Set([
@@ -103,8 +116,10 @@ export const ElingMascotWidget: React.FC<ElingMascotWidgetProps> = ({
   violations,
   services,
   isSidebarPinned = false,
+  selectedProfileStudent = null,
   onNavigateToTab,
   onOpenAbsensiClass,
+  onOpenCatatLayanan,
 }) => {
   const accountKey = getElingAccountKey(activeCounselor);
   const [prefs, setPrefs] = useState<ElingPreferences>(() => loadElingPrefs(activeCounselor));
@@ -113,7 +128,8 @@ export const ElingMascotWidget: React.FC<ElingMascotWidgetProps> = ({
   const [isIdlePulse, setIsIdlePulse] = useState(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
-  const [attendanceHistory, setAttendanceHistory] = useState<ClassAttendanceRecord[]>(() =>
+  const [cloudAttendances, setCloudAttendances] = useState<AttendanceDoc[]>([]);
+  const [legacyAttendanceHistory, setLegacyAttendanceHistory] = useState<ClassAttendanceRecord[]>(() =>
     getCloudCollectionData<ClassAttendanceRecord>('bk_attendance_history', schoolId)
   );
   const [now, setNow] = useState<Date>(() => new Date());
@@ -141,17 +157,40 @@ export const ElingMascotWidget: React.FC<ElingMascotWidgetProps> = ({
     return () => window.removeEventListener(ELING_PREFS_UPDATED_EVENT, onUpdated);
   }, [accountKey, activeCounselor]);
 
-  // Live Firestore attendance subscription so counts decrease instantly when done
+  // Live attendance sync matching AbsensiView (canonical `attendances` + legacy `bk_attendance_history`)
   useEffect(() => {
-    setAttendanceHistory(
+    setLegacyAttendanceHistory(
       getCloudCollectionData<ClassAttendanceRecord>('bk_attendance_history', schoolId)
     );
     const unsub = subscribeCloudCollection<ClassAttendanceRecord>(
       'bk_attendance_history',
-      (list) => setAttendanceHistory(list),
+      (list) => setLegacyAttendanceHistory(list),
       schoolId
     );
-    return () => unsub();
+
+    let mounted = true;
+    const loadCanonicalAttendances = () => {
+      if (!isValidSchoolId(schoolId)) return;
+      fetchSchoolAttendances(schoolId)
+        .then((docs) => {
+          if (mounted) setCloudAttendances(docs);
+        })
+        .catch(() => {});
+    };
+    loadCanonicalAttendances();
+    const onLocalAttChange = () => {
+      setLegacyAttendanceHistory(
+        getCloudCollectionData<ClassAttendanceRecord>('bk_attendance_history', schoolId)
+      );
+      loadCanonicalAttendances();
+    };
+    window.addEventListener('bk_attendance_history_changed', onLocalAttChange);
+
+    return () => {
+      mounted = false;
+      unsub();
+      window.removeEventListener('bk_attendance_history_changed', onLocalAttChange);
+    };
   }, [schoolId]);
 
   useEffect(() => {
@@ -177,30 +216,7 @@ export const ElingMascotWidget: React.FC<ElingMascotWidgetProps> = ({
     return () => window.clearInterval(interval);
   }, [isExpanded, isHiddenByPref, prefs.isQuickHidden, isOnFormView]);
 
-  // Auto-bloom ONCE when app opens (never on form views, never when quick-hidden)
-  useEffect(() => {
-    if (hasAutoBloomedRef.current || isHiddenByPref || prefs.isQuickHidden || isOnFormView) return;
-    const hasOpenDialog =
-      typeof document !== 'undefined' && Boolean(document.querySelector('[role="dialog"]'));
-    if (hasOpenDialog) return;
-
-    hasAutoBloomedRef.current = true;
-    const openTimer = window.setTimeout(() => {
-      setIsExpanded(true);
-      setIsWaving(true);
-      window.setTimeout(() => setIsWaving(false), 1250);
-      autoShrinkTimerRef.current = window.setTimeout(() => {
-        setIsExpanded(false);
-      }, 6000);
-    }, 650);
-
-    return () => {
-      window.clearTimeout(openTimer);
-      if (autoShrinkTimerRef.current) window.clearTimeout(autoShrinkTimerRef.current);
-    };
-  }, [isHiddenByPref, prefs.isQuickHidden, isOnFormView]);
-
-  // Close comic bubble when clicking outside
+  // Close comic bubble when clicking outside (shrinks smoothly to peeking head state)
   useEffect(() => {
     if (!isExpanded) return;
     const onOutside = (e: MouseEvent | TouchEvent) => {
@@ -241,7 +257,47 @@ export const ElingMascotWidget: React.FC<ElingMascotWidgetProps> = ({
     [services]
   );
 
+  const attendanceHistory = useMemo(
+    () => mergeAttendancesToClassRecords(cloudAttendances, legacyAttendanceHistory, activeStudents),
+    [cloudAttendances, legacyAttendanceHistory, activeStudents]
+  );
+
   const todayStr = useMemo(() => toLocalYmd(now), [now]);
+
+  // Deterministic contextual insight for the current active page
+  const insightReport = useMemo(
+    () =>
+      buildElingPageInsights({
+        currentView,
+        targetStudent: selectedProfileStudent,
+        students: activeStudents,
+        violations: realViolations,
+        services: realServices,
+        attendanceHistory,
+        allClasses: schoolClassGroups.allLabels,
+        assignedRombels,
+        isAdminOrSuper,
+        activeCounselor,
+        activeRole,
+        schoolId,
+        now,
+      }),
+    [
+      currentView,
+      selectedProfileStudent,
+      activeStudents,
+      realViolations,
+      realServices,
+      attendanceHistory,
+      schoolClassGroups.allLabels,
+      assignedRombels,
+      isAdminOrSuper,
+      activeCounselor,
+      activeRole,
+      schoolId,
+      now,
+    ]
+  );
 
   // Priority-ordered live reminders (exact same rules & order)
   const reminders = useMemo<ElingReminder[]>(() => {
@@ -457,6 +513,44 @@ export const ElingMascotWidget: React.FC<ElingMascotWidgetProps> = ({
     }
   }, [reminders.length, activeIndex]);
 
+  // Auto-popup BIG state ONLY when there is a NEW unseen reminder among:
+  // rujukan masuk (ref-), kelas belum diabsen (abs-), pantauan jatuh tempo (due-), pelimpahan (del-in-/del-ret-).
+  // Never repeats the same reminder ID once shown!
+  useEffect(() => {
+    if (isHiddenByPref || prefs.isQuickHidden || isOnFormView || isChatOpen) return;
+    const hasOpenDialog =
+      typeof document !== 'undefined' && Boolean(document.querySelector('[role="dialog"]'));
+    if (hasOpenDialog) return;
+
+    const triggerable = reminders.filter((r) =>
+      AUTO_POP_PREFIXES.some((prefix) => r.id.startsWith(prefix))
+    );
+    if (triggerable.length === 0) return;
+
+    const seenSet = loadSeenElingAutoIds(activeCounselor);
+    const firstNewIdx = reminders.findIndex(
+      (r) =>
+        AUTO_POP_PREFIXES.some((prefix) => r.id.startsWith(prefix)) &&
+        !seenSet.has(r.id)
+    );
+    if (firstNewIdx === -1) return;
+
+    markElingAutoIdsSeen(
+      activeCounselor,
+      triggerable.map((r) => r.id)
+    );
+    hasAutoBloomedRef.current = true;
+
+    const timer = window.setTimeout(() => {
+      setActiveIndex(firstNewIdx);
+      setIsExpanded(true);
+      setIsWaving(true);
+      window.setTimeout(() => setIsWaving(false), 1250);
+    }, 550);
+
+    return () => window.clearTimeout(timer);
+  }, [reminders, activeCounselor, isHiddenByPref, prefs.isQuickHidden, isOnFormView, isChatOpen]);
+
   if (isHiddenByPref) {
     return null;
   }
@@ -490,15 +584,60 @@ export const ElingMascotWidget: React.FC<ElingMascotWidgetProps> = ({
       window.clearTimeout(autoShrinkTimerRef.current);
       autoShrinkTimerRef.current = null;
     }
-    if (isExpanded) {
-      setIsExpanded(false);
-      setIsChatOpen(true);
+    // Every tap on Eling opens the contextual insight panel directly for the active page
+    setIsExpanded(false);
+    setIsChatOpen(true);
+  };
+
+  const handleOpenCatatLayananFromInsight = (studentId?: string) => {
+    setIsChatOpen(false);
+    const targetId =
+      studentId ||
+      (insightReport.pageKey === 'profil-siswa' ? selectedProfileStudent?.id : undefined);
+    if (onOpenCatatLayanan) {
+      onOpenCatatLayanan(targetId);
     } else {
-      setIsExpanded(true);
-      setIsWaving(true);
-      window.setTimeout(() => setIsWaving(false), 1150);
+      onNavigateToTab('tambah-layanan');
     }
   };
+
+  const handleExecuteInsightAction = (item: ElingInsightItem) => {
+    setIsChatOpen(false);
+    if (item.actionType === 'open-absensi') {
+      if (item.targetParam) {
+        onOpenAbsensiClass(item.targetParam);
+      } else {
+        onNavigateToTab('absensi');
+      }
+      return;
+    }
+    if (item.actionType === 'open-student') {
+      if (item.targetParam) {
+        onNavigateToTab('profil-siswa', item.targetParam);
+      } else {
+        onNavigateToTab('data-siswa');
+      }
+      return;
+    }
+    if (item.actionType === 'catat-layanan') {
+      handleOpenCatatLayananFromInsight(item.targetParam);
+      return;
+    }
+    onNavigateToTab(item.targetTab || 'dashboard', item.targetParam);
+  };
+
+  const renderInsightModal = () => (
+    <ElingChatModal
+      isOpen={isChatOpen}
+      avatarChoice={prefs.avatar}
+      activeCounselor={activeCounselor}
+      students={activeStudents}
+      insightReport={insightReport}
+      onExecuteInsightAction={handleExecuteInsightAction}
+      onOpenCatatLayanan={() => handleOpenCatatLayananFromInsight()}
+      onClose={() => setIsChatOpen(false)}
+    />
+  );
 
   // Drag left / right along bottom and persist side per account
   const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -579,13 +718,7 @@ export const ElingMascotWidget: React.FC<ElingMascotWidgetProps> = ({
           </motion.button>
         </div>
 
-        <ElingChatModal
-          isOpen={isChatOpen}
-          avatarChoice={prefs.avatar}
-          activeCounselor={activeCounselor}
-          students={activeStudents}
-          onClose={() => setIsChatOpen(false)}
-        />
+        {renderInsightModal()}
       </>
     );
   }
@@ -614,56 +747,141 @@ export const ElingMascotWidget: React.FC<ElingMascotWidgetProps> = ({
             scaleY: isExpanded ? 1.05 : 1,
           };
 
+  const renderStarburstBadge = (sizeClass: string, posClass: string, textClass: string) => (
+    <motion.div
+      key={`badge-${reminderCount}`}
+      initial={{ scale: 0.65, rotate: -14 }}
+      animate={{ scale: 1, rotate: -6 }}
+      transition={{ type: 'spring', stiffness: 460, damping: 18 }}
+      aria-label={`${reminderCount} pengingat`}
+      className={`pointer-events-none absolute z-30 flex items-center justify-center drop-shadow-[0_3px_6px_rgba(220,38,38,0.45)] ${sizeClass} ${posClass}`}
+    >
+      <svg viewBox="0 0 44 44" className="w-full h-full overflow-visible" aria-hidden="true">
+        <path
+          d="M22 1 L26.5 9.6 L36 6.2 L33.5 15.8 L42.5 20.5 L34 25.5 L36.8 35.5 L26.8 32.8 L22 42.5 L17.2 32.8 L7.2 35.5 L10 25.5 L1.5 20.5 L10.5 15.8 L8 6.2 L17.5 9.6 Z"
+          fill={reminderCount > 0 ? '#FF5722' : '#00C875'}
+          stroke="#141418"
+          strokeWidth="1.8"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M22 5.2 L25.6 11.8 L32.8 9.2 L30.8 16.5 L37.6 20.2 L31.2 24.2 L33.2 31.8 L25.6 29.6 L22 36.8 L18.4 29.6 L10.8 31.8 L12.8 24.2 L6.4 20.2 L13.2 16.5 L11.2 9.2 L18.4 11.8 Z"
+          fill={reminderCount > 0 ? '#FBBF24' : '#4ADE80'}
+          opacity="0.92"
+        />
+      </svg>
+      <span
+        className={`absolute inset-0 flex items-center justify-center font-black leading-none tabular-nums ${textClass}`}
+        style={{
+          color: reminderCount > 0 ? '#DC2626' : '#065F46',
+          textShadow: '0 1px 0 #FFFFFF, 0 -1px 0 #FFFFFF, 1px 0 0 #FFFFFF, -1px 0 0 #FFFFFF',
+        }}
+      >
+        {reminderCount > 0 ? (reminderCount > 9 ? '9+' : reminderCount) : '✓'}
+      </span>
+    </motion.div>
+  );
+
+  // Compact idle state (KEADAAN DIAM): peeking head button on the left/right edge right above navigation capsule
+  if (!isExpanded) {
+    return (
+      <>
+        <div
+          ref={containerRef}
+          className={`fixed bottom-[calc(max(10px,env(safe-area-inset-bottom))+64px)] md:bottom-4 z-[45] transition-opacity duration-200 ${
+            isChatOpen ? 'opacity-0 pointer-events-none' : 'opacity-100'
+          } ${isRight ? 'right-1.5 md:right-4' : `left-1.5 ${desktopLeftOffset}`}`}
+          style={{
+            transform: dragOffsetX ? `translateX(${dragOffsetX}px)` : undefined,
+          }}
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.75, x: isRight ? 18 : -18 }}
+            animate={
+              isIdlePulse && !isOnFormView
+                ? { opacity: 1, scale: [1, 1.04, 1], rotate: isRight ? [0, 4, -3, 0] : [0, -4, 3, 0], x: 0 }
+                : { opacity: 1, scale: 1, rotate: 0, x: 0 }
+            }
+            transition={
+              isIdlePulse && !isOnFormView
+                ? { duration: 0.9, ease: 'easeInOut' }
+                : { type: 'spring', stiffness: 400, damping: 24 }
+            }
+            className="relative"
+          >
+            {/* Starburst notification badge remains visible right above-right of peeking head */}
+            {renderStarburstBadge(
+              'w-[26px] h-[26px]',
+              isRight ? '-top-3 -left-2.5' : '-top-3 -right-2.5',
+              'text-[10.5px]'
+            )}
+
+            <button
+              type="button"
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              onClick={handleMascotClick}
+              aria-label={`Buka ${insightReport.pageTitle} (${reminderCount} pengingat)`}
+              title={`Ketuk Eling untuk buka ${insightReport.pageTitle}`}
+              className="relative w-[54px] h-[54px] rounded-full bg-gradient-to-b from-[#FFF8E1] to-white border-[2.5px] border-white ring-[1.5px] ring-[#141418]/15 shadow-[0_8px_22px_rgba(20,20,24,0.2)] overflow-hidden flex items-end justify-center cursor-grab active:cursor-grabbing active:scale-95 transition-transform select-none touch-none"
+            >
+              <img
+                src={avatarMeta.headImage}
+                alt="Eling"
+                draggable={false}
+                className="w-[96%] h-[96%] object-contain object-bottom pointer-events-none select-none translate-y-[2px]"
+              />
+            </button>
+          </motion.div>
+        </div>
+
+        {renderInsightModal()}
+      </>
+    );
+  }
+
+  // Expanded state (KEADAAN MUNCUL): ~35vh tall full-body Eling sliding in smoothly from left + wavy comic cloud bubble
   return (
     <>
-      <div
+      <motion.div
+        key="eling-big-stage"
         ref={containerRef}
-        className={`fixed bottom-[calc(max(10px,env(safe-area-inset-bottom))+60px)] md:bottom-3 z-[45] flex items-end gap-1 max-w-[calc(100vw-16px)] pointer-events-none ${positionClass} ${
-          isRight ? 'flex-row-reverse' : 'flex-row'
+        initial={{ x: isRight ? 110 : -110, opacity: 0 }}
+        animate={{ x: 0, opacity: 1 }}
+        exit={{ x: isRight ? 110 : -110, opacity: 0 }}
+        transition={{ type: 'spring', stiffness: 310, damping: 26, mass: 0.9 }}
+        className={`fixed bottom-[calc(max(10px,env(safe-area-inset-bottom))+60px)] md:bottom-3 z-[45] flex items-end gap-0 max-w-[calc(100vw-8px)] pointer-events-none ${
+          isRight ? 'right-1 md:right-4 flex-row-reverse' : `left-0.5 ${desktopLeftOffset} flex-row`
         }`}
         style={{
           transform: dragOffsetX ? `translateX(${dragOffsetX}px)` : undefined,
         }}
       >
-        {/* Full-body standing 3D Eling character (NO circle, NO frame) */}
+        {/* Full-body standing 3D Eling (~35% screen height, never clipped) */}
         <div className="relative shrink-0 flex flex-col items-center pointer-events-none">
-          {/* Small circular eye-slash hide toggle button beside Eling's WAIST (outside body, never covers text/bubble) */}
+          {/* Red-orange comic starburst badge floating clearly ABOVE & RIGHT of head (no overlap with face/forehead/hair) */}
+          {renderStarburstBadge(
+            'w-[42px] h-[42px] sm:w-[46px] sm:h-[46px]',
+            '-top-[34px] -right-[16px]',
+            'text-[15px] sm:text-[16px]'
+          )}
+
+          {/* Small circular eye-slash button beside Eling's WAIST (outside body, never covers bubble text) */}
           <button
             type="button"
             onClick={handleToggleQuickHide}
             aria-label="Sembunyikan Eling"
             title="Sembunyikan Eling sementara"
-            className={`pointer-events-auto absolute top-[54%] -translate-y-1/2 z-20 w-[22px] h-[22px] rounded-full bg-white/88 hover:bg-white backdrop-blur-sm border border-[#141418]/14 shadow-[0_2px_8px_rgba(20,20,24,0.14)] text-[#52525B] hover:text-[#141418] flex items-center justify-center cursor-pointer active:scale-90 transition-all ${
-              isRight ? '-left-[15px]' : '-right-[15px]'
+            className={`pointer-events-auto absolute top-[57%] -translate-y-1/2 z-30 w-7 h-7 rounded-full bg-white/95 hover:bg-white border border-[#141418]/18 shadow-[0_3px_10px_rgba(20,20,24,0.16)] text-[#3F3F46] hover:text-[#141418] flex items-center justify-center cursor-pointer active:scale-90 transition-all ${
+              isRight ? '-left-[26px]' : '-right-[26px]'
             }`}
           >
-            <EyeOff className="w-3 h-3 stroke-[2.2]" />
+            <EyeOff className="w-3.5 h-3.5 stroke-[2.2]" />
           </button>
 
-          {/* Red comic starburst notification badge floating ABOVE & OUTSIDE top-left waving hand (never covers face/hair/hijab) */}
-          <motion.div
-            key={`badge-${reminderCount}`}
-            initial={{ scale: 0.65, rotate: -14 }}
-            animate={{ scale: 1, rotate: -6 }}
-            transition={{ type: 'spring', stiffness: 460, damping: 18 }}
-            aria-label={`${reminderCount} pengingat`}
-            className="pointer-events-none absolute -top-[16px] -left-[11px] z-20 w-[30px] h-[30px] flex items-center justify-center drop-shadow-[0_3px_6px_rgba(220,38,38,0.42)]"
-          >
-            <svg viewBox="0 0 40 40" className="w-full h-full overflow-visible" aria-hidden="true">
-              <path
-                d="M20 1.5 L24.3 9.2 L32.8 6.8 L30.8 15.3 L38.5 19.5 L31 24 L33.2 32.5 L24.6 30.2 L20.2 38.2 L15.8 30.3 L7 32.7 L9.3 24.1 L1.5 19.8 L9.1 15.4 L6.9 6.9 L15.5 9.2 Z"
-                fill={reminderCount > 0 ? '#EF4444' : '#00C875'}
-                stroke="#FFFFFF"
-                strokeWidth="2.4"
-                strokeLinejoin="round"
-              />
-            </svg>
-            <span className="absolute inset-0 flex items-center justify-center text-[10.5px] font-black text-white leading-none tabular-nums">
-              {reminderCount > 0 ? (reminderCount > 9 ? '9+' : reminderCount) : '✓'}
-            </span>
-          </motion.div>
-
-          {/* Interactive standing 3D Korpri character button (compact height so it never covers "Perlu Perhatian") */}
+          {/* Interactive standing full-body Korpri character (~35vh, unclipped) */}
           <motion.button
             type="button"
             onPointerDown={handlePointerDown}
@@ -671,32 +889,28 @@ export const ElingMascotWidget: React.FC<ElingMascotWidgetProps> = ({
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
             onClick={handleMascotClick}
-            aria-label={isExpanded ? 'Buka chat AI Eling' : `Buka pengingat Eling (${reminderCount})`}
-            title={
-              isExpanded
-                ? 'Ketuk Eling untuk ngobrol AI'
-                : 'Eling — Pengingat Guru BK (ketuk untuk buka, geser kiri/kanan)'
-            }
+            aria-label={`Ketuk Eling untuk buka ${insightReport.pageTitle}`}
+            title={`Ketuk Eling untuk buka ${insightReport.pageTitle}`}
             animate={mascotAnimate}
             transition={{
               duration: isWaving ? 1.15 : isIdlePulse ? 1.05 : 0.28,
               ease: 'easeInOut',
             }}
             style={{ transformOrigin: 'bottom center' }}
-            className="pointer-events-auto relative z-10 flex flex-col items-center cursor-grab active:cursor-grabbing select-none touch-none bg-transparent border-0 p-0 focus:outline-none"
+            className="pointer-events-auto relative z-10 flex flex-col items-center cursor-pointer select-none touch-none bg-transparent border-0 p-0 focus:outline-none"
           >
             <img
               src={avatarMeta.image}
               alt="Eling"
               draggable={false}
-              className="h-[92px] sm:h-[106px] w-auto object-contain pointer-events-none select-none drop-shadow-[0_5px_10px_rgba(20,20,24,0.18)]"
+              className="h-[34vh] min-h-[215px] max-h-[295px] w-auto object-contain pointer-events-none select-none drop-shadow-[0_8px_16px_rgba(20,20,24,0.2)]"
             />
           </motion.button>
 
           {/* Soft ground shadow right beneath Eling's shoes */}
           <div
             aria-hidden="true"
-            className="w-[38px] sm:w-[46px] h-[6px] -mt-[3px] rounded-full pointer-events-none"
+            className="w-[74px] sm:w-[88px] h-[10px] -mt-[5px] rounded-full pointer-events-none"
             style={{
               background:
                 'radial-gradient(ellipse at center, rgba(20, 20, 24, 0.28) 0%, rgba(20, 20, 24, 0.08) 55%, rgba(20, 20, 24, 0) 80%)',
@@ -704,56 +918,81 @@ export const ElingMascotWidget: React.FC<ElingMascotWidgetProps> = ({
           />
         </div>
 
-        {/* Comic Cloud Speech Bubble (bouncy pop-in, soft thick golden border, tail pointing to Eling's mouth) */}
+        {/* Comic Cloud Speech Bubble (scalloped cloud outline, dark comic stroke, tail pointing straight toward Eling's mouth) */}
         <AnimatePresence>
-          {isExpanded && (
-            <motion.div
-              key="eling-comic-cloud"
-              initial={{ opacity: 0, scale: 0.42, y: 14 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.52, y: 10 }}
-              transition={{ type: 'spring', stiffness: 380, damping: 18, mass: 0.85 }}
-              style={{ transformOrigin: isRight ? 'right bottom' : 'left bottom' }}
-              onTouchStart={(e) => {
-                swipeStartXRef.current = e.touches[0]?.clientX ?? null;
-              }}
-              onTouchEnd={(e) => {
-                if (swipeStartXRef.current === null) return;
-                const endX = e.changedTouches[0]?.clientX ?? swipeStartXRef.current;
-                const dx = endX - swipeStartXRef.current;
-                swipeStartXRef.current = null;
-                if (dx < -35) goNext();
-                else if (dx > 35) goPrev();
-              }}
-              className={`pointer-events-auto relative mb-[24px] sm:mb-[32px] ${
-                isRight ? 'mr-[24px]' : 'ml-[24px]'
-              } w-[min(234px,calc(100vw-116px))] sm:w-[260px] rounded-[26px] bg-[#FFFCF2]/98 border-[3px] border-[#FFD04E] shadow-[0_12px_32px_rgba(20,20,24,0.16),0_4px_0_rgba(255,194,36,0.22)] px-4 pt-3.5 pb-3 text-[#141418]`}
+          <motion.div
+            key="eling-comic-cloud"
+            initial={{ opacity: 0, scale: 0.45, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.52, y: 8 }}
+            transition={{ type: 'spring', stiffness: 390, damping: 20, mass: 0.8 }}
+            style={{ transformOrigin: isRight ? 'right bottom' : 'left bottom' }}
+            onTouchStart={(e) => {
+              swipeStartXRef.current = e.touches[0]?.clientX ?? null;
+            }}
+            onTouchEnd={(e) => {
+              if (swipeStartXRef.current === null) return;
+              const endX = e.changedTouches[0]?.clientX ?? swipeStartXRef.current;
+              const dx = endX - swipeStartXRef.current;
+              swipeStartXRef.current = null;
+              if (dx < -35) goNext();
+              else if (dx > 35) goPrev();
+            }}
+            className={`pointer-events-auto relative self-start mt-[14px] ${
+              isRight ? 'mr-[14px]' : 'ml-[10px]'
+            } w-[min(238px,calc(100vw-134px))] sm:w-[272px]`}
+          >
+            {/* Scalloped comic cloud SVG backdrop with dark ink stroke + tail pointing to Eling's mouth */}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 300 200"
+              preserveAspectRatio="none"
+              className={`absolute inset-0 w-full h-full overflow-visible pointer-events-none drop-shadow-[0_10px_22px_rgba(20,20,24,0.18)] ${
+                isRight ? '-scale-x-100' : ''
+              }`}
             >
-              {/* Small close X button */}
+              <path
+                d="M 48 16 C 68 -2, 108 0, 132 10 C 158 -3, 200 -2, 224 14 C 254 8, 286 22, 288 48 C 304 68, 304 102, 290 124 C 296 154, 272 178, 240 176 C 218 194, 178 194, 154 180 C 128 196, 86 194, 66 176 C 36 180, 16 164, 14 140 C -2 126, -2 102, 8 88 L -22 66 L 14 62 C 14 34, 28 14, 48 16 Z"
+                fill="#FFFDF6"
+                stroke="#141418"
+                strokeWidth="3"
+                strokeLinejoin="round"
+              />
+            </svg>
+
+            {/* Inner content centered cleanly with equal left-right padding */}
+            <div className="relative z-10 px-7 pt-6 pb-5 text-[#141418] text-center">
+              {/* Subtle warm comic halftone accent dot glow */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-2 right-3 w-10 h-10 rounded-full bg-[#FFC224]/20 blur-md -z-10"
+              />
+
+              {/* Close X button (stays top-right corner, clear of centered text) */}
               <button
                 type="button"
                 onClick={() => setIsExpanded(false)}
                 aria-label="Tutup pengingat"
-                className="absolute top-2.5 right-2.5 w-6 h-6 rounded-full hover:bg-[#FCEEC2] text-[#71717A] hover:text-[#141418] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                className="absolute top-2.5 right-3.5 w-6 h-6 rounded-full bg-white/85 hover:bg-[#FCEEC2] border border-[#141418]/12 text-[#52525B] hover:text-[#141418] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
               >
-                <X className="w-3.5 h-3.5 stroke-[2.4]" />
+                <X className="w-3.5 h-3.5 stroke-[2.5]" />
               </button>
 
-              {/* Direct friendly comic message (NO formal "Pengingat Eling" title) */}
-              <p className="pr-5 text-[12.5px] sm:text-[13px] text-[#27272A] leading-[1.45]">
+              {/* Friendly direct comic message (centered) */}
+              <p className="text-[12px] sm:text-[13px] text-[#27272A] leading-[1.42] text-center">
                 <strong className="font-extrabold text-[#141418]">
                   {greeting} {teacherCall},
                 </strong>{' '}
                 {activeReminder ? activeReminder.message : encouragement}
               </p>
 
-              {/* Action yellow pill button */}
-              <div className="mt-3 flex items-center gap-2">
+              {/* Action yellow pill button (centered) */}
+              <div className="mt-2.5 flex items-center justify-center gap-1.5 flex-wrap">
                 {activeReminder ? (
                   <button
                     type="button"
                     onClick={activeReminder.action}
-                    className="h-8.5 px-3.5 rounded-full bg-[#FFC224] hover:bg-[#f5b718] text-[#141418] text-[11.5px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-transform shadow-[0_3px_10px_rgba(255,194,36,0.38)] max-w-full"
+                    className="h-8 px-3.5 rounded-full bg-[#FFC224] hover:bg-[#f5b718] text-[#141418] border border-[#141418]/15 text-[11px] sm:text-[11.5px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-transform shadow-[0_3px_10px_rgba(255,194,36,0.4)] max-w-full"
                   >
                     <span className="truncate">{activeReminder.actionLabel}</span>
                     <ArrowRight className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />
@@ -765,7 +1004,7 @@ export const ElingMascotWidget: React.FC<ElingMascotWidgetProps> = ({
                       setIsExpanded(false);
                       setIsChatOpen(true);
                     }}
-                    className="h-8.5 px-3.5 rounded-full bg-[#FFC224] hover:bg-[#f5b718] text-[#141418] text-[11.5px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-transform shadow-[0_3px_10px_rgba(255,194,36,0.38)]"
+                    className="h-8 px-3.5 rounded-full bg-[#FFC224] hover:bg-[#f5b718] text-[#141418] border border-[#141418]/15 text-[11px] sm:text-[11.5px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-transform shadow-[0_3px_10px_rgba(255,194,36,0.4)]"
                   >
                     <span>Ajak Eling Ngobrol</span>
                     <ArrowRight className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />
@@ -775,7 +1014,7 @@ export const ElingMascotWidget: React.FC<ElingMascotWidgetProps> = ({
 
               {/* Dots + prev/next micro controls when multiple reminders */}
               {reminderCount > 1 && (
-                <div className="mt-2.5 flex items-center justify-center gap-1.5">
+                <div className="mt-2 flex items-center justify-center gap-1.5">
                   <button
                     type="button"
                     onClick={goPrev}
@@ -784,17 +1023,17 @@ export const ElingMascotWidget: React.FC<ElingMascotWidgetProps> = ({
                   >
                     <ChevronLeft className="w-3.5 h-3.5" />
                   </button>
-                  <div className="flex items-center gap-1.5" aria-label="Indikator pengingat">
+                  <div className="flex items-center gap-1" aria-label="Indikator pengingat">
                     {reminders.map((r, i) => (
                       <button
                         key={r.id}
                         type="button"
                         onClick={() => setActiveIndex(i)}
                         aria-label={`Lihat pengingat ${i + 1}`}
-                        className={`h-2 rounded-full transition-all cursor-pointer ${
+                        className={`h-1.5 rounded-full transition-all cursor-pointer ${
                           i === clampedIndex
-                            ? 'w-4 bg-[#FFC224]'
-                            : 'w-2 bg-[#141418]/18 hover:bg-[#141418]/36'
+                            ? 'w-3.5 bg-[#FFC224]'
+                            : 'w-1.5 bg-[#141418]/20 hover:bg-[#141418]/40'
                         }`}
                       />
                     ))}
@@ -809,40 +1048,12 @@ export const ElingMascotWidget: React.FC<ElingMascotWidgetProps> = ({
                   </button>
                 </div>
               )}
-
-              {/* Rounded comic tail pointing straight toward Eling's mouth */}
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 26 26"
-                className={`w-[24px] h-[24px] absolute bottom-[44px] sm:bottom-[48px] pointer-events-none ${
-                  isRight ? '-right-[19px] -scale-x-100' : '-left-[19px]'
-                }`}
-              >
-                <path
-                  d="M25 2 L26 2 L26 24 L25 24 C15 20.5, 8 16.5, 2 13 C8 9.2, 15 5.2, 25 2 Z"
-                  fill="#FFFCF2"
-                />
-                <path
-                  d="M21.5 3.2 C14 5.8, 7.5 9.2, 2 13 C7.5 16.6, 14 19.8, 21.5 22.6"
-                  fill="none"
-                  stroke="#FFD04E"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </motion.div>
-          )}
+            </div>
+          </motion.div>
         </AnimatePresence>
-      </div>
+      </motion.div>
 
-      <ElingChatModal
-        isOpen={isChatOpen}
-        avatarChoice={prefs.avatar}
-        activeCounselor={activeCounselor}
-        students={activeStudents}
-        onClose={() => setIsChatOpen(false)}
-      />
+      {renderInsightModal()}
     </>
   );
 };
