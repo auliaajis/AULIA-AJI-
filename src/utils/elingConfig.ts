@@ -1,6 +1,5 @@
-import elingHijabImg from '../assets/images/eling_3d_hijab.png';
-import elingNonHijabImg from '../assets/images/eling_3d_nonhijab.png';
-import elingBapakImg from '../assets/images/eling_3d_bapak.png';
+import elingKorpriHijabImg from '../assets/images/eling_korpri_hijab.png';
+import elingKorpriBapakImg from '../assets/images/eling_korpri_bapak.png';
 import type { Counselor } from '../types';
 
 export type ElingAvatarChoice = 'hijab' | 'nonhijab' | 'bapak';
@@ -29,19 +28,13 @@ export const ELING_AVATAR_OPTIONS: ElingAvatarMeta[] = [
     id: 'hijab',
     label: 'Ibu Berhijab',
     salutation: 'Bu',
-    image: elingHijabImg,
-  },
-  {
-    id: 'nonhijab',
-    label: 'Ibu Tanpa Hijab',
-    salutation: 'Bu',
-    image: elingNonHijabImg,
+    image: elingKorpriHijabImg,
   },
   {
     id: 'bapak',
     label: 'Bapak',
     salutation: 'Pak',
-    image: elingBapakImg,
+    image: elingKorpriBapakImg,
   },
 ];
 
@@ -84,17 +77,71 @@ export const DEFAULT_ELING_PREFS: ElingPreferences = {
   isQuickHidden: false,
 };
 
+const MALE_NAME_TOKENS = new Set([
+  'pak', 'bapak', 'aji', 'agung', 'agus', 'ahmad', 'akbar', 'andi', 'andika', 'angga',
+  'anton', 'arif', 'arya', 'bagas', 'bagus', 'bambang', 'bayu', 'bima', 'budi', 'candra',
+  'dani', 'danu', 'darma', 'dedi', 'deni', 'didik', 'dimas', 'doni', 'eko', 'fajar',
+  'farid', 'fauzi', 'ferry', 'galang', 'galih', 'guntur', 'hadi', 'hafiz', 'hanif', 'hari',
+  'haris', 'hendra', 'hengky', 'heri', 'herman', 'ilham', 'imam', 'indra', 'iqbal', 'irfan',
+  'irwan', 'jaka', 'joko', 'kurniawan', 'lukman', 'muhammad', 'moh', 'mohammad', 'mulya',
+  'nanda', 'nugroho', 'panji', 'prasetio', 'prasetyo', 'putra', 'rahmat', 'raka', 'rama',
+  'rendi', 'reza', 'ridho', 'ridwan', 'rifki', 'rio', 'rizal', 'rizki', 'rizky', 'robi',
+  'rudy', 'rudi', 'ryan', 'sandi', 'sasongko', 'satria', 'setiawan', 'slamet', 'sugeng',
+  'suharto', 'surya', 'susanto', 'syahrul', 'taufik', 'teguh', 'tri', 'wahyu', 'wibowo',
+  'widodo', 'wijaya', 'wisnu', 'yanto', 'yoga', 'yudi', 'yusuf', 'zainal',
+]);
+
+const FEMALE_NAME_TOKENS = new Set([
+  'bu', 'ibu', 'ani', 'anisa', 'ayu', 'bella', 'citra', 'dewi', 'dina', 'dini', 'eka',
+  'endah', 'erni', 'fika', 'fitri', 'fitria', 'hana', 'indah', 'intan', 'kartika', 'lestari',
+  'lina', 'lisa', 'maya', 'mega', 'melati', 'mita', 'nadia', 'nina', 'novi', 'nur', 'nurul',
+  'putri', 'rahma', 'rani', 'ratna', 'rina', 'rini', 'rita', 'sari', 'sekar', 'siti', 'sri',
+  'suci', 'tari', 'tika', 'titik', 'tuti', 'utami', 'vera', 'vina', 'wati', 'widya', 'wulan',
+  'yuli', 'yuni', 'zahra',
+]);
+
+export const inferDefaultElingAvatar = (counselor?: Counselor | null): 'hijab' | 'bapak' => {
+  if (!counselor) return 'hijab';
+  const rawGender = String((counselor as any)?.gender || '').trim().toLowerCase();
+  if (rawGender === 'l' || rawGender === 'laki-laki' || rawGender === 'male' || rawGender === 'pria') {
+    return 'bapak';
+  }
+  if (rawGender === 'p' || rawGender === 'perempuan' || rawGender === 'female' || rawGender === 'wanita') {
+    return 'hijab';
+  }
+
+  const nameClean = String(counselor.name || '')
+    .toLowerCase()
+    .replace(/[.,]/g, ' ')
+    .trim();
+  const tokens = nameClean.split(/\s+/).filter(Boolean);
+  if (tokens.some((t) => t === 'pak' || t === 'bapak' || t === 'drs')) return 'bapak';
+  if (tokens.some((t) => t === 'bu' || t === 'ibu' || t === 'dra')) return 'hijab';
+
+  let maleHits = 0;
+  let femaleHits = 0;
+  tokens.forEach((t) => {
+    if (MALE_NAME_TOKENS.has(t)) maleHits += 1;
+    if (FEMALE_NAME_TOKENS.has(t)) femaleHits += 1;
+  });
+  if (maleHits > femaleHits) return 'bapak';
+  return 'hijab';
+};
+
 export const loadElingPrefs = (counselor?: Counselor | null): ElingPreferences => {
+  const inferredAvatar = inferDefaultElingAvatar(counselor);
   try {
     const raw = localStorage.getItem(getStorageKey(counselor));
-    if (!raw) return { ...DEFAULT_ELING_PREFS };
+    if (!raw) return { ...DEFAULT_ELING_PREFS, avatar: inferredAvatar };
     const parsed = JSON.parse(raw);
     const avatar: ElingAvatarChoice =
-      parsed?.avatar === 'hijab' ||
-      parsed?.avatar === 'nonhijab' ||
       parsed?.avatar === 'bapak'
-        ? parsed.avatar
-        : 'hijab';
+        ? 'bapak'
+        : parsed?.avatar === 'hijab'
+          ? 'hijab'
+          : parsed?.avatar === 'nonhijab'
+            ? 'hijab'
+            : inferredAvatar;
     const visibility: ElingVisibility =
       parsed?.visibility === 'always' ||
       parsed?.visibility === 'dashboard' ||
@@ -109,7 +156,7 @@ export const loadElingPrefs = (counselor?: Counselor | null): ElingPreferences =
     const isQuickHidden = Boolean(parsed?.isQuickHidden);
     return { avatar, visibility, side, xRatio, isQuickHidden };
   } catch {
-    return { ...DEFAULT_ELING_PREFS };
+    return { ...DEFAULT_ELING_PREFS, avatar: inferredAvatar };
   }
 };
 
@@ -131,8 +178,9 @@ export const saveElingPrefs = (
 };
 
 export const getElingAvatarMeta = (choice: ElingAvatarChoice): ElingAvatarMeta => {
+  const normalized = choice === 'bapak' ? 'bapak' : 'hijab';
   return (
-    ELING_AVATAR_OPTIONS.find((opt) => opt.id === choice) || ELING_AVATAR_OPTIONS[0]
+    ELING_AVATAR_OPTIONS.find((opt) => opt.id === normalized) || ELING_AVATAR_OPTIONS[0]
   );
 };
 

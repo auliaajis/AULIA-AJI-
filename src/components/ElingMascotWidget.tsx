@@ -558,7 +558,7 @@ export const ElingMascotWidget: React.FC<ElingMascotWidgetProps> = ({
       <>
         <div
           ref={containerRef}
-          className={`fixed bottom-[82px] md:bottom-5 z-[45] ${positionClass}`}
+          className={`fixed bottom-[calc(max(10px,env(safe-area-inset-bottom))+62px)] md:bottom-5 z-[45] ${positionClass}`}
         >
           <motion.button
             type="button"
@@ -618,7 +618,7 @@ export const ElingMascotWidget: React.FC<ElingMascotWidgetProps> = ({
     <>
       <div
         ref={containerRef}
-        className={`fixed bottom-[72px] md:bottom-3 z-[45] flex items-end gap-1.5 max-w-[calc(100vw-16px)] pointer-events-none ${positionClass} ${
+        className={`fixed bottom-[calc(max(10px,env(safe-area-inset-bottom))+60px)] md:bottom-3 z-[45] flex items-end gap-1 max-w-[calc(100vw-16px)] pointer-events-none ${positionClass} ${
           isRight ? 'flex-row-reverse' : 'flex-row'
         }`}
         style={{
@@ -627,37 +627,43 @@ export const ElingMascotWidget: React.FC<ElingMascotWidgetProps> = ({
       >
         {/* Full-body standing 3D Eling character (NO circle, NO frame) */}
         <div className="relative shrink-0 flex flex-col items-center pointer-events-none">
-          {/* Small circular eye-slash hide toggle button beside Eling's head/shoulder */}
+          {/* Small circular eye-slash hide toggle button beside Eling's WAIST (outside body, never covers text/bubble) */}
           <button
             type="button"
             onClick={handleToggleQuickHide}
             aria-label="Sembunyikan Eling"
             title="Sembunyikan Eling sementara"
-            className={`pointer-events-auto absolute top-7 z-20 w-7 h-7 rounded-full bg-white/90 hover:bg-white backdrop-blur-md border border-[#141418]/10 shadow-[0_3px_12px_rgba(20,20,24,0.16)] text-[#3F3F46] hover:text-[#141418] flex items-center justify-center cursor-pointer active:scale-90 transition-all ${
-              isRight ? '-left-3.5' : '-right-3.5'
+            className={`pointer-events-auto absolute top-[54%] -translate-y-1/2 z-20 w-[22px] h-[22px] rounded-full bg-white/88 hover:bg-white backdrop-blur-sm border border-[#141418]/14 shadow-[0_2px_8px_rgba(20,20,24,0.14)] text-[#52525B] hover:text-[#141418] flex items-center justify-center cursor-pointer active:scale-90 transition-all ${
+              isRight ? '-left-[15px]' : '-right-[15px]'
             }`}
           >
-            <EyeOff className="w-3.5 h-3.5 stroke-[2.2]" />
+            <EyeOff className="w-3 h-3 stroke-[2.2]" />
           </button>
 
-          {/* Small red reminder count bubble floating near Eling's head */}
-          <motion.span
+          {/* Red comic starburst notification badge floating ABOVE & OUTSIDE top-left waving hand (never covers face/hair/hijab) */}
+          <motion.div
             key={`badge-${reminderCount}`}
-            initial={{ scale: 0.7 }}
-            animate={{ scale: 1 }}
-            transition={{ type: 'spring', stiffness: 460, damping: 20 }}
-            className={`pointer-events-none absolute -top-0.5 z-20 min-w-[21px] h-[21px] px-1 rounded-full border-2 border-white text-[10px] font-extrabold flex items-center justify-center leading-none tabular-nums shadow-[0_3px_10px_rgba(239,68,68,0.38)] ${
-              isRight ? 'left-0' : 'right-0'
-            } ${
-              reminderCount > 0
-                ? 'bg-[#EF4444] text-white'
-                : 'bg-[#00C875] text-white'
-            }`}
+            initial={{ scale: 0.65, rotate: -14 }}
+            animate={{ scale: 1, rotate: -6 }}
+            transition={{ type: 'spring', stiffness: 460, damping: 18 }}
+            aria-label={`${reminderCount} pengingat`}
+            className="pointer-events-none absolute -top-[16px] -left-[11px] z-20 w-[30px] h-[30px] flex items-center justify-center drop-shadow-[0_3px_6px_rgba(220,38,38,0.42)]"
           >
-            {reminderCount > 0 ? (reminderCount > 9 ? '9+' : reminderCount) : '✓'}
-          </motion.span>
+            <svg viewBox="0 0 40 40" className="w-full h-full overflow-visible" aria-hidden="true">
+              <path
+                d="M20 1.5 L24.3 9.2 L32.8 6.8 L30.8 15.3 L38.5 19.5 L31 24 L33.2 32.5 L24.6 30.2 L20.2 38.2 L15.8 30.3 L7 32.7 L9.3 24.1 L1.5 19.8 L9.1 15.4 L6.9 6.9 L15.5 9.2 Z"
+                fill={reminderCount > 0 ? '#EF4444' : '#00C875'}
+                stroke="#FFFFFF"
+                strokeWidth="2.4"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <span className="absolute inset-0 flex items-center justify-center text-[10.5px] font-black text-white leading-none tabular-nums">
+              {reminderCount > 0 ? (reminderCount > 9 ? '9+' : reminderCount) : '✓'}
+            </span>
+          </motion.div>
 
-          {/* Interactive standing 3D character button */}
+          {/* Interactive standing 3D Korpri character button (compact height so it never covers "Perlu Perhatian") */}
           <motion.button
             type="button"
             onPointerDown={handlePointerDown}
@@ -683,14 +689,14 @@ export const ElingMascotWidget: React.FC<ElingMascotWidgetProps> = ({
               src={avatarMeta.image}
               alt="Eling"
               draggable={false}
-              className="h-[118px] sm:h-[132px] w-auto object-contain pointer-events-none select-none drop-shadow-[0_6px_12px_rgba(20,20,24,0.18)]"
+              className="h-[92px] sm:h-[106px] w-auto object-contain pointer-events-none select-none drop-shadow-[0_5px_10px_rgba(20,20,24,0.18)]"
             />
           </motion.button>
 
           {/* Soft ground shadow right beneath Eling's shoes */}
           <div
             aria-hidden="true"
-            className="w-[46px] sm:w-[54px] h-[8px] -mt-[4px] rounded-full pointer-events-none"
+            className="w-[38px] sm:w-[46px] h-[6px] -mt-[3px] rounded-full pointer-events-none"
             style={{
               background:
                 'radial-gradient(ellipse at center, rgba(20, 20, 24, 0.28) 0%, rgba(20, 20, 24, 0.08) 55%, rgba(20, 20, 24, 0) 80%)',
@@ -719,9 +725,9 @@ export const ElingMascotWidget: React.FC<ElingMascotWidgetProps> = ({
                 if (dx < -35) goNext();
                 else if (dx > 35) goPrev();
               }}
-              className={`pointer-events-auto relative mb-[34px] sm:mb-[42px] ${
-                isRight ? 'mr-2.5' : 'ml-2.5'
-              } w-[min(238px,calc(100vw-118px))] sm:w-[264px] rounded-[28px] bg-[#FFFCF2]/98 border-[3px] border-[#FFD04E] shadow-[0_12px_32px_rgba(20,20,24,0.16),0_4px_0_rgba(255,194,36,0.22)] px-4 pt-3.5 pb-3 text-[#141418]`}
+              className={`pointer-events-auto relative mb-[24px] sm:mb-[32px] ${
+                isRight ? 'mr-[24px]' : 'ml-[24px]'
+              } w-[min(234px,calc(100vw-116px))] sm:w-[260px] rounded-[26px] bg-[#FFFCF2]/98 border-[3px] border-[#FFD04E] shadow-[0_12px_32px_rgba(20,20,24,0.16),0_4px_0_rgba(255,194,36,0.22)] px-4 pt-3.5 pb-3 text-[#141418]`}
             >
               {/* Small close X button */}
               <button
