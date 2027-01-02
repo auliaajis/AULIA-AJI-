@@ -1105,6 +1105,16 @@ export default function DataSiswaView({
     setPageNumber(1);
   };
 
+  const openAddStudentModal = () => {
+    const activeLabel = activeClassSummary?.label;
+    if (activeLabel && allLabels.includes(activeLabel)) {
+      setNewClass(activeLabel);
+    } else {
+      setNewClass(initialAddClass);
+    }
+    setShowAddModal(true);
+  };
+
   const handleQuickAddClassSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isUserAdmin) {
@@ -1304,16 +1314,16 @@ export default function DataSiswaView({
     <div className="space-y-8 animate-in fade-in duration-300 pb-[100px]">
       {/* Dossier Student detail view modal overlay */}
       {showDossierModal && currentStudent && (
-        <div className="fixed inset-0 bg-[#0b1c30]/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 shadow-2xl relative border border-[#bcc9c6]/40 animate-in zoom-in-95 duration-200">
+        <div className="fixed inset-0 bg-[#141418]/65 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <div className="bg-[#FAF9F5] rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 shadow-[6px_6px_0px_#141418] relative border-2 border-[#141418] animate-in zoom-in-95 duration-200">
             <button
               onClick={() => setShowDossierModal(null)}
-              className="absolute top-4 right-4 p-1.5 hover:bg-gray-100 rounded-full transition-colors cursor-pointer"
+              className="absolute top-4 right-4 p-1.5 hover:bg-[#141418]/10 rounded-full transition-colors cursor-pointer"
             >
-              <X className="w-5 h-5 text-gray-500" />
+              <X className="w-5 h-5 text-[#141418]" />
             </button>
-            <div className="flex items-center gap-4 border-b border-[#bcc9c6]/20 pb-4 mb-4">
-              <div className="w-16 h-16 rounded-full bg-[#eff4ff] border border-[#00685f]/20 flex items-center justify-center font-extrabold text-2xl text-[#00685f] overflow-hidden flex-shrink-0 shadow-sm">
+            <div className="flex items-center gap-4 border-b-2 border-[#141418]/15 pb-4 mb-4">
+              <div className="w-16 h-16 rounded-full bg-[#FFC224] border-2 border-[#141418] flex items-center justify-center font-extrabold text-2xl text-[#141418] overflow-hidden flex-shrink-0 shadow-[2px_2px_0px_#141418]">
                 {currentStudent.avatarUrl ? (
                   <img
                     src={currentStudent.avatarUrl}
@@ -1326,22 +1336,22 @@ export default function DataSiswaView({
                 )}
               </div>
               <div>
-                <h3 className="text-lg font-bold text-[#0b1c30]">
+                <h3 className="text-lg font-extrabold text-[#141418]">
                   {currentStudent.name}
                 </h3>
-                <p className="text-xs text-[#3d4947] font-semibold opacity-75">
+                <p className="text-xs text-[#52525B] font-semibold">
                   NISN: {currentStudent.nisn || currentStudent.nis || '-'} | Kelas: {currentStudent.class}
                 </p>
-                <p className="text-[10px] bg-[#eff4ff] text-[#00685f] font-bold px-2 py-0.5 rounded-full inline-block mt-1">
+                <p className="text-[10px] bg-[#FFFDF6] border border-[#141418]/25 text-[#141418] font-bold px-2 py-0.5 rounded-full inline-block mt-1">
                   Gender: {getStudentGenderCode(currentStudent) === 'L' ? 'Laki-laki' : getStudentGenderCode(currentStudent) === 'P' ? 'Perempuan' : '-'}
                 </p>
                 <div className="flex flex-wrap gap-1.5 mt-2">
                   <button
                     type="button"
                     onClick={() => setDiagnosisStudent(currentStudent)}
-                    className="px-2.5 py-1 bg-[#141418] text-white text-[10px] font-bold rounded-lg hover:opacity-90 transition-all flex items-center gap-1 cursor-pointer shadow-xs"
+                    className="px-2.5 py-1 bg-[#141418] text-white text-[10px] font-bold rounded-lg hover:opacity-90 transition-all flex items-center gap-1 cursor-pointer border border-[#141418]"
                   >
-                    <Brain className="w-3 h-3 text-teal-300" />
+                    <Brain className="w-3 h-3 text-[#FFC224]" />
                     <span>Diagnosa AI Gemini</span>
                   </button>
                   <button
@@ -1355,7 +1365,7 @@ export default function DataSiswaView({
                         riskLevel: currentStudentPoints.netPoints >= 50 ? 'Kritis' : currentStudentPoints.netPoints >= 25 ? 'Perhatian Khusus' : 'Sedang'
                       })
                     }
-                    className="px-2.5 py-1 bg-amber-600 text-white text-[10px] font-bold rounded-lg hover:bg-amber-700 transition-all flex items-center gap-1 cursor-pointer shadow-xs"
+                    className="px-2.5 py-1 bg-[#FFC224] text-[#141418] text-[10px] font-extrabold rounded-lg hover:bg-[#f5b718] transition-all flex items-center gap-1 cursor-pointer border border-[#141418]"
                   >
                     <Mail className="w-3 h-3" />
                     <span>Email Wali Kelas</span>
@@ -1365,14 +1375,14 @@ export default function DataSiswaView({
             </div>
 
             {/* Dossier Navigation Tabs */}
-            <div className="flex bg-gray-100 rounded-xl p-1 mb-5">
+            <div className="flex bg-[#EFECE3] border border-[#141418]/20 rounded-xl p-1 mb-5">
               <button
                 type="button"
                 onClick={() => setActiveDossierTab('riwayat')}
-                className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                className={`flex-1 py-2 text-xs font-extrabold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
                   activeDossierTab === 'riwayat'
-                    ? 'bg-white text-[#0b1c30] shadow-sm'
-                    : 'text-gray-500 hover:text-gray-800'
+                    ? 'bg-[#141418] text-white shadow-xs'
+                    : 'text-[#52525B] hover:text-[#141418]'
                 }`}
               >
                 <BookOpen className="w-4 h-4" />
@@ -1381,13 +1391,13 @@ export default function DataSiswaView({
               <button
                 type="button"
                 onClick={() => setActiveDossierTab('rekomendasi')}
-                className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                className={`flex-1 py-2 text-xs font-extrabold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
                   activeDossierTab === 'rekomendasi'
-                    ? 'bg-white text-[#143B9E] shadow-sm'
-                    : 'text-gray-500 hover:text-[#143B9E]'
+                    ? 'bg-[#141418] text-white shadow-xs'
+                    : 'text-[#52525B] hover:text-[#141418]'
                 }`}
               >
-                <Lightbulb className="w-4 h-4 text-amber-500" />
+                <Lightbulb className={`w-4 h-4 ${activeDossierTab === 'rekomendasi' ? 'text-[#FFC224]' : 'text-amber-600'}`} />
                 <span>Rekomendasi Tindak Lanjut</span>
               </button>
             </div>
@@ -1435,10 +1445,10 @@ export default function DataSiswaView({
                 </div>
 
             {/* Timeline Alur Eskalasi & Notifikasi Wali Kelas */}
-            <div className="mb-6 p-4 bg-gray-50 rounded-2xl border border-gray-200/80 space-y-4">
-              <div className="flex items-center justify-between gap-2 border-b border-gray-200/60 pb-2.5 flex-wrap">
-                <h4 className="text-xs font-extrabold text-[#0b1c30] uppercase tracking-wider flex items-center gap-1.5">
-                  <Mail className="w-4 h-4 text-[#00685f]" />
+            <div className="mb-6 p-4 bg-[#FFFDF6] rounded-2xl border-2 border-[#141418]/15 space-y-4">
+              <div className="flex items-center justify-between gap-2 border-b border-[#141418]/15 pb-2.5 flex-wrap">
+                <h4 className="text-xs font-extrabold text-[#141418] uppercase tracking-wider flex items-center gap-1.5">
+                  <Mail className="w-4 h-4 text-[#141418]" />
                   <span>Timeline &amp; Alur Eskalasi (Poin Bersih)</span>
                 </h4>
                 <span className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border ${
@@ -1634,37 +1644,37 @@ export default function DataSiswaView({
                     </span>
                   </h4>
                   {(dossierStartDate || dossierEndDate) && (
-                    <span className="text-[10px] font-bold text-[#00685f] bg-[#00685f]/10 px-2 py-0.5 rounded-full self-start">
+                    <span className="text-[10px] font-extrabold text-[#141418] bg-[#FFC224] border border-[#141418] px-2 py-0.5 rounded-full self-start">
                       Filter Periode Aktif
                     </span>
                   )}
                 </div>
 
                 {/* Date-Range Filter Controls */}
-                <div className="mb-3 p-2.5 bg-[#f8faf9] rounded-xl border border-[#bcc9c6]/30 space-y-2 text-xs">
+                <div className="mb-3 p-2.5 bg-[#FFFDF6] rounded-xl border border-[#141418]/20 space-y-2 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-extrabold text-[#00685f] text-[10px] uppercase flex items-center gap-1">
+                      <span className="font-extrabold text-[#141418] text-[10px] uppercase flex items-center gap-1">
                         <Calendar className="w-3.5 h-3.5" />
                         <span>Filter Tanggal:</span>
                       </span>
-                      <div className="flex items-center gap-1 bg-white border border-[#bcc9c6]/50 rounded-lg px-2 py-0.5 shadow-2xs">
-                        <span className="text-[9px] font-bold text-gray-400 uppercase">Dari:</span>
+                      <div className="flex items-center gap-1 bg-white border border-[#141418]/25 rounded-lg px-2 py-0.5 shadow-2xs">
+                        <span className="text-[9px] font-bold text-[#52525B] uppercase">Dari:</span>
                         <input
                           type="date"
                           value={dossierStartDate}
                           onChange={(e) => setDossierStartDate(e.target.value)}
-                          className="bg-transparent text-[11px] font-bold text-[#0b1c30] focus:outline-none cursor-pointer"
+                          className="bg-transparent text-[11px] font-bold text-[#141418] focus:outline-none cursor-pointer"
                         />
                       </div>
-                      <span className="text-gray-400 text-[10px] font-bold">-</span>
-                      <div className="flex items-center gap-1 bg-white border border-[#bcc9c6]/50 rounded-lg px-2 py-0.5 shadow-2xs">
-                        <span className="text-[9px] font-bold text-gray-400 uppercase">s/d:</span>
+                      <span className="text-[#52525B] text-[10px] font-bold">-</span>
+                      <div className="flex items-center gap-1 bg-white border border-[#141418]/25 rounded-lg px-2 py-0.5 shadow-2xs">
+                        <span className="text-[9px] font-bold text-[#52525B] uppercase">s/d:</span>
                         <input
                           type="date"
                           value={dossierEndDate}
                           onChange={(e) => setDossierEndDate(e.target.value)}
-                          className="bg-transparent text-[11px] font-bold text-[#0b1c30] focus:outline-none cursor-pointer"
+                          className="bg-transparent text-[11px] font-bold text-[#141418] focus:outline-none cursor-pointer"
                         />
                       </div>
                     </div>
@@ -1678,7 +1688,7 @@ export default function DataSiswaView({
                           setDossierStartDate(today);
                           setDossierEndDate(today);
                         }}
-                        className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-white hover:bg-teal-50 border border-gray-200 text-gray-700 hover:text-[#00685f] transition-all cursor-pointer shadow-2xs active:scale-95"
+                        className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-white hover:bg-[#FFF4CC] border border-[#141418]/25 text-[#141418] transition-all cursor-pointer shadow-2xs active:scale-95"
                       >
                         Hari Ini
                       </button>
@@ -1690,7 +1700,7 @@ export default function DataSiswaView({
                           setDossierStartDate(d.toISOString().slice(0, 10));
                           setDossierEndDate(new Date().toISOString().slice(0, 10));
                         }}
-                        className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-white hover:bg-teal-50 border border-gray-200 text-gray-700 hover:text-[#00685f] transition-all cursor-pointer shadow-2xs active:scale-95"
+                        className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-white hover:bg-[#FFF4CC] border border-[#141418]/25 text-[#141418] transition-all cursor-pointer shadow-2xs active:scale-95"
                       >
                         7 Hari
                       </button>
@@ -1702,7 +1712,7 @@ export default function DataSiswaView({
                           setDossierStartDate(d.toISOString().slice(0, 10));
                           setDossierEndDate(new Date().toISOString().slice(0, 10));
                         }}
-                        className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-white hover:bg-teal-50 border border-gray-200 text-gray-700 hover:text-[#00685f] transition-all cursor-pointer shadow-2xs active:scale-95"
+                        className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-white hover:bg-[#FFF4CC] border border-[#141418]/25 text-[#141418] transition-all cursor-pointer shadow-2xs active:scale-95"
                       >
                         30 Hari
                       </button>
@@ -1714,7 +1724,7 @@ export default function DataSiswaView({
                           setDossierStartDate(firstDay);
                           setDossierEndDate(new Date().toISOString().slice(0, 10));
                         }}
-                        className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-white hover:bg-teal-50 border border-gray-200 text-gray-700 hover:text-[#00685f] transition-all cursor-pointer shadow-2xs active:scale-95"
+                        className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-white hover:bg-[#FFF4CC] border border-[#141418]/25 text-[#141418] transition-all cursor-pointer shadow-2xs active:scale-95"
                       >
                         Bulan Ini
                       </button>
@@ -1746,7 +1756,7 @@ export default function DataSiswaView({
                         <div className="flex items-center gap-1.5 flex-shrink-0">
                           <button
                             onClick={() => setEditingViolation(v)}
-                            className="p-1.5 bg-[#00685f]/10 hover:bg-[#00685f] text-[#00685f] hover:text-white rounded-lg transition-all cursor-pointer shadow-sm"
+                            className="p-1.5 bg-[#FFFDF6] hover:bg-[#141418] text-[#141418] hover:text-white border border-[#141418]/25 rounded-lg transition-all cursor-pointer shadow-2xs"
                             title="Edit Catatan"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
@@ -2037,30 +2047,30 @@ export default function DataSiswaView({
               </div>
 
               <div>
-                <h4 className="text-xs font-bold text-[#0b1c30] uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                  <HeartHandshake className="w-4 h-4 text-[#00685f]" />
+                <h4 className="text-xs font-extrabold text-[#141418] uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                  <HeartHandshake className="w-4 h-4 text-[#141418]" />
                   Riwayat Layanan BK ({studentServices.length})
                 </h4>
                 {studentServices.length > 0 ? (
                   <div className="space-y-2 max-h-32 overflow-y-auto pr-1">
                     {studentServices.map((s) => (
-                      <div key={s.id} className="bg-teal-50/30 border border-[#00685f]/15 rounded-xl p-2.5 flex items-center justify-between gap-3 text-xs">
+                      <div key={s.id} className="bg-[#FFFDF6] border border-[#141418]/20 rounded-xl p-2.5 flex items-center justify-between gap-3 text-xs">
                         <div className="flex-1 min-w-0">
-                          <p className="font-extrabold text-[#00685f] truncate">{s.serviceType}</p>
-                          <p className="text-[10px] text-gray-500 font-semibold">{formatCardDateTime(s.date, s.startTime)}</p>
-                          <p className="text-[10px] text-[#0b1c30] font-medium truncate mt-0.5">{s.problem}</p>
+                          <p className="font-extrabold text-[#141418] truncate">{s.serviceType}</p>
+                          <p className="text-[10px] text-[#52525B] font-semibold">{formatCardDateTime(s.date, s.startTime)}</p>
+                          <p className="text-[10px] text-[#141418] font-medium truncate mt-0.5">{s.problem}</p>
                         </div>
                         <div className="flex items-center gap-1.5 flex-shrink-0">
                           <button
                             onClick={() => addToGoogleCalendar(s)}
-                            className="p-1.5 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-300 rounded-lg transition-all cursor-pointer shadow-2xs text-[10px] font-extrabold flex items-center gap-1"
+                            className="p-1.5 bg-[#FFF4CC] hover:bg-[#FFC224] text-[#141418] border border-[#141418]/40 rounded-lg transition-all cursor-pointer shadow-2xs text-[10px] font-extrabold flex items-center gap-1"
                             title="Tambah Sesi ini ke Google Calendar"
                           >
                             <span>+ Kalender</span>
                           </button>
                           <button
                             onClick={() => setEditingService(s)}
-                            className="p-1.5 bg-[#00685f]/10 hover:bg-[#00685f] text-[#00685f] hover:text-white rounded-lg transition-all cursor-pointer shadow-sm"
+                            className="p-1.5 bg-white hover:bg-[#141418] text-[#141418] hover:text-white border border-[#141418]/25 rounded-lg transition-all cursor-pointer shadow-2xs"
                             title="Edit Catatan"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
@@ -2082,7 +2092,7 @@ export default function DataSiswaView({
                           )}
                           <button
                             onClick={() => downloadServicePDF(s)}
-                            className="p-1.5 bg-[#00685f]/10 hover:bg-[#00685f] text-[#00685f] hover:text-white rounded-lg transition-all cursor-pointer shadow-sm"
+                            className="p-1.5 bg-white hover:bg-[#141418] text-[#141418] hover:text-white border border-[#141418]/25 rounded-lg transition-all cursor-pointer shadow-2xs"
                             title="Unduh Bukti Layanan BK PDF"
                           >
                             <Download className="w-3.5 h-3.5" />
@@ -2092,7 +2102,7 @@ export default function DataSiswaView({
                     ))}
                   </div>
                 ) : (
-                  <p className="text-[10px] text-gray-400 font-medium italic bg-gray-50 p-2.5 rounded-xl text-center">Siswa ini belum pernah terlibat dalam bimbingan konseling.</p>
+                  <p className="text-[10px] text-[#52525B] font-medium italic bg-[#FFFDF6] border border-dashed border-[#141418]/20 p-2.5 rounded-xl text-center">Siswa ini belum pernah terlibat dalam bimbingan konseling.</p>
                 )}
               </div>
             </div>
@@ -2102,7 +2112,7 @@ export default function DataSiswaView({
               <button
                 type="button"
                 onClick={() => downloadStudentRecapPDF(currentStudent, studentViolations, studentServices, studentAchievements)}
-                className="flex items-center justify-center gap-2 py-3 px-4 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-extrabold transition-all shadow-md hover:shadow-lg active:scale-97 cursor-pointer"
+                className="flex items-center justify-center gap-2 py-3 px-4 bg-[#FFC224] hover:bg-[#f5b718] text-[#141418] border-2 border-[#141418] rounded-xl text-xs font-extrabold transition-all shadow-[3px_3px_0px_#141418] active:translate-y-[1px] active:shadow-none cursor-pointer"
               >
                 <Download className="w-4 h-4" />
                 <span>Unduh PDF</span>
@@ -2110,9 +2120,9 @@ export default function DataSiswaView({
               <button
                 type="button"
                 onClick={() => setPrintStudent(currentStudent)}
-                className="flex items-center justify-center gap-2 py-3 px-4 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded-xl text-xs font-extrabold transition-all shadow-md hover:shadow-lg active:scale-97 cursor-pointer"
+                className="flex items-center justify-center gap-2 py-3 px-4 bg-[#FFFDF6] hover:bg-[#FFF4CC] text-[#141418] border-2 border-[#141418] rounded-xl text-xs font-extrabold transition-all shadow-[3px_3px_0px_#141418] active:translate-y-[1px] active:shadow-none cursor-pointer"
               >
-                <Printer className="w-4 h-4 text-teal-700" />
+                <Printer className="w-4 h-4 text-[#141418]" />
                 <span>Cetak Profil (Print)</span>
               </button>
             </div>
@@ -2211,30 +2221,30 @@ export default function DataSiswaView({
 
       {/* Add student Modal overlay */}
       {showAddModal && (
-        <div className="fixed inset-0 bg-[#0b1c30]/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+        <div className="fixed inset-0 bg-[#141418]/65 backdrop-blur-sm flex items-center justify-center z-50 p-4">
           <form
             onSubmit={handleAddSubmit}
-            className="bg-white rounded-2xl w-full max-w-md p-6 shadow-2xl relative border border-[#bcc9c6]/40 animate-in zoom-in-95 duration-200 space-y-4"
+            className="bg-[#FAF9F5] rounded-2xl w-full max-w-md p-6 shadow-[6px_6px_0px_#141418] relative border-2 border-[#141418] animate-in zoom-in-95 duration-200 space-y-4"
           >
             <button
               type="button"
               onClick={() => setShowAddModal(false)}
-              className="absolute top-4 right-4 p-1.5 hover:bg-gray-100 rounded-full transition-colors"
+              className="absolute top-4 right-4 p-1.5 hover:bg-[#141418]/10 rounded-full transition-colors cursor-pointer"
             >
-              <X className="w-5 h-5 text-gray-500" />
+              <X className="w-5 h-5 text-[#141418]" />
             </button>
-            <div className="border-b border-[#bcc9c6]/20 pb-3">
-              <h3 className="text-lg font-bold text-[#0b1c30]">
+            <div className="border-b-2 border-[#141418]/15 pb-3">
+              <h3 className="text-lg font-extrabold text-[#141418]">
                 Tambah Data Siswa Baru
               </h3>
-              <p className="text-xs text-[#3d4947] opacity-75">
+              <p className="text-xs text-[#52525B] font-semibold">
                 Silakan isi data diri siswa di bawah dengan benar.
               </p>
             </div>
 
             {/* Form Fields */}
             <div className="space-y-1">
-              <label className="text-xs font-bold text-[#0b1c30]">NISN</label>
+              <label className="text-xs font-extrabold text-[#141418]">NISN</label>
               <input
                 type="text"
                 value={newNis}
@@ -2242,30 +2252,30 @@ export default function DataSiswaView({
                 placeholder="Misal: 0118019827 (10 digit)"
                 maxLength={10}
                 required
-                className="w-full bg-[#f8f9ff] border border-[#bcc9c6]/40 rounded-xl px-3.5 py-2.5 text-sm text-[#0b1c30] focus:outline-none focus:ring-1 focus:ring-[#00685f]/50"
+                className="w-full bg-[#FFFDF6] border-2 border-[#141418]/25 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-[#141418] focus:outline-none focus:border-[#141418]"
               />
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-bold text-[#0b1c30]">Nama Lengkap</label>
+              <label className="text-xs font-extrabold text-[#141418]">Nama Lengkap</label>
               <input
                 type="text"
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
                 placeholder="Nama lengkap siswa"
                 required
-                className="w-full bg-[#f8f9ff] border border-[#bcc9c6]/40 rounded-xl px-3.5 py-2.5 text-sm text-[#0b1c30] focus:outline-none focus:ring-1 focus:ring-[#00685f]/50"
+                className="w-full bg-[#FFFDF6] border-2 border-[#141418]/25 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-[#141418] focus:outline-none focus:border-[#141418]"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-[#0b1c30]">Kelas</label>
+                <label className="text-xs font-extrabold text-[#141418]">Kelas</label>
                 {allLabels.length > 0 && (
                   <select
                     value={newClass}
                     onChange={(e) => setNewClass(e.target.value)}
-                    className="w-full bg-[#f8f9ff] border border-[#bcc9c6]/40 rounded-xl px-3.5 py-2.5 text-sm text-[#0b1c30] focus:outline-none focus:ring-1 focus:ring-[#00685f] cursor-pointer"
+                    className="w-full bg-[#FFFDF6] border-2 border-[#141418]/25 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-[#141418] focus:outline-none focus:border-[#141418] cursor-pointer"
                   >
                     {allLabels.map((cls) => (
                       <option key={cls} value={cls}>
@@ -2282,21 +2292,21 @@ export default function DataSiswaView({
                     value={customAddClassInput}
                     onChange={(e) => setCustomAddClassInput(e.target.value)}
                     placeholder="Contoh: 7A"
-                    className="w-full bg-[#f8f9ff] border border-[#bcc9c6]/40 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-[#0b1c30] focus:outline-none focus:ring-1 focus:ring-[#00685f]"
+                    className="w-full bg-[#FFFDF6] border-2 border-[#141418]/25 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-[#141418] focus:outline-none focus:border-[#141418]"
                   />
                 )}
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-bold text-[#0b1c30]">Gender</label>
-                <div className="flex bg-[#eff4ff] p-1 rounded-xl">
+                <label className="text-xs font-extrabold text-[#141418]">Gender</label>
+                <div className="flex bg-[#EFECE3] border border-[#141418]/20 p-1 rounded-xl">
                   <button
                     type="button"
                     onClick={() => setNewGender('L')}
-                    className={`flex-1 text-center py-2 text-xs font-bold rounded-lg transition-all ${
+                    className={`flex-1 text-center py-2 text-xs font-extrabold rounded-lg transition-all cursor-pointer ${
                       newGender === 'L'
-                        ? 'bg-white text-[#00685f] shadow-sm'
-                        : 'text-[#3d4947] hover:text-[#00685f]'
+                        ? 'bg-[#141418] text-white shadow-xs'
+                        : 'text-[#52525B] hover:text-[#141418]'
                     }`}
                   >
                     Laki-laki
@@ -2304,10 +2314,10 @@ export default function DataSiswaView({
                   <button
                     type="button"
                     onClick={() => setNewGender('P')}
-                    className={`flex-1 text-center py-2 text-xs font-bold rounded-lg transition-all ${
+                    className={`flex-1 text-center py-2 text-xs font-extrabold rounded-lg transition-all cursor-pointer ${
                       newGender === 'P'
-                        ? 'bg-white text-[#00685f] shadow-sm'
-                        : 'text-[#3d4947] hover:text-[#00685f]'
+                        ? 'bg-[#141418] text-white shadow-xs'
+                        : 'text-[#52525B] hover:text-[#141418]'
                     }`}
                   >
                     Perempuan
@@ -2316,17 +2326,17 @@ export default function DataSiswaView({
               </div>
             </div>
 
-            <div className="pt-4 flex gap-3 border-t border-[#bcc9c6]/20">
+            <div className="pt-4 flex gap-3 border-t-2 border-[#141418]/15">
               <button
                 type="button"
                 onClick={() => setShowAddModal(false)}
-                className="flex-1 py-2.5 bg-gray-100 hover:bg-gray-200 rounded-xl text-xs font-bold text-gray-700 transition-colors"
+                className="flex-1 py-2.5 bg-white hover:bg-[#EFECE3] border-2 border-[#141418]/25 rounded-xl text-xs font-extrabold text-[#141418] transition-colors cursor-pointer"
               >
                 Batal
               </button>
               <button
                 type="submit"
-                className="flex-1 py-2.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-bold transition-all shadow-sm active:scale-97 cursor-pointer"
+                className="flex-1 py-2.5 bg-[#FFC224] hover:bg-[#f5b718] text-[#141418] border-2 border-[#141418] rounded-xl text-xs font-extrabold transition-all shadow-[3px_3px_0px_#141418] active:translate-y-[1px] active:shadow-none cursor-pointer"
               >
                 Simpan Siswa
               </button>
@@ -2349,20 +2359,20 @@ export default function DataSiswaView({
 
         return (
           <div
-            className="fixed inset-0 bg-[#0b1c30]/60 backdrop-blur-xs flex items-center justify-center z-50 p-4"
+            className="fixed inset-0 bg-[#141418]/65 backdrop-blur-xs flex items-center justify-center z-50 p-4"
             onClick={() => {
               setSelectedDetailStudent(null);
               setConfirmDeleteStudentId(null);
             }}
           >
             <div
-              className="bg-white rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto p-5 shadow-2xl border border-[#bcc9c6]/40 space-y-4"
+              className="bg-[#FAF9F5] rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto p-5 shadow-[6px_6px_0px_#141418] border-2 border-[#141418] space-y-4"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Header Profil Ringkas */}
-              <div className="flex items-start justify-between gap-3 pb-3 border-b border-gray-100">
+              <div className="flex items-start justify-between gap-3 pb-3 border-b-2 border-[#141418]/15">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-12 h-12 rounded-full bg-[#D6EFE9] text-[#1A5C4A] flex items-center justify-center font-extrabold text-sm shrink-0 overflow-hidden">
+                  <div className="w-12 h-12 rounded-full bg-[#FFC224] text-[#141418] border-2 border-[#141418] flex items-center justify-center font-extrabold text-sm shrink-0 overflow-hidden shadow-[2px_2px_0px_#141418]">
                     {s.avatarUrl ? (
                       <img src={s.avatarUrl} alt={s.name} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
                     ) : (
@@ -2370,15 +2380,15 @@ export default function DataSiswaView({
                     )}
                   </div>
                   <div className="min-w-0">
-                    <h3 className="text-base font-extrabold text-[#0b1c30] leading-snug break-words">{s.name}</h3>
-                    <p className="text-xs text-[#3d4947] font-semibold mt-0.5">
+                    <h3 className="text-base font-extrabold text-[#141418] leading-snug break-words">{s.name}</h3>
+                    <p className="text-xs text-[#52525B] font-semibold mt-0.5">
                       Absen {absenNo} • Kelas {formatShortClassLabel(s.class)} • NISN: {s.nisn || s.nis || '-'}
                     </p>
                     <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                       <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${statusBadge.cls}`}>
                         {statusBadge.label}
                       </span>
-                      <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-gray-100 text-[#3d4947]">
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#FFFDF6] border border-[#141418]/20 text-[#141418]">
                         {s.bkServicesCount} Sesi BK
                       </span>
                     </div>
@@ -2390,7 +2400,7 @@ export default function DataSiswaView({
                     setSelectedDetailStudent(null);
                     setConfirmDeleteStudentId(null);
                   }}
-                  className="p-1.5 hover:bg-gray-100 rounded-full text-gray-500 cursor-pointer shrink-0"
+                  className="p-1.5 hover:bg-[#141418]/10 rounded-full text-[#141418] cursor-pointer shrink-0"
                   aria-label="Tutup detail siswa"
                 >
                   <X className="w-4 h-4" />
@@ -2405,7 +2415,7 @@ export default function DataSiswaView({
                     setSelectedDetailStudent(null);
                     onNavigateToForm('tambah-layanan', s.id);
                   }}
-                  className="flex items-center justify-center gap-2 py-2.5 px-3 bg-[#1A5C4A] hover:bg-[#144739] text-white rounded-xl text-xs font-extrabold transition-all cursor-pointer shadow-xs"
+                  className="flex items-center justify-center gap-2 py-2.5 px-3 bg-[#FFC224] hover:bg-[#f5b718] text-[#141418] border-2 border-[#141418] rounded-xl text-xs font-extrabold transition-all cursor-pointer shadow-[2px_2px_0px_#141418] active:translate-y-[1px] active:shadow-none"
                 >
                   <HeartHandshake className="w-4 h-4" />
                   <span>Konseling</span>
@@ -2416,15 +2426,15 @@ export default function DataSiswaView({
                     setSelectedDetailStudent(null);
                     onNavigateToForm('panggilan-ortu', s.name);
                   }}
-                  className="flex items-center justify-center gap-2 py-2.5 px-3 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 rounded-xl text-xs font-extrabold transition-all cursor-pointer"
+                  className="flex items-center justify-center gap-2 py-2.5 px-3 bg-[#FFFDF6] hover:bg-[#FFF4CC] text-[#141418] border-2 border-[#141418] rounded-xl text-xs font-extrabold transition-all cursor-pointer shadow-[2px_2px_0px_#141418] active:translate-y-[1px] active:shadow-none"
                 >
-                  <Mail className="w-4 h-4 text-amber-700" />
+                  <Mail className="w-4 h-4 text-[#141418]" />
                   <span>Panggil Orang Tua</span>
                 </button>
               </div>
 
               {/* Daftar Aksi Lanjutan */}
-              <div className="border border-gray-200 rounded-xl divide-y divide-gray-100 overflow-hidden bg-white">
+              <div className="border-2 border-[#141418]/20 rounded-xl divide-y divide-[#141418]/10 overflow-hidden bg-[#FFFDF6]">
                 <button
                   type="button"
                   onClick={() => {
@@ -2432,13 +2442,13 @@ export default function DataSiswaView({
                     if (onNavigateToProfile) onNavigateToProfile(s.id);
                     else setShowDossierModal(s);
                   }}
-                  className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-[#0b1c30] hover:bg-[#f8faf9] transition-colors cursor-pointer"
+                  className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-[#141418] hover:bg-[#FFF4CC]/60 transition-colors cursor-pointer"
                 >
                   <span className="flex items-center gap-2.5">
-                    <User className="w-4 h-4 text-[#1A5C4A]" />
+                    <User className="w-4 h-4 text-[#141418]" />
                     <span>Profil Lengkap</span>
                   </span>
-                  <ChevronRight className="w-4 h-4 text-gray-400" />
+                  <ChevronRight className="w-4 h-4 text-[#52525B]" />
                 </button>
 
                 <button
@@ -2447,13 +2457,13 @@ export default function DataSiswaView({
                     setSelectedDetailStudent(null);
                     setEditingStudent(s);
                   }}
-                  className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-[#0b1c30] hover:bg-[#f8faf9] transition-colors cursor-pointer"
+                  className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-[#141418] hover:bg-[#FFF4CC]/60 transition-colors cursor-pointer"
                 >
                   <span className="flex items-center gap-2.5">
-                    <Edit3 className="w-4 h-4 text-[#1A5C4A]" />
+                    <Edit3 className="w-4 h-4 text-[#141418]" />
                     <span>Edit</span>
                   </span>
-                  <ChevronRight className="w-4 h-4 text-gray-400" />
+                  <ChevronRight className="w-4 h-4 text-[#52525B]" />
                 </button>
 
                 <button
@@ -2463,13 +2473,13 @@ export default function DataSiswaView({
                     const sServices = services.filter((sv) => doesServiceMatchStudent(sv, s));
                     downloadStudentRecapPDF(s, sViolations, sServices);
                   }}
-                  className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-[#0b1c30] hover:bg-[#f8faf9] transition-colors cursor-pointer"
+                  className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-[#141418] hover:bg-[#FFF4CC]/60 transition-colors cursor-pointer"
                 >
                   <span className="flex items-center gap-2.5">
-                    <Download className="w-4 h-4 text-[#1A5C4A]" />
+                    <Download className="w-4 h-4 text-[#141418]" />
                     <span>Unduh PDF</span>
                   </span>
-                  <ChevronRight className="w-4 h-4 text-gray-400" />
+                  <ChevronRight className="w-4 h-4 text-[#52525B]" />
                 </button>
 
                 <button
@@ -2478,13 +2488,13 @@ export default function DataSiswaView({
                     setSelectedDetailStudent(null);
                     setShowDossierModal(s);
                   }}
-                  className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-[#0b1c30] hover:bg-[#f8faf9] transition-colors cursor-pointer"
+                  className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-[#141418] hover:bg-[#FFF4CC]/60 transition-colors cursor-pointer"
                 >
                   <span className="flex items-center gap-2.5">
-                    <History className="w-4 h-4 text-[#1A5C4A]" />
+                    <History className="w-4 h-4 text-[#141418]" />
                     <span>Riwayat BK</span>
                   </span>
-                  <ChevronRight className="w-4 h-4 text-gray-400" />
+                  <ChevronRight className="w-4 h-4 text-[#52525B]" />
                 </button>
 
                 <button
@@ -2493,13 +2503,13 @@ export default function DataSiswaView({
                     setSelectedDetailStudent(null);
                     setDiagnosisStudent(s);
                   }}
-                  className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-[#0b1c30] hover:bg-[#f8faf9] transition-colors cursor-pointer"
+                  className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-[#141418] hover:bg-[#FFF4CC]/60 transition-colors cursor-pointer"
                 >
                   <span className="flex items-center gap-2.5">
-                    <Brain className="w-4 h-4 text-[#1A5C4A]" />
+                    <Brain className="w-4 h-4 text-[#141418]" />
                     <span>Diagnosa AI</span>
                   </span>
-                  <ChevronRight className="w-4 h-4 text-gray-400" />
+                  <ChevronRight className="w-4 h-4 text-[#52525B]" />
                 </button>
 
                 <button
@@ -2514,13 +2524,13 @@ export default function DataSiswaView({
                       riskLevel: s.violationPoints >= 50 ? 'Kritis' : s.violationPoints >= 25 ? 'Perhatian Khusus' : 'Sedang'
                     });
                   }}
-                  className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-[#0b1c30] hover:bg-[#f8faf9] transition-colors cursor-pointer"
+                  className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-[#141418] hover:bg-[#FFF4CC]/60 transition-colors cursor-pointer"
                 >
                   <span className="flex items-center gap-2.5">
-                    <Mail className="w-4 h-4 text-[#1A5C4A]" />
+                    <Mail className="w-4 h-4 text-[#141418]" />
                     <span>Kirim Email Notifikasi</span>
                   </span>
-                  <ChevronRight className="w-4 h-4 text-gray-400" />
+                  <ChevronRight className="w-4 h-4 text-[#52525B]" />
                 </button>
               </div>
 
@@ -2573,10 +2583,10 @@ export default function DataSiswaView({
       })()}
 
       {/* Header Ringkas Menu Siswa */}
-      <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-2xs p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="bg-[#FFFDF6] rounded-2xl border-2 border-[#141418] shadow-[4px_4px_0px_#141418] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-black text-[#0b1c30] tracking-tight">Data Siswa</h1>
-          <p className="text-xs font-semibold text-[#3d4947] mt-0.5">
+          <h1 className="text-xl font-black text-[#141418] tracking-tight">Data Siswa</h1>
+          <p className="text-xs font-semibold text-[#52525B] mt-0.5">
             {isLoadingPage && studentStats.total === 0
               ? 'Memuat jumlah siswa dari Firestore...'
               : `${studentStats.total} Siswa`} &bull; L: {studentStats.totalL} | P: {studentStats.totalP} &bull; {populatedClasses.length} Kelas Terisi
@@ -2588,7 +2598,7 @@ export default function DataSiswaView({
             type="button"
             onClick={() => setPageRefreshNonce((n) => n + 1)}
             disabled={isLoadingPage}
-            className="flex items-center gap-1.5 px-3 py-2 border border-[#bcc9c6]/60 bg-[#f8faf9] hover:bg-gray-100 text-[#00685f] rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
+            className="flex items-center gap-1.5 px-3 py-2 border-2 border-[#141418]/25 bg-[#FAF9F5] hover:bg-[#FFF4CC] text-[#141418] rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
             title="Muat ulang jumlah siswa terbaru dari Firestore"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isLoadingPage ? 'animate-spin' : ''}`} />
@@ -2596,8 +2606,8 @@ export default function DataSiswaView({
           </button>
           <button
             type="button"
-            onClick={() => setShowAddModal(true)}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-extrabold transition-all shadow-2xs cursor-pointer"
+            onClick={openAddStudentModal}
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-[#FFC224] hover:bg-[#f5b718] text-[#141418] border-2 border-[#141418] rounded-xl text-xs font-extrabold transition-all shadow-[2px_2px_0px_#141418] active:translate-y-[1px] active:shadow-none cursor-pointer"
           >
             <UserPlus className="w-3.5 h-3.5" />
             <span>Tambah Siswa</span>
@@ -2608,10 +2618,10 @@ export default function DataSiswaView({
               resetCsvImportState();
               setShowImportCsvModal(true);
             }}
-            className="flex items-center gap-1.5 px-3 py-2 border border-[#00685f]/30 bg-[#e6f4f1] hover:bg-[#00685f] text-[#00685f] hover:text-white rounded-xl text-xs font-bold transition-all cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-2 border-2 border-[#141418] bg-[#141418] hover:opacity-90 text-white rounded-xl text-xs font-bold transition-all cursor-pointer"
             title="Import banyak siswa sekaligus dari file Excel atau CSV"
           >
-            <Upload className="w-3.5 h-3.5" />
+            <Upload className="w-3.5 h-3.5 text-[#FFC224]" />
             <span>Import Excel/CSV</span>
           </button>
           {isStage2 && (
@@ -2619,19 +2629,19 @@ export default function DataSiswaView({
               <button
                 type="button"
                 onClick={handlePrintClassRecap}
-                className="flex items-center gap-1.5 px-3 py-2 border border-[#bcc9c6]/60 bg-white hover:bg-gray-50 text-[#0b1c30] rounded-xl text-xs font-bold transition-all cursor-pointer"
+                className="flex items-center gap-1.5 px-3 py-2 border-2 border-[#141418]/25 bg-[#FAF9F5] hover:bg-[#FFF4CC] text-[#141418] rounded-xl text-xs font-bold transition-all cursor-pointer"
                 title="Cetak rekapitulasi siswa kelas ini ke PDF"
               >
-                <Printer className="w-3.5 h-3.5 text-[#00685f]" />
+                <Printer className="w-3.5 h-3.5 text-[#141418]" />
                 <span>PDF</span>
               </button>
               <button
                 type="button"
                 onClick={handleDownloadCSV}
-                className="flex items-center gap-1.5 px-3 py-2 border border-[#bcc9c6]/60 bg-white hover:bg-gray-50 text-[#0b1c30] rounded-xl text-xs font-bold transition-all cursor-pointer"
+                className="flex items-center gap-1.5 px-3 py-2 border-2 border-[#141418]/25 bg-[#FAF9F5] hover:bg-[#FFF4CC] text-[#141418] rounded-xl text-xs font-bold transition-all cursor-pointer"
                 title="Unduh data siswa kelas ini ke CSV"
               >
-                <Download className="w-3.5 h-3.5 text-[#00685f]" />
+                <Download className="w-3.5 h-3.5 text-[#141418]" />
                 <span>CSV</span>
               </button>
             </>
@@ -2643,21 +2653,21 @@ export default function DataSiswaView({
       {!isStage2 && (
         <div className="space-y-4">
           {(populatedClasses.length > 0 || emptyCustomClasses.length > 0) && (
-            <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-xs p-3 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+            <div className="bg-[#FFFDF6] rounded-2xl border-2 border-[#141418] shadow-[3px_3px_0px_#141418] p-3 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
               <div className="relative flex-1 min-w-0">
-                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#00685f]" />
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#141418]" />
                 <input
                   type="text"
                   placeholder="Cari nama atau NISN siswa (pencarian global semua kelas)..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-10 pr-8 py-2.5 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl text-xs font-semibold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/25 focus:border-[#00685f] placeholder:text-gray-400"
+                  className="w-full pl-10 pr-8 py-2.5 bg-white border-2 border-[#141418]/25 rounded-xl text-xs font-semibold text-[#141418] focus:outline-none focus:border-[#141418] placeholder:text-[#52525B]/70"
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#52525B] hover:text-[#141418] cursor-pointer"
                     aria-label="Hapus pencarian"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -2666,8 +2676,8 @@ export default function DataSiswaView({
               </div>
               <button
                 type="button"
-                onClick={() => setShowAddModal(true)}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-extrabold transition-colors cursor-pointer shrink-0"
+                onClick={openAddStudentModal}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#FFC224] hover:bg-[#f5b718] text-[#141418] border-2 border-[#141418] rounded-xl text-xs font-extrabold transition-all shadow-[2px_2px_0px_#141418] active:translate-y-[1px] active:shadow-none cursor-pointer shrink-0"
               >
                 <UserPlus className="w-3.5 h-3.5" />
                 <span>Tambah Siswa</span>
@@ -2689,9 +2699,9 @@ export default function DataSiswaView({
           )}
 
           {(isLoadingPage || isLoadingClasses) && populatedClasses.length === 0 && emptyCustomClasses.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 p-12 text-center space-y-2">
-              <div className="w-8 h-8 rounded-full border-4 border-[#00685f]/20 border-t-[#00685f] animate-spin mx-auto" />
-              <p className="text-xs font-bold text-[#3d4947]">Memuat daftar kelas &amp; jumlah siswa dari Firestore...</p>
+            <div className="bg-[#FFFDF6] rounded-2xl border-2 border-[#141418]/20 p-12 text-center space-y-2">
+              <div className="w-8 h-8 rounded-full border-4 border-[#141418]/20 border-t-[#141418] animate-spin mx-auto" />
+              <p className="text-xs font-bold text-[#52525B]">Memuat daftar kelas &amp; jumlah siswa dari Firestore...</p>
             </div>
           ) : populatedClasses.length === 0 && emptyCustomClasses.length === 0 ? (
             <div className="rounded-[20px] border-[2px] border-dashed border-[#141418]/25 bg-[#FAF9F5] p-6 sm:p-8 text-center space-y-4">
@@ -2713,7 +2723,7 @@ export default function DataSiswaView({
                     resetCsvImportState();
                     setShowImportCsvModal(true);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#00685f] hover:bg-[#005049] text-white text-xs font-extrabold border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#FFC224] hover:bg-[#f5b718] text-[#141418] text-xs font-extrabold border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] cursor-pointer"
                 >
                   <Upload className="w-3.5 h-3.5" />
                   <span>Import Siswa dari Excel</span>
@@ -2729,15 +2739,15 @@ export default function DataSiswaView({
                       showToast('Hanya Admin Sekolah yang dapat menambah kelas di Pengaturan Kelas.', 'info');
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#FFC224] hover:bg-[#ffd052] text-[#141418] text-xs font-extrabold border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#141418] hover:opacity-90 text-white text-xs font-extrabold border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] cursor-pointer"
                 >
-                  <Plus className="w-3.5 h-3.5" />
+                  <Plus className="w-3.5 h-3.5 text-[#FFC224]" />
                   <span>Tambah Kelas</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowAddModal(true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white hover:bg-gray-50 text-[#141418] text-xs font-extrabold border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] cursor-pointer"
+                  onClick={openAddStudentModal}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white hover:bg-[#FFF4CC] text-[#141418] text-xs font-extrabold border-[1.6px] border-[#141418] shadow-[2px_2px_0px_#141418] cursor-pointer"
                 >
                   <UserPlus className="w-3.5 h-3.5" />
                   <span>Tambah Siswa Manual</span>
@@ -2853,18 +2863,18 @@ export default function DataSiswaView({
       {isStage2 && (
         <div className="space-y-3">
           {/* Bar Atas Tabel: Kembali + Judul + Search Khusus Kelas + Filter JK */}
-          <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-xs p-3.5 space-y-3">
+          <div className="bg-[#FFFDF6] rounded-2xl border-2 border-[#141418] shadow-[4px_4px_0px_#141418] p-3.5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   type="button"
                   onClick={handleBackToClassGrid}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#bcc9c6]/70 bg-[#f8faf9] hover:bg-[#e6f4f1] hover:border-[#00685f]/40 text-[#0b1c30] text-xs font-extrabold transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border-2 border-[#141418] bg-[#FAF9F5] hover:bg-[#FFF4CC] text-[#141418] text-xs font-extrabold transition-colors cursor-pointer"
                 >
-                  <ArrowLeft className="w-3.5 h-3.5 text-[#00685f]" />
+                  <ArrowLeft className="w-3.5 h-3.5 text-[#141418]" />
                   <span>&lt; Kembali ke Daftar Kelas</span>
                 </button>
-                <h2 className="text-base sm:text-lg font-black text-[#0b1c30] tracking-tight">
+                <h2 className="text-base sm:text-lg font-black text-[#141418] tracking-tight">
                   {selectedClassKey
                     ? `Kelas ${activeClassSummary?.label || filterClass} - ${filteredStudents.length} Siswa`
                     : `Hasil Pencarian - ${filteredStudents.length} Siswa`}
@@ -2873,17 +2883,17 @@ export default function DataSiswaView({
 
               {/* Filter JK Semua / L / P */}
               <div className="flex items-center gap-2">
-                <span className="text-[11px] font-extrabold text-[#3d4947] uppercase tracking-wider">JK:</span>
-                <div className="inline-flex bg-gray-100 p-1 rounded-xl">
+                <span className="text-[11px] font-extrabold text-[#52525B] uppercase tracking-wider">JK:</span>
+                <div className="inline-flex bg-[#EFECE3] border border-[#141418]/20 p-1 rounded-xl">
                   {(['Semua', 'L', 'P'] as const).map((g) => (
                     <button
                       key={g}
                       type="button"
                       onClick={() => setFilterGender(g)}
-                      className={`px-3 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+                      className={`px-3 py-1 text-xs font-extrabold rounded-lg transition-all cursor-pointer ${
                         filterGender === g
-                          ? 'bg-[#00685f] text-white shadow-2xs'
-                          : 'text-[#3d4947] hover:text-[#0b1c30]'
+                          ? 'bg-[#141418] text-white shadow-xs'
+                          : 'text-[#52525B] hover:text-[#141418]'
                       }`}
                     >
                       {g}
@@ -2895,7 +2905,7 @@ export default function DataSiswaView({
 
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative flex-1 min-w-[200px]">
-                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#141418]" />
                 <input
                   type="text"
                   placeholder={
@@ -2908,7 +2918,7 @@ export default function DataSiswaView({
                     if (selectedClassKey) setClassSearchQuery(e.target.value);
                     else setSearchQuery(e.target.value);
                   }}
-                  className="w-full pl-10 pr-8 py-2 bg-[#f8faf9] border border-[#bcc9c6]/60 rounded-xl text-xs font-semibold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]/25 focus:border-[#00685f] placeholder:text-gray-400"
+                  className="w-full pl-10 pr-8 py-2 bg-white border-2 border-[#141418]/25 rounded-xl text-xs font-semibold text-[#141418] focus:outline-none focus:border-[#141418] placeholder:text-[#52525B]/70"
                 />
                 {(selectedClassKey ? classSearchQuery : searchQuery) && (
                   <button
@@ -2917,7 +2927,7 @@ export default function DataSiswaView({
                       if (selectedClassKey) setClassSearchQuery('');
                       else setSearchQuery('');
                     }}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#52525B] hover:text-[#141418] cursor-pointer"
                     aria-label="Hapus pencarian"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -2934,45 +2944,77 @@ export default function DataSiswaView({
                     setFilterGender('Semua');
                     setFilterDisciplineStatus('semua');
                   }}
-                  className="px-3 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-xl cursor-pointer border border-rose-200/70"
+                  className="px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50 rounded-xl cursor-pointer border-2 border-rose-200"
                 >
                   Reset
                 </button>
               )}
             </div>
+
+            {/* Quick Discipline Status Filter Chips */}
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              {(
+                [
+                  { id: 'semua', label: 'Semua' },
+                  { id: 'prima', label: 'Prima' },
+                  { id: 'pendampingan', label: 'Pendampingan' },
+                  { id: 'kritis', label: 'Kritis' },
+                  { id: 'apresiasi', label: 'Berprestasi' },
+                ] as const
+              ).map((chip) => {
+                const isActive = filterDisciplineStatus === chip.id;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => {
+                      setFilterDisciplineStatus(chip.id);
+                      setPageNumber(1);
+                    }}
+                    className={`px-3 py-1 rounded-full text-[11px] font-extrabold border transition-all cursor-pointer ${
+                      isActive
+                        ? 'bg-[#FFC224] text-[#141418] border-[#141418] shadow-[2px_2px_0px_#141418]'
+                        : 'bg-[#FAF9F5] text-[#52525B] border-[#141418]/20 hover:bg-[#FFF4CC] hover:text-[#141418]'
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          {/* Tabel Siswa Rapi: No | NISN | Nama Siswa | Kelas | JK | Poin | Aksi [Lihat] */}
-          <div className="bg-white rounded-2xl border border-[#bcc9c6]/40 shadow-2xs overflow-hidden">
+          {/* Tabel Siswa Rapi: No | NISN | Nama Siswa | Kelas | JK | Poin | Aksi [Konseling | Lihat] */}
+          <div className="bg-[#FFFDF6] rounded-2xl border-2 border-[#141418] shadow-[4px_4px_0px_#141418] overflow-hidden">
             {isLoadingPage && paginatedStudents.length === 0 ? (
               <div className="px-6 py-14 text-center space-y-2.5">
-                <div className="w-8 h-8 rounded-full border-4 border-[#00685f]/20 border-t-[#00685f] animate-spin mx-auto" />
-                <p className="text-xs font-bold text-[#3d4947]">Memuat data siswa dari Firestore...</p>
+                <div className="w-8 h-8 rounded-full border-4 border-[#141418]/20 border-t-[#141418] animate-spin mx-auto" />
+                <p className="text-xs font-bold text-[#52525B]">Memuat data siswa dari Firestore...</p>
               </div>
             ) : filteredStudents.length === 0 ? (
               <div className="px-6 py-14 text-center space-y-2.5">
-                <div className="w-11 h-11 rounded-full bg-gray-100 text-gray-400 flex items-center justify-center mx-auto">
+                <div className="w-11 h-11 rounded-full bg-[#EFECE3] border border-[#141418]/20 text-[#52525B] flex items-center justify-center mx-auto">
                   <Search className="w-5 h-5" />
                 </div>
-                <h4 className="font-extrabold text-[#0b1c30] text-sm">Tidak ada data siswa ditemukan</h4>
-                <p className="text-xs text-[#3d4947] max-w-xs mx-auto">
+                <h4 className="font-extrabold text-[#141418] text-sm">Tidak ada data siswa ditemukan</h4>
+                <p className="text-xs text-[#52525B] max-w-xs mx-auto">
                   {selectedClassKey && (activeClassSummary?.total ?? 0) === 0
                     ? `Belum ada siswa tercatat di Kelas ${activeClassSummary?.label || filterClass}.`
-                    : 'Ubah kata kunci pencarian atau filter JK untuk menampilkan siswa.'}
+                    : 'Ubah kata kunci pencarian, status kedisiplinan, atau filter JK untuk menampilkan siswa.'}
                 </p>
               </div>
             ) : (
               <div className="overflow-x-auto max-h-[calc(100vh-290px)]">
-                <table className="w-full min-w-[680px] border-collapse text-[13px]">
-                  <thead className="sticky top-0 z-10 bg-[#f3f6f5] border-b border-[#bcc9c6]/60">
-                    <tr className="text-left text-[11px] font-extrabold uppercase tracking-wider text-[#3d4947]">
+                <table className="w-full min-w-[720px] border-collapse text-[13px]">
+                  <thead className="sticky top-0 z-10 bg-[#141418] text-white border-b-2 border-[#141418]">
+                    <tr className="text-left text-[11px] font-extrabold uppercase tracking-wider text-white">
                       <th className="py-2.5 px-3 w-12 text-center">No</th>
                       <th className="py-2.5 px-3 w-32">NISN</th>
                       <th className="py-2.5 px-3">Nama Siswa</th>
                       <th className="py-2.5 px-3 w-20 text-center">Kelas</th>
                       <th className="py-2.5 px-3 w-16 text-center">JK</th>
                       <th className="py-2.5 px-3 w-24 text-right">Poin</th>
-                      <th className="py-2.5 px-3 w-24 text-center">Aksi</th>
+                      <th className="py-2.5 px-3 w-36 text-center">Aksi</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -2999,20 +3041,20 @@ export default function DataSiswaView({
                         <tr
                           key={student.id}
                           onClick={() => setSelectedDetailStudent(student)}
-                          className={`border-b border-[#bcc9c6]/25 cursor-pointer transition-colors hover:bg-[#e6f4f1]/50 ${
-                            idx % 2 === 1 ? 'bg-[#f8faf9]' : 'bg-white'
+                          className={`border-b border-[#141418]/10 cursor-pointer transition-colors hover:bg-[#FFF4CC] ${
+                            idx % 2 === 1 ? 'bg-[#F3F1EA]' : 'bg-white'
                           }`}
                         >
-                          <td className="py-2 px-3 text-center font-bold text-[#3d4947] tabular-nums">
+                          <td className="py-2 px-3 text-center font-bold text-[#52525B] tabular-nums">
                             {rowNo}
                           </td>
-                          <td className="py-2 px-3 font-mono font-semibold text-[#3d4947] whitespace-nowrap">
+                          <td className="py-2 px-3 font-mono font-semibold text-[#52525B] whitespace-nowrap">
                             {nisnDisplay}
                           </td>
-                          <td className="py-2 px-3 font-bold text-[#0b1c30] whitespace-nowrap">
+                          <td className="py-2 px-3 font-bold text-[#141418] whitespace-nowrap">
                             {student.name}
                           </td>
-                          <td className="py-2 px-3 text-center font-extrabold text-[#0b1c30] whitespace-nowrap">
+                          <td className="py-2 px-3 text-center font-extrabold text-[#141418] whitespace-nowrap">
                             {classDisplay}
                           </td>
                           <td className="py-2 px-3 text-center">
@@ -3026,13 +3068,23 @@ export default function DataSiswaView({
                             </span>
                           </td>
                           <td className="py-2 px-3 text-center whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                            <button
-                              type="button"
-                              onClick={() => setSelectedDetailStudent(student)}
-                              className="px-2.5 py-1 rounded-lg bg-[#e6f4f1] hover:bg-[#00685f] text-[#00685f] hover:text-white text-xs font-bold transition-colors cursor-pointer"
-                            >
-                              Lihat
-                            </button>
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => onNavigateToForm('tambah-layanan', student.id)}
+                                className="px-2 py-1 rounded-lg bg-[#FFC224] hover:bg-[#f5b718] text-[#141418] border border-[#141418] text-[11px] font-extrabold transition-colors cursor-pointer"
+                                title="Mulai Konseling"
+                              >
+                                Konseling
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedDetailStudent(student)}
+                                className="px-2 py-1 rounded-lg bg-[#141418] hover:opacity-90 text-white border border-[#141418] text-[11px] font-bold transition-colors cursor-pointer"
+                              >
+                                Lihat
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -3043,8 +3095,8 @@ export default function DataSiswaView({
             )}
 
             {/* Footer Pagination: 50 per halaman */}
-            <div className="px-4 py-3 bg-[#f8faf9] border-t border-[#bcc9c6]/30 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-[#3d4947]">
+            <div className="px-4 py-3 bg-[#FAF9F5] border-t-2 border-[#141418]/15 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-[#52525B]">
                 Menampilkan {filteredStudents.length === 0 ? '0' : `${pageStartDisplay}-${pageEndDisplay}`} dari {filteredStudents.length}
               </span>
               {totalPages > 1 && (
@@ -3053,18 +3105,18 @@ export default function DataSiswaView({
                     type="button"
                     disabled={safePageNumber <= 1}
                     onClick={() => setPageNumber((p) => Math.max(1, p - 1))}
-                    className="px-3.5 py-1.5 rounded-xl border border-[#bcc9c6]/60 bg-white hover:bg-gray-50 disabled:opacity-40 text-xs font-extrabold text-[#0b1c30] cursor-pointer disabled:cursor-not-allowed"
+                    className="px-3.5 py-1.5 rounded-xl border-2 border-[#141418]/25 bg-white hover:bg-[#FFF4CC] disabled:opacity-40 text-xs font-extrabold text-[#141418] cursor-pointer disabled:cursor-not-allowed"
                   >
                     &larr; Sebelumnya
                   </button>
-                  <span className="font-bold text-[#3d4947] tabular-nums">
+                  <span className="font-extrabold text-[#141418] tabular-nums">
                     {safePageNumber} / {totalPages}
                   </span>
                   <button
                     type="button"
                     disabled={safePageNumber >= totalPages}
                     onClick={() => setPageNumber((p) => Math.min(totalPages, p + 1))}
-                    className="px-3.5 py-1.5 rounded-xl bg-[#00685f] hover:bg-[#005049] disabled:opacity-40 text-white text-xs font-extrabold cursor-pointer disabled:cursor-not-allowed"
+                    className="px-3.5 py-1.5 rounded-xl bg-[#141418] hover:opacity-90 disabled:opacity-40 text-white text-xs font-extrabold cursor-pointer disabled:cursor-not-allowed"
                   >
                     Berikutnya &rarr;
                   </button>
@@ -3077,24 +3129,24 @@ export default function DataSiswaView({
 
       {/* MODAL EDIT PROFIL SISWA */}
       {editingStudent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl max-w-md w-full overflow-hidden border border-[#bcc9c6]/30 shadow-2xl animate-in zoom-in-95 duration-200 flex flex-col">
-            <div className="p-5 border-b border-[#bcc9c6]/20 bg-[#f8f9ff] flex justify-between items-center">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#141418]/65 p-4 animate-in fade-in duration-200">
+          <div className="bg-[#FAF9F5] rounded-2xl max-w-md w-full overflow-hidden border-2 border-[#141418] shadow-[6px_6px_0px_#141418] animate-in zoom-in-95 duration-200 flex flex-col">
+            <div className="p-5 border-b-2 border-[#141418]/15 bg-[#FFFDF6] flex justify-between items-center">
               <div>
-                <h3 className="font-extrabold text-[#0b1c30] text-base flex items-center gap-2">
-                  <Edit3 className="w-5 h-5 text-[#00685f]" />
+                <h3 className="font-extrabold text-[#141418] text-base flex items-center gap-2">
+                  <Edit3 className="w-5 h-5 text-[#141418]" />
                   <span>Edit Profil Siswa</span>
                 </h3>
-                <p className="text-xs text-[#3d4947]/70 font-semibold mt-0.5">
+                <p className="text-xs text-[#52525B] font-semibold mt-0.5">
                   Perbarui NISN, nama, kelas, atau gender siswa
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setEditingStudent(null)}
-                className="p-1.5 hover:bg-gray-200 rounded-full transition-colors cursor-pointer"
+                className="p-1.5 hover:bg-[#141418]/10 rounded-full transition-colors cursor-pointer"
               >
-                <X className="w-5 h-5 text-gray-500" />
+                <X className="w-5 h-5 text-[#141418]" />
               </button>
             </div>
 
@@ -3110,7 +3162,7 @@ export default function DataSiswaView({
               className="p-6 space-y-4 text-xs"
             >
               <div className="space-y-1">
-                <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">
+                <label className="text-[10px] font-extrabold text-[#52525B] uppercase tracking-wider">
                   NISN
                 </label>
                 <input
@@ -3124,12 +3176,12 @@ export default function DataSiswaView({
                       nis: e.target.value,
                     })
                   }
-                  className="w-full bg-[#f8f9ff] border border-[#bcc9c6]/40 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-[#0b1c30] focus:outline-none focus:ring-1 focus:ring-[#00685f]"
+                  className="w-full bg-white border-2 border-[#141418]/25 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-[#141418] focus:outline-none focus:border-[#141418]"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">
+                <label className="text-[10px] font-extrabold text-[#52525B] uppercase tracking-wider">
                   Nama Lengkap Siswa
                 </label>
                 <input
@@ -3137,13 +3189,13 @@ export default function DataSiswaView({
                   required
                   value={editingStudent.name}
                   onChange={(e) => setEditingStudent({ ...editingStudent, name: e.target.value })}
-                  className="w-full bg-[#f8f9ff] border border-[#bcc9c6]/40 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-[#0b1c30] focus:outline-none focus:ring-1 focus:ring-[#00685f]"
+                  className="w-full bg-white border-2 border-[#141418]/25 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-[#141418] focus:outline-none focus:border-[#141418]"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">
+                  <label className="text-[10px] font-extrabold text-[#52525B] uppercase tracking-wider">
                     Kelas
                   </label>
                   <input
@@ -3151,18 +3203,18 @@ export default function DataSiswaView({
                     required
                     value={editingStudent.class}
                     onChange={(e) => setEditingStudent({ ...editingStudent, class: e.target.value })}
-                    className="w-full bg-[#f8f9ff] border border-[#bcc9c6]/40 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-[#0b1c30] focus:outline-none focus:ring-1 focus:ring-[#00685f]"
+                    className="w-full bg-white border-2 border-[#141418]/25 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-[#141418] focus:outline-none focus:border-[#141418]"
                   />
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">
+                  <label className="text-[10px] font-extrabold text-[#52525B] uppercase tracking-wider">
                     Jenis Kelamin
                   </label>
                   <select
                     value={editingStudent.gender}
                     onChange={(e) => setEditingStudent({ ...editingStudent, gender: e.target.value as 'L' | 'P' })}
-                    className="w-full bg-[#f8f9ff] border border-[#bcc9c6]/40 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-[#0b1c30] focus:outline-none focus:ring-1 focus:ring-[#00685f] cursor-pointer"
+                    className="w-full bg-white border-2 border-[#141418]/25 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-[#141418] focus:outline-none focus:border-[#141418] cursor-pointer"
                   >
                     <option value="L">Laki-laki (L)</option>
                     <option value="P">Perempuan (P)</option>
@@ -3170,17 +3222,17 @@ export default function DataSiswaView({
                 </div>
               </div>
 
-              <div className="pt-4 flex gap-3 border-t border-[#bcc9c6]/20">
+              <div className="pt-4 flex gap-3 border-t-2 border-[#141418]/15">
                 <button
                   type="button"
                   onClick={() => setEditingStudent(null)}
-                  className="flex-1 py-2.5 bg-gray-100 hover:bg-gray-200 rounded-xl text-xs font-bold text-gray-700 transition-colors cursor-pointer"
+                  className="flex-1 py-2.5 bg-white hover:bg-[#EFECE3] border-2 border-[#141418]/25 rounded-xl text-xs font-extrabold text-[#141418] transition-colors cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 py-2.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-bold transition-all shadow-sm cursor-pointer"
+                  className="flex-1 py-2.5 bg-[#FFC224] hover:bg-[#f5b718] text-[#141418] border-2 border-[#141418] rounded-xl text-xs font-extrabold transition-all shadow-[3px_3px_0px_#141418] active:translate-y-[1px] active:shadow-none cursor-pointer"
                 >
                   Simpan Perubahan
                 </button>
@@ -3192,23 +3244,23 @@ export default function DataSiswaView({
 
       {/* MODAL EDIT PELANGGARAN */}
       {editingViolation && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl max-w-lg w-full overflow-hidden border border-[#bcc9c6]/30 shadow-2xl animate-in zoom-in-95 duration-200 flex flex-col max-h-[90vh]">
-            <div className="p-5 border-b border-[#bcc9c6]/20 bg-gray-50 flex justify-between items-center">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#141418]/65 p-4 animate-in fade-in duration-200">
+          <div className="bg-[#FAF9F5] rounded-2xl max-w-lg w-full overflow-hidden border-2 border-[#141418] shadow-[6px_6px_0px_#141418] animate-in zoom-in-95 duration-200 flex flex-col max-h-[90vh]">
+            <div className="p-5 border-b-2 border-[#141418]/15 bg-[#FFFDF6] flex justify-between items-center">
               <div>
-                <h3 className="font-extrabold text-[#0b1c30] text-lg flex items-center gap-2">
+                <h3 className="font-extrabold text-[#141418] text-lg flex items-center gap-2">
                   <AlertTriangle className="w-5 h-5 text-[#ba1a1a]" />
                   <span>Edit Catatan Pelanggaran</span>
                 </h3>
-                <p className="text-xs text-gray-500 font-semibold mt-0.5">
+                <p className="text-xs text-[#52525B] font-semibold mt-0.5">
                   Siswa: {editingViolation.studentName} ({editingViolation.studentClass})
                 </p>
               </div>
               <button
                 onClick={() => setEditingViolation(null)}
-                className="p-1.5 hover:bg-gray-200 rounded-full transition-colors cursor-pointer"
+                className="p-1.5 hover:bg-[#141418]/10 rounded-full transition-colors cursor-pointer"
               >
-                <X className="w-5 h-5 text-gray-500" />
+                <X className="w-5 h-5 text-[#141418]" />
               </button>
             </div>
 
@@ -3225,95 +3277,95 @@ export default function DataSiswaView({
             >
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-gray-500 uppercase">Kategori Pelanggaran</label>
+                  <label className="text-[10px] font-extrabold text-[#52525B] uppercase">Kategori Pelanggaran</label>
                   <input
                     type="text"
                     required
                     value={editingViolation.category}
                     onChange={(e) => setEditingViolation({ ...editingViolation, category: e.target.value })}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-[#00685f]"
+                    className="w-full bg-white border-2 border-[#141418]/25 rounded-xl px-3 py-2 text-xs font-semibold text-[#141418] focus:outline-none focus:border-[#141418]"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-gray-500 uppercase">Bobot Pelanggaran</label>
+                  <label className="text-[10px] font-extrabold text-[#52525B] uppercase">Bobot Pelanggaran</label>
                   <input
                     type="number"
                     required
                     min="1"
                     value={editingViolation.pointsAdded}
                     onChange={(e) => setEditingViolation({ ...editingViolation, pointsAdded: Number(e.target.value) })}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-[#00685f]"
+                    className="w-full bg-white border-2 border-[#141418]/25 rounded-xl px-3 py-2 text-xs font-semibold text-[#141418] focus:outline-none focus:border-[#141418]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-gray-500 uppercase">Tanggal</label>
+                  <label className="text-[10px] font-extrabold text-[#52525B] uppercase">Tanggal</label>
                   <input
                     type="date"
                     required
                     value={editingViolation.date}
                     onChange={(e) => setEditingViolation({ ...editingViolation, date: e.target.value })}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-[#00685f]"
+                    className="w-full bg-white border-2 border-[#141418]/25 rounded-xl px-3 py-2 text-xs font-semibold text-[#141418] focus:outline-none focus:border-[#141418]"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-gray-500 uppercase">Waktu</label>
+                  <label className="text-[10px] font-extrabold text-[#52525B] uppercase">Waktu</label>
                   <input
                     type="time"
                     required
                     value={editingViolation.time}
                     onChange={(e) => setEditingViolation({ ...editingViolation, time: e.target.value })}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-[#00685f]"
+                    className="w-full bg-white border-2 border-[#141418]/25 rounded-xl px-3 py-2 text-xs font-semibold text-[#141418] focus:outline-none focus:border-[#141418]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-gray-500 uppercase">Lokasi</label>
+                  <label className="text-[10px] font-extrabold text-[#52525B] uppercase">Lokasi</label>
                   <input
                     type="text"
                     required
                     value={editingViolation.location}
                     onChange={(e) => setEditingViolation({ ...editingViolation, location: e.target.value })}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-[#00685f]"
+                    className="w-full bg-white border-2 border-[#141418]/25 rounded-xl px-3 py-2 text-xs font-semibold text-[#141418] focus:outline-none focus:border-[#141418]"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-gray-500 uppercase">Pelapor (Guru / Staff)</label>
+                  <label className="text-[10px] font-extrabold text-[#52525B] uppercase">Pelapor (Guru / Staff)</label>
                   <input
                     type="text"
                     required
                     value={editingViolation.reportedBy}
                     onChange={(e) => setEditingViolation({ ...editingViolation, reportedBy: e.target.value })}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-[#00685f]"
+                    className="w-full bg-white border-2 border-[#141418]/25 rounded-xl px-3 py-2 text-xs font-semibold text-[#141418] focus:outline-none focus:border-[#141418]"
                   />
                 </div>
               </div>
 
               <div className="space-y-1">
-                <label className="text-[10px] font-bold text-gray-500 uppercase">Keterangan Kejadian</label>
+                <label className="text-[10px] font-extrabold text-[#52525B] uppercase">Keterangan Kejadian</label>
                 <textarea
                   rows={2}
                   required
                   value={editingViolation.notes}
                   onChange={(e) => setEditingViolation({ ...editingViolation, notes: e.target.value })}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-[#00685f] resize-none"
+                  className="w-full bg-white border-2 border-[#141418]/25 rounded-xl px-3 py-2 text-xs font-semibold text-[#141418] focus:outline-none focus:border-[#141418] resize-none"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-gray-500 uppercase">Pihak yang Menangani</label>
+                  <label className="text-[10px] font-extrabold text-[#52525B] uppercase">Pihak yang Menangani</label>
                   <select
                     value={editingViolation.handledBy || 'Belum Ditangani'}
                     onChange={(e) => setEditingViolation({ 
                       ...editingViolation, 
                       handledBy: e.target.value as any 
                     })}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-[#00685f] cursor-pointer"
+                    className="w-full bg-white border-2 border-[#141418]/25 rounded-xl px-3 py-2 text-xs font-semibold text-[#141418] focus:outline-none focus:border-[#141418] cursor-pointer"
                   >
                     <option value="Belum Ditangani">Belum Ditangani</option>
                     <option value="Wali Kelas">Wali Kelas</option>
@@ -3322,28 +3374,28 @@ export default function DataSiswaView({
                   </select>
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-gray-500 uppercase">Progress Penanganan</label>
+                  <label className="text-[10px] font-extrabold text-[#52525B] uppercase">Progress Penanganan</label>
                   <input
                     type="text"
                     placeholder="Siswa dipanggil, diberikan nasihat, dsb..."
                     value={editingViolation.handlingProgress || ''}
                     onChange={(e) => setEditingViolation({ ...editingViolation, handlingProgress: e.target.value })}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-[#00685f]"
+                    className="w-full bg-white border-2 border-[#141418]/25 rounded-xl px-3 py-2 text-xs font-semibold text-[#141418] focus:outline-none focus:border-[#141418]"
                   />
                 </div>
               </div>
 
-              <div className="flex gap-3 pt-4 border-t border-[#bcc9c6]/20">
+              <div className="flex gap-3 pt-4 border-t-2 border-[#141418]/15">
                 <button
                   type="button"
                   onClick={() => setEditingViolation(null)}
-                  className="flex-1 py-2.5 px-4 border border-gray-300 hover:bg-gray-50 text-gray-700 font-extrabold rounded-xl transition-all active:scale-97 cursor-pointer text-center"
+                  className="flex-1 py-2.5 px-4 bg-white hover:bg-[#EFECE3] border-2 border-[#141418]/25 text-[#141418] font-extrabold rounded-xl transition-all cursor-pointer text-center"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 py-2.5 px-4 bg-[#00685f] hover:bg-[#005049] text-white font-extrabold rounded-xl transition-all shadow-md active:scale-97 cursor-pointer text-center"
+                  className="flex-1 py-2.5 px-4 bg-[#FFC224] hover:bg-[#f5b718] text-[#141418] border-2 border-[#141418] font-extrabold rounded-xl transition-all shadow-[3px_3px_0px_#141418] active:translate-y-[1px] active:shadow-none cursor-pointer text-center"
                 >
                   Simpan Perubahan
                 </button>
@@ -3355,23 +3407,23 @@ export default function DataSiswaView({
 
       {/* MODAL EDIT LAYANAN BK */}
       {editingService && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl max-w-lg w-full overflow-hidden border border-[#bcc9c6]/30 shadow-2xl animate-in zoom-in-95 duration-200 flex flex-col max-h-[90vh]">
-            <div className="p-5 border-b border-[#bcc9c6]/20 bg-gray-50 flex justify-between items-center">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#141418]/65 p-4 animate-in fade-in duration-200">
+          <div className="bg-[#FAF9F5] rounded-2xl max-w-lg w-full overflow-hidden border-2 border-[#141418] shadow-[6px_6px_0px_#141418] animate-in zoom-in-95 duration-200 flex flex-col max-h-[90vh]">
+            <div className="p-5 border-b-2 border-[#141418]/15 bg-[#FFFDF6] flex justify-between items-center">
               <div>
-                <h3 className="font-extrabold text-[#0b1c30] text-lg flex items-center gap-2">
-                  <HeartHandshake className="w-5 h-5 text-[#00685f]" />
+                <h3 className="font-extrabold text-[#141418] text-lg flex items-center gap-2">
+                  <HeartHandshake className="w-5 h-5 text-[#141418]" />
                   <span>Edit Rekam Layanan BK</span>
                 </h3>
-                <p className="text-xs text-gray-500 font-semibold mt-0.5">
+                <p className="text-xs text-[#52525B] font-semibold mt-0.5">
                   Arsip Sesi Bimbingan & Konseling
                 </p>
               </div>
               <button
                 onClick={() => setEditingService(null)}
-                className="p-1.5 hover:bg-gray-200 rounded-full transition-colors cursor-pointer"
+                className="p-1.5 hover:bg-[#141418]/10 rounded-full transition-colors cursor-pointer"
               >
-                <X className="w-5 h-5 text-gray-500" />
+                <X className="w-5 h-5 text-[#141418]" />
               </button>
             </div>
 
@@ -3387,11 +3439,11 @@ export default function DataSiswaView({
               className="p-6 space-y-4 overflow-y-auto flex-1 text-xs"
             >
               <div className="space-y-1">
-                <label className="text-[10px] font-bold text-gray-500 uppercase">Jenis Layanan BK</label>
+                <label className="text-[10px] font-extrabold text-[#52525B] uppercase">Jenis Layanan BK</label>
                 <select
                   value={editingService.serviceType}
                   onChange={(e) => setEditingService({ ...editingService, serviceType: e.target.value as any })}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-[#00685f] cursor-pointer"
+                  className="w-full bg-white border-2 border-[#141418]/25 rounded-xl px-3 py-2 text-xs font-semibold text-[#141418] focus:outline-none focus:border-[#141418] cursor-pointer"
                 >
                   <option value="Layanan Orientasi">Layanan Orientasi</option>
                   <option value="Layanan Informasi">Layanan Informasi</option>
@@ -3407,66 +3459,66 @@ export default function DataSiswaView({
 
               <div className="grid grid-cols-3 gap-3">
                 <div className="space-y-1 col-span-1">
-                  <label className="text-[10px] font-bold text-gray-500 uppercase">Tanggal</label>
+                  <label className="text-[10px] font-extrabold text-[#52525B] uppercase">Tanggal</label>
                   <input
                     type="date"
                     required
                     value={editingService.date}
                     onChange={(e) => setEditingService({ ...editingService, date: e.target.value })}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-2 py-1.5 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-[#00685f]"
+                    className="w-full bg-white border-2 border-[#141418]/25 rounded-xl px-2 py-1.5 text-xs font-semibold text-[#141418] focus:outline-none focus:border-[#141418]"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-gray-500 uppercase">Waktu Mulai</label>
+                  <label className="text-[10px] font-extrabold text-[#52525B] uppercase">Waktu Mulai</label>
                   <input
                     type="time"
                     required
                     value={editingService.startTime}
                     onChange={(e) => setEditingService({ ...editingService, startTime: e.target.value })}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-2 py-1.5 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-[#00685f]"
+                    className="w-full bg-white border-2 border-[#141418]/25 rounded-xl px-2 py-1.5 text-xs font-semibold text-[#141418] focus:outline-none focus:border-[#141418]"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-gray-500 uppercase">Waktu Selesai</label>
+                  <label className="text-[10px] font-extrabold text-[#52525B] uppercase">Waktu Selesai</label>
                   <input
                     type="time"
                     required
                     value={editingService.endTime}
                     onChange={(e) => setEditingService({ ...editingService, endTime: e.target.value })}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-2 py-1.5 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-[#00685f]"
+                    className="w-full bg-white border-2 border-[#141418]/25 rounded-xl px-2 py-1.5 text-xs font-semibold text-[#141418] focus:outline-none focus:border-[#141418]"
                   />
                 </div>
               </div>
 
               <div className="space-y-1">
-                <label className="text-[10px] font-bold text-gray-500 uppercase">Pokok Masalah / Pembahasan</label>
+                <label className="text-[10px] font-extrabold text-[#52525B] uppercase">Pokok Masalah / Pembahasan</label>
                 <input
                   type="text"
                   required
                   value={editingService.problem}
                   onChange={(e) => setEditingService({ ...editingService, problem: e.target.value })}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-[#00685f]"
+                  className="w-full bg-white border-2 border-[#141418]/25 rounded-xl px-3 py-2 text-xs font-semibold text-[#141418] focus:outline-none focus:border-[#141418]"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="text-[10px] font-bold text-gray-500 uppercase">Deskripsi Kasus & Analisis</label>
+                <label className="text-[10px] font-extrabold text-[#52525B] uppercase">Deskripsi Kasus & Analisis</label>
                 <textarea
                   rows={2}
                   required
                   value={editingService.description}
                   onChange={(e) => setEditingService({ ...editingService, description: e.target.value })}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-[#00685f] resize-none"
+                  className="w-full bg-white border-2 border-[#141418]/25 rounded-xl px-3 py-2 text-xs font-semibold text-[#141418] focus:outline-none focus:border-[#141418] resize-none"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-gray-500 uppercase">Status Kasus</label>
+                  <label className="text-[10px] font-extrabold text-[#52525B] uppercase">Status Kasus</label>
                   <select
                     value={editingService.status}
                     onChange={(e) => setEditingService({ ...editingService, status: e.target.value as any })}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-[#00685f] cursor-pointer"
+                    className="w-full bg-white border-2 border-[#141418]/25 rounded-xl px-3 py-2 text-xs font-semibold text-[#141418] focus:outline-none focus:border-[#141418] cursor-pointer"
                   >
                     <option value="Terjadwal">Terjadwal</option>
                     <option value="Selesai">Selesai</option>
@@ -3474,39 +3526,39 @@ export default function DataSiswaView({
                   </select>
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-gray-500 uppercase">Rencana Tindak Lanjut</label>
+                  <label className="text-[10px] font-extrabold text-[#52525B] uppercase">Rencana Tindak Lanjut</label>
                   <input
                     type="text"
                     required
                     value={editingService.followUp}
                     onChange={(e) => setEditingService({ ...editingService, followUp: e.target.value })}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-[#00685f]"
+                    className="w-full bg-white border-2 border-[#141418]/25 rounded-xl px-3 py-2 text-xs font-semibold text-[#141418] focus:outline-none focus:border-[#141418]"
                   />
                 </div>
               </div>
 
               <div className="space-y-1">
-                <label className="text-[10px] font-bold text-gray-500 uppercase">Hasil Akhir / Kesepakatan (Output)</label>
+                <label className="text-[10px] font-extrabold text-[#52525B] uppercase">Hasil Akhir / Kesepakatan (Output)</label>
                 <textarea
                   rows={2}
                   required
                   value={editingService.output}
                   onChange={(e) => setEditingService({ ...editingService, output: e.target.value })}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-[#00685f] resize-none"
+                  className="w-full bg-white border-2 border-[#141418]/25 rounded-xl px-3 py-2 text-xs font-semibold text-[#141418] focus:outline-none focus:border-[#141418] resize-none"
                 />
               </div>
 
-              <div className="flex gap-3 pt-4 border-t border-[#bcc9c6]/20">
+              <div className="flex gap-3 pt-4 border-t-2 border-[#141418]/15">
                 <button
                   type="button"
                   onClick={() => setEditingService(null)}
-                  className="flex-1 py-2.5 px-4 border border-gray-300 hover:bg-gray-50 text-gray-700 font-extrabold rounded-xl transition-all active:scale-97 cursor-pointer text-center"
+                  className="flex-1 py-2.5 px-4 bg-white hover:bg-[#EFECE3] border-2 border-[#141418]/25 text-[#141418] font-extrabold rounded-xl transition-all cursor-pointer text-center"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 py-2.5 px-4 bg-[#00685f] hover:bg-[#005049] text-white font-extrabold rounded-xl transition-all shadow-md active:scale-97 cursor-pointer text-center"
+                  className="flex-1 py-2.5 px-4 bg-[#FFC224] hover:bg-[#f5b718] text-[#141418] border-2 border-[#141418] font-extrabold rounded-xl transition-all shadow-[3px_3px_0px_#141418] active:translate-y-[1px] active:shadow-none cursor-pointer text-center"
                 >
                   Simpan Perubahan
                 </button>
@@ -3658,14 +3710,14 @@ export default function DataSiswaView({
           <div className="bg-white rounded-none sm:rounded-2xl w-full max-w-4xl shadow-2xl relative border border-gray-200 flex flex-col max-h-screen sm:max-h-[95vh] overflow-hidden print:max-h-none print:h-auto print:overflow-visible print:border-none print:shadow-none print:p-0">
             
             {/* Top Toolbar (no-print) */}
-            <div className="bg-gray-100 border-b border-gray-200 px-6 py-4 flex items-center justify-between gap-4 no-print flex-shrink-0">
+            <div className="bg-[#FAF9F5] border-b-2 border-[#141418]/15 px-6 py-4 flex items-center justify-between gap-4 no-print flex-shrink-0">
               <div className="flex items-center gap-2">
-                <Printer className="w-5 h-5 text-teal-700" />
+                <Printer className="w-5 h-5 text-[#141418]" />
                 <div>
-                  <h3 className="text-sm font-extrabold text-gray-800 uppercase tracking-wider">
+                  <h3 className="text-sm font-extrabold text-[#141418] uppercase tracking-wider">
                     Pratinjau Cetak Profil Siswa
                   </h3>
-                  <p className="text-[10px] text-gray-500 font-semibold leading-relaxed">
+                  <p className="text-[10px] text-[#52525B] font-semibold leading-relaxed">
                     Dokumen siap cetak. Gunakan tombol di kanan atau tekan Ctrl+P untuk mencetak melalui peramban.
                   </p>
                 </div>
@@ -3674,7 +3726,7 @@ export default function DataSiswaView({
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white rounded-xl text-xs font-extrabold shadow-sm transition-all cursor-pointer hover:shadow active:scale-97"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#FFC224] hover:bg-[#f5b718] text-[#141418] border-2 border-[#141418] rounded-xl text-xs font-extrabold shadow-[2px_2px_0px_#141418] transition-all cursor-pointer active:translate-y-[1px] active:shadow-none"
                 >
                   <Printer className="w-4 h-4" />
                   <span>Cetak Sekarang (Print)</span>
@@ -3682,7 +3734,7 @@ export default function DataSiswaView({
                 <button
                   type="button"
                   onClick={() => setPrintStudent(null)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-xl text-xs font-bold transition-all cursor-pointer active:scale-97"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 border-2 border-[#141418]/25 bg-white hover:bg-[#EFECE3] text-[#141418] rounded-xl text-xs font-bold transition-all cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                   <span>Tutup</span>
@@ -3804,7 +3856,7 @@ export default function DataSiswaView({
 
                   {/* Right Logo (School Badge Placeholder) */}
                   <div className="w-16 h-16 flex-shrink-0 flex items-center justify-center border border-black/10 rounded-sm">
-                    <svg className="w-12 h-12 text-teal-800" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <svg className="w-12 h-12 text-[#141418]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
                     </svg>
                   </div>
@@ -3865,14 +3917,14 @@ export default function DataSiswaView({
                       <span className={`font-extrabold px-2.5 py-0.5 rounded border ${
                         Math.max(0, printStudent.violationPoints - (printStudent.achievementPoints || 0)) > 50
                           ? 'bg-red-100 text-red-800 border-red-300'
-                          : 'bg-teal-50 text-teal-800 border-teal-200'
+                          : 'bg-[#FAF9F5] text-[#141418] border-[#141418]/30'
                       }`}>
                         {Math.max(0, printStudent.violationPoints - (printStudent.achievementPoints || 0))} Bobot
                       </span>
                     </div>
                     <div className="flex justify-between items-center">
                       <span className="font-bold text-gray-500">Eskalasi Status</span>
-                      <span className="font-extrabold text-[#00685f]">
+                      <span className="font-extrabold text-[#141418]">
                         {(() => {
                           const pNet = Math.max(0, printStudent.violationPoints - (printStudent.achievementPoints || 0));
                           return pNet <= 20 ? 'Level I (Pembinaan Wali Kelas)' :
@@ -3906,7 +3958,7 @@ export default function DataSiswaView({
                           <tr key={a.id} className="border-b border-gray-200">
                             <td className="border border-gray-300 px-2 py-1.5 text-center">{index + 1}</td>
                             <td className="border border-gray-300 px-2 py-1.5 font-medium">{a.date}</td>
-                            <td className="border border-gray-300 px-2 py-1.5 font-bold text-teal-800">
+                            <td className="border border-gray-300 px-2 py-1.5 font-bold text-[#141418]">
                               {a.achievementName}
                               {a.notes && <p className="text-[9px] text-gray-500 font-normal italic mt-0.5">"{a.notes}"</p>}
                             </td>
@@ -3981,7 +4033,7 @@ export default function DataSiswaView({
                           <tr key={s.id} className="border-b border-gray-200">
                             <td className="border border-gray-300 px-2 py-1.5 text-center">{index + 1}</td>
                             <td className="border border-gray-300 px-2 py-1.5 font-medium">{s.date}</td>
-                            <td className="border border-gray-300 px-2 py-1.5 font-bold text-teal-800">{s.serviceType}</td>
+                            <td className="border border-gray-300 px-2 py-1.5 font-bold text-[#141418]">{s.serviceType}</td>
                             <td className="border border-gray-300 px-2 py-1.5 text-gray-700">
                               <span className="font-semibold block text-gray-900">{s.problem}</span>
                               <p className="text-[9px] text-gray-500 mt-0.5">Hasil/Tindak Lanjut: {s.followUp}</p>
@@ -4140,19 +4192,19 @@ export default function DataSiswaView({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl w-full max-w-xl border border-[#bcc9c6]/60 shadow-2xl flex flex-col max-h-[92dvh] sm:max-h-[88dvh] overflow-hidden"
+            className="bg-[#FAF9F5] rounded-2xl w-full max-w-xl border-2 border-[#141418] shadow-[6px_6px_0px_#141418] flex flex-col max-h-[92dvh] sm:max-h-[88dvh] overflow-hidden"
           >
             {/* Header tetap di atas */}
-            <div className="shrink-0 p-4 sm:p-5 border-b border-[#bcc9c6]/40 flex items-center justify-between gap-3 bg-[#f8faf9]">
+            <div className="shrink-0 p-4 sm:p-5 border-b-2 border-[#141418]/15 flex items-center justify-between gap-3 bg-[#FFFDF6]">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-[#e6f4f1] text-[#00685f] flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-[#FFC224] border-2 border-[#141418] text-[#141418] flex items-center justify-center shrink-0">
                   <FileSpreadsheet className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-sm sm:text-base font-extrabold text-[#0b1c30] truncate">
+                  <h3 className="text-sm sm:text-base font-extrabold text-[#141418] truncate">
                     Import Siswa dari Excel / CSV
                   </h3>
-                  <p className="text-[11px] font-semibold text-[#3d4947]">
+                  <p className="text-[11px] font-semibold text-[#52525B]">
                     NISN yang sudah ada akan dilewati otomatis
                   </p>
                 </div>
@@ -4162,7 +4214,7 @@ export default function DataSiswaView({
                 disabled={isImportingCsv}
                 onClick={() => setShowImportCsvModal(false)}
                 aria-label="Tutup panel import"
-                className="p-1.5 text-gray-400 hover:text-[#0b1c30] hover:bg-gray-100 rounded-xl cursor-pointer disabled:opacity-40 shrink-0"
+                className="p-1.5 text-[#141418] hover:bg-[#141418]/10 rounded-xl cursor-pointer disabled:opacity-40 shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -4170,32 +4222,32 @@ export default function DataSiswaView({
 
             {/* Isi panel dapat digeser bebas di HP maupun laptop */}
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4 text-xs">
-              <div className="p-3.5 rounded-xl bg-[#f8faf9] border border-[#bcc9c6]/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="p-3.5 rounded-xl bg-[#FFFDF6] border-2 border-[#141418]/15 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="font-bold text-[#0b1c30]">Format Excel / CSV yang Didukung:</p>
-                  <p className="text-[11px] font-mono text-[#00685f] font-bold mt-0.5 break-all">
+                  <p className="font-extrabold text-[#141418]">Format Excel / CSV yang Didukung:</p>
+                  <p className="text-[11px] font-mono text-[#141418] font-bold mt-0.5 break-all">
                     0118019827,ALISA RAMADHANI,9A,P
                   </p>
-                  <p className="text-[10px] text-[#3d4947] mt-0.5">
+                  <p className="text-[10px] text-[#52525B] mt-0.5">
                     Mendukung file Excel (.xlsx/.xls) dan CSV tanpa header atau dengan header: nisn,nama,kelas,jenis_kelamin
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={downloadStudentCsvTemplate}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-[#bcc9c6]/80 hover:bg-gray-50 text-[#00685f] font-bold text-[11px] cursor-pointer shrink-0"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white border-2 border-[#141418]/25 hover:bg-[#FFF4CC] text-[#141418] font-bold text-[11px] cursor-pointer shrink-0"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>Unduh Template</span>
                 </button>
               </div>
 
-              <label className="flex flex-col items-center justify-center gap-1.5 p-4 sm:p-5 border-2 border-dashed border-[#bcc9c6] hover:border-[#00685f] rounded-2xl bg-[#f8faf9] cursor-pointer transition-colors text-center">
-                <Upload className="w-6 h-6 text-[#00685f]" />
-                <span className="font-bold text-[#0b1c30] break-all">
+              <label className="flex flex-col items-center justify-center gap-1.5 p-4 sm:p-5 border-2 border-dashed border-[#141418]/35 hover:border-[#141418] rounded-2xl bg-[#FFFDF6] hover:bg-[#FFF4CC]/40 cursor-pointer transition-colors text-center">
+                <Upload className="w-6 h-6 text-[#141418]" />
+                <span className="font-extrabold text-[#141418] break-all">
                   {csvFileName ? `File dipilih: ${csvFileName}` : 'Pilih File Excel (.xlsx/.xls) atau CSV (.csv)'}
                 </span>
-                <span className="text-[11px] text-[#3d4947]">
+                <span className="text-[11px] text-[#52525B]">
                   Urutan tanpa header: nisn,nama,kelas,jenis_kelamin &bull; Awalan 0 pada NISN tetap terjaga
                 </span>
                 <input
@@ -4242,24 +4294,24 @@ export default function DataSiswaView({
                   </div>
 
                   {/* Daftar preview data siswa */}
-                  <div className="rounded-xl border border-[#bcc9c6]/60 overflow-hidden bg-white">
-                    <div className="px-3 py-2 bg-[#f8faf9] border-b border-[#bcc9c6]/40 flex items-center justify-between gap-2 text-[11px] font-bold text-[#3d4947]">
+                  <div className="rounded-xl border-2 border-[#141418]/20 overflow-hidden bg-white">
+                    <div className="px-3 py-2 bg-[#FFFDF6] border-b border-[#141418]/15 flex items-center justify-between gap-2 text-[11px] font-bold text-[#52525B]">
                       <span>Preview Data ({csvPreviewStats.totalCount} baris terbaca)</span>
-                      <span className="font-mono text-[10px] text-[#00685f]">
+                      <span className="font-mono text-[10px] text-[#141418] font-bold">
                         {csvParsed.mode === 'headerless' ? 'Tanpa Header' : csvParsed.headers.join(', ')}
                       </span>
                     </div>
-                    <div className="divide-y divide-gray-100 max-h-64 overflow-y-auto">
+                    <div className="divide-y divide-[#141418]/10 max-h-64 overflow-y-auto">
                       {csvPreviewStats.previewRows.slice(0, 50).map((row) => (
                         <div
                           key={`${row.rowNumber}-${row.nisn}-${row.nama}`}
                           className="px-3 py-2 flex items-center justify-between gap-2 text-[11px]"
                         >
                           <div className="min-w-0">
-                            <p className="font-bold text-[#0b1c30] break-words">
+                            <p className="font-bold text-[#141418] break-words">
                               {row.nama}
                             </p>
-                            <p className="text-[10px] text-[#3d4947] font-mono">
+                            <p className="text-[10px] text-[#52525B] font-mono">
                               NISN: {row.nisn} &bull; {row.kelas} &bull; {row.jenisKelamin}
                             </p>
                           </div>
@@ -4281,7 +4333,7 @@ export default function DataSiswaView({
                         </div>
                       ))}
                       {csvPreviewStats.previewRows.length > 50 && (
-                        <div className="px-3 py-2 text-center text-[10px] font-semibold text-[#3d4947] bg-[#f8faf9]">
+                        <div className="px-3 py-2 text-center text-[10px] font-semibold text-[#52525B] bg-[#FAF9F5]">
                           Menampilkan 50 baris pertama dari {csvPreviewStats.previewRows.length} baris.
                         </div>
                       )}
@@ -4300,8 +4352,8 @@ export default function DataSiswaView({
               )}
 
               {isImportingCsv && (
-                <div className="p-3.5 rounded-xl bg-[#e6f4f1] border border-[#00685f]/30 space-y-2">
-                  <div className="flex items-center justify-between font-bold text-[#00685f]">
+                <div className="p-3.5 rounded-xl bg-[#FFF4CC] border-2 border-[#141418] space-y-2">
+                  <div className="flex items-center justify-between font-extrabold text-[#141418]">
                     <span className="inline-flex items-center gap-1.5">
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                       Menyimpan data siswa...
@@ -4310,9 +4362,9 @@ export default function DataSiswaView({
                       {csvProgress.processed} / {csvProgress.total}
                     </span>
                   </div>
-                  <div className="w-full h-2 bg-white rounded-full overflow-hidden">
+                  <div className="w-full h-2 bg-white border border-[#141418]/30 rounded-full overflow-hidden">
                     <div
-                      className="h-full bg-[#00685f] transition-all duration-150"
+                      className="h-full bg-[#141418] transition-all duration-150"
                       style={{
                         width: `${csvProgress.total > 0 ? Math.round((csvProgress.processed / csvProgress.total) * 100) : 0}%`,
                       }}
@@ -4384,7 +4436,7 @@ export default function DataSiswaView({
                     <div className="bg-white rounded-xl border border-amber-200 max-h-48 overflow-y-auto divide-y divide-gray-100">
                       {csvImportResult.skippedRows.map((s, idx) => (
                         <div key={`${s.rowNumber}-${idx}`} className="p-2.5 text-[11px] space-y-0.5">
-                          <div className="font-bold text-[#0b1c30]">
+                          <div className="font-bold text-[#141418]">
                             Baris {s.rowNumber}: {s.nama} ({s.kelas}) &bull; NISN: {s.nisn}
                           </div>
                           <div className="text-amber-700 font-semibold">{s.reason}</div>
@@ -4397,7 +4449,7 @@ export default function DataSiswaView({
                     <div className="bg-white rounded-xl border border-red-200 max-h-48 overflow-y-auto divide-y divide-gray-100">
                       {csvImportResult.failedRows.map((f, idx) => (
                         <div key={`${f.rowNumber}-${idx}`} className="p-2.5 text-[11px] space-y-0.5">
-                          <div className="font-bold text-[#0b1c30]">
+                          <div className="font-bold text-[#141418]">
                             Baris {f.rowNumber}: {f.nama} ({f.kelas}) &bull; NISN: {f.nisn}
                           </div>
                           <div className="text-red-600 font-semibold">{f.error}</div>
@@ -4410,20 +4462,20 @@ export default function DataSiswaView({
             </div>
 
             {/* Footer menempel selalu terlihat di bawah panel */}
-            <div className="shrink-0 p-3.5 sm:p-4 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-[#bcc9c6]/50 bg-white shadow-[0_-4px_14px_rgba(11,28,48,0.06)] flex items-center justify-end gap-2.5">
+            <div className="shrink-0 p-3.5 sm:p-4 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t-2 border-[#141418]/15 bg-[#FFFDF6] flex items-center justify-end gap-2.5">
               {csvImportResult ? (
                 <>
                   <button
                     type="button"
                     onClick={resetCsvImportState}
-                    className="px-4 py-2.5 rounded-xl border border-[#bcc9c6] bg-white hover:bg-gray-50 text-[#0b1c30] font-bold text-xs cursor-pointer"
+                    className="px-4 py-2.5 rounded-xl border-2 border-[#141418]/25 bg-white hover:bg-[#EFECE3] text-[#141418] font-bold text-xs cursor-pointer"
                   >
                     Import File Lain
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowImportCsvModal(false)}
-                    className="px-5 py-2.5 rounded-xl bg-[#00685f] hover:bg-[#005049] text-white font-extrabold text-xs cursor-pointer shadow-sm"
+                    className="px-5 py-2.5 rounded-xl bg-[#FFC224] hover:bg-[#f5b718] text-[#141418] border-2 border-[#141418] font-extrabold text-xs cursor-pointer shadow-[2px_2px_0px_#141418]"
                   >
                     Selesai
                   </button>
@@ -4434,7 +4486,7 @@ export default function DataSiswaView({
                     type="button"
                     disabled={isImportingCsv}
                     onClick={() => setShowImportCsvModal(false)}
-                    className="px-4 py-2.5 rounded-xl border border-[#bcc9c6] bg-white hover:bg-gray-50 text-[#0b1c30] font-bold text-xs cursor-pointer disabled:opacity-50"
+                    className="px-4 py-2.5 rounded-xl border-2 border-[#141418]/25 bg-white hover:bg-[#EFECE3] text-[#141418] font-bold text-xs cursor-pointer disabled:opacity-50"
                   >
                     Batal
                   </button>
@@ -4447,7 +4499,7 @@ export default function DataSiswaView({
                       csvPreviewStats.newValidCount === 0
                     }
                     onClick={handleStartCsvImport}
-                    className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#00685f] hover:bg-[#005049] disabled:bg-gray-200 disabled:text-gray-400 disabled:cursor-not-allowed text-white font-extrabold text-xs cursor-pointer shadow-sm transition-colors"
+                    className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#FFC224] hover:bg-[#f5b718] disabled:bg-gray-200 disabled:text-gray-400 disabled:border-gray-300 disabled:shadow-none disabled:cursor-not-allowed text-[#141418] border-2 border-[#141418] font-extrabold text-xs cursor-pointer shadow-[2px_2px_0px_#141418] transition-colors"
                   >
                     {isImportingCsv ? (
                       <>
@@ -4508,11 +4560,11 @@ export default function DataSiswaView({
                 value={quickClassInput}
                 onChange={(e) => setQuickClassInput(e.target.value)}
                 placeholder="Contoh: 7A atau 7A-7D, 8A-8D"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF9F5] border border-[#141418]/30 text-sm font-bold text-[#141418] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF9F5] border-2 border-[#141418]/25 text-sm font-bold text-[#141418] focus:outline-none focus:border-[#141418]"
               />
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#141418]/15">
               {onOpenPengaturanKelas && (
                 <button
                   type="button"
@@ -4520,7 +4572,7 @@ export default function DataSiswaView({
                     setShowQuickAddClassModal(false);
                     onOpenPengaturanKelas();
                   }}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-[#00685f] hover:underline cursor-pointer"
+                  className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#141418] hover:underline cursor-pointer"
                 >
                   <Settings className="w-3.5 h-3.5" />
                   <span>Pengaturan Kelas</span>
@@ -4531,14 +4583,14 @@ export default function DataSiswaView({
                   type="button"
                   disabled={isSavingQuickClass}
                   onClick={() => setShowQuickAddClassModal(false)}
-                  className="px-3.5 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-xs font-bold text-gray-700 cursor-pointer"
+                  className="px-3.5 py-2 rounded-xl bg-white hover:bg-[#EFECE3] border-2 border-[#141418]/25 text-xs font-bold text-[#141418] cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={isSavingQuickClass}
-                  className="px-4 py-2 rounded-xl bg-[#00685f] hover:bg-[#005049] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                  className="px-4 py-2 rounded-xl bg-[#FFC224] hover:bg-[#f5b718] text-[#141418] border-2 border-[#141418] text-xs font-extrabold cursor-pointer shadow-[2px_2px_0px_#141418] disabled:opacity-50"
                 >
                   {isSavingQuickClass ? 'Menyimpan...' : 'Simpan Kelas'}
                 </button>

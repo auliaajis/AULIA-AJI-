@@ -83,16 +83,16 @@ export default function WaliFeedbackPanel({
   };
 
   return (
-    <div className="rounded-[13px] bg-[#F3F8FF] border-[1.6px] border-[#141418] p-3 space-y-2.5">
+    <div className="rounded-[13px] bg-[#FFFDF6] border-[1.6px] border-[#141418] p-3 space-y-2.5 shadow-[2px_2px_0px_#141418]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
-          <MessageSquareText className="w-4 h-4 text-[#143B9E] shrink-0" />
+          <MessageSquareText className="w-4 h-4 text-[#141418] shrink-0" />
           <div className="min-w-0">
             <p className="text-[11.5px] font-extrabold text-[#141418] leading-snug">
               Catatan Umpan Balik Wali Kelas
             </p>
             {delegation?.waliName && (
-              <p className="text-[10px] font-semibold text-[#3F3F46] leading-tight">
+              <p className="text-[10px] font-semibold text-[#52525B] leading-tight">
                 {delegation.waliName}
                 {delegation.waliClass ? ` · Kelas ${delegation.waliClass}` : ''}
               </p>
@@ -180,7 +180,7 @@ export default function WaliFeedbackPanel({
               setIsOpenForm(true);
               setErrorMsg('');
             }}
-            className="w-full min-h-[38px] px-3 rounded-[10px] bg-[#00685f] hover:bg-[#005049] text-white text-[11.5px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            className="w-full min-h-[38px] px-3 rounded-[10px] bg-[#FFC224] hover:bg-[#FFB700] text-[#141418] border-[1.5px] border-[#141418] shadow-[1.5px_1.5px_0px_#141418] text-[11.5px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
           >
             <MessageSquarePlus className="w-3.5 h-3.5 shrink-0" />
             <span>Tambah Catatan Umpan Balik</span>
@@ -211,7 +211,7 @@ export default function WaliFeedbackPanel({
                 if (errorMsg) setErrorMsg('');
               }}
               placeholder="Tulis perkembangan singkat dari wali kelas..."
-              className="w-full rounded-[9px] border border-[#141418]/30 bg-[#FAF9F5] px-2.5 py-2 text-[11.5px] font-medium text-[#141418] leading-snug focus:bg-white focus:outline-none focus:border-[#00685f]"
+              className="w-full rounded-[9px] border-[1.4px] border-[#141418]/30 bg-[#FAF9F5] px-2.5 py-2 text-[11.5px] font-medium text-[#141418] leading-snug focus:bg-white focus:outline-none focus:border-[#141418]"
             />
 
             {errorMsg && (
@@ -226,13 +226,13 @@ export default function WaliFeedbackPanel({
                   setNoteText('');
                   setErrorMsg('');
                 }}
-                className="min-h-[38px] px-3 rounded-[9px] bg-[#FAF9F5] hover:bg-[#ECEAE2] border border-[#141418]/30 text-[11px] font-bold text-[#141418] cursor-pointer"
+                className="min-h-[38px] px-3 rounded-[9px] bg-[#FAF9F5] hover:bg-[#ECEAE2] border-[1.4px] border-[#141418]/35 text-[11px] font-bold text-[#141418] cursor-pointer"
               >
                 Batal
               </button>
               <button
                 type="submit"
-                className="min-h-[38px] flex-1 px-3 rounded-[9px] bg-[#00685f] hover:bg-[#005049] text-white text-[11.5px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                className="min-h-[38px] flex-1 px-3 rounded-[9px] bg-[#FFC224] hover:bg-[#FFB700] text-[#141418] border-[1.5px] border-[#141418] shadow-[1.5px_1.5px_0px_#141418] text-[11.5px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
               >
                 <Check className="w-3.5 h-3.5 shrink-0" />
                 <span>Simpan Catatan</span>

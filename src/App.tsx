@@ -3054,6 +3054,74 @@ function AuthenticatedBkApp() {
     showToast(`${updatedItems.length} catatan Alpa lama ditandai sudah dibina.`, 'success');
   };
 
+  // Tandai satu kasus rujukan selesai dalam 1 ketukan
+  const handleQuickMarkReferralDone = async (violation: ViolationRecord) => {
+    if (!violation?.id) return;
+    const currentSchoolId = getActiveSchoolId();
+    const counselorName = activeCounselor?.name || 'Guru BK';
+    const nowDate = new Date().toISOString().slice(0, 10);
+    const nowIso = new Date().toISOString();
+
+    const updated: ViolationRecord = {
+      ...violation,
+      schoolId: violation.schoolId || currentSchoolId,
+      pembinaanStatus: 'Selesai',
+      pembinaanDate: violation.pembinaanDate || nowDate,
+      pembinaanCounselor: violation.pembinaanCounselor || counselorName,
+      handledBy:
+        violation.handledBy && violation.handledBy !== 'Belum Ditangani'
+          ? violation.handledBy
+          : 'Guru BK',
+      handlingProgress:
+        violation.handlingProgress || 'Ditandai selesai langsung oleh Guru BK',
+      restitutionStatus: 'Selesai / Dipantau',
+      restitutionCompletedDate: violation.restitutionCompletedDate || nowDate,
+      updatedAt: nowIso,
+    };
+
+    setViolations((prev) => prev.map((v) => (v.id === updated.id ? updated : v)));
+    await saveBulkToFirestore('bk_violations', [updated], currentSchoolId, false, {
+      stampMissingSchoolId: true,
+    });
+    showToast(`Kasus ${violation.studentName || 'siswa'} ditandai selesai.`, 'success');
+  };
+
+  // Tandai beberapa kasus tindak lanjut sekaligus sebagai Selesai (dengan konfirmasi)
+  const handleBulkCompletePending = async (targetItems: ViolationRecord[]) => {
+    if (!targetItems || targetItems.length === 0) return;
+    const currentSchoolId = getActiveSchoolId();
+    const counselorName = activeCounselor?.name || 'Guru BK';
+    const nowDate = new Date().toISOString().slice(0, 10);
+    const nowIso = new Date().toISOString();
+    const targetIds = new Set(targetItems.map((it) => it.id));
+
+    const updatedMap = new Map<string, ViolationRecord>();
+    violations.forEach((v) => {
+      if (!targetIds.has(v.id)) return;
+      updatedMap.set(v.id, {
+        ...v,
+        schoolId: v.schoolId || currentSchoolId,
+        pembinaanStatus: 'Selesai',
+        pembinaanDate: v.pembinaanDate || nowDate,
+        pembinaanCounselor: v.pembinaanCounselor || counselorName,
+        handledBy: v.handledBy && v.handledBy !== 'Belum Ditangani' ? v.handledBy : 'Guru BK',
+        handlingProgress: v.handlingProgress || 'Ditandai selesai serentak oleh Guru BK',
+        restitutionStatus: 'Selesai / Dipantau',
+        restitutionCompletedDate: v.restitutionCompletedDate || nowDate,
+        updatedAt: nowIso,
+      });
+    });
+
+    const updatedItems = Array.from(updatedMap.values());
+    if (updatedItems.length === 0) return;
+
+    setViolations((prev) => prev.map((v) => updatedMap.get(v.id) || v));
+    await saveBulkToFirestore('bk_violations', updatedItems, currentSchoolId, false, {
+      stampMissingSchoolId: true,
+    });
+    showToast(`${updatedItems.length} kasus tindak lanjut ditandai selesai.`, 'success');
+  };
+
   // Arsipkan Semua Data Lama dari daftar Rujukan aktif (tetap tersimpan aman di Firestore & Arsip)
   const handleArchiveAllDataLama = async (targetItems: ViolationRecord[]) => {
     if (!targetItems || targetItems.length === 0) return;
@@ -4059,6 +4127,8 @@ function AuthenticatedBkApp() {
             assignedOnlyStudentsCount={assignedOnlyStudentsCount}
             initialSearch={rujukanInitialSearch}
             onTindakLanjuti={(v) => setPembinaanTargetViolation(v)}
+            onQuickComplete={handleQuickMarkReferralDone}
+            onBulkCompletePending={handleBulkCompletePending}
             onNavigateToProfile={handleNavigateToProfile}
             onOpenArsip={() => setCurrentView('arsip-pembinaan')}
             onBulkMarkAlpaDone={handleBulkMarkAlpaDone}

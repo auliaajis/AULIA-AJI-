@@ -237,7 +237,7 @@ export default function FormPembinaanModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Modal Bar */}
-        <div className="bg-[#00685f] text-white px-4 sm:px-5 py-3.5 sm:py-4 border-b-2 border-[#141418] flex items-center justify-between gap-3 shrink-0">
+        <div className="bg-[#141418] text-white px-4 sm:px-5 py-3.5 sm:py-4 border-b-2 border-[#141418] flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-[10px] font-black uppercase tracking-wider bg-[#FFC224] text-[#141418] border border-[#141418] px-2 py-0.5 rounded-md">
@@ -266,19 +266,19 @@ export default function FormPembinaanModal({
 
         <form onSubmit={handleFormSubmit} className="overflow-y-auto flex-1 p-4 sm:p-6 space-y-4">
           {/* READ-ONLY HEADER ATAS (TIDAK BISA DIEDIT) */}
-          <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 sm:p-4 space-y-1.5 select-none">
+          <div className="bg-[#FFFDF6] border-2 border-[#141418]/15 rounded-2xl p-3 sm:p-4 space-y-1.5 select-none">
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
-                <Lock className="w-3.5 h-3.5 text-slate-500" />
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#52525B]">
+                <Lock className="w-3.5 h-3.5 text-[#52525B]" />
                 <span>Data Rujukan (Terkunci)</span>
               </span>
-              <span className="text-[11px] font-bold text-slate-600 tabular-nums">
+              <span className="text-[11px] font-bold text-[#52525B] tabular-nums">
                 {formattedDate}
               </span>
             </div>
 
-            <p className="text-xs sm:text-[13px] font-semibold text-[#0b1c30] leading-relaxed">
-              <span className="text-[#00685f] font-bold">{reporterName}</span>
+            <p className="text-xs sm:text-[13px] font-semibold text-[#141418] leading-relaxed">
+              <span className="text-[#141418] font-extrabold">{reporterName}</span>
               {' · '}
               <span className="text-rose-700 font-bold">{categoryLabel}</span>
               {' · '}
@@ -302,14 +302,14 @@ export default function FormPembinaanModal({
           )}
 
           {/* Mode Toggle: Mode Cepat vs 3 Langkah */}
-          <div className="grid grid-cols-2 gap-1.5 bg-white p-1.5 rounded-xl border-2 border-[#141418]">
+          <div className="grid grid-cols-2 gap-1.5 bg-[#FFFDF6] p-1.5 rounded-xl border-2 border-[#141418]">
             <button
               type="button"
               onClick={() => setInputMode('quick')}
               className={`min-h-[44px] px-3 rounded-lg text-xs font-extrabold transition-colors cursor-pointer flex items-center justify-center gap-1.5 border-2 ${
                 inputMode === 'quick'
                   ? 'bg-[#FFC224] text-[#141418] border-[#141418]'
-                  : 'text-[#3d4947] border-transparent hover:bg-gray-100'
+                  : 'text-[#52525B] border-transparent hover:bg-[#FAF9F5] hover:text-[#141418]'
               }`}
             >
               <Zap className="w-3.5 h-3.5 shrink-0" />
@@ -320,8 +320,8 @@ export default function FormPembinaanModal({
               onClick={() => setInputMode('steps')}
               className={`min-h-[44px] px-3 rounded-lg text-xs font-extrabold transition-colors cursor-pointer flex items-center justify-center gap-1.5 border-2 ${
                 inputMode === 'steps'
-                  ? 'bg-[#00685f] text-white border-[#141418]'
-                  : 'text-[#3d4947] border-transparent hover:bg-gray-100'
+                  ? 'bg-[#141418] text-white border-[#141418]'
+                  : 'text-[#52525B] border-transparent hover:bg-[#FAF9F5] hover:text-[#141418]'
               }`}
             >
               <Layers className="w-3.5 h-3.5 shrink-0" />
@@ -336,8 +336,8 @@ export default function FormPembinaanModal({
             <div className="space-y-4 animate-in fade-in duration-150">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-xs font-extrabold text-[#0b1c30] flex items-center gap-1.5">
-                    <Calendar className="w-4 h-4 text-[#00685f]" />
+                  <label className="text-xs font-extrabold text-[#141418] flex items-center gap-1.5">
+                    <Calendar className="w-4 h-4 text-[#141418]" />
                     <span>Tanggal Pembinaan</span>
                   </label>
                   <input
@@ -345,17 +345,17 @@ export default function FormPembinaanModal({
                     value={pembinaanDate}
                     onChange={(e) => setPembinaanDate(e.target.value)}
                     required
-                    className="w-full min-h-[44px] bg-white border border-[#bcc9c6]/70 rounded-xl px-3.5 py-2 text-sm font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f] tabular-nums"
+                    className="w-full min-h-[44px] bg-[#FFFDF6] border-2 border-[#141418]/25 rounded-xl px-3.5 py-2 text-sm font-bold text-[#141418] focus:bg-white focus:outline-none focus:border-[#141418] tabular-nums"
                   />
                 </div>
-                <label className="flex items-center gap-2.5 p-3 min-h-[44px] bg-[#f8faf9] rounded-xl border border-[#bcc9c6]/50 cursor-pointer sm:mt-5">
+                <label className="flex items-center gap-2.5 p-3 min-h-[44px] bg-[#FFFDF6] rounded-xl border-2 border-[#141418]/15 cursor-pointer sm:mt-5">
                   <input
                     type="checkbox"
                     checked={studentConfirmed}
                     onChange={(e) => setStudentConfirmed(e.target.checked)}
-                    className="w-4 h-4 text-[#00685f] rounded border-gray-300 focus:ring-[#00685f] cursor-pointer shrink-0"
+                    className="w-4 h-4 accent-[#141418] rounded border-[#141418]/40 cursor-pointer shrink-0"
                   />
-                  <span className="text-xs font-bold text-[#0b1c30] leading-snug">
+                  <span className="text-xs font-bold text-[#141418] leading-snug">
                     Siswa sesuai ({activeCounselor?.name || 'Guru BK'})
                   </span>
                 </label>
@@ -363,7 +363,7 @@ export default function FormPembinaanModal({
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <label className="text-xs font-extrabold text-[#0b1c30]">
+                  <label className="text-xs font-extrabold text-[#141418]">
                     1. Pendekatan Segitiga Restitusi (Ketuk Cepat)
                   </label>
                   {pembinaanKronologi.trim() && (
@@ -384,13 +384,13 @@ export default function FormPembinaanModal({
                         key={tpl.id}
                         type="button"
                         onClick={() => handleApplyTemplate(tpl.text)}
-                        className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-extrabold text-left transition-all cursor-pointer flex items-center gap-2 border ${
+                        className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-extrabold text-left transition-all cursor-pointer flex items-center gap-2 border-2 ${
                           active
-                            ? 'bg-[#e6f4f1] text-[#005049] border-[#00685f]'
-                            : 'bg-white hover:bg-[#e6f4f1]/60 text-[#0b1c30] border-[#bcc9c6]/60'
+                            ? 'bg-[#FFC224] text-[#141418] border-[#141418] shadow-[2px_2px_0px_#141418]'
+                            : 'bg-[#FFFDF6] hover:bg-[#FFF4CC]/60 text-[#141418] border-[#141418]/20'
                         }`}
                       >
-                        <FileText className="w-3.5 h-3.5 text-[#00685f] shrink-0" />
+                        <FileText className="w-3.5 h-3.5 text-[#141418] shrink-0" />
                         <span>{tpl.label}</span>
                       </button>
                     );
@@ -401,12 +401,12 @@ export default function FormPembinaanModal({
                   value={pembinaanKronologi}
                   onChange={(e) => setPembinaanKronologi(e.target.value)}
                   placeholder="Opsional: tambah catatan kronologi singkat..."
-                  className="w-full bg-white border border-[#bcc9c6]/70 rounded-xl p-3 text-xs sm:text-sm text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                  className="w-full bg-[#FFFDF6] border-2 border-[#141418]/25 rounded-xl p-3 text-xs sm:text-sm text-[#141418] focus:bg-white focus:outline-none focus:border-[#141418]"
                 />
               </div>
 
               <div className="space-y-2">
-                <label className="text-xs font-extrabold text-[#0b1c30] block">
+                <label className="text-xs font-extrabold text-[#141418] block">
                   2. Hasil Pembinaan <span className="text-rose-600">*</span>
                 </label>
                 <div className="flex flex-wrap gap-1.5">
@@ -415,10 +415,10 @@ export default function FormPembinaanModal({
                       key={chip}
                       type="button"
                       onClick={() => setPembinaanResult(chip)}
-                      className={`min-h-[38px] px-3 py-1.5 rounded-xl text-[11px] font-bold text-left border transition-all cursor-pointer ${
+                      className={`min-h-[38px] px-3 py-1.5 rounded-xl text-[11px] font-bold text-left border-2 transition-all cursor-pointer ${
                         pembinaanResult === chip
-                          ? 'bg-[#00685f] text-white border-[#00685f]'
-                          : 'bg-[#f8faf9] text-[#3d4947] border-[#bcc9c6]/60 hover:bg-[#e6f4f1]'
+                          ? 'bg-[#141418] text-white border-[#141418]'
+                          : 'bg-[#FFFDF6] text-[#141418] border-[#141418]/20 hover:bg-[#FFF4CC]/60'
                       }`}
                     >
                       {chip}
@@ -430,22 +430,22 @@ export default function FormPembinaanModal({
                   value={pembinaanResult}
                   onChange={(e) => setPembinaanResult(e.target.value)}
                   placeholder="Tuliskan hasil pembinaan bersama siswa..."
-                  className="w-full bg-white border border-[#bcc9c6]/70 rounded-xl p-3 text-xs sm:text-sm text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                  className="w-full bg-[#FFFDF6] border-2 border-[#141418]/25 rounded-xl p-3 text-xs sm:text-sm text-[#141418] focus:bg-white focus:outline-none focus:border-[#141418]"
                 />
               </div>
 
               <div className="space-y-2">
-                <label className="text-xs font-extrabold text-[#0b1c30] block">
+                <label className="text-xs font-extrabold text-[#141418] block">
                   3. Status &amp; Rencana Tindak Lanjut
                 </label>
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
                     onClick={() => setPembinaanStatus('Proses')}
-                    className={`min-h-[44px] px-3 py-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2 ${
+                    className={`min-h-[44px] px-3 py-2.5 rounded-xl border-2 text-left transition-all cursor-pointer flex items-center gap-2 ${
                       pembinaanStatus === 'Proses'
-                        ? 'bg-amber-50 border-amber-500 text-amber-950 font-black'
-                        : 'bg-white border-gray-200 text-gray-700'
+                        ? 'bg-[#FFF4CC] border-[#141418] text-[#141418] shadow-[2px_2px_0px_#141418]'
+                        : 'bg-[#FFFDF6] border-[#141418]/20 text-[#52525B] hover:bg-white'
                     }`}
                   >
                     <Clock className="w-4 h-4 text-amber-600 shrink-0" />
@@ -454,10 +454,10 @@ export default function FormPembinaanModal({
                   <button
                     type="button"
                     onClick={() => setPembinaanStatus('Selesai')}
-                    className={`min-h-[44px] px-3 py-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2 ${
+                    className={`min-h-[44px] px-3 py-2.5 rounded-xl border-2 text-left transition-all cursor-pointer flex items-center gap-2 ${
                       pembinaanStatus === 'Selesai'
-                        ? 'bg-emerald-50 border-emerald-500 text-emerald-950 font-black'
-                        : 'bg-white border-gray-200 text-gray-700'
+                        ? 'bg-emerald-50 border-[#141418] text-emerald-950 shadow-[2px_2px_0px_#141418]'
+                        : 'bg-[#FFFDF6] border-[#141418]/20 text-[#52525B] hover:bg-white'
                     }`}
                   >
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -469,17 +469,17 @@ export default function FormPembinaanModal({
                   value={pembinaanFollowUpPlan}
                   onChange={(e) => setPembinaanFollowUpPlan(e.target.value)}
                   placeholder="Rencana tindak lanjut (opsional, misal: pantau wali kelas 1 minggu)"
-                  className="w-full min-h-[44px] bg-white border border-[#bcc9c6]/70 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                  className="w-full min-h-[44px] bg-[#FFFDF6] border-2 border-[#141418]/25 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-[#141418] focus:bg-white focus:outline-none focus:border-[#141418]"
                 />
-                <label className="flex items-center gap-2.5 p-3 min-h-[44px] rounded-xl bg-teal-50/80 border border-teal-200 cursor-pointer">
+                <label className="flex items-center gap-2.5 p-3 min-h-[44px] rounded-xl bg-[#FFF4CC]/45 border-2 border-[#141418]/25 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={scheduleCounseling}
                     onChange={(e) => setScheduleCounseling(e.target.checked)}
-                    className="w-4 h-4 text-[#00685f] rounded border-gray-300 focus:ring-[#00685f] cursor-pointer shrink-0"
+                    className="w-4 h-4 accent-[#141418] rounded border-[#141418]/40 cursor-pointer shrink-0"
                   />
-                  <span className="text-xs font-extrabold text-[#0b1c30] flex items-center gap-1.5">
-                    <HeartHandshake className="w-4 h-4 text-[#00685f] shrink-0" />
+                  <span className="text-xs font-extrabold text-[#141418] flex items-center gap-1.5">
+                    <HeartHandshake className="w-4 h-4 text-[#141418] shrink-0" />
                     <span>Langsung Jadwalkan Sesi Layanan Konseling</span>
                   </span>
                 </label>
@@ -487,7 +487,7 @@ export default function FormPembinaanModal({
 
               <button
                 type="submit"
-                className="w-full min-h-[48px] px-5 py-3 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-sm font-extrabold shadow-sm transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-98"
+                className="w-full min-h-[48px] px-5 py-3 bg-[#FFC224] hover:bg-[#f5b718] text-[#141418] border-2 border-[#141418] rounded-xl text-sm font-extrabold shadow-[3px_3px_0px_#141418] active:translate-y-[1px] active:shadow-[2px_2px_0px_#141418] transition-all cursor-pointer flex items-center justify-center gap-2"
               >
                 <Save className="w-4 h-4" />
                 <span>Simpan Pembinaan</span>
@@ -496,7 +496,7 @@ export default function FormPembinaanModal({
           ) : (
             <>
               {/* 3-Step Indicator Bar */}
-              <div className="grid grid-cols-3 gap-2 bg-gray-100 p-1.5 rounded-2xl border border-[#bcc9c6]/30">
+              <div className="grid grid-cols-3 gap-2 bg-[#FFFDF6] p-1.5 rounded-2xl border-2 border-[#141418]/15">
                 {[
                   { num: 1 as const, label: '1. Konfirmasi Siswa' },
                   { num: 2 as const, label: '2. Kronologi & Restitusi' },
@@ -509,12 +509,12 @@ export default function FormPembinaanModal({
                       key={item.num}
                       type="button"
                       onClick={() => setStep(item.num)}
-                      className={`min-h-[44px] py-2 px-2.5 rounded-xl text-[11px] sm:text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                      className={`min-h-[44px] py-2 px-2.5 rounded-xl text-[11px] sm:text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center gap-1.5 border-2 ${
                         active
-                          ? 'bg-[#00685f] text-white shadow-xs'
+                          ? 'bg-[#141418] text-white border-[#141418] shadow-[2px_2px_0px_#FFC224]'
                           : done
-                          ? 'bg-emerald-50 text-[#00685f] border border-emerald-200'
-                          : 'text-[#3d4947] hover:bg-gray-200/60'
+                          ? 'bg-[#FFC224]/30 text-[#141418] border-[#141418]/40'
+                          : 'text-[#52525B] border-transparent hover:bg-[#FAF9F5] hover:text-[#141418]'
                       }`}
                     >
                       {done && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
@@ -527,45 +527,47 @@ export default function FormPembinaanModal({
               {/* LANGKAH 1: Konfirmasi Siswa + Tanggal Pembinaan */}
               {step === 1 && (
                 <div className="space-y-4 animate-in fade-in duration-150">
-                  <div className="bg-[#f8faf9] border border-[#bcc9c6]/40 rounded-2xl p-4 space-y-3">
-                    <div className="flex items-center gap-2 text-xs font-extrabold text-[#00685f] uppercase tracking-wider">
-                      <UserCheck className="w-4 h-4" />
+                  <div className="bg-[#FFFDF6] border-2 border-[#141418] rounded-2xl p-4 shadow-[3px_3px_0px_#141418] space-y-3">
+                    <div className="flex items-center gap-2 text-xs font-extrabold text-[#141418] uppercase tracking-wider">
+                      <UserCheck className="w-4 h-4 text-[#141418]" />
                       <span>Langkah 1: Konfirmasi Siswa &amp; Tanggal Pembinaan</span>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-white p-3.5 rounded-xl border border-gray-200">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-[#FAF9F5] p-3.5 rounded-xl border-2 border-[#141418]/15">
                       <div>
-                        <span className="text-[11px] font-bold text-gray-500 block">Nama Siswa</span>
-                        <span className="text-sm font-extrabold text-[#0b1c30]">{violation.studentName}</span>
+                        <span className="text-[11px] font-bold text-[#52525B] block">Nama Siswa</span>
+                        <span className="text-sm font-extrabold text-[#141418]">{violation.studentName}</span>
                       </div>
                       <div>
-                        <span className="text-[11px] font-bold text-gray-500 block">Kelas</span>
-                        <span className="text-sm font-extrabold text-[#00685f]">{violation.studentClass}</span>
+                        <span className="text-[11px] font-bold text-[#52525B] block">Kelas</span>
+                        <span className="text-sm font-extrabold text-[#141418]">{violation.studentClass}</span>
                       </div>
                       <div>
-                        <span className="text-[11px] font-bold text-gray-500 block">NISN / ID Tiket</span>
-                        <span className="text-xs font-mono font-bold text-gray-700 tabular-nums">
+                        <span className="text-[11px] font-bold text-[#52525B] block">NISN / ID Tiket</span>
+                        <span className="text-xs font-mono font-bold text-[#141418] tabular-nums">
                           {resolvedNis} {violation.ticketId ? `• #${violation.ticketId}` : ''}
                         </span>
                       </div>
                     </div>
 
-                    <label className="flex items-start gap-2.5 p-3 min-h-[44px] bg-white rounded-xl border border-[#00685f]/25 cursor-pointer">
+                    <label className="flex items-start gap-2.5 p-3 min-h-[44px] bg-[#FAF9F5] rounded-xl border-2 border-[#141418]/20 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={studentConfirmed}
                         onChange={(e) => setStudentConfirmed(e.target.checked)}
-                        className="mt-0.5 w-4 h-4 text-[#00685f] rounded border-gray-300 focus:ring-[#00685f] cursor-pointer"
+                        className="mt-0.5 w-4 h-4 accent-[#141418] rounded border-[#141418]/40 cursor-pointer"
                       />
-                      <span className="text-xs font-bold text-[#0b1c30] leading-snug">
+                      <span className="text-xs font-bold text-[#141418] leading-snug">
                         Saya mengonfirmasi identitas siswa di atas sudah sesuai untuk dilakukan pembinaan oleh{' '}
-                        <span className="text-[#00685f]">{activeCounselor?.name || 'Guru BK'}</span>.
+                        <span className="text-[#141418] font-extrabold underline decoration-[#FFC224] decoration-2">
+                          {activeCounselor?.name || 'Guru BK'}
+                        </span>.
                       </span>
                     </label>
 
                     <div className="space-y-1.5">
-                      <label className="text-xs font-extrabold text-[#0b1c30] flex items-center gap-1.5">
-                        <Calendar className="w-4 h-4 text-[#00685f]" />
+                      <label className="text-xs font-extrabold text-[#141418] flex items-center gap-1.5">
+                        <Calendar className="w-4 h-4 text-[#141418]" />
                         <span>Tanggal Pembinaan (Otomatis Hari Ini)</span>
                       </label>
                       <input
@@ -573,7 +575,7 @@ export default function FormPembinaanModal({
                         value={pembinaanDate}
                         onChange={(e) => setPembinaanDate(e.target.value)}
                         required
-                        className="w-full sm:w-64 min-h-[44px] bg-white border border-[#bcc9c6]/60 rounded-xl px-3.5 py-2.5 text-sm font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                        className="w-full sm:w-64 min-h-[44px] bg-white border-2 border-[#141418]/25 rounded-xl px-3.5 py-2.5 text-sm font-bold text-[#141418] focus:outline-none focus:border-[#141418]"
                       />
                     </div>
                   </div>
@@ -582,7 +584,7 @@ export default function FormPembinaanModal({
                     <button
                       type="button"
                       onClick={() => setStep(2)}
-                      className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 bg-[#00685f] hover:bg-[#005049] text-white border-2 border-[#141418] rounded-xl text-xs font-extrabold shadow-[3px_3px_0px_#141418] transition-colors cursor-pointer"
+                      className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 bg-[#141418] hover:bg-[#232329] text-white border-2 border-[#141418] rounded-xl text-xs font-extrabold shadow-[3px_3px_0px_#FFC224] transition-colors cursor-pointer"
                     >
                       <span>Lanjut ke Langkah 2</span>
                       <ArrowRight className="w-4 h-4" />
@@ -594,10 +596,10 @@ export default function FormPembinaanModal({
               {/* LANGKAH 2: Kronologi & Pendekatan Segitiga Restitusi + 4 Template Kronologi */}
               {step === 2 && (
                 <div className="space-y-4 animate-in fade-in duration-150">
-                  <div className="bg-white border-2 border-[#141418] rounded-2xl p-4 shadow-[3px_3px_0px_#141418] space-y-3">
+                  <div className="bg-[#FFFDF6] border-2 border-[#141418] rounded-2xl p-4 shadow-[3px_3px_0px_#141418] space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-xs font-extrabold text-[#141418] uppercase tracking-wider">
-                        <FileText className="w-4 h-4 text-[#00685f]" />
+                        <FileText className="w-4 h-4 text-[#141418]" />
                         <span>Langkah 2: Kronologi &amp; Pendekatan Segitiga Restitusi</span>
                       </div>
                       <span className="text-[10px] font-bold text-[#141418] bg-[#FFC224]/35 px-2.5 py-0.5 rounded-lg border border-[#141418]">
@@ -607,24 +609,31 @@ export default function FormPembinaanModal({
 
                     {/* 4 Tombol Template Kronologi */}
                     <div className="space-y-1.5">
-                      <p className="text-[11px] font-bold text-[#3d4947]">Template Kronologi (4 Pilihan):</p>
+                      <p className="text-[11px] font-bold text-[#52525B]">Template Kronologi (4 Pilihan):</p>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {KRONOLOGI_TEMPLATES.map((tpl) => (
-                          <button
-                            key={tpl.id}
-                            type="button"
-                            onClick={() => handleApplyTemplate(tpl.text)}
-                            className="min-h-[44px] px-3 py-2 bg-[#FAF9F5] hover:bg-[#FFC224]/25 text-[#141418] border-2 border-[#141418] rounded-xl text-xs font-extrabold text-left transition-colors cursor-pointer flex items-center gap-2"
-                          >
-                            <FileText className="w-3.5 h-3.5 shrink-0 text-[#00685f]" />
-                            <span>{tpl.label}</span>
-                          </button>
-                        ))}
+                        {KRONOLOGI_TEMPLATES.map((tpl) => {
+                          const active = pembinaanKronologi.includes(tpl.text);
+                          return (
+                            <button
+                              key={tpl.id}
+                              type="button"
+                              onClick={() => handleApplyTemplate(tpl.text)}
+                              className={`min-h-[44px] px-3 py-2 text-[#141418] border-2 border-[#141418] rounded-xl text-xs font-extrabold text-left transition-colors cursor-pointer flex items-center gap-2 ${
+                                active
+                                  ? 'bg-[#FFC224] shadow-[2px_2px_0px_#141418]'
+                                  : 'bg-[#FAF9F5] hover:bg-[#FFF4CC]'
+                              }`}
+                            >
+                              <FileText className="w-3.5 h-3.5 shrink-0 text-[#141418]" />
+                              <span>{tpl.label}</span>
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
 
                     <div className="space-y-1.5">
-                      <label className="text-xs font-extrabold text-[#0b1c30] block">
+                      <label className="text-xs font-extrabold text-[#141418] block">
                         Uraian Kronologi &amp; Dialog Segitiga Restitusi <span className="text-rose-600">*</span>
                       </label>
                       <textarea
@@ -632,7 +641,7 @@ export default function FormPembinaanModal({
                         value={pembinaanKronologi}
                         onChange={(e) => setPembinaanKronologi(e.target.value)}
                         placeholder="Tuliskan hasil klarifikasi kronologi bersama siswa dan dialog Segitiga Restitusi (atau klik tombol template di atas)..."
-                        className="w-full bg-[#FAF9F5] border-2 border-[#141418]/40 rounded-xl p-3.5 text-xs sm:text-sm text-[#0b1c30] focus:bg-white focus:outline-none focus:border-[#00685f] leading-relaxed"
+                        className="w-full bg-[#FAF9F5] border-2 border-[#141418]/25 rounded-xl p-3.5 text-xs sm:text-sm text-[#141418] focus:bg-white focus:outline-none focus:border-[#141418] leading-relaxed"
                       />
                     </div>
                   </div>
@@ -641,7 +650,7 @@ export default function FormPembinaanModal({
                     <button
                       type="button"
                       onClick={() => setStep(1)}
-                      className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2.5 bg-white hover:bg-gray-100 text-[#141418] border-2 border-[#141418] rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                      className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#FFFDF6] hover:bg-white text-[#141418] border-2 border-[#141418] rounded-xl text-xs font-bold transition-colors cursor-pointer"
                     >
                       <ArrowLeft className="w-4 h-4" />
                       <span>Kembali</span>
@@ -649,7 +658,7 @@ export default function FormPembinaanModal({
                     <button
                       type="button"
                       onClick={() => setStep(3)}
-                      className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 bg-[#00685f] hover:bg-[#005049] text-white border-2 border-[#141418] rounded-xl text-xs font-extrabold shadow-[3px_3px_0px_#141418] transition-colors cursor-pointer"
+                      className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 bg-[#141418] hover:bg-[#232329] text-white border-2 border-[#141418] rounded-xl text-xs font-extrabold shadow-[3px_3px_0px_#FFC224] transition-colors cursor-pointer"
                     >
                       <span>Lanjut ke Langkah 3</span>
                       <ArrowRight className="w-4 h-4" />
@@ -661,14 +670,14 @@ export default function FormPembinaanModal({
               {/* LANGKAH 3: Hasil Pembinaan + Rencana Tindak Lanjut + Status + Checkbox Konseling + Simpan Pembinaan */}
               {step === 3 && (
                 <div className="space-y-4 animate-in fade-in duration-150">
-                  <div className="bg-[#f8faf9] border border-[#bcc9c6]/40 rounded-2xl p-4 space-y-4">
-                    <div className="flex items-center gap-2 text-xs font-extrabold text-[#00685f] uppercase tracking-wider">
-                      <CheckCircle2 className="w-4 h-4" />
+                  <div className="bg-[#FFFDF6] border-2 border-[#141418] rounded-2xl p-4 shadow-[3px_3px_0px_#141418] space-y-4">
+                    <div className="flex items-center gap-2 text-xs font-extrabold text-[#141418] uppercase tracking-wider">
+                      <CheckCircle2 className="w-4 h-4 text-[#141418]" />
                       <span>Langkah 3: Hasil Pembinaan &amp; Rencana Tindak Lanjut</span>
                     </div>
 
                     <div className="space-y-1.5">
-                      <label className="text-xs font-extrabold text-[#0b1c30] block">
+                      <label className="text-xs font-extrabold text-[#141418] block">
                         Hasil Pembinaan <span className="text-rose-600">*</span>
                       </label>
                       <textarea
@@ -676,12 +685,12 @@ export default function FormPembinaanModal({
                         value={pembinaanResult}
                         onChange={(e) => setPembinaanResult(e.target.value)}
                         placeholder="Contoh: Siswa memahami dampak perilakunya, menyampaikan permohonan maaf, dan berkomitmen menjaga ketertiban..."
-                        className="w-full bg-white border border-[#bcc9c6]/60 rounded-xl p-3 text-xs sm:text-sm text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                        className="w-full bg-white border-2 border-[#141418]/25 rounded-xl p-3 text-xs sm:text-sm text-[#141418] focus:outline-none focus:border-[#141418]"
                       />
                     </div>
 
                     <div className="space-y-1.5">
-                      <label className="text-xs font-extrabold text-[#0b1c30] block">
+                      <label className="text-xs font-extrabold text-[#141418] block">
                         Rencana Tindak Lanjut
                       </label>
                       <textarea
@@ -689,23 +698,23 @@ export default function FormPembinaanModal({
                         value={pembinaanFollowUpPlan}
                         onChange={(e) => setPembinaanFollowUpPlan(e.target.value)}
                         placeholder="Contoh: Pemantauan 2 minggu bersama Wali Kelas, atau komunikasi lanjutan dengan orang tua..."
-                        className="w-full bg-white border border-[#bcc9c6]/60 rounded-xl p-3 text-xs sm:text-sm text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f]"
+                        className="w-full bg-white border-2 border-[#141418]/25 rounded-xl p-3 text-xs sm:text-sm text-[#141418] focus:outline-none focus:border-[#141418]"
                       />
                     </div>
 
                     {/* Status: Proses / Selesai */}
                     <div className="space-y-1.5">
-                      <label className="text-xs font-extrabold text-[#0b1c30] block">
+                      <label className="text-xs font-extrabold text-[#141418] block">
                         Status Pembinaan
                       </label>
                       <div className="grid grid-cols-2 gap-3">
                         <button
                           type="button"
                           onClick={() => setPembinaanStatus('Proses')}
-                          className={`min-h-[44px] p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2.5 ${
+                          className={`min-h-[44px] p-3 rounded-xl border-2 text-left transition-all cursor-pointer flex items-center gap-2.5 ${
                             pembinaanStatus === 'Proses'
-                              ? 'bg-amber-50 border-amber-400 ring-2 ring-amber-400/50 text-amber-950'
-                              : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'
+                              ? 'bg-[#FFF4CC] border-[#141418] text-[#141418] shadow-[2px_2px_0px_#141418]'
+                              : 'bg-white border-[#141418]/20 text-[#52525B] hover:bg-[#FAF9F5]'
                           }`}
                         >
                           <Clock className="w-4 h-4 text-amber-600 shrink-0" />
@@ -718,10 +727,10 @@ export default function FormPembinaanModal({
                         <button
                           type="button"
                           onClick={() => setPembinaanStatus('Selesai')}
-                          className={`min-h-[44px] p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2.5 ${
+                          className={`min-h-[44px] p-3 rounded-xl border-2 text-left transition-all cursor-pointer flex items-center gap-2.5 ${
                             pembinaanStatus === 'Selesai'
-                              ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-500/40 text-emerald-950'
-                              : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'
+                              ? 'bg-emerald-50 border-[#141418] text-emerald-950 shadow-[2px_2px_0px_#141418]'
+                              : 'bg-white border-[#141418]/20 text-[#52525B] hover:bg-[#FAF9F5]'
                           }`}
                         >
                           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -734,19 +743,19 @@ export default function FormPembinaanModal({
                     </div>
 
                     {/* Checkbox Langsung Jadwalkan Sesi Layanan Konseling */}
-                    <label className="flex items-start gap-3 p-3.5 min-h-[44px] rounded-xl bg-teal-50/80 border border-teal-200 cursor-pointer">
+                    <label className="flex items-start gap-3 p-3.5 min-h-[44px] rounded-xl bg-[#FFF4CC]/45 border-2 border-[#141418]/25 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={scheduleCounseling}
                         onChange={(e) => setScheduleCounseling(e.target.checked)}
-                        className="mt-0.5 w-4 h-4 text-[#00685f] rounded border-gray-300 focus:ring-[#00685f] cursor-pointer"
+                        className="mt-0.5 w-4 h-4 accent-[#141418] rounded border-[#141418]/40 cursor-pointer"
                       />
                       <div className="flex-1">
-                        <span className="text-xs font-extrabold text-[#0b1c30] flex items-center gap-1.5">
-                          <HeartHandshake className="w-4 h-4 text-[#00685f]" />
+                        <span className="text-xs font-extrabold text-[#141418] flex items-center gap-1.5">
+                          <HeartHandshake className="w-4 h-4 text-[#141418]" />
                           <span>Langsung Jadwalkan Sesi Layanan Konseling</span>
                         </span>
-                        <span className="text-[11px] text-[#3d4947] block mt-0.5 leading-snug">
+                        <span className="text-[11px] text-[#52525B] block mt-0.5 leading-snug">
                           Buka form penjadwalan Layanan Konseling dengan data siswa &amp; topik pembinaan ini terisi otomatis setelah pembinaan disimpan.
                         </span>
                       </div>
@@ -757,14 +766,14 @@ export default function FormPembinaanModal({
                     <button
                       type="button"
                       onClick={() => setStep(2)}
-                      className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-white hover:bg-gray-100 text-[#141418] border-2 border-[#141418] rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                      className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#FFFDF6] hover:bg-white text-[#141418] border-2 border-[#141418] rounded-xl text-xs font-bold transition-colors cursor-pointer"
                     >
                       <ArrowLeft className="w-4 h-4" />
                       <span>Kembali ke Langkah 2</span>
                     </button>
                     <button
                       type="submit"
-                      className="min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#00685f] hover:bg-[#005049] text-white border-2 border-[#141418] rounded-xl text-sm font-extrabold shadow-[3px_3px_0px_#141418] transition-colors cursor-pointer"
+                      className="min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#FFC224] hover:bg-[#f5b718] text-[#141418] border-2 border-[#141418] rounded-xl text-sm font-extrabold shadow-[3px_3px_0px_#141418] active:translate-y-[1px] active:shadow-[2px_2px_0px_#141418] transition-all cursor-pointer"
                     >
                       <Save className="w-4 h-4" />
                       <span>Simpan Pembinaan</span>
@@ -776,8 +785,8 @@ export default function FormPembinaanModal({
           )}
 
           {/* Tulisan kecil regulasi Permendikbudristek 46/2023 di bawah form */}
-          <div className="pt-3 border-t border-gray-100 flex items-start gap-2 text-[11px] text-[#3d4947] leading-relaxed">
-            <ShieldCheck className="w-4 h-4 text-[#00685f] shrink-0 mt-0.5" />
+          <div className="pt-3 border-t border-[#141418]/12 flex items-start gap-2 text-[11px] text-[#52525B] leading-relaxed">
+            <ShieldCheck className="w-4 h-4 text-[#141418] shrink-0 mt-0.5" />
             <p>
               Sesuai Permendikbudristek 46/2023, BK tidak memberikan sanksi. BK melakukan pembinaan, konseling, dan restitusi atas rujukan Catatan Kedisiplinan / Kesiswaan.
             </p>

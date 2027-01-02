@@ -148,6 +148,31 @@ function getSortScore(srv: CounselingService): string {
   return `${d}T${t}|${u}`;
 }
 
+function normalizeClassLabel(raw: unknown): string {
+  const cleaned = String(raw || '').trim().replace(/\s+/g, ' ').toUpperCase();
+  if (!cleaned || cleaned === '-' || cleaned === 'SEMUA' || cleaned === 'NULL' || cleaned === 'UNDEFINED') {
+    return '';
+  }
+  return cleaned;
+}
+
+function getServiceClasses(srv: CounselingService): string[] {
+  const found = new Set<string>();
+  const add = (raw: unknown) => {
+    const label = normalizeClassLabel(raw);
+    if (label) found.add(label);
+  };
+  (srv.students || []).forEach((st) => add(st?.class));
+  const anySrv = srv as any;
+  add(anySrv.studentClass);
+  add(anySrv.kelas);
+  add(anySrv.className);
+  add(anySrv.rombel);
+  add(srv.specificDetails?.klasikal?.kelas);
+  add(srv.specificDetails?.blokC?.klasikal?.kelas);
+  return Array.from(found);
+}
+
 export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
   services: propServices = [],
   homeVisits = [],
@@ -267,10 +292,11 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
     return [...rawServices, ...mappedHomeVisits];
   }, [rawServices, homeVisits, activeCounselor?.name, activeCounselor?.id, activeCounselor?.schoolId]);
 
-  // Search & Filter (Jenis, Siswa, Bulan, Waktu, Guru)
+  // Search & Filter (Jenis, Kelas, Siswa, Bulan, Waktu, Guru)
   const [searchTerm, setSearchTerm] = useState('');
   const [timeFilter, setTimeFilter] = useState<ServiceTimeFilter>('semua');
   const [monthFilter, setMonthFilter] = useState<string>('');
+  const [classFilter, setClassFilter] = useState<string>('semua');
   const [studentFilter, setStudentFilter] = useState<string>('');
   const [kindFilter, setKindFilter] = useState<ServiceKindFilter>('semua');
   const [scopeFilter, setScopeFilter] = useState<'semua' | ServiceTargetScope>('semua');
@@ -473,6 +499,11 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
         if (timeFilter === 'bulan-ini' && !d.startsWith(monthPrefix)) return false;
       }
 
+      if (classFilter !== 'semua') {
+        const srvClasses = getServiceClasses(srv);
+        if (!srvClasses.includes(classFilter)) return false;
+      }
+
       if (studentFilter) {
         const sf = studentFilter.trim().toLowerCase();
         const matchSt = (srv.students || []).some(
@@ -504,6 +535,7 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
     searchTerm,
     timeFilter,
     monthFilter,
+    classFilter,
     studentFilter,
     teacherFilter,
     activeCounselor,
@@ -568,9 +600,18 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
       .sort((a, b) => a.label.localeCompare(b.label, 'id'));
   }, [students, services]);
 
+  const availableClasses = useMemo(() => {
+    const classSet = new Set<string>();
+    services.forEach((srv) => {
+      getServiceClasses(srv).forEach((cls) => classSet.add(cls));
+    });
+    return Array.from(classSet).sort((a, b) => a.localeCompare(b, 'id', { numeric: true }));
+  }, [services]);
+
   const hasActiveFilters =
     Boolean(searchTerm.trim()) ||
     Boolean(monthFilter) ||
+    classFilter !== 'semua' ||
     Boolean(studentFilter) ||
     timeFilter !== 'semua' ||
     kindFilter !== 'semua' ||
@@ -681,12 +722,12 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
               onClick={() => setScopeFilter((prev) => (prev === 'kelas' ? 'semua' : 'kelas'))}
               className={`p-2 rounded-[11px] border text-left cursor-pointer transition-colors ${
                 scopeFilter === 'kelas'
-                  ? 'bg-[#2D6BFF] text-white border-[#2D6BFF] shadow-xs'
-                  : 'bg-[#FAF9F5] text-[#141418] border-[#141418]/10 hover:bg-[#E8F0FF]/70'
+                  ? 'bg-[#141418] text-white border-[#141418] shadow-xs'
+                  : 'bg-[#FAF9F5] text-[#141418] border-[#141418]/10 hover:bg-[#FFF4CC]/60'
               }`}
             >
               <span className={`block text-[9.5px] font-bold uppercase tracking-wide truncate ${
-                scopeFilter === 'kelas' ? 'text-white/85' : 'text-[#52525B]'
+                scopeFilter === 'kelas' ? 'text-white/80' : 'text-[#52525B]'
               }`}>
                 Kelas
               </span>
@@ -723,7 +764,7 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Cari siswa, kelas, pihak terkait, jenis, topik..."
-              className="w-full pl-9 pr-9 py-2 bg-[#FAF9F5] border border-[#141418]/14 rounded-[10px] text-[12px] font-medium text-[#141418] focus:outline-none focus:bg-white"
+              className="w-full pl-9 pr-9 py-2 bg-[#FAF9F5] border border-[#141418]/20 rounded-[10px] text-[12px] font-medium text-[#141418] focus:outline-none focus:bg-white focus:border-[#141418]"
             />
             {searchTerm && (
               <button
@@ -737,10 +778,41 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
             )}
           </div>
 
+          {/* Filter Cepat Kelas (Chips) */}
+          {availableClasses.length > 0 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              <button
+                type="button"
+                onClick={() => setClassFilter('semua')}
+                className={`px-2.5 py-1 rounded-[9px] text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 border ${
+                  classFilter === 'semua'
+                    ? 'bg-[#FFC224] text-[#141418] border-[#141418] shadow-2xs'
+                    : 'bg-[#FAF9F5] text-[#52525B] border-[#141418]/15 hover:bg-[#FFF4CC]/60 hover:text-[#141418]'
+                }`}
+              >
+                Semua Kelas
+              </button>
+              {availableClasses.map((cls) => (
+                <button
+                  key={cls}
+                  type="button"
+                  onClick={() => setClassFilter((prev) => (prev === cls ? 'semua' : cls))}
+                  className={`px-2.5 py-1 rounded-[9px] text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 border tabular-nums ${
+                    classFilter === cls
+                      ? 'bg-[#FFC224] text-[#141418] border-[#141418] shadow-2xs'
+                      : 'bg-[#FAF9F5] text-[#52525B] border-[#141418]/15 hover:bg-[#FFF4CC]/60 hover:text-[#141418]'
+                  }`}
+                >
+                  {cls}
+                </button>
+              ))}
+            </div>
+          )}
+
           {/* Filter Cepat: Jenis, Siswa, Bulan, Waktu, Guru */}
           <div className="space-y-2 pt-0.5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <label className="flex items-center gap-2 px-2.5 py-1.5 bg-[#FAF9F5] border border-[#141418]/12 rounded-[10px] text-[11.5px]">
+              <label className="flex items-center gap-2 px-2.5 py-1.5 bg-[#FAF9F5] border border-[#141418]/15 rounded-[10px] text-[11.5px]">
                 <User className="w-3.5 h-3.5 text-[#52525B] shrink-0" />
                 <select
                   value={studentFilter}
@@ -817,8 +889,8 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
                   onClick={() => setKindFilter(k)}
                   className={`px-2.5 py-1 rounded-[9px] text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 border ${
                     kindFilter === k
-                      ? 'bg-[#2D6BFF] text-white border-[#2D6BFF] shadow-2xs'
-                      : 'bg-[#FAF9F5] text-[#52525B] border-[#141418]/10 hover:text-[#141418]'
+                      ? 'bg-[#141418] text-white border-[#141418] shadow-2xs'
+                      : 'bg-[#FAF9F5] text-[#52525B] border-[#141418]/15 hover:text-[#141418]'
                   }`}
                 >
                   {k === 'semua' ? 'Semua Jenis' : k}
@@ -860,6 +932,7 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
                     onClick={() => {
                       setSearchTerm('');
                       setMonthFilter('');
+                      setClassFilter('semua');
                       setStudentFilter('');
                       setTimeFilter('semua');
                       setKindFilter('semua');
@@ -882,7 +955,7 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
       {/* ========================================================================= */}
       {filteredServices.length === 0 ? (
         <div className="neo-card p-8 text-center space-y-3">
-          <div className="w-12 h-12 rounded-[12px] bg-[#E8F0FF] border border-[#2D6BFF]/20 text-[#2D6BFF] flex items-center justify-center mx-auto">
+          <div className="w-12 h-12 rounded-[12px] bg-[#FFF4CC] border-2 border-[#141418]/20 text-[#141418] flex items-center justify-center mx-auto">
             <HeartHandshake className="w-6 h-6" />
           </div>
           <h3
@@ -903,6 +976,7 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
                 onClick={() => {
                   setSearchTerm('');
                   setMonthFilter('');
+                  setClassFilter('semua');
                   setStudentFilter('');
                   setTimeFilter('semua');
                   setKindFilter('semua');
@@ -1072,7 +1146,7 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
                           <button
                             type="button"
                             onClick={() => setDetailService(srv)}
-                            className="px-2.5 py-1 rounded-[8px] bg-[#2D6BFF] border border-[#141418] text-[10.5px] font-extrabold text-white cursor-pointer"
+                            className="px-2.5 py-1 rounded-[8px] bg-[#141418] hover:bg-[#232329] border border-[#141418] text-[10.5px] font-extrabold text-white cursor-pointer"
                           >
                             Lihat
                           </button>
@@ -1133,22 +1207,22 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
       {/* MODAL DOWNLOAD PDF PER SISWA                                              */}
       {/* ========================================================================= */}
       {showStudentPdfModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 border border-[#bcc9c6]/40 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#141418]/65 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-[#FAF9F5] rounded-2xl max-w-2xl w-full p-6 border-2 border-[#141418] shadow-[6px_6px_0px_#141418] space-y-5 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b-2 border-[#141418]/12">
               <div className="flex items-center gap-3">
-                <div className="p-2.5 bg-blue-50 text-blue-700 rounded-xl">
+                <div className="p-2.5 bg-[#FFC224] text-[#141418] border-2 border-[#141418] rounded-xl">
                   <UserCheck className="w-5 h-5" />
                 </div>
                 <div>
-                  <span className="text-[10px] font-black uppercase text-blue-700">Export Laporan Terpadu</span>
-                  <h3 className="text-lg font-black text-[#0b1c30]">Download PDF Layanan Per Siswa</h3>
+                  <span className="text-[10px] font-black uppercase tracking-wider text-[#52525B]">Export Laporan Terpadu</span>
+                  <h3 className="text-lg font-black text-[#141418]">Download PDF Layanan Per Siswa</h3>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setShowStudentPdfModal(false)}
-                className="p-2 text-gray-400 hover:text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-full cursor-pointer transition-colors"
+                className="p-2 text-[#141418] bg-white hover:bg-[#FFC224] border-2 border-[#141418] rounded-xl cursor-pointer transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1156,15 +1230,15 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
 
             <div className="space-y-3">
               <div>
-                <label className="text-xs font-bold text-gray-700 block mb-1">1. Pilih Nama Siswa:</label>
+                <label className="text-xs font-extrabold text-[#141418] block mb-1">1. Pilih Nama Siswa:</label>
                 <div className="relative">
-                  <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Search className="w-4 h-4 text-[#52525B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     value={studentSearchForPdf}
                     onChange={(e) => setStudentSearchForPdf(e.target.value)}
                     placeholder="Ketik nama siswa..."
-                    className="w-full pl-10 pr-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#00685f] focus:bg-white"
+                    className="w-full pl-10 pr-4 py-2.5 bg-[#FFFDF6] border-2 border-[#141418]/25 rounded-xl text-xs font-bold text-[#141418] focus:outline-none focus:border-[#141418] focus:bg-white"
                   />
                 </div>
 
@@ -1182,21 +1256,21 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
                         onClick={() => {
                           setSelectedStudentForPdf(st);
                         }}
-                        className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                        className={`p-2.5 rounded-xl border-2 text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
                           isSelected
-                            ? 'bg-blue-50 border-blue-500 shadow-xs ring-2 ring-blue-300'
-                            : 'bg-gray-50 hover:bg-gray-100 border-gray-200'
+                            ? 'bg-[#FFF4CC] border-[#141418] shadow-[2px_2px_0px_#141418]'
+                            : 'bg-[#FFFDF6] hover:bg-white border-[#141418]/15'
                         }`}
                       >
                         <div className="min-w-0">
-                          <p className="text-xs font-black text-[#0b1c30] truncate">{st.name}</p>
-                          <p className="text-[10px] text-gray-500 truncate">
+                          <p className="text-xs font-black text-[#141418] truncate">{st.name}</p>
+                          <p className="text-[10px] text-[#52525B] truncate">
                             Kelas {st.class} • {stServicesCount} Sesi Layanan
                           </p>
                         </div>
                         <span
                           className={`text-[10px] font-black px-2 py-0.5 rounded-md shrink-0 ${
-                            isSelected ? 'bg-blue-600 text-white' : 'bg-white border text-gray-600'
+                            isSelected ? 'bg-[#141418] text-white' : 'bg-white border border-[#141418]/20 text-[#52525B]'
                           }`}
                         >
                           {isSelected ? '✓ Terpilih' : 'Pilih'}
@@ -1209,11 +1283,11 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
 
             </div>
 
-            <div className="flex items-center justify-between pt-3 border-t border-gray-100 gap-3">
+            <div className="flex items-center justify-between pt-3 border-t-2 border-[#141418]/12 gap-3">
               <button
                 type="button"
                 onClick={() => setShowStudentPdfModal(false)}
-                className="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-bold cursor-pointer"
+                className="px-4 py-2.5 bg-white hover:bg-[#FAF9F5] text-[#141418] border-2 border-[#141418] rounded-xl text-xs font-bold cursor-pointer"
               >
                 Batal
               </button>
@@ -1248,9 +1322,9 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
                   });
                   setShowStudentPdfModal(false);
                 }}
-                className="px-5 py-2.5 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs sm:text-sm font-black flex items-center gap-2 cursor-pointer shadow-sm"
+                className="px-5 py-2.5 bg-[#FFC224] hover:bg-[#f5b718] text-[#141418] border-2 border-[#141418] rounded-xl text-xs sm:text-sm font-black flex items-center gap-2 cursor-pointer shadow-[3px_3px_0px_#141418]"
               >
-                <Download className="w-4 h-4 text-white" />
+                <Download className="w-4 h-4 text-[#141418]" />
                 <span>Buka di Dokumen BK</span>
               </button>
             </div>
@@ -1262,39 +1336,39 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
       {/* MODAL PERBAIKI KLASIFIKASI DATA LAMA (TANPA MENGHAPUS DATA)               */}
       {/* ========================================================================= */}
       {fixClassifyTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-5 sm:p-6 border border-[#bcc9c6]/40 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#141418]/65 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-[#FAF9F5] rounded-2xl max-w-lg w-full p-5 sm:p-6 border-2 border-[#141418] shadow-[6px_6px_0px_#141418] space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b-2 border-[#141418]/12">
               <div>
-                <span className="text-[10px] font-black uppercase tracking-wider text-amber-800 bg-amber-100 px-2 py-0.5 rounded-md">
+                <span className="text-[10px] font-black uppercase tracking-wider text-[#141418] bg-[#FFC224] border border-[#141418] px-2 py-0.5 rounded-md">
                   Migrasi Klasifikasi Terstandar
                 </span>
-                <h3 className="text-base sm:text-lg font-black text-[#0b1c30] mt-1">Perbaiki Klasifikasi Layanan</h3>
-                <p className="text-xs text-gray-500">{fixClassifyTarget.serviceType} · Data lama tetap tersimpan utuh.</p>
+                <h3 className="text-base sm:text-lg font-black text-[#141418] mt-1">Perbaiki Klasifikasi Layanan</h3>
+                <p className="text-xs text-[#52525B]">{fixClassifyTarget.serviceType} · Data lama tetap tersimpan utuh.</p>
               </div>
               <button
                 type="button"
                 onClick={() => setFixClassifyTarget(null)}
-                className="p-2 text-gray-400 hover:text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-full cursor-pointer"
+                className="p-2 text-[#141418] bg-white hover:bg-[#FFC224] border-2 border-[#141418] rounded-xl cursor-pointer transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-3 bg-gray-50 rounded-xl border border-gray-200 text-xs">
-              <span className="font-bold text-gray-500">Catatan Topik Lama: </span>
-              <span className="font-black text-[#0b1c30]">{fixClassifyTarget.problem || '-'}</span>
+            <div className="p-3 bg-[#FFFDF6] rounded-xl border-2 border-[#141418]/15 text-xs">
+              <span className="font-bold text-[#52525B]">Catatan Topik Lama: </span>
+              <span className="font-black text-[#141418]">{fixClassifyTarget.problem || '-'}</span>
             </div>
 
             <div className="space-y-3 text-xs">
               <div>
-                <label className="font-extrabold text-[#0b1c30] block mb-1">
+                <label className="font-extrabold text-[#141418] block mb-1">
                   Jenis Masalah (Daftar Standar 9 Kategori)
                 </label>
                 <select
                   value={fixJenisMasalah}
                   onChange={(e) => setFixJenisMasalah(e.target.value as EvaluationJenisMasalah)}
-                  className="w-full px-3 py-2 rounded-xl border border-gray-300 bg-white font-bold text-[#0b1c30]"
+                  className="w-full px-3 py-2 rounded-xl border-2 border-[#141418]/25 bg-[#FFFDF6] font-bold text-[#141418] focus:outline-none focus:border-[#141418]"
                 >
                   {EVALUATION_JENIS_MASALAH.map((jm) => (
                     <option key={jm} value={jm}>
@@ -1306,7 +1380,7 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
 
               {fixJenisMasalah === 'Lainnya' && (
                 <div>
-                  <label className="font-extrabold text-amber-900 block mb-1">
+                  <label className="font-extrabold text-[#141418] block mb-1">
                     Alasan Memilih &quot;Lainnya&quot; (Wajib 1 Kalimat)
                   </label>
                   <input
@@ -1314,18 +1388,18 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
                     value={fixAlasanLainnya}
                     onChange={(e) => setFixAlasanLainnya(e.target.value)}
                     placeholder="Contoh: Kesulitan penyesuaian siswa pindahan dari luar kota."
-                    className="w-full px-3 py-2 rounded-xl border border-amber-300 bg-amber-50/40 font-semibold text-[#0b1c30]"
+                    className="w-full px-3 py-2 rounded-xl border-2 border-[#141418]/30 bg-[#FFF4CC]/50 font-semibold text-[#141418] focus:outline-none focus:border-[#141418]"
                   />
                 </div>
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="font-extrabold text-[#0b1c30] block mb-1">Tujuan Layanan</label>
+                  <label className="font-extrabold text-[#141418] block mb-1">Tujuan Layanan</label>
                   <select
                     value={fixTujuan}
                     onChange={(e) => setFixTujuan(e.target.value as EvaluationTujuanType)}
-                    className="w-full px-3 py-2 rounded-xl border border-gray-300 bg-white font-bold text-[#0b1c30]"
+                    className="w-full px-3 py-2 rounded-xl border-2 border-[#141418]/25 bg-[#FFFDF6] font-bold text-[#141418] focus:outline-none focus:border-[#141418]"
                   >
                     {EVALUATION_TUJUAN_OPTIONS.map((tj) => (
                       <option key={tj} value={tj}>
@@ -1335,11 +1409,11 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="font-extrabold text-[#0b1c30] block mb-1">Teknik Dipakai</label>
+                  <label className="font-extrabold text-[#141418] block mb-1">Teknik Dipakai</label>
                   <select
                     value={fixTeknik}
                     onChange={(e) => setFixTeknik(e.target.value as EvaluationTeknikType)}
-                    className="w-full px-3 py-2 rounded-xl border border-gray-300 bg-white font-bold text-[#0b1c30]"
+                    className="w-full px-3 py-2 rounded-xl border-2 border-[#141418]/25 bg-[#FFFDF6] font-bold text-[#141418] focus:outline-none focus:border-[#141418]"
                   >
                     {EVALUATION_TEKNIK_OPTIONS.map((tk) => (
                       <option key={tk} value={tk}>
@@ -1350,58 +1424,58 @@ export const RiwayatLayananView: React.FC<RiwayatLayananViewProps> = ({
                 </div>
               </div>
 
-              <div className="p-3 rounded-xl bg-[#f8faf9] border border-[#00685f]/20 space-y-2">
-                <p className="font-extrabold text-[#00685f]">Baseline Retrospektif (Skala 1–5)</p>
+              <div className="p-3 rounded-xl bg-[#FFF4CC]/40 border-2 border-[#141418]/25 space-y-2">
+                <p className="font-extrabold text-[#141418]">Baseline Retrospektif (Skala 1–5)</p>
                 <div className="grid grid-cols-3 gap-2">
                   <div>
-                    <label className="text-[11px] font-bold text-gray-600 block mb-1">Keparahan</label>
+                    <label className="text-[11px] font-bold text-[#52525B] block mb-1">Keparahan</label>
                     <input
                       type="number"
                       min={1}
                       max={5}
                       value={fixKeparahan}
                       onChange={(e) => setFixKeparahan(Math.min(5, Math.max(1, Number(e.target.value) || 1)))}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-gray-300 bg-white font-black text-center"
+                      className="w-full px-2.5 py-1.5 rounded-lg border-2 border-[#141418]/25 bg-white font-black text-center text-[#141418] focus:outline-none focus:border-[#141418]"
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] font-bold text-gray-600 block mb-1">Frekuensi</label>
+                    <label className="text-[11px] font-bold text-[#52525B] block mb-1">Frekuensi</label>
                     <input
                       type="number"
                       min={1}
                       max={5}
                       value={fixFrekuensi}
                       onChange={(e) => setFixFrekuensi(Math.min(5, Math.max(1, Number(e.target.value) || 1)))}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-gray-300 bg-white font-black text-center"
+                      className="w-full px-2.5 py-1.5 rounded-lg border-2 border-[#141418]/25 bg-white font-black text-center text-[#141418] focus:outline-none focus:border-[#141418]"
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] font-bold text-gray-600 block mb-1">Motivasi Awal</label>
+                    <label className="text-[11px] font-bold text-[#52525B] block mb-1">Motivasi Awal</label>
                     <input
                       type="number"
                       min={1}
                       max={5}
                       value={fixMotivasiAwal}
                       onChange={(e) => setFixMotivasiAwal(Math.min(5, Math.max(1, Number(e.target.value) || 1)))}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-gray-300 bg-white font-black text-center"
+                      className="w-full px-2.5 py-1.5 rounded-lg border-2 border-[#141418]/25 bg-white font-black text-center text-[#141418] focus:outline-none focus:border-[#141418]"
                     />
                   </div>
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-gray-100">
+            <div className="flex items-center justify-end gap-2 pt-3 border-t-2 border-[#141418]/12">
               <button
                 type="button"
                 onClick={() => setFixClassifyTarget(null)}
-                className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-bold cursor-pointer"
+                className="px-4 py-2 bg-white hover:bg-[#FAF9F5] text-[#141418] border-2 border-[#141418] rounded-xl text-xs font-bold cursor-pointer"
               >
                 Batal
               </button>
               <button
                 type="button"
                 onClick={handleSaveFixClassification}
-                className="px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-sm"
+                className="px-4 py-2 bg-[#FFC224] hover:bg-[#f5b718] text-[#141418] border-2 border-[#141418] rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-[3px_3px_0px_#141418]"
               >
                 <CheckCircle2 className="w-4 h-4" />
                 <span>Simpan Klasifikasi</span>

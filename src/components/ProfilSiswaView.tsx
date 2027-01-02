@@ -285,6 +285,13 @@ export default function ProfilSiswaView({
   const pointsBreakdown = calculateNetViolationPoints(totalViolationsPoints, totalRewardPoints);
   const totalServicesCount = studentServices.length + studentHomeVisits.length;
 
+  const lastStudentService = useMemo(() => {
+    if (!studentServices.length) return null;
+    return [...studentServices].sort((a, b) =>
+      String(b.date || '').localeCompare(String(a.date || ''))
+    )[0];
+  }, [studentServices]);
+
   const disciplineStatus = useMemo(() => {
     const isOverdue = studentViolations.some((v) => {
       if (getViolationRestitutionStatus(v) !== 'Proses Restitusi') return false;
@@ -388,7 +395,7 @@ export default function ProfilSiswaView({
         timestamp: ts,
         title: s.serviceType || 'Layanan Konseling',
         pointsText: isHv ? 'Home Visit' : 'Layanan BK',
-        pointsColor: 'text-[#00685f] bg-[#00685f]/10',
+        pointsColor: isHv ? 'text-[#141418] bg-[#FFF4CC] border border-[#141418]/25' : 'text-[#141418] bg-[#FFC224]/35 border border-[#141418]/25',
         reporter: s.counselorName || 'Guru BK',
         notes: s.description || s.problem || s.followUp,
         originalRecord: s,
@@ -409,7 +416,7 @@ export default function ProfilSiswaView({
         timestamp: ts,
         title: 'Kunjungan Rumah (Home Visit)',
         pointsText: 'Home Visit',
-        pointsColor: 'text-[#143B9E] bg-[#E8F0FF]',
+        pointsColor: 'text-[#141418] bg-[#FFF4CC] border border-[#141418]/25',
         reporter: h.counselorName || 'Guru BK',
         notes: h.purpose ? `${h.purpose} ${h.result ? `(${h.result})` : ''}` : (h.result || h.agreement),
         originalRecord: h,
@@ -594,12 +601,18 @@ export default function ProfilSiswaView({
     });
   };
 
-  // Ubah Status Restitusi
+  // Ubah Status Restitusi (dengan default tenggat lokal +7 hari bila kosong)
+  const getDefaultDeadlinePlus7 = () => {
+    const d = new Date();
+    d.setDate(d.getDate() + 7);
+    return d.toISOString().slice(0, 10);
+  };
+
   const openRestitutionModal = (v: ViolationRecord) => {
     setEditingRestitution(v);
     setModalTargetStatus(getViolationRestitutionStatus(v));
     setModalAgreement(v.restitutionAgreement || '');
-    setModalDeadline(v.restitutionDeadline || '');
+    setModalDeadline(v.restitutionDeadline || getDefaultDeadlinePlus7());
     setModalSupervisor(v.restitutionSupervisor || activeCounselor?.name || 'Guru BK');
   };
 
@@ -622,19 +635,19 @@ export default function ProfilSiswaView({
   // Keamanan: Tolak jika bukan Guru BK
   if (!isCounselorBK) {
     return (
-      <div className="bg-white rounded-2xl p-8 border border-red-200 text-center max-w-lg mx-auto my-12 shadow-sm space-y-4">
-        <div className="w-16 h-16 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center mx-auto shadow-sm">
+      <div className="bg-[#FFFDF6] rounded-2xl p-8 border-2 border-[#141418] text-center max-w-lg mx-auto my-12 shadow-[4px_4px_0px_#141418] space-y-4">
+        <div className="w-16 h-16 rounded-2xl bg-red-100 border-2 border-[#141418] text-red-700 flex items-center justify-center mx-auto shadow-[2px_2px_0px_#141418]">
           <ShieldAlert className="w-8 h-8 stroke-[2.5]" />
         </div>
-        <h3 className="text-xl font-black text-[#0b1c30]">Akses Dibatasi</h3>
+        <h3 className="text-xl font-black text-[#141418]">Akses Dibatasi</h3>
         <p className="text-sm text-red-700 font-bold">Halaman ini khusus Guru BK.</p>
-        <p className="text-xs text-gray-500">
+        <p className="text-xs text-[#52525B]">
           Data rekam perkembangan, catatan restitusi, dan hasil konseling bersifat rahasia dan hanya dapat diakses oleh Guru Bimbingan dan Konseling.
         </p>
         <button
           type="button"
           onClick={onBack}
-          className="px-5 py-2.5 bg-[#00685f] hover:bg-[#005049] text-white font-bold text-xs rounded-xl transition-all shadow-sm cursor-pointer"
+          className="px-5 py-2.5 bg-[#FFC224] hover:bg-[#f5b718] text-[#141418] border-2 border-[#141418] font-extrabold text-xs rounded-xl transition-all shadow-[3px_3px_0px_#141418] cursor-pointer"
         >
           Kembali ke Beranda
         </button>
@@ -643,20 +656,20 @@ export default function ProfilSiswaView({
   }
 
   return (
-    <div className="space-y-6 pb-[120px] animate-in fade-in duration-300">
+    <div className="space-y-6 pb-[130px] animate-in fade-in duration-300">
       {/* 🧭 Top Navigation & Back Button */}
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
         <button
           type="button"
           onClick={onBack}
-          className="flex items-center gap-2 px-3.5 py-2 bg-white hover:bg-gray-100 text-[#00685f] border border-[#bcc9c6]/50 rounded-xl text-xs font-black shadow-2xs transition-all cursor-pointer active:scale-95"
+          className="flex items-center gap-2 px-3.5 py-2 bg-[#FFFDF6] hover:bg-[#FFF4CC] text-[#141418] border-2 border-[#141418] rounded-xl text-xs font-extrabold shadow-[2px_2px_0px_#141418] transition-all cursor-pointer active:translate-y-[1px]"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>Kembali</span>
         </button>
 
-        <div className="flex items-center gap-2 text-xs font-bold text-gray-500">
-          <span className="text-[10px] uppercase tracking-wider bg-teal-50 text-[#00685f] px-2.5 py-1 rounded-md border border-teal-200 font-black">
+        <div className="flex items-center gap-2 text-xs font-bold">
+          <span className="text-[10px] uppercase tracking-wider bg-[#FFC224] text-[#141418] px-2.5 py-1 rounded-lg border border-[#141418] font-black">
             Profil Resmi Khusus Guru BK
           </span>
         </div>
@@ -734,11 +747,11 @@ export default function ProfilSiswaView({
       )}
 
       {/* 👤 BAGIAN 1: IDENTITAS LENGKAP SISWA */}
-      <div className="bg-white rounded-2xl p-5 sm:p-6 border border-[#bcc9c6]/40 shadow-2xs space-y-5">
+      <div className="bg-[#FFFDF6] rounded-2xl p-5 sm:p-6 border-2 border-[#141418] shadow-[4px_4px_0px_#141418] space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-5">
           {/* Avatar & Identitas */}
           <div className="flex items-start gap-4 sm:gap-5">
-            <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-[#141418] border-2 border-[#141418] text-white flex items-center justify-center text-2xl sm:text-3xl font-black shadow-sm shrink-0 overflow-hidden border-2 border-white">
+            <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-[#141418] border-2 border-[#141418] text-white flex items-center justify-center text-2xl sm:text-3xl font-black shadow-[3px_3px_0px_#FFC224] shrink-0 overflow-hidden">
               {activeStudent.avatarUrl ? (
                 <img
                   src={activeStudent.avatarUrl}
@@ -753,48 +766,48 @@ export default function ProfilSiswaView({
 
             <div className="space-y-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs font-black px-2.5 py-0.5 rounded-md bg-[#00685f]/10 text-[#00685f] border border-[#00685f]/20">
+                <span className="text-xs font-black px-2.5 py-0.5 rounded-lg bg-[#FFC224] text-[#141418] border border-[#141418]">
                   {activeStudent.class}
                 </span>
-                <span className="text-xs font-bold text-gray-500">
+                <span className="text-xs font-bold text-[#52525B]">
                   NISN: {activeStudent.nisn || activeStudent.nis || '-'}
                 </span>
               </div>
 
-              <h2 className="text-xl sm:text-2xl font-black text-[#0b1c30] tracking-tight">
+              <h2 className="text-xl sm:text-2xl font-black text-[#141418] tracking-tight">
                 {activeStudent.name}
               </h2>
 
-              <p className="text-xs text-gray-600 font-semibold flex items-center gap-1.5 pt-0.5">
-                <User className="w-3.5 h-3.5 text-gray-400" />
-                <span>Wali Kelas: <strong className="text-[#0b1c30]">{waliKelasInfo?.name || 'Wali Kelas ' + activeStudent.class}</strong></span>
+              <p className="text-xs text-[#52525B] font-semibold flex items-center gap-1.5 pt-0.5">
+                <User className="w-3.5 h-3.5 text-[#141418]" />
+                <span>Wali Kelas: <strong className="text-[#141418]">{waliKelasInfo?.name || 'Wali Kelas ' + activeStudent.class}</strong></span>
               </p>
 
               {/* No HP Ortu (Disensor) */}
-              <div className="flex items-center gap-2 pt-1 text-xs">
-                <Phone className="w-3.5 h-3.5 text-gray-400" />
-                <span className="font-bold text-gray-700">
-                  No HP Ortu: <strong className="text-[#0b1c30]">{isPhoneShown ? parentPhoneRaw : '08xx-xxx-xxxx'}</strong>
+              <div className="flex items-center gap-2 pt-1 text-xs flex-wrap">
+                <Phone className="w-3.5 h-3.5 text-[#141418]" />
+                <span className="font-bold text-[#52525B]">
+                  No HP Ortu: <strong className="text-[#141418]">{isPhoneShown ? parentPhoneRaw : '08xx-xxx-xxxx'}</strong>
                 </span>
                 <button
                   type="button"
                   onClick={() => setIsPhoneShown(!isPhoneShown)}
-                  className="px-2 py-0.5 text-[10px] font-black text-[#00685f] hover:bg-teal-50 border border-teal-200 rounded-md transition-all cursor-pointer"
+                  className="px-2 py-0.5 text-[10px] font-black text-[#141418] bg-[#FAF9F5] hover:bg-[#FFF4CC] border border-[#141418]/25 rounded-md transition-all cursor-pointer"
                 >
                   {isPhoneShown ? 'Sembunyikan' : 'Tampilkan'}
                 </button>
               </div>
 
               {/* NISN (Disensor) */}
-              <div className="flex items-center gap-2 pt-0.5 text-xs">
-                <span className="text-gray-400 font-bold">•</span>
-                <span className="font-bold text-gray-700">
-                  NISN: <strong className="text-[#0b1c30]">{isNisnShown ? (activeStudent.nisn || activeStudent.nis) : `****${String(activeStudent.nisn || activeStudent.nis || '').slice(-4)}`}</strong>
+              <div className="flex items-center gap-2 pt-0.5 text-xs flex-wrap">
+                <span className="text-[#52525B] font-bold">•</span>
+                <span className="font-bold text-[#52525B]">
+                  NISN: <strong className="text-[#141418]">{isNisnShown ? (activeStudent.nisn || activeStudent.nis) : `****${String(activeStudent.nisn || activeStudent.nis || '').slice(-4)}`}</strong>
                 </span>
                 <button
                   type="button"
                   onClick={() => setIsNisnShown(!isNisnShown)}
-                  className="px-2 py-0.5 text-[10px] font-black text-gray-600 hover:bg-gray-100 border border-gray-200 rounded-md transition-all cursor-pointer"
+                  className="px-2 py-0.5 text-[10px] font-black text-[#141418] bg-[#FAF9F5] hover:bg-[#FFF4CC] border border-[#141418]/25 rounded-md transition-all cursor-pointer"
                 >
                   {isNisnShown ? 'Sensor NISN' : 'Tampilkan NISN'}
                 </button>
@@ -804,27 +817,27 @@ export default function ProfilSiswaView({
 
           {/* Status Besar di Atas (Otomatis dari Restitusi) */}
           <div className="sm:text-right shrink-0">
-            <span className="text-[10px] font-extrabold uppercase tracking-wider text-gray-400 block mb-1">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#52525B] block mb-1">
               Status Kedisiplinan
             </span>
             <div
-              className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl border font-black text-xs sm:text-sm shadow-2xs ${disciplineStatus.colorBadge}`}
+              className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl border-2 font-black text-xs sm:text-sm shadow-[2px_2px_0px_#141418] ${disciplineStatus.colorBadge}`}
             >
               <span className={`w-2 h-2 rounded-full ${disciplineStatus.colorDot} animate-pulse`} />
-              <span>[{disciplineStatus.label}]</span>
+              <span>{disciplineStatus.label}</span>
             </div>
-            <p className="text-[11px] text-gray-500 font-medium mt-1 max-w-xs sm:text-right">
+            <p className="text-[11px] text-[#52525B] font-medium mt-1.5 max-w-xs sm:text-right">
               {disciplineStatus.desc}
             </p>
           </div>
         </div>
 
         {/* 3 Angka Ringkasan */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-4 border-t border-gray-100">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-4 border-t-2 border-[#141418]/12 tabular-nums">
           {/* Total Pelanggaran & Poin Bersih */}
-          <div className="bg-[#f8faf9] border border-[#bcc9c6]/40 rounded-xl p-4 shadow-2xs">
-            <span className="text-xs font-bold text-gray-500 block mb-1">Poin Bersih ({totalViolationsCount} Kasus)</span>
-            <div className={`text-2xl font-black ${pointsBreakdown.netPoints === 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+          <div className="bg-[#FAF9F5] border-2 border-[#141418]/15 rounded-xl p-4">
+            <span className="text-xs font-bold text-[#52525B] block mb-1">Poin Bersih ({totalViolationsCount} Kasus)</span>
+            <div className={`text-2xl font-black ${pointsBreakdown.netPoints === 0 ? 'text-emerald-700' : 'text-red-700'}`}>
               {pointsBreakdown.netPoints} Poin
             </div>
             <span className="text-xs text-red-700 font-bold block mt-0.5">
@@ -835,9 +848,9 @@ export default function ProfilSiswaView({
           </div>
 
           {/* Total Reward */}
-          <div className="bg-[#f8faf9] border border-[#bcc9c6]/40 rounded-xl p-4 shadow-2xs">
-            <span className="text-xs font-bold text-gray-500 block mb-1">Kredit Apresiasi</span>
-            <div className="text-2xl font-black text-emerald-600">
+          <div className="bg-[#FAF9F5] border-2 border-[#141418]/15 rounded-xl p-4">
+            <span className="text-xs font-bold text-[#52525B] block mb-1">Kredit Apresiasi</span>
+            <div className="text-2xl font-black text-emerald-700">
               {studentAchievements.length} Catatan
             </div>
             <span className="text-xs text-emerald-700 font-bold block mt-0.5">
@@ -846,26 +859,26 @@ export default function ProfilSiswaView({
           </div>
 
           {/* Total Layanan BK */}
-          <div className="bg-[#f8faf9] border border-[#bcc9c6]/40 rounded-xl p-4 shadow-2xs">
-            <span className="text-xs font-bold text-gray-500 block mb-1">Total Layanan BK</span>
-            <div className="text-2xl font-black text-[#00685f]">
+          <div className="bg-[#FAF9F5] border-2 border-[#141418]/15 rounded-xl p-4">
+            <span className="text-xs font-bold text-[#52525B] block mb-1">Total Layanan BK</span>
+            <div className="text-2xl font-black text-[#141418]">
               {isLoadingServices && totalServicesCount === 0 ? 'Memuat...' : `${totalServicesCount} Sesi`}
             </div>
-            <span className="text-xs text-[#00685f] font-bold block mt-0.5">
-              Konseling & Home Visit
+            <span className="text-xs text-[#52525B] font-bold block mt-0.5">
+              {lastStudentService ? `Terakhir: ${formatCardDate(lastStudentService.date)}` : 'Konseling & Home Visit'}
             </span>
           </div>
         </div>
       </div>
 
       {/* 📈 BAGIAN 4: GRAFIK PERKEMBANGAN (POIN PELANGGARAN VS REWARD PER BULAN) */}
-      <div className="bg-white rounded-2xl p-5 sm:p-6 border border-[#bcc9c6]/40 shadow-2xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-[#bcc9c6]/20 pb-3">
+      <div className="bg-[#FFFDF6] rounded-2xl p-5 sm:p-6 border-2 border-[#141418] shadow-[4px_4px_0px_#141418] space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b-2 border-[#141418]/12 pb-3">
           <div>
-            <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#00685f] bg-[#00685f]/10 px-2 py-0.5 rounded-md border border-[#00685f]/15">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#141418] bg-[#FFC224] px-2 py-0.5 rounded-md border border-[#141418]">
               Grafik Perkembangan
             </span>
-            <h3 className="text-base sm:text-lg font-black text-[#0b1c30] mt-0.5">
+            <h3 className="text-base sm:text-lg font-black text-[#141418] mt-1">
               Tren Poin Pelanggaran vs Poin Reward per Bulan
             </h3>
           </div>
@@ -873,11 +886,11 @@ export default function ProfilSiswaView({
           {/* Legend */}
           <div className="flex items-center gap-4 text-xs font-bold">
             <span className="flex items-center gap-1.5 text-red-700">
-              <span className="w-3 h-3 rounded-full bg-red-600"></span>
+              <span className="w-3 h-3 rounded-full bg-red-600 border border-[#141418]/30"></span>
               Poin Pelanggaran
             </span>
             <span className="flex items-center gap-1.5 text-emerald-700">
-              <span className="w-3 h-3 rounded-full bg-emerald-600"></span>
+              <span className="w-3 h-3 rounded-full bg-emerald-600 border border-[#141418]/30"></span>
               Poin Reward
             </span>
           </div>
@@ -890,28 +903,28 @@ export default function ProfilSiswaView({
               {monthlyChartData.map((m, idx) => (
                 <div
                   key={idx}
-                  className="bg-[#f8faf9] border border-[#bcc9c6]/30 rounded-xl p-3 text-center space-y-2 hover:border-[#00685f]/40 transition-all"
+                  className="bg-[#FAF9F5] border-2 border-[#141418]/15 rounded-xl p-3 text-center space-y-2 hover:border-[#141418] transition-all"
                 >
-                  <span className="text-xs font-black text-gray-700 block border-b border-gray-200 pb-1">
+                  <span className="text-xs font-black text-[#141418] block border-b border-[#141418]/12 pb-1">
                     {m.label}
                   </span>
                   <div className="flex items-end justify-center gap-2 h-20 pt-2">
                     {/* Bar Pelanggaran (Merah) */}
                     <div className="flex flex-col items-center">
-                      <span className="text-[10px] font-black text-red-600 mb-0.5">{m.violation}</span>
+                      <span className="text-[10px] font-black text-red-700 mb-0.5">{m.violation}</span>
                       <div
                         style={{ height: `${Math.min(100, Math.max(12, (m.violation / 50) * 60))}px` }}
-                        className="w-4 bg-red-500 rounded-t-md shadow-2xs"
+                        className="w-4 bg-red-500 border border-[#141418]/30 rounded-t-md"
                         title={`Pelanggaran: +${m.violation} poin`}
                       />
                     </div>
 
                     {/* Bar Reward (Hijau) */}
                     <div className="flex flex-col items-center">
-                      <span className="text-[10px] font-black text-emerald-600 mb-0.5">{m.reward}</span>
+                      <span className="text-[10px] font-black text-emerald-700 mb-0.5">{m.reward}</span>
                       <div
                         style={{ height: `${Math.min(100, Math.max(12, (m.reward / 50) * 60))}px` }}
-                        className="w-4 bg-emerald-500 rounded-t-md shadow-2xs"
+                        className="w-4 bg-emerald-500 border border-[#141418]/30 rounded-t-md"
                         title={`Reward: -${m.reward} poin`}
                       />
                     </div>
@@ -921,17 +934,17 @@ export default function ProfilSiswaView({
             </div>
 
             {/* Evaluasi Tren */}
-            <div className="bg-teal-50/70 border border-teal-200 rounded-xl p-3 flex items-center justify-between text-xs">
-              <span className="font-bold text-teal-900">
-                💡 Kesimpulan Guru BK: Siswa menunjukkan komitmen perbaikan melalui kehadiran teratur dan penurunan insiden disiplin.
+            <div className="bg-[#FFF4CC]/60 border-2 border-[#141418]/25 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-[#141418]">
+                Kesimpulan Guru BK: Siswa menunjukkan komitmen perbaikan melalui kehadiran teratur dan penurunan insiden disiplin.
               </span>
-              <span className="px-2.5 py-1 bg-teal-700 text-white font-black rounded-lg text-[11px] shrink-0">
+              <span className="px-2.5 py-1 bg-[#141418] text-white font-black rounded-lg text-[11px] shrink-0 self-start sm:self-auto">
                 Tren Positif
               </span>
             </div>
           </div>
         ) : (
-          <div className="py-8 text-center text-gray-400 text-xs italic">
+          <div className="py-8 text-center text-[#52525B] text-xs italic">
             Belum ada data bulanan yang cukup untuk menampilkan grafik.
           </div>
         )}
@@ -939,22 +952,22 @@ export default function ProfilSiswaView({
 
       {/* 📋 RIWAYAT PELIMPAHAN (Dari siapa, ke siapa, kapan, catatan, hasil) */}
       {delegationHistoryRows.length > 0 && (
-        <div className="bg-white rounded-2xl p-5 sm:p-6 border border-[#2D6BFF]/25 shadow-2xs space-y-3.5">
-          <div className="flex items-center justify-between gap-2 border-b border-[#bcc9c6]/20 pb-3">
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-[#E8F0FF] text-[#1D4ED8] flex items-center justify-center shrink-0">
+        <div className="bg-[#FFFDF6] rounded-2xl p-5 sm:p-6 border-2 border-[#141418] shadow-[4px_4px_0px_#141418] space-y-3.5">
+          <div className="flex items-center justify-between gap-2 border-b-2 border-[#141418]/12 pb-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-[#FFC224] border border-[#141418] text-[#141418] flex items-center justify-center shrink-0">
                 <UserCheck className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <h3 className="text-sm sm:text-base font-black text-[#0b1c30] leading-tight">
+                <h3 className="text-sm sm:text-base font-black text-[#141418] leading-tight">
                   Riwayat Pelimpahan
                 </h3>
-                <p className="text-[11px] text-gray-500 font-semibold">
+                <p className="text-[11px] text-[#52525B] font-semibold">
                   Jejak pelimpahan kasus &amp; layanan siswa ke pihak sekolah
                 </p>
               </div>
             </div>
-            <span className="text-[11px] font-extrabold text-[#1D4ED8] bg-[#E8F0FF] px-2.5 py-1 rounded-xl shrink-0">
+            <span className="text-[11px] font-extrabold text-white bg-[#141418] px-2.5 py-1 rounded-xl shrink-0">
               {delegationHistoryRows.length} Catatan
             </span>
           </div>
@@ -963,13 +976,13 @@ export default function ProfilSiswaView({
             {delegationHistoryRows.map((row) => (
               <div
                 key={row.id}
-                className="rounded-xl bg-[#F8FAFF] border border-[#2D6BFF]/18 p-3.5 space-y-2 text-xs"
+                className="rounded-xl bg-[#FAF9F5] border-2 border-[#141418]/15 p-3.5 space-y-2 text-xs"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5 font-extrabold text-[#0b1c30]">
+                  <div className="flex flex-wrap items-center gap-1.5 font-extrabold text-[#141418]">
                     <span>{row.fromName}</span>
-                    <ArrowRight className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
-                    <span className="text-[#1D4ED8]">
+                    <ArrowRight className="w-3.5 h-3.5 text-[#141418] shrink-0" />
+                    <span className="underline decoration-[#FFC224] decoration-2">
                       {row.toName} ({row.toRole})
                     </span>
                   </div>
@@ -980,9 +993,9 @@ export default function ProfilSiswaView({
                   </span>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-gray-500">
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-[#52525B]">
                   <span className="inline-flex items-center gap-1">
-                    <Calendar className="w-3 h-3" />
+                    <Calendar className="w-3 h-3 text-[#141418]" />
                     {formatDelegationDateTime(row.whenIso)}
                   </span>
                   <span>·</span>
@@ -990,14 +1003,14 @@ export default function ProfilSiswaView({
                 </div>
 
                 {row.note && (
-                  <p className="text-[11.5px] text-[#3d4947] bg-white rounded-lg border border-gray-100 px-2.5 py-1.5 leading-relaxed">
-                    <span className="font-bold text-[#0b1c30]">Catatan: </span>
+                  <p className="text-[11.5px] text-[#141418] bg-white rounded-lg border border-[#141418]/12 px-2.5 py-1.5 leading-relaxed">
+                    <span className="font-bold">Catatan: </span>
                     {row.note}
                   </p>
                 )}
 
                 {row.responseNote && (
-                  <p className="text-[11.5px] text-[#00685f] bg-emerald-50/60 rounded-lg border border-emerald-200/60 px-2.5 py-1.5 leading-relaxed">
+                  <p className="text-[11.5px] text-emerald-900 bg-emerald-50/70 rounded-lg border border-emerald-300/70 px-2.5 py-1.5 leading-relaxed">
                     <span className="font-bold">Hasil / Balasan: </span>
                     {row.responseNote}
                   </p>
@@ -1009,18 +1022,18 @@ export default function ProfilSiswaView({
       )}
 
       {/* 📜 BAGIAN 3: TIMELINE SEMUA LAYANAN (INTI FITUR) */}
-      <div className="bg-white rounded-2xl p-5 sm:p-6 border border-[#bcc9c6]/40 shadow-2xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-[#bcc9c6]/20 pb-3">
+      <div className="bg-[#FFFDF6] rounded-2xl p-5 sm:p-6 border-2 border-[#141418] shadow-[4px_4px_0px_#141418] space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b-2 border-[#141418]/12 pb-3">
           <div>
-            <h3 className="text-base sm:text-lg font-black text-[#0b1c30]">
-              Garis Waktu Terpadu Seluruh Layanan & Perilaku
+            <h3 className="text-base sm:text-lg font-black text-[#141418]">
+              Garis Waktu Terpadu Seluruh Layanan &amp; Perilaku
             </h3>
-            <p className="text-xs text-gray-500 font-semibold mt-0.5">
+            <p className="text-xs text-[#52525B] font-semibold mt-0.5">
               Urut terbaru di atas, memuat seluruh riwayat pelanggaran, reward, konseling, home visit, dan absensi harian.
             </p>
           </div>
 
-          <span className="text-xs font-black text-[#00685f] bg-[#00685f]/10 px-3 py-1 rounded-xl self-start sm:self-auto">
+          <span className="text-xs font-black text-white bg-[#141418] px-3 py-1 rounded-xl self-start sm:self-auto">
             {filteredTimeline.length} Catatan Ditemukan
           </span>
         </div>
@@ -1039,10 +1052,10 @@ export default function ProfilSiswaView({
               key={tab.id}
               type="button"
               onClick={() => setTimelineFilter(tab.id as TimelineFilterType)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all border cursor-pointer active:scale-95 ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all border-2 cursor-pointer active:scale-95 ${
                 timelineFilter === tab.id
-                  ? 'bg-[#00685f] text-white border-[#00685f] shadow-2xs'
-                  : 'bg-white hover:bg-gray-100 text-gray-700 border-gray-200'
+                  ? 'bg-[#FFC224] text-[#141418] border-[#141418] shadow-[2px_2px_0px_#141418]'
+                  : 'bg-[#FAF9F5] hover:bg-[#FFF4CC]/60 text-[#52525B] hover:text-[#141418] border-[#141418]/15'
               }`}
             >
               {tab.label} ({tab.count})
@@ -1053,7 +1066,7 @@ export default function ProfilSiswaView({
         {/* Timeline Items */}
         <div className="pt-2">
           {filteredTimeline.length > 0 ? (
-            <div className="relative pl-6 space-y-4 before:content-[''] before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-gray-200">
+            <div className="relative pl-6 space-y-4 before:content-[''] before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-[#141418]/20">
               {filteredTimeline.map((item) => {
                 const restCfg = item.restitutionStatus ? RESTITUTION_STATUS_CONFIG[item.restitutionStatus] : null;
 
@@ -1061,20 +1074,20 @@ export default function ProfilSiswaView({
                   <div key={item.id} className="relative group">
                     {/* Bullet marker */}
                     <span
-                      className={`absolute -left-6 top-1.5 w-3 h-3 rounded-full border-2 border-white shadow-2xs ${
+                      className={`absolute -left-6 top-1.5 w-3 h-3 rounded-full border-2 border-[#141418] ${
                         item.type === 'reward'
                           ? 'bg-emerald-500'
                           : item.type === 'konseling' || item.type === 'homevisit'
-                          ? 'bg-[#00685f]'
+                          ? 'bg-[#FFC224]'
                           : 'bg-red-500'
                       }`}
                     />
 
-                    <div className="bg-[#f8faf9] border border-[#bcc9c6]/30 rounded-xl p-3.5 sm:p-4 hover:border-[#00685f]/40 transition-all space-y-1.5">
+                    <div className="bg-[#FAF9F5] border-2 border-[#141418]/15 rounded-xl p-3.5 sm:p-4 hover:border-[#141418] transition-all space-y-1.5">
                       {/* Top Bar: Tanggal & Jam format Indonesia rapi */}
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs">
-                        <span className="font-black text-[#0b1c30] flex items-center gap-1.5">
-                          <Calendar className="w-3.5 h-3.5 text-[#00685f]" />
+                        <span className="font-black text-[#141418] flex items-center gap-1.5">
+                          <Calendar className="w-3.5 h-3.5 text-[#141418]" />
                           <span>{item.dateStr}</span>
                         </span>
 
@@ -1096,13 +1109,13 @@ export default function ProfilSiswaView({
                       </div>
 
                       {/* Judul Kasus / Layanan */}
-                      <h4 className="text-sm font-black text-[#0b1c30]">
+                      <h4 className="text-sm font-black text-[#141418]">
                         {item.title}
                       </h4>
 
                       {/* Notes / Hasil / Kesepakatan */}
                       {item.notes && (
-                        <p className="text-xs text-gray-600 font-medium leading-relaxed bg-white p-2.5 rounded-lg border border-gray-100">
+                        <p className="text-xs text-[#141418]/85 font-medium leading-relaxed bg-white p-2.5 rounded-lg border border-[#141418]/12">
                           {item.notes}
                         </p>
                       )}
@@ -1115,7 +1128,7 @@ export default function ProfilSiswaView({
                               href={(item.originalRecord as ViolationRecord).pdfUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 shadow-2xs"
+                              className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-lg text-[11px] font-bold inline-flex items-center gap-1"
                               title="Buka dokumen PDF di Google Drive"
                             >
                               <ExternalLink className="w-3 h-3 text-emerald-700" />
@@ -1125,10 +1138,24 @@ export default function ProfilSiswaView({
                           <button
                             type="button"
                             onClick={() => downloadViolationPDF(item.originalRecord as ViolationRecord)}
-                            className="px-2.5 py-1 bg-white hover:bg-gray-100 text-gray-700 border border-gray-300 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 shadow-2xs cursor-pointer"
+                            className="px-2.5 py-1 bg-white hover:bg-[#FFF4CC] text-[#141418] border border-[#141418]/25 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                           >
-                            <Download className="w-3 h-3 text-[#00685f]" />
+                            <Download className="w-3 h-3 text-[#141418]" />
                             <span>{(item.originalRecord as ViolationRecord).pdfUrl ? 'Download Ulang' : 'Cetak PDF'}</span>
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Shortcut ke Layanan BK untuk riwayat konseling */}
+                      {item.type === 'konseling' && (
+                        <div className="flex items-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => onNavigateToTab('riwayat-layanan', activeStudent.name)}
+                            className="px-2.5 py-1 bg-white hover:bg-[#FFF4CC] text-[#141418] border border-[#141418]/25 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <ChevronRight className="w-3 h-3" />
+                            <span>Buka di Layanan BK</span>
                           </button>
                         </div>
                       )}
@@ -1156,19 +1183,19 @@ export default function ProfilSiswaView({
                           : viaRaw || 'Input BK Lama';
 
                         return (
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-500 pt-1.5 border-t border-gray-200/60">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#52525B] pt-1.5 border-t border-[#141418]/10">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span>
-                                Dilaporkan oleh: <strong className="text-gray-700">{reporterLabel}</strong>
+                                Dilaporkan oleh: <strong className="text-[#141418]">{reporterLabel}</strong>
                               </span>
-                              <span className="text-gray-300">•</span>
-                              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 border border-gray-200">
-                                reportedVia: {reportedViaLabel}
+                              <span className="text-[#141418]/30">•</span>
+                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white text-[#52525B] border border-[#141418]/15">
+                                Sumber: {reportedViaLabel}
                               </span>
                             </div>
                             <div className="flex items-center gap-1.5">
                               {isFromPiket ? (
-                                <span className="px-2 py-0.5 rounded-md bg-teal-50 text-[#00685f] border border-teal-200 text-[10px] font-extrabold">
+                                <span className="px-2 py-0.5 rounded-md bg-[#FFF4CC] text-[#141418] border border-[#141418]/30 text-[10px] font-extrabold">
                                   Link Catatan Kedisiplinan
                                 </span>
                               ) : (
@@ -1176,16 +1203,16 @@ export default function ProfilSiswaView({
                                   Data Lama
                                 </span>
                               )}
-                              <span className="uppercase text-[9px] font-bold tracking-wider text-gray-400">
+                              <span className="uppercase text-[9px] font-bold tracking-wider text-[#52525B]">
                                 {item.type}
                               </span>
                             </div>
                           </div>
                         );
                       })() : (
-                        <div className="flex items-center justify-between text-[11px] text-gray-500 pt-1">
-                          <span>Oleh: <strong className="text-gray-700">{item.reporter}</strong></span>
-                          <span className="uppercase text-[9px] font-bold tracking-wider text-gray-400">
+                        <div className="flex items-center justify-between text-[11px] text-[#52525B] pt-1">
+                          <span>Oleh: <strong className="text-[#141418]">{item.reporter}</strong></span>
+                          <span className="uppercase text-[9px] font-bold tracking-wider text-[#52525B]">
                             {item.type}
                           </span>
                         </div>
@@ -1197,11 +1224,11 @@ export default function ProfilSiswaView({
               })}
             </div>
           ) : isLoadingServices ? (
-            <div className="py-12 text-center text-[#00685f] text-xs font-bold">
+            <div className="py-12 text-center text-[#141418] text-xs font-bold">
               Memuat riwayat layanan &amp; catatan siswa...
             </div>
           ) : (
-            <div className="py-12 text-center text-gray-400 text-xs italic">
+            <div className="py-12 text-center text-[#52525B] text-xs italic">
               Tidak ada riwayat yang cocok dengan filter yang dipilih.
             </div>
           )}
@@ -1209,11 +1236,18 @@ export default function ProfilSiswaView({
       </div>
 
       {/* 🛠️ BAGIAN 5: TOMBOL AKSI CEPAT DI BAWAH (STICKY FOOTER, SELALU KELIHATAN) */}
-      <div className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-[#bcc9c6]/40 p-3 sm:px-6 shadow-xl z-40">
+      <div className="fixed bottom-0 left-0 right-0 bg-[#FAF9F5]/95 backdrop-blur-md border-t-2 border-[#141418] p-3 sm:px-6 shadow-xl z-40">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
-          <div className="hidden md:flex items-center gap-2 text-xs font-bold text-gray-700">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#00685f]" />
-            <span>Aksi Cepat Guru BK untuk <strong className="text-[#00685f]">{student.name}</strong></span>
+          <div className="hidden md:flex items-center gap-2 text-xs font-bold text-[#141418]">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#FFC224] border border-[#141418]" />
+            <span>
+              Aksi Cepat untuk <strong>{student.name}</strong>
+              {lastStudentService ? (
+                <span className="text-[#52525B] font-semibold">
+                  {' '}· Layanan terakhir: {lastStudentService.serviceType}
+                </span>
+              ) : null}
+            </span>
           </div>
 
           <div className="flex items-center gap-2 flex-wrap w-full md:w-auto justify-end">
@@ -1221,38 +1255,38 @@ export default function ProfilSiswaView({
             <button
               type="button"
               onClick={() => onNavigateToForm('input-konseling', student.id)}
-              className="px-3.5 py-2 bg-[#00685f] hover:bg-[#005049] text-white rounded-xl text-xs font-black shadow-2xs hover:shadow-xs transition-all cursor-pointer active:scale-95 flex items-center gap-1.5"
+              className="px-3.5 py-2 bg-[#FFC224] hover:bg-[#f5b718] text-[#141418] border-2 border-[#141418] rounded-xl text-xs font-black shadow-[2px_2px_0px_#141418] transition-all cursor-pointer active:translate-y-[1px] flex items-center gap-1.5"
             >
               <HeartHandshake className="w-3.5 h-3.5" />
-              <span>Mulai Konseling</span>
+              <span>{lastStudentService ? 'Lanjutkan Konseling' : 'Mulai Konseling'}</span>
             </button>
 
-            {/* 3. + Beri Reward */}
+            {/* 2. + Beri Reward */}
             <button
               type="button"
               onClick={() => onNavigateToForm('apresiasi', student.id)}
-              className="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-black shadow-2xs transition-all cursor-pointer active:scale-95 flex items-center gap-1.5"
+              className="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border-2 border-[#141418]/25 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1.5"
             >
               <Award className="w-3.5 h-3.5" />
               <span>+ Beri Reward</span>
             </button>
 
-            {/* 4. Hubungi Ortu via WA */}
+            {/* 3. Hubungi Ortu via WA */}
             <button
               type="button"
               onClick={handleOpenWhatsApp}
-              className="px-3.5 py-2 bg-green-600 hover:bg-green-700 text-white rounded-xl text-xs font-black shadow-2xs hover:shadow-xs transition-all cursor-pointer active:scale-95 flex items-center gap-1.5"
+              className="px-3.5 py-2 bg-white hover:bg-emerald-50 text-emerald-800 border-2 border-emerald-600 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1.5"
               title="Kirim pesan resmi konfirmasi pemantauan ke nomor orang tua siswa melalui WhatsApp"
             >
               <MessageCircle className="w-3.5 h-3.5" />
               <span>Hubungi Ortu via WA</span>
             </button>
 
-            {/* 5. Cetak Profil PDF */}
+            {/* 4. Cetak Profil PDF */}
             <button
               type="button"
               onClick={handleExportPDF}
-              className="px-4 py-2 bg-[#0b1c30] hover:bg-slate-800 text-white rounded-xl text-xs font-black shadow-2xs hover:shadow-xs transition-all cursor-pointer active:scale-95 flex items-center gap-1.5"
+              className="px-4 py-2 bg-[#141418] hover:bg-[#232329] text-white border-2 border-[#141418] rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1.5"
               title="Unduh 1 berkas PDF resmi lengkap untuk Rapat Kasus / Konferensi Kasus"
             >
               <Printer className="w-3.5 h-3.5" />
@@ -1264,21 +1298,21 @@ export default function ProfilSiswaView({
 
       {/* 📝 Modal Ubah Status Restitusi */}
       {editingRestitution && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-gray-200 overflow-hidden space-y-4 p-5 sm:p-6 animate-in zoom-in-95 duration-200">
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#141418]/65 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="bg-[#FAF9F5] rounded-2xl max-w-md w-full shadow-[6px_6px_0px_#141418] border-2 border-[#141418] overflow-hidden space-y-4 p-5 sm:p-6 animate-in zoom-in-95 duration-200">
+            <div className="flex items-center justify-between border-b-2 border-[#141418]/12 pb-3">
               <div>
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-red-600 bg-red-50 px-2 py-0.5 rounded">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#141418] bg-[#FFC224] border border-[#141418] px-2 py-0.5 rounded-md">
                   Pembaruan Restitusi
                 </span>
-                <h3 className="text-base font-black text-[#0b1c30] mt-1">
+                <h3 className="text-base font-black text-[#141418] mt-1">
                   Ubah Status Penanganan
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setEditingRestitution(null)}
-                className="text-gray-400 hover:text-gray-600 font-bold text-lg p-1 cursor-pointer"
+                className="p-1.5 bg-white hover:bg-[#FFC224] text-[#141418] border-2 border-[#141418] rounded-xl font-bold cursor-pointer"
               >
                 ✕
               </button>
@@ -1286,24 +1320,29 @@ export default function ProfilSiswaView({
 
             <div className="space-y-3 text-xs">
               <div>
-                <label className="font-bold text-gray-700 block mb-1">Kasus:</label>
-                <p className="font-extrabold text-[#0b1c30] bg-gray-50 p-2.5 rounded-xl border border-gray-200">
+                <label className="font-bold text-[#52525B] block mb-1">Kasus:</label>
+                <p className="font-extrabold text-[#141418] bg-[#FFFDF6] p-2.5 rounded-xl border-2 border-[#141418]/15">
                   {editingRestitution.category} (+{editingRestitution.pointsAdded} Poin)
                 </p>
               </div>
 
               <div>
-                <label className="font-bold text-gray-700 block mb-1">Pilih Status Baru:</label>
+                <label className="font-bold text-[#52525B] block mb-1">Pilih Status Baru:</label>
                 <div className="grid grid-cols-2 gap-2">
                   {(['Baru Dicatat', 'Sudah Konseling', 'Proses Restitusi', 'Selesai / Dipantau'] as RestitutionStatusType[]).map((st) => (
                     <button
                       key={st}
                       type="button"
-                      onClick={() => setModalTargetStatus(st)}
-                      className={`p-2.5 rounded-xl border text-left font-bold transition-all cursor-pointer ${
+                      onClick={() => {
+                        setModalTargetStatus(st);
+                        if (st === 'Proses Restitusi' && !modalDeadline) {
+                          setModalDeadline(getDefaultDeadlinePlus7());
+                        }
+                      }}
+                      className={`p-2.5 rounded-xl border-2 text-left font-bold transition-all cursor-pointer ${
                         modalTargetStatus === st
-                          ? 'border-[#00685f] bg-[#00685f]/10 text-[#00685f]'
-                          : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
+                          ? 'border-[#141418] bg-[#FFC224] text-[#141418] shadow-[2px_2px_0px_#141418]'
+                          : 'border-[#141418]/20 bg-[#FFFDF6] text-[#52525B] hover:bg-white hover:text-[#141418]'
                       }`}
                     >
                       {st}
@@ -1313,54 +1352,54 @@ export default function ProfilSiswaView({
               </div>
 
               {modalTargetStatus === 'Proses Restitusi' && (
-                <div className="space-y-2 bg-amber-50/70 p-3 rounded-xl border border-amber-200">
+                <div className="space-y-2 bg-[#FFF4CC]/60 p-3 rounded-xl border-2 border-[#141418]/25">
                   <div>
-                    <label className="font-bold text-amber-950 block mb-1">Isi Kesepakatan Restitusi:</label>
+                    <label className="font-bold text-[#141418] block mb-1">Isi Kesepakatan Restitusi:</label>
                     <textarea
                       value={modalAgreement}
                       onChange={(e) => setModalAgreement(e.target.value)}
                       placeholder="Contoh: Menjalin pertemanan kembali dan berjanji saling menghormati..."
-                      className="w-full bg-white border border-amber-300 rounded-lg p-2 text-xs font-semibold focus:outline-none"
+                      className="w-full bg-white border-2 border-[#141418]/25 rounded-lg p-2 text-xs font-semibold focus:outline-none focus:border-[#141418]"
                       rows={2}
                     />
                   </div>
 
                   <div>
-                    <label className="font-bold text-amber-950 block mb-1">Tenggat Waktu (Deadline):</label>
+                    <label className="font-bold text-[#141418] block mb-1">Tenggat Waktu (Deadline):</label>
                     <input
                       type="date"
                       value={modalDeadline}
                       onChange={(e) => setModalDeadline(e.target.value)}
-                      className="w-full bg-white border border-amber-300 rounded-lg p-2 text-xs font-semibold focus:outline-none"
+                      className="w-full bg-white border-2 border-[#141418]/25 rounded-lg p-2 text-xs font-semibold focus:outline-none focus:border-[#141418]"
                     />
                   </div>
 
                   <div>
-                    <label className="font-bold text-amber-950 block mb-1">Nama Pemantau:</label>
+                    <label className="font-bold text-[#141418] block mb-1">Nama Pemantau:</label>
                     <input
                       type="text"
                       value={modalSupervisor}
                       onChange={(e) => setModalSupervisor(e.target.value)}
                       placeholder="Nama Guru BK / Wali Kelas"
-                      className="w-full bg-white border border-amber-300 rounded-lg p-2 text-xs font-semibold focus:outline-none"
+                      className="w-full bg-white border-2 border-[#141418]/25 rounded-lg p-2 text-xs font-semibold focus:outline-none focus:border-[#141418]"
                     />
                   </div>
                 </div>
               )}
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
+            <div className="flex items-center justify-end gap-2 pt-2 border-t-2 border-[#141418]/12">
               <button
                 type="button"
                 onClick={() => setEditingRestitution(null)}
-                className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold rounded-xl cursor-pointer"
+                className="px-4 py-2 bg-white hover:bg-[#FAF9F5] text-[#141418] border-2 border-[#141418] text-xs font-bold rounded-xl cursor-pointer"
               >
                 Batal
               </button>
               <button
                 type="button"
                 onClick={handleSaveRestitutionStatus}
-                className="px-4 py-2 bg-[#00685f] hover:bg-[#005049] text-white text-xs font-bold rounded-xl shadow-sm cursor-pointer"
+                className="px-4 py-2 bg-[#FFC224] hover:bg-[#f5b718] text-[#141418] border-2 border-[#141418] text-xs font-black rounded-xl shadow-[3px_3px_0px_#141418] cursor-pointer"
               >
                 Simpan Status
               </button>

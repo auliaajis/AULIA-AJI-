@@ -1,6 +1,6 @@
 import React from 'react';
 import { ViolationRecord } from '../types';
-import { Clock, MapPin, UserCheck, ArrowRight, FileText } from 'lucide-react';
+import { Clock, MapPin, UserCheck, ArrowRight, FileText, CheckCircle2 } from 'lucide-react';
 import { formatCardDateTime } from '../utils/dateFormatter';
 import { isPiketReferralViolation } from './CatatPelanggaranForm';
 import {
@@ -14,23 +14,25 @@ import {
 interface RujukanCardProps {
   violation: ViolationRecord;
   onTindakLanjuti: (violation: ViolationRecord) => void;
+  onQuickComplete?: (violation: ViolationRecord) => void;
   onOpenProfile?: (studentIdOrName: string) => void;
   compact?: boolean;
   footerSlot?: React.ReactNode;
 }
 
 const CATEGORY_BADGE_MAP: Record<string, string> = {
-  Perundungan: 'bg-rose-50 text-rose-800 border-rose-200',
-  'Kekerasan Fisik': 'bg-red-50 text-red-800 border-red-200',
-  'Kekerasan Seksual': 'bg-[#EEF3FF] text-[#141418] border-[#141418]/20',
-  Diskriminasi: 'bg-orange-50 text-orange-800 border-orange-200',
-  Kedisiplinan: 'bg-amber-50 text-amber-900 border-amber-200',
-  'Integritas Akademik': 'bg-sky-50 text-sky-800 border-sky-200',
+  Perundungan: 'bg-[#FFE5E0] text-[#B42318] border-[#141418]',
+  'Kekerasan Fisik': 'bg-[#FFE5E0] text-[#9B1C26] border-[#141418]',
+  'Kekerasan Seksual': 'bg-[#EEF3FF] text-[#141418] border-[#141418]',
+  Diskriminasi: 'bg-[#FFF0E5] text-[#9A3412] border-[#141418]',
+  Kedisiplinan: 'bg-[#FFF3CC] text-[#7A5300] border-[#141418]',
+  'Integritas Akademik': 'bg-[#E6F4FF] text-[#0B4A6F] border-[#141418]',
 };
 
 export default function RujukanCard({
   violation,
   onTindakLanjuti,
+  onQuickComplete,
   onOpenProfile,
   compact = false,
   footerSlot,
@@ -46,23 +48,23 @@ export default function RujukanCard({
 
   const statusBadgeClass =
     status === 'Baru'
-      ? 'bg-rose-50 text-rose-800 border-rose-200'
+      ? 'bg-[#FFE5E0] text-[#B42318] border-[#141418]'
       : status === 'Sudah Ditindaklanjuti'
-      ? 'bg-amber-50 text-amber-900 border-amber-200'
-      : 'bg-emerald-50 text-emerald-800 border-emerald-200';
+      ? 'bg-[#FFF3CC] text-[#7A5300] border-[#141418]'
+      : 'bg-[#E7FBF0] text-[#05603A] border-[#141418]';
 
   const statusDotClass =
     status === 'Baru'
-      ? 'bg-rose-500'
+      ? 'bg-[#B42318]'
       : status === 'Sudah Ditindaklanjuti'
-      ? 'bg-amber-500'
-      : 'bg-emerald-500';
+      ? 'bg-[#B57B00]'
+      : 'bg-[#05603A]';
 
   const categoryClass =
-    CATEGORY_BADGE_MAP[categoryLabel] || 'bg-gray-100 text-gray-800 border-gray-200';
+    CATEGORY_BADGE_MAP[categoryLabel] || 'bg-[#ECEAE2] text-[#141418] border-[#141418]';
 
   return (
-    <div className="bg-white border border-[#bcc9c6]/45 hover:border-[#00685f]/50 rounded-2xl p-4 sm:p-4.5 shadow-2xs transition-all space-y-2.5">
+    <div className="bg-[#FFFDF6] border-2 border-[#141418] rounded-2xl p-4 sm:p-4.5 shadow-[2px_2px_0px_#141418] transition-all space-y-2.5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
       <div className="min-w-0 flex-1 space-y-2">
         {/* Baris 1: Nama Siswa + Kelas + Status */}
@@ -71,30 +73,30 @@ export default function RujukanCard({
             <button
               type="button"
               onClick={() => onOpenProfile(violation.studentId || violation.studentName)}
-              className="text-sm sm:text-base font-extrabold text-[#0b1c30] hover:text-[#00685f] hover:underline cursor-pointer text-left"
+              className="text-sm sm:text-base font-extrabold text-[#141418] hover:underline cursor-pointer text-left"
               title="Lihat Profil Siswa"
             >
               {violation.studentName || 'Siswa'}
             </button>
           ) : (
-            <h3 className="text-sm sm:text-base font-extrabold text-[#0b1c30]">
+            <h3 className="text-sm sm:text-base font-extrabold text-[#141418]">
               {violation.studentName || 'Siswa'}
             </h3>
           )}
 
-          <span className="px-2 py-0.5 rounded-lg bg-[#e6f4f1] text-[#00685f] border border-[#00685f]/20 text-[11px] font-extrabold">
+          <span className="px-2 py-0.5 rounded-lg bg-[#FFF4CC] text-[#141418] border-[1.4px] border-[#141418] text-[11px] font-extrabold">
             Kelas {violation.studentClass || '-'}
           </span>
 
           <span
-            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg border text-[11px] font-extrabold ${statusBadgeClass}`}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg border-[1.4px] text-[11px] font-extrabold ${statusBadgeClass}`}
           >
             <span className={`w-1.5 h-1.5 rounded-full ${statusDotClass}`} />
             <span>{status}</span>
           </span>
 
           {!isPiket && (
-            <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-bold">
+            <span className="px-2 py-0.5 rounded-lg bg-[#ECEAE2] text-[#3F3F46] border-[1.2px] border-[#141418]/40 text-[10px] font-bold">
               Data Lama
             </span>
           )}
@@ -103,14 +105,14 @@ export default function RujukanCard({
         {/* Baris 2: Kategori + Perilaku Spesifik Chips */}
         <div className="flex flex-wrap items-center gap-1.5">
           <span
-            className={`px-2.5 py-1 rounded-xl border text-[11px] font-extrabold ${categoryClass}`}
+            className={`px-2.5 py-1 rounded-xl border-[1.4px] text-[11px] font-extrabold ${categoryClass}`}
           >
             {categoryLabel}
           </span>
           {behaviors.map((chip, idx) => (
             <span
               key={`${chip}-${idx}`}
-              className="px-2.5 py-1 rounded-xl bg-[#f8faf9] text-[#0b1c30] border border-[#bcc9c6]/60 text-[11px] font-semibold"
+              className="px-2.5 py-1 rounded-xl bg-[#FAF9F5] text-[#141418] border-[1.2px] border-[#141418]/30 text-[11px] font-semibold"
             >
               {chip}
             </span>
@@ -119,43 +121,54 @@ export default function RujukanCard({
 
         {/* Catatan Singkat jika ada dan tidak compact */}
         {!compact && notes !== '-' && (
-          <p className="text-xs text-[#3d4947] bg-[#f8faf9] border border-gray-200/70 rounded-xl px-3 py-1.5 line-clamp-2 flex items-start gap-1.5">
-            <FileText className="w-3.5 h-3.5 text-gray-400 shrink-0 mt-0.5" />
+          <p className="text-xs text-[#3F3F46] bg-[#FAF9F5] border-[1.4px] border-[#141418]/20 rounded-xl px-3 py-1.5 line-clamp-2 flex items-start gap-1.5">
+            <FileText className="w-3.5 h-3.5 text-[#52525B] shrink-0 mt-0.5" />
             <span>{notes}</span>
           </p>
         )}
 
         {/* Baris 3: Dilaporkan oleh + Waktu + Lokasi */}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#3d4947]">
-          <span className="inline-flex items-center gap-1 font-semibold text-[#0b1c30]">
-            <UserCheck className="w-3.5 h-3.5 text-[#00685f]" />
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#52525B]">
+          <span className="inline-flex items-center gap-1 font-bold text-[#141418]">
+            <UserCheck className="w-3.5 h-3.5 text-[#141418]" />
             <span>Dilaporkan oleh {reporter}</span>
           </span>
-          <span className="text-gray-300">•</span>
+          <span className="text-[#141418]/30">•</span>
           <span className="inline-flex items-center gap-1">
-            <Clock className="w-3.5 h-3.5 text-[#00685f]" />
+            <Clock className="w-3.5 h-3.5 text-[#141418]" />
             <span>{waktu}</span>
           </span>
-          <span className="text-gray-300">•</span>
+          <span className="text-[#141418]/30">•</span>
           <span className="inline-flex items-center gap-1">
-            <MapPin className="w-3.5 h-3.5 text-[#00685f]" />
+            <MapPin className="w-3.5 h-3.5 text-[#141418]" />
             <span>{lokasi}</span>
           </span>
         </div>
       </div>
 
-      {/* Tombol [Tindak Lanjuti] */}
-      <div className="flex items-center sm:justify-end shrink-0">
+      {/* Tombol Aksi: 1-tap Selesai + Tindak Lanjuti */}
+      <div className="flex flex-wrap sm:flex-nowrap items-center sm:justify-end gap-2 shrink-0">
+        {status !== 'Selesai' && onQuickComplete && (
+          <button
+            type="button"
+            onClick={() => onQuickComplete(violation)}
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#E7FBF0] hover:bg-[#CCF5DE] text-[#05603A] border-[1.6px] border-[#141418] shadow-[1.5px_1.5px_0px_#141418] text-xs sm:text-sm font-extrabold transition-all cursor-pointer active:scale-98"
+            title="Tandai kasus ini selesai dalam 1 ketukan"
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            <span>Selesai</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={() => onTindakLanjuti(violation)}
-          className={`w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all cursor-pointer active:scale-98 shadow-2xs ${
+          className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border-[1.6px] border-[#141418] shadow-[1.5px_1.5px_0px_#141418] text-xs sm:text-sm font-extrabold transition-all cursor-pointer active:scale-98 ${
             status === 'Selesai'
-              ? 'bg-emerald-50 hover:bg-[#00685f] text-[#00685f] hover:text-white border border-emerald-200'
-              : 'bg-[#00685f] hover:bg-[#005049] text-white'
+              ? 'bg-[#FAF9F5] hover:bg-[#FFF4CC] text-[#141418]'
+              : 'bg-[#FFC224] hover:bg-[#FFB700] text-[#141418]'
           }`}
         >
-          <span>{status === 'Selesai' ? 'Lihat / Tindak Lanjuti' : 'Tindak Lanjuti'}</span>
+          <span>{status === 'Selesai' ? 'Lihat / Tindak' : 'Tindak Lanjuti'}</span>
           <ArrowRight className="w-4 h-4" />
         </button>
       </div>

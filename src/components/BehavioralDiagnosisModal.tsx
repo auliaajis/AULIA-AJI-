@@ -1,6 +1,10 @@
 import { useState, useEffect } from 'react';
-import { Lightbulb, Brain, AlertTriangle, CheckCircle, Copy, Check, Mail, X, RefreshCw, ArrowRight } from 'lucide-react';
-import { fetchBehavioralDiagnosis, BehavioralDiagnosisResult } from '../utils/geminiBehaviorService';
+import { Lightbulb, Brain, AlertTriangle, CheckCircle, Copy, Check, Mail, X, RefreshCw } from 'lucide-react';
+import {
+  buildLocalBehavioralDiagnosis,
+  fetchBehavioralDiagnosis,
+  BehavioralDiagnosisResult,
+} from '../utils/geminiBehaviorService';
 
 interface BehavioralDiagnosisModalProps {
   studentName: string;
@@ -27,11 +31,19 @@ export default function BehavioralDiagnosisModal({
   onClose,
   onOpenEmailModal
 }: BehavioralDiagnosisModalProps) {
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [diagnosis, setDiagnosis] = useState<BehavioralDiagnosisResult | null>(null);
+  const [diagnosis, setDiagnosis] = useState<BehavioralDiagnosisResult | null>(() =>
+    buildLocalBehavioralDiagnosis({ studentName, studentClass, netPoints, alpaCount })
+  );
+
+  // Instant local diagnosis on open/change (zero automatic AI call)
+  useEffect(() => {
+    setDiagnosis(buildLocalBehavioralDiagnosis({ studentName, studentClass, netPoints, alpaCount }));
+  }, [studentName, studentClass, netPoints, alpaCount]);
 
   const loadDiagnosis = async () => {
+    if (loading) return;
     setLoading(true);
     const res = await fetchBehavioralDiagnosis({
       studentName,
@@ -45,10 +57,6 @@ export default function BehavioralDiagnosisModal({
     setDiagnosis(res.data);
     setLoading(false);
   };
-
-  useEffect(() => {
-    loadDiagnosis();
-  }, [studentName, studentClass, netPoints, alpaCount]);
 
   const handleCopyText = () => {
     if (!diagnosis) return;

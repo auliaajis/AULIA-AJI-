@@ -100,10 +100,10 @@ export const ServiceDelegationResponseModal: React.FC<ServiceDelegationResponseM
             exit={{ y: 36, opacity: 0.94 }}
             transition={{ type: 'spring', stiffness: 420, damping: 32 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[480px] max-h-[88dvh] flex flex-col bg-white rounded-t-[22px] sm:rounded-[20px] border border-[#141418]/12 shadow-[0_14px_40px_rgba(20,20,24,0.2)] overflow-hidden"
+            className="w-full max-w-[480px] max-h-[88dvh] flex flex-col bg-[#FFFDF6] rounded-t-[22px] sm:rounded-[20px] border-2 border-[#141418] shadow-[4px_4px_0px_#141418] overflow-hidden"
           >
             {/* Header */}
-            <div className="px-4 py-3 bg-[#FAF9F5] border-b border-[#141418]/10 flex items-center justify-between gap-2 shrink-0">
+            <div className="px-4 py-3 bg-[#FAF9F5] border-b-[1.6px] border-[#141418] flex items-center justify-between gap-2 shrink-0">
               <div className="min-w-0">
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#E8F0FF] text-[#1D4ED8] text-[10px] font-extrabold">
                   <UserCheck className="w-3 h-3" />
@@ -197,7 +197,7 @@ export const ServiceDelegationResponseModal: React.FC<ServiceDelegationResponseM
                   value={responseNote}
                   onChange={(e) => setResponseNote(e.target.value)}
                   placeholder="Contoh: Sudah diajak bicara di kelas dan siswa berkomitmen hadir tepat waktu..."
-                  className="w-full rounded-xl border border-[#bcc9c6] focus:border-[#00685f] focus:ring-2 focus:ring-[#00685f]/15 px-3 py-2 text-[12px] text-[#141418] outline-none resize-none"
+                  className="w-full rounded-xl border-[1.5px] border-[#141418]/35 bg-[#FAF9F5] focus:bg-white focus:border-[#141418] focus:ring-2 focus:ring-[#FFC224]/45 px-3 py-2 text-[12px] text-[#141418] outline-none resize-none"
                 />
                 {errorMsg && (
                   <p className="text-[11px] font-bold text-red-600">{errorMsg}</p>
@@ -206,12 +206,12 @@ export const ServiceDelegationResponseModal: React.FC<ServiceDelegationResponseM
             </div>
 
             {/* Footer actions */}
-            <div className="px-4 py-3 bg-[#FAF9F5] border-t border-[#141418]/10 grid grid-cols-1 sm:grid-cols-2 gap-2 shrink-0">
+            <div className="px-4 py-3 bg-[#FAF9F5] border-t-[1.6px] border-[#141418] grid grid-cols-1 sm:grid-cols-2 gap-2 shrink-0">
               <button
                 type="button"
                 disabled={submitting !== null}
                 onClick={() => handleAction('dikembalikan_bk')}
-                className="h-10 px-3 rounded-xl bg-white hover:bg-amber-50 text-amber-800 border border-amber-300 text-[12px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 disabled:opacity-60"
+                className="h-10 px-3 rounded-xl bg-white hover:bg-[#FFF3CC] text-[#7A5300] border-[1.5px] border-[#141418] text-[12px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 disabled:opacity-60"
               >
                 {submitting === 'dikembalikan_bk' ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -225,7 +225,7 @@ export const ServiceDelegationResponseModal: React.FC<ServiceDelegationResponseM
                 type="button"
                 disabled={submitting !== null}
                 onClick={() => handleAction('ditindaklanjuti')}
-                className="h-10 px-3 rounded-xl bg-[#00685f] hover:bg-[#005049] text-white text-[12px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 disabled:opacity-60"
+                className="h-10 px-3 rounded-xl bg-[#FFC224] hover:bg-[#FFB700] text-[#141418] border-[1.5px] border-[#141418] shadow-[2px_2px_0px_#141418] text-[12px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 disabled:opacity-60"
               >
                 {submitting === 'ditindaklanjuti' ? (
                   <Loader2 className="w-4 h-4 animate-spin" />

@@ -1553,6 +1553,85 @@ export default function DokumenBkStudio({
     }, 120);
   };
 
+  // Live Document Readiness Tracking (strictly local calculation, zero AI calls)
+  const docReadiness = useMemo(() => {
+    const cleanArr = (arr: any[]) => (arr || []).filter((item) => item && !item.isDeleted);
+    const liveJournals = cleanArr(journals);
+    const liveAttendance = cleanArr(attendanceHistory);
+    const liveServices = cleanArr(services);
+    const liveHomeVisits = cleanArr(homeVisits);
+    const liveProgramEvals = cleanArr(programEvaluations);
+    const liveServiceEvals = cleanArr(allServiceEvaluations);
+    const liveSummons = cleanArr(summons);
+    const liveViolations = cleanArr(violations);
+    const liveAchievements = cleanArr(achievements);
+
+    const hasAttachment = (item: any): boolean => {
+      if (!item) return false;
+      if (item.pdfUrl || item.attachmentUrl || item.photoUrl || item.documentUrl || item.buktiUrl || item.fotoUrl) return true;
+      if (Array.isArray(item.attachments) && item.attachments.length > 0) return true;
+      if (Array.isArray(item.photos) && item.photos.length > 0) return true;
+      if (Array.isArray(item.documentationPhotos) && item.documentationPhotos.length > 0) return true;
+      if (item.specificDetails && (item.specificDetails.photoUrl || item.specificDetails.attachmentUrl || (Array.isArray(item.specificDetails.attachments) && item.specificDetails.attachments.length > 0))) return true;
+      return false;
+    };
+
+    const counts: Record<string, number> = {
+      'rekap-jurnal': liveJournals.length,
+      'rekap-absensi-kelas': liveAttendance.length,
+      'rekap-absensi-siswa': liveAttendance.length,
+      'rekap-layanan': liveServices.length,
+      'rekap-layanan-siswa': liveServices.length,
+      'rekap-home-visit': liveHomeVisits.length,
+      'evaluasi-program': liveProgramEvals.length,
+      'evaluasi-layanan': liveServiceEvals.length,
+      'rekap-semester': liveServices.length + liveJournals.length + liveHomeVisits.length + liveViolations.length,
+      'studio-laporan': liveServices.length + liveViolations.length + liveHomeVisits.length + liveAchievements.length + liveJournals.length,
+      'surat-panggilan': liveSummons.length,
+      'daftar-siswa-kasus': liveViolations.length,
+      'rekap-tindak-lanjut': liveViolations.length,
+      'ringkasan-lengkap': activeStudents.length + liveServices.length + liveViolations.length + liveHomeVisits.length + liveAchievements.length,
+    };
+
+    Object.entries(SERVICE_TYPE_MATCHERS).forEach(([docId, matcher]) => {
+      if (!matcher) return;
+      counts[docId] = liveServices.filter((s) => matcher.match(String(s.serviceType || '').toLowerCase())).length;
+    });
+
+    const allDocItems = DOC_GROUPS.flatMap((g) => g.items);
+    const totalDocs = allDocItems.length;
+    const readyDocsCount = allDocItems.filter((item) => (counts[item.id] || 0) > 0).length;
+    const emptyDocsCount = Math.max(0, totalDocs - readyDocsCount);
+    const readinessPct = totalDocs > 0 ? Math.round((readyDocsCount / totalDocs) * 100) : 0;
+
+    const evidencePool = [...liveServices, ...liveHomeVisits, ...liveJournals, ...liveViolations, ...liveAchievements, ...liveSummons];
+    const attachedCount = evidencePool.filter(hasAttachment).length;
+
+    const missingKopFields: string[] = [];
+    const hName = String(settings.headmasterName || '').trim();
+    const hNip = String(settings.headmasterNip || '').trim();
+    const cName = String(settings.counselorName || '').trim();
+    const cNip = String(settings.counselorNip || '').trim();
+    const docNum = String(settings.customDocNumber || '').trim();
+    if (!hName || hName.toLowerCase() === 'kepala sekolah') missingKopFields.push('Nama Kepsek');
+    if (!hNip || hNip === '-') missingKopFields.push('NIP Kepsek');
+    if (!cName || cName.toLowerCase() === 'guru bk') missingKopFields.push('Nama Guru BK');
+    if (!cNip || cNip === '-') missingKopFields.push('NIP Guru BK');
+    if (!docNum) missingKopFields.push('Nomor Surat');
+
+    return {
+      counts,
+      totalDocs,
+      readyDocsCount,
+      emptyDocsCount,
+      readinessPct,
+      attachedCount,
+      totalRecords: evidencePool.length,
+      missingKopFields,
+      kopComplete: missingKopFields.length === 0,
+    };
+  }, [journals, attendanceHistory, services, homeVisits, programEvaluations, allServiceEvaluations, summons, violations, achievements, activeStudents, settings]);
+
   const applyDatePreset = (key: 'bulan-ini' | 'semester' | 'tahun-ini') => {
     const today = getTodayYmd();
     if (key === 'bulan-ini') {
@@ -1702,6 +1781,101 @@ export default function DokumenBkStudio({
           {/* STEP 1: JENIS DOKUMEN */}
           {activeStep === 'jenis' && (
             <div className="space-y-4">
+              {/* RINGKASAN KELENGKAPAN DOKUMEN */}
+              <section className="bg-[#FFFDF6] border-2 border-[#141418] rounded-2xl p-3.5 sm:p-4 shadow-[3px_3px_0px_#141418] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="w-8 h-8 rounded-xl bg-[#FFC224] border-[1.6px] border-[#141418] flex items-center justify-center shrink-0">
+                      <FileCheck className="w-4 h-4 text-[#141418]" />
+                    </span>
+                    <div>
+                      <h2 className="text-[13.5px] font-extrabold text-[#141418] leading-tight">
+                        Ringkasan Kelengkapan Dokumen
+                      </h2>
+                      <p className="text-[11px] font-semibold text-[#52525B]">
+                        {docReadiness.readyDocsCount} dari {docReadiness.totalDocs} jenis dokumen sudah berisi data siap cetak ({docReadiness.readinessPct}%).
+                      </p>
+                    </div>
+                  </div>
+                  {!docReadiness.kopComplete && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveStep('pengesahan')}
+                      className="px-3 py-1.5 rounded-xl bg-[#FFC224] hover:bg-[#FFB700] border-[1.6px] border-[#141418] shadow-[1.5px_1.5px_0px_#141418] text-[11px] font-extrabold text-[#141418] cursor-pointer whitespace-nowrap"
+                    >
+                      Lengkapi Kop &amp; TTD
+                    </button>
+                  )}
+                </div>
+
+                {/* Progress bar */}
+                <div className="w-full h-2.5 rounded-full bg-[#ECEAE2] border-[1.5px] border-[#141418] overflow-hidden">
+                  <div
+                    className="h-full bg-[#FFC224] transition-all duration-300"
+                    style={{ width: `${docReadiness.readinessPct}%` }}
+                  />
+                </div>
+
+                {/* 4 compact status tiles */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div className="bg-white border-[1.5px] border-[#141418] rounded-xl px-2.5 py-2">
+                    <span className="inline-flex items-center gap-1 font-mono text-[9.5px] font-bold uppercase text-[#05603A]">
+                      <CheckCircle2 className="w-3 h-3" />
+                      Siap Cetak
+                    </span>
+                    <p className="text-[16px] font-extrabold text-[#141418] leading-tight mt-0.5 tabular-nums">
+                      {docReadiness.readyDocsCount}{' '}
+                      <span className="text-[11px] font-bold text-[#52525B]">/ {docReadiness.totalDocs}</span>
+                    </p>
+                  </div>
+                  <div className="bg-white border-[1.5px] border-[#141418] rounded-xl px-2.5 py-2">
+                    <span className="inline-flex items-center gap-1 font-mono text-[9.5px] font-bold uppercase text-[#52525B]">
+                      <Database className="w-3 h-3" />
+                      Kosong
+                    </span>
+                    <p className="text-[16px] font-extrabold text-[#141418] leading-tight mt-0.5 tabular-nums">
+                      {docReadiness.emptyDocsCount}{' '}
+                      <span className="text-[11px] font-bold text-[#52525B]">jenis</span>
+                    </p>
+                  </div>
+                  <div className="bg-white border-[1.5px] border-[#141418] rounded-xl px-2.5 py-2">
+                    <span className="inline-flex items-center gap-1 font-mono text-[9.5px] font-bold uppercase text-[#143B9E]">
+                      <FileText className="w-3 h-3" />
+                      Berlampiran
+                    </span>
+                    <p className="text-[16px] font-extrabold text-[#141418] leading-tight mt-0.5 tabular-nums">
+                      {docReadiness.attachedCount}{' '}
+                      <span className="text-[11px] font-bold text-[#52525B]">/ {docReadiness.totalRecords}</span>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveStep('pengesahan')}
+                    className={`text-left border-[1.5px] border-[#141418] rounded-xl px-2.5 py-2 cursor-pointer transition-colors ${
+                      docReadiness.kopComplete
+                        ? 'bg-[#E7FBF0] hover:bg-[#D5F5E3]'
+                        : 'bg-[#FFF3CC] hover:bg-[#FFE9A3]'
+                    }`}
+                  >
+                    <span className={`inline-flex items-center gap-1 font-mono text-[9.5px] font-bold uppercase ${
+                      docReadiness.kopComplete ? 'text-[#05603A]' : 'text-[#7A5300]'
+                    }`}>
+                      {docReadiness.kopComplete ? <CheckCircle2 className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
+                      Kop &amp; TTD
+                    </span>
+                    <p className="text-[14px] font-extrabold text-[#141418] leading-tight mt-0.5">
+                      {docReadiness.kopComplete ? 'Lengkap' : `${docReadiness.missingKopFields.length} perlu diisi`}
+                    </p>
+                  </button>
+                </div>
+
+                {!docReadiness.kopComplete && (
+                  <p className="text-[11px] font-semibold text-[#7A5300] bg-[#FFF4CC] border-[1.4px] border-[#141418]/40 rounded-xl px-3 py-1.5">
+                    Belum lengkap di Pengesahan: {docReadiness.missingKopFields.join(', ')}.
+                  </p>
+                )}
+              </section>
+
               {DOC_GROUPS.map((group) => (
                 <section key={group.key} data-aos="fade-up" data-aos-duration="600" className="space-y-2">
                   <div className="flex items-center justify-between px-0.5">
@@ -1720,6 +1894,8 @@ export default function DokumenBkStudio({
                     {group.items.map((item) => {
                       const Icon = item.icon;
                       const isSelected = selectedDocId === item.id;
+                      const itemCount = docReadiness.counts[item.id] || 0;
+                      const isReady = itemCount > 0;
                       return (
                         <button
                           key={item.id}
@@ -1737,7 +1913,7 @@ export default function DokumenBkStudio({
                           className={`p-3 rounded-2xl border-2 border-[#141418] text-left flex items-start gap-3 cursor-pointer transition-all ${
                             isSelected
                               ? 'bg-[#FFC224] shadow-[3px_3px_0px_#141418]'
-                              : 'bg-white hover:bg-[#FAF9F5] shadow-[2px_2px_0px_#141418]'
+                              : 'bg-[#FFFDF6] hover:bg-[#FAF9F5] shadow-[2px_2px_0px_#141418]'
                           }`}
                         >
                           <span className={`w-9 h-9 rounded-xl border-[1.6px] border-[#141418] flex items-center justify-center shrink-0 ${item.iconBg}`}>
@@ -1750,6 +1926,19 @@ export default function DokumenBkStudio({
                             <p className="text-[11px] font-medium text-[#3F3F46] mt-0.5 leading-snug line-clamp-2">
                               {item.desc}
                             </p>
+                            <div className="mt-1.5 flex items-center gap-1.5">
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border-[1.2px] text-[9.5px] font-extrabold tabular-nums ${
+                                  isSelected
+                                    ? 'bg-white text-[#141418] border-[#141418]'
+                                    : isReady
+                                    ? 'bg-[#E7FBF0] text-[#05603A] border-[#05603A]/35'
+                                    : 'bg-[#ECEAE2] text-[#52525B] border-[#141418]/20'
+                                }`}
+                              >
+                                {isReady ? `${itemCount} data · Siap` : 'Kosong'}
+                              </span>
+                            </div>
                           </div>
                           {isSelected && <Check className="w-4 h-4 text-[#141418] shrink-0 mt-0.5" />}
                         </button>

@@ -70,7 +70,7 @@ const URGENCY_STYLES: Record<CaseAiUrgency, string> = {
 
 const DOMAIN_STYLES: Record<string, string> = {
   'Wali Kelas': 'bg-[#E8F0FF] text-[#143B9E] border-[#141418]',
-  'Guru BK': 'bg-[#E6F4F1] text-[#005049] border-[#141418]',
+  'Guru BK': 'bg-[#FFF3CC] text-[#141418] border-[#141418]',
   'Kolaborasi Wali Kelas dan Guru BK': 'bg-[#E8F0FF] text-[#6B21A8] border-[#141418]',
   'Rujuk Pihak Lain': 'bg-[#FFE5E0] text-[#9A1B12] border-[#141418]',
 };
@@ -306,7 +306,7 @@ export default function CaseAiAdvisorCard({
             <div className="rounded-[10px] bg-white border border-[#141418]/25 p-2.5 space-y-2">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <span className="text-[10.5px] font-extrabold text-[#141418] inline-flex items-center gap-1">
-                  <MessageSquare className="w-3.5 h-3.5 text-[#00685f]" />
+                  <MessageSquare className="w-3.5 h-3.5 text-[#141418]" />
                   <span>Periksa Pesan WhatsApp Wali Kelas</span>
                 </span>
                 <button
@@ -323,7 +323,7 @@ export default function CaseAiAdvisorCard({
                 rows={5}
                 value={waMessageDraft}
                 onChange={(e) => setWaMessageDraft(e.target.value)}
-                className="w-full rounded-[8px] border border-[#141418]/25 bg-[#FAF9F5] p-2 text-[11px] font-medium text-[#141418] leading-relaxed focus:bg-white focus:outline-none focus:border-[#00685f]"
+                className="w-full rounded-[8px] border border-[#141418]/25 bg-[#FAF9F5] p-2 text-[11px] font-medium text-[#141418] leading-relaxed focus:bg-white focus:outline-none focus:border-[#141418]"
               />
 
               {hasValidWaPhone && waHref ? (
@@ -375,7 +375,7 @@ export default function CaseAiAdvisorCard({
                     <button
                       type="button"
                       onClick={handleWaliComplete}
-                      className="flex-1 inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-[9px] bg-[#00685f] text-white text-[11px] font-extrabold cursor-pointer"
+                      className="flex-1 inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-[9px] bg-[#E7FBF0] hover:bg-[#CCF5DE] text-[#05603A] border-[1.4px] border-[#141418] text-[11px] font-extrabold cursor-pointer"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       <span>Tandai Selesai</span>
@@ -514,7 +514,7 @@ export default function CaseAiAdvisorCard({
           </button>
 
           <span className="text-[10px] font-semibold text-[#52525B] inline-flex items-center gap-1">
-            <ShieldCheck className="w-3 h-3 text-[#00685f] shrink-0" />
+            <ShieldCheck className="w-3 h-3 text-[#141418] shrink-0" />
             <span>Privasi terjaga: hanya inisial &amp; kelas dikirim</span>
           </span>
         </div>
@@ -565,7 +565,7 @@ export default function CaseAiAdvisorCard({
         </div>
 
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[7px] bg-white border border-[#141418]/40 text-[9.5px] font-mono font-bold text-[#3F3F46]">
-          <ShieldCheck className="w-3 h-3 text-[#00685f]" />
+          <ShieldCheck className="w-3 h-3 text-[#141418]" />
           <span>Anonim</span>
         </span>
       </div>
@@ -679,8 +679,8 @@ export default function CaseAiAdvisorCard({
         </div>
 
         {/* Rekomendasi Penanganan */}
-        <div className="rounded-[10px] bg-[#F8FAF9] border-[1.4px] border-[#00685f]/35 p-2.5 space-y-2">
-          <p className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#005049] flex items-center gap-1">
+        <div className="rounded-[10px] bg-[#FFFDF6] border-[1.4px] border-[#141418]/30 p-2.5 space-y-2">
+          <p className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#141418] flex items-center gap-1">
             <UserCheck className="w-3.5 h-3.5" />
             <span>Rekomendasi Penanganan</span>
           </p>
@@ -692,7 +692,7 @@ export default function CaseAiAdvisorCard({
                   <span className="text-[10px] font-bold text-[#52525B] block">
                     Layanan BK yang Disarankan:
                   </span>
-                  <span className="inline-block mt-0.5 px-2.5 py-0.5 rounded-[8px] bg-[#00685f] text-white text-[11px] font-extrabold capitalize">
+                  <span className="inline-block mt-0.5 px-2.5 py-0.5 rounded-[8px] bg-[#141418] text-white text-[11px] font-extrabold capitalize">
                     {rp.jenisLayanan}
                   </span>
                 </div>
@@ -750,7 +750,7 @@ export default function CaseAiAdvisorCard({
             </div>
           )}
 
-          <div className="space-y-1 pt-1 border-t border-[#00685f]/15">
+          <div className="space-y-1 pt-1 border-t border-[#141418]/15">
             <p className="text-[11.5px] leading-relaxed">
               <strong className="font-extrabold">Langkah Pertama: </strong>
               {rp.langkahPertama}
@@ -819,7 +819,7 @@ export default function CaseAiAdvisorCard({
         {savedAdvice.pertanyaanPendalaman.length > 0 && (
           <div className="rounded-[10px] bg-[#FAF9F5] border border-[#141418]/20 p-2.5 space-y-1.5">
             <p className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#52525B] flex items-center gap-1">
-              <HelpCircle className="w-3.5 h-3.5 text-[#00685f]" />
+              <HelpCircle className="w-3.5 h-3.5 text-[#141418]" />
               <span>Pertanyaan Pendalaman untuk Siswa</span>
             </p>
             <ol className="list-decimal pl-4 space-y-1 text-[11px] leading-relaxed text-[#141418]">

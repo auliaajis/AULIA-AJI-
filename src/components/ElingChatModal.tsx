@@ -47,6 +47,25 @@ const getSeverityBadgeStyle = (severity: ElingInsightItem['severity']) => {
   return 'bg-[#E6F4F1]/95 text-[#00685f]';
 };
 
+const TECHNICAL_ERROR_PATTERN =
+  /rate\s*exceeded|rate\s*limit|too\s*many\s*requests|quota|resource_exhausted|429|500|502|503|504|failed\s*to\s*fetch|network\s*error|api\s*key|unauthorized|forbidden|timeout/i;
+
+function buildLocalFallbackReply(
+  report: ElingPageInsightReport | null | undefined,
+  teacherCall: string
+): string {
+  if (!report) {
+    return `${teacherCall}, berikut panduan cepat dari data lokal: Anda tetap bisa memeriksa temuan di kartu insight halaman ini atau langsung mencatat layanan bila diperlukan.`;
+  }
+  if (report.isAllClear) {
+    return `${teacherCall}, untuk saat ini ${report.allClearTitle.toLowerCase()}. ${report.allClearReason}`;
+  }
+  const lines = report.insights.slice(0, 3).map(
+    (item, idx) => `${idx + 1}. ${item.title} — ${item.finding} Saran: ${item.suggestion}`
+  );
+  return `${teacherCall}, ini rangkuman data lokal ${report.pageTitle} yang bisa langsung Anda pakai:\n\n${lines.join('\n\n')}`;
+}
+
 export const ElingChatModal: React.FC<ElingChatModalProps> = ({
   isOpen,
   avatarChoice,
@@ -62,6 +81,7 @@ export const ElingChatModal: React.FC<ElingChatModalProps> = ({
   const greeting = getElingTimeGreeting(new Date());
   const [input, setInput] = useState('');
   const [isSending, setIsSending] = useState(false);
+  const isSendingRef = useRef(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const endRef = useRef<HTMLDivElement | null>(null);
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
@@ -95,8 +115,9 @@ export const ElingChatModal: React.FC<ElingChatModalProps> = ({
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     const raw = input.trim();
-    if (!raw || isSending) return;
+    if (!raw || isSending || isSendingRef.current) return;
 
+    isSendingRef.current = true;
     const { maskedText } = maskStudentNamesAndNisn(raw, students);
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
@@ -121,29 +142,28 @@ export const ElingChatModal: React.FC<ElingChatModalProps> = ({
         }),
       });
       const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        const errHint =
-          json?.error ||
-          'Sambungan AI sedang sibuk. Silakan coba kirim ulang sebentar lagi.';
+      const rawReply = typeof json?.message === 'string' ? json.message.trim() : '';
+
+      // On any error, quota exhaustion, empty answer, or technical/rate-limit text,
+      // fall back cleanly to local insights with zero technical jargon shown.
+      if (!res.ok || !json?.success || !rawReply || TECHNICAL_ERROR_PATTERN.test(rawReply)) {
         setMessages((prev) => [
           ...prev,
           {
             id: `e-${Date.now()}`,
             role: 'eling',
-            text: `Maaf ${teacherCall}, ${errHint}`,
+            text: buildLocalFallbackReply(insightReport, teacherCall),
           },
         ]);
         return;
       }
-      const replyText =
-        json?.message ||
-        `Maaf ${teacherCall}, Eling belum mendapat jawaban saat ini. Coba kirim ulang sebentar lagi ya.`;
+
       setMessages((prev) => [
         ...prev,
         {
           id: `e-${Date.now()}`,
           role: 'eling',
-          text: String(replyText),
+          text: rawReply,
         },
       ]);
     } catch {
@@ -152,10 +172,11 @@ export const ElingChatModal: React.FC<ElingChatModalProps> = ({
         {
           id: `e-${Date.now()}`,
           role: 'eling',
-          text: `Maaf ${teacherCall}, koneksi ke Eling sedang terganggu. Silakan coba lagi sebentar ya.`,
+          text: buildLocalFallbackReply(insightReport, teacherCall),
         },
       ]);
     } finally {
+      isSendingRef.current = false;
       setIsSending(false);
     }
   };
@@ -168,7 +189,7 @@ export const ElingChatModal: React.FC<ElingChatModalProps> = ({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.2 }}
+          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
           onClick={onClose}
           className="fixed inset-0 z-[90] bg-[#0b1220]/58 backdrop-blur-md flex flex-col overflow-hidden"
           role="dialog"
@@ -178,9 +199,10 @@ export const ElingChatModal: React.FC<ElingChatModalProps> = ({
           {/* Floating X button in top-right corner of the screen */}
           <motion.button
             type="button"
-            initial={{ opacity: 0, scale: 0.7 }}
+            initial={{ opacity: 0, scale: 0.78 }}
             animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.7 }}
+            exit={{ opacity: 0, scale: 0.78 }}
+            transition={{ type: 'spring', stiffness: 280, damping: 24 }}
             whileTap={{ scale: 0.9 }}
             onClick={(e) => {
               e.stopPropagation();
@@ -197,39 +219,58 @@ export const ElingChatModal: React.FC<ElingChatModalProps> = ({
             className="flex-1 min-h-0 w-full max-w-[600px] mx-auto flex items-end gap-2 sm:gap-4 px-2 sm:px-5 pt-14 sm:pt-16 pb-1"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* LEFT: Large full-body Eling (~55% screen height), zero box behind, gentle wave & bob */}
+            {/* LEFT: Large full-body Eling (~55% screen height), zero box behind, silky bounce + gentle wave & bob */}
             <motion.div
               key="eling-fullbody-actor"
-              initial={{ y: 200, opacity: 0, scale: 0.78 }}
-              animate={{ y: 0, opacity: 1, scale: 1 }}
-              exit={{ y: 160, opacity: 0, scale: 0.65 }}
-              transition={{ type: 'spring', stiffness: 265, damping: 19, mass: 0.9 }}
-              className="relative shrink-0 flex flex-col items-center pointer-events-none select-none z-20"
+              initial={{ y: 120, opacity: 0, scaleX: 0.88, scaleY: 0.82 }}
+              animate={{ y: 0, opacity: 1, scaleX: 1, scaleY: 1 }}
+              exit={{
+                y: 96,
+                opacity: 0,
+                scaleX: 0.88,
+                scaleY: 0.82,
+                transition: { duration: 0.22, ease: [0.4, 0, 1, 1] },
+              }}
+              transition={{
+                type: 'spring',
+                stiffness: 210,
+                damping: 20,
+                mass: 0.95,
+                opacity: { duration: 0.26, ease: 'easeOut' },
+              }}
+              style={{ transformOrigin: 'bottom center' }}
+              className="relative shrink-0 flex flex-col items-center pointer-events-none select-none z-20 will-change-transform"
             >
               <motion.img
                 src={meta.image}
                 alt={`Eling ${meta.label}`}
                 draggable={false}
                 animate={{
-                  y: [0, -8, -2, -10, 0],
-                  rotate: [-2.2, 2.0, -1.2, 2.4, -2.2],
+                  y: [0, -6, 0, -4, 0],
+                  rotate: [-1.4, 1.5, -0.8, 1.6, -1.4],
                 }}
                 transition={{
-                  duration: 3.8,
+                  duration: 4.4,
                   repeat: Infinity,
                   ease: 'easeInOut',
+                  delay: 0.18,
                 }}
                 style={{ transformOrigin: 'bottom center' }}
-                className="h-[52vh] min-h-[260px] max-h-[460px] sm:h-[55vh] sm:max-h-[520px] max-w-[36vw] sm:max-w-[240px] w-auto object-contain object-bottom drop-shadow-[0_14px_26px_rgba(0,0,0,0.42)]"
+                className="h-[52vh] min-h-[260px] max-h-[460px] sm:h-[55vh] sm:max-h-[520px] max-w-[36vw] sm:max-w-[240px] w-auto object-contain object-bottom drop-shadow-[0_14px_26px_rgba(0,0,0,0.42)] will-change-transform"
               />
               {/* Soft ground shadow right beneath Eling's shoes */}
               <motion.div
                 aria-hidden="true"
                 animate={{
-                  scaleX: [1, 0.88, 0.96, 0.86, 1],
-                  opacity: [0.42, 0.28, 0.36, 0.26, 0.42],
+                  scaleX: [1, 0.92, 0.99, 0.93, 1],
+                  opacity: [0.42, 0.31, 0.4, 0.32, 0.42],
                 }}
-                transition={{ duration: 3.8, repeat: Infinity, ease: 'easeInOut' }}
+                transition={{
+                  duration: 4.4,
+                  repeat: Infinity,
+                  ease: 'easeInOut',
+                  delay: 0.18,
+                }}
                 className="w-[70px] sm:w-[96px] h-[10px] -mt-[5px] rounded-full"
                 style={{
                   background:
@@ -241,12 +282,24 @@ export const ElingChatModal: React.FC<ElingChatModalProps> = ({
             {/* RIGHT: Small pinned cloud bubble at top + independently scrollable frosted glass insight cards */}
             <motion.div
               key="eling-insight-column"
-              initial={{ opacity: 0, scale: 0.72, y: 36 }}
+              initial={{ opacity: 0, scale: 0.84, y: 24 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.65, y: 32 }}
-              transition={{ type: 'spring', stiffness: 320, damping: 24, mass: 0.85 }}
+              exit={{
+                opacity: 0,
+                scale: 0.82,
+                y: 22,
+                transition: { duration: 0.18, ease: [0.4, 0, 1, 1] },
+              }}
+              transition={{
+                type: 'spring',
+                stiffness: 240,
+                damping: 22,
+                mass: 0.88,
+                delay: 0.06,
+                opacity: { duration: 0.22, ease: 'easeOut', delay: 0.06 },
+              }}
               style={{ transformOrigin: 'left bottom' }}
-              className="flex-1 min-w-0 h-full flex flex-col justify-end gap-2.5 overflow-hidden pb-1.5"
+              className="flex-1 min-w-0 h-full flex flex-col justify-end gap-2.5 overflow-hidden pb-1.5 will-change-transform"
             >
               {/* Small comic cloud bubble: ONLY greeting + insight label, thin border, tail pointing left to Eling */}
               <div className="relative shrink-0 w-full max-w-[248px] sm:max-w-[280px] self-center ml-2 sm:ml-1">
@@ -399,17 +452,22 @@ export const ElingChatModal: React.FC<ElingChatModalProps> = ({
               <input
                 type="text"
                 value={input}
+                readOnly={isSending}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder="Tanya bebas ke Eling..."
-                className="flex-1 min-w-0 h-9 px-3.5 rounded-full bg-transparent text-[12.5px] sm:text-[13px] text-[#0b1c30] placeholder:text-[#64748b] focus:outline-none"
+                placeholder={isSending ? 'Menunggu jawaban...' : 'Tanya bebas ke Eling...'}
+                className="flex-1 min-w-0 h-9 px-3.5 rounded-full bg-transparent text-[12.5px] sm:text-[13px] text-[#0b1c30] placeholder:text-[#64748b] focus:outline-none read-only:opacity-65"
               />
               <button
                 type="submit"
                 disabled={!input.trim() || isSending}
                 aria-label="Kirim pesan ke Eling"
-                className="w-9 h-9 rounded-full bg-[#FFC224] hover:bg-[#f5b718] disabled:opacity-45 text-[#141418] flex items-center justify-center shrink-0 cursor-pointer transition-colors shadow-xs"
+                className="w-9 h-9 rounded-full bg-[#FFC224] hover:bg-[#f5b718] disabled:opacity-45 disabled:cursor-not-allowed text-[#141418] flex items-center justify-center shrink-0 cursor-pointer transition-colors shadow-xs"
               >
-                <Send className="w-4 h-4 stroke-[2.3]" />
+                {isSending ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Send className="w-4 h-4 stroke-[2.3]" />
+                )}
               </button>
             </form>
           </div>

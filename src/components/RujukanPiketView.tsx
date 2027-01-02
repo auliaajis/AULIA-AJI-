@@ -7,6 +7,7 @@ import {
   ShieldCheck,
   Inbox,
   CheckCheck,
+  CheckCircle2,
   Archive,
   ChevronLeft,
   ChevronRight,
@@ -49,6 +50,8 @@ interface RujukanPiketViewProps {
   assignedOnlyStudentsCount?: number;
   initialSearch?: string;
   onTindakLanjuti: (violation: ViolationRecord) => void;
+  onQuickComplete?: (violation: ViolationRecord) => Promise<void> | void;
+  onBulkCompletePending?: (items: ViolationRecord[]) => Promise<void> | void;
   onNavigateToProfile?: (studentIdOrName: string) => void;
   onOpenArsip?: () => void;
   onBulkMarkAlpaDone?: (items: ViolationRecord[]) => Promise<void> | void;
@@ -58,7 +61,7 @@ interface RujukanPiketViewProps {
   onOpenPengaturanKelas?: () => void;
 }
 
-type MonitorFilterTab = 'Semua' | 'Baru' | 'Proses' | 'Dilimpahkan' | 'Selesai' | 'Data Lama' | 'Limpahan Saya';
+type MonitorFilterTab = 'Semua' | 'Perlu Tindak' | 'Baru' | 'Proses' | 'Dilimpahkan' | 'Selesai' | 'Data Lama' | 'Limpahan Saya';
 type TableStatusLabel = 'Baru' | 'Sudah Ditindaklanjuti' | 'Selesai' | 'Data Lama';
 
 interface StudentReferralGroup {
@@ -219,6 +222,8 @@ export default function RujukanPiketView({
   activeCounselor,
   initialSearch = '',
   onTindakLanjuti,
+  onQuickComplete,
+  onBulkCompletePending,
   onNavigateToProfile,
   onOpenArsip,
   onBulkMarkAlpaDone,
@@ -234,7 +239,7 @@ export default function RujukanPiketView({
   const [pageNumber, setPageNumber] = useState(1);
   const [pageSize, setPageSize] = useState<25 | 50 | 100>(50);
   const [copiedLink, setCopiedLink] = useState(false);
-  const [confirmAction, setConfirmAction] = useState<'alpa' | 'archive' | null>(null);
+  const [confirmAction, setConfirmAction] = useState<'alpa' | 'archive' | 'pending' | null>(null);
   const [isBulkProcessing, setIsBulkProcessing] = useState(false);
 
   // Map student lookup for exact NISN verification
@@ -339,6 +344,7 @@ export default function RujukanPiketView({
     });
     return {
       Semua: allActiveStudentGroups.length,
+      'Perlu Tindak': baru + proses,
       Baru: baru,
       Proses: proses,
       Dilimpahkan: allDelegatedGroups.length,
@@ -360,6 +366,9 @@ export default function RujukanPiketView({
         ? allDelegatedGroups
         : allActiveStudentGroups.filter((g) => {
             if (statusFilter === 'Semua') return true;
+            if (statusFilter === 'Perlu Tindak') {
+              return g.statusLabel === 'Baru' || g.statusLabel === 'Sudah Ditindaklanjuti';
+            }
             if (statusFilter === 'Baru') return g.statusLabel === 'Baru';
             if (statusFilter === 'Proses') return g.statusLabel === 'Sudah Ditindaklanjuti';
             if (statusFilter === 'Selesai') return g.statusLabel === 'Selesai';
@@ -393,7 +402,7 @@ export default function RujukanPiketView({
         );
       });
     });
-  }, [allActiveStudentGroups, allDataLamaStudentGroups, statusFilter, searchTerm]);
+  }, [allActiveStudentGroups, allDataLamaStudentGroups, myDelegatedGroups, allDelegatedGroups, statusFilter, searchTerm]);
 
   useEffect(() => {
     setPageNumber(1);
@@ -434,6 +443,21 @@ export default function RujukanPiketView({
     }
   };
 
+  const pendingVisibleItems = useMemo(() => {
+    if (statusFilter !== 'Perlu Tindak' && statusFilter !== 'Baru' && statusFilter !== 'Proses') {
+      return [];
+    }
+    const items: ViolationRecord[] = [];
+    studentGroups.forEach((g) => {
+      g.items.forEach((it) => {
+        if (getRujukanItemStatus(it) !== 'Selesai') {
+          items.push(it);
+        }
+      });
+    });
+    return items;
+  }, [studentGroups, statusFilter]);
+
   const handleConfirmBulk = async () => {
     if (!confirmAction) return;
     setIsBulkProcessing(true);
@@ -442,6 +466,8 @@ export default function RujukanPiketView({
         await onBulkMarkAlpaDone(unfinishedAlpaLamaItems);
       } else if (confirmAction === 'archive' && onArchiveAllDataLama) {
         await onArchiveAllDataLama(unarchivedDataLamaItems);
+      } else if (confirmAction === 'pending' && onBulkCompletePending) {
+        await onBulkCompletePending(pendingVisibleItems);
       }
       setConfirmAction(null);
     } finally {
@@ -459,6 +485,7 @@ export default function RujukanPiketView({
       ? [{ id: 'Limpahan Saya' as const, label: 'Limpahan Saya', dotColor: 'bg-[#2D6BFF]' }]
       : []),
     { id: 'Semua', label: 'Semua', dotColor: 'bg-[#141418]' },
+    { id: 'Perlu Tindak', label: 'Perlu Tindak', dotColor: 'bg-[#FF5C35]' },
     { id: 'Baru', label: 'Baru', dotColor: 'bg-[#FF5C35]' },
     { id: 'Proses', label: 'Proses', dotColor: 'bg-[#FFC224]' },
     { id: 'Dilimpahkan', label: 'Dilimpahkan', dotColor: 'bg-[#2D6BFF]' },
@@ -491,7 +518,7 @@ export default function RujukanPiketView({
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
           <button
             type="button"
-            onClick={() => setStatusFilter('Baru')}
+            onClick={() => setStatusFilter((prev) => (prev === 'Baru' ? 'Semua' : 'Baru'))}
             className={`p-2 rounded-[11px] border-[1.6px] border-[#141418] text-left cursor-pointer transition-all ${
               statusFilter === 'Baru'
                 ? 'bg-[#FF5C35] text-white shadow-[2px_2px_0px_#141418]'
@@ -505,7 +532,7 @@ export default function RujukanPiketView({
           </button>
           <button
             type="button"
-            onClick={() => setStatusFilter('Proses')}
+            onClick={() => setStatusFilter((prev) => (prev === 'Proses' ? 'Semua' : 'Proses'))}
             className={`p-2 rounded-[11px] border-[1.6px] border-[#141418] text-left cursor-pointer transition-all ${
               statusFilter === 'Proses'
                 ? 'bg-[#FFC224] text-[#141418] shadow-[2px_2px_0px_#141418]'
@@ -519,7 +546,7 @@ export default function RujukanPiketView({
           </button>
           <button
             type="button"
-            onClick={() => setStatusFilter('Dilimpahkan')}
+            onClick={() => setStatusFilter((prev) => (prev === 'Dilimpahkan' ? 'Semua' : 'Dilimpahkan'))}
             className={`p-2 rounded-[11px] border-[1.6px] border-[#141418] text-left cursor-pointer transition-all ${
               statusFilter === 'Dilimpahkan'
                 ? 'bg-[#2D6BFF] text-white shadow-[2px_2px_0px_#141418]'
@@ -533,7 +560,7 @@ export default function RujukanPiketView({
           </button>
           <button
             type="button"
-            onClick={() => setStatusFilter('Selesai')}
+            onClick={() => setStatusFilter((prev) => (prev === 'Selesai' ? 'Semua' : 'Selesai'))}
             className={`p-2 rounded-[11px] border-[1.6px] border-[#141418] text-left cursor-pointer transition-all ${
               statusFilter === 'Selesai'
                 ? 'bg-[#00C875] text-[#141418] shadow-[2px_2px_0px_#141418]'
@@ -626,9 +653,22 @@ export default function RujukanPiketView({
         {((statusFilter !== 'Data Lama' &&
           piketOnlyCount > 0 &&
           piketOnlyCount < activeReferrals.length) ||
+          (pendingVisibleItems.length > 0 && onBulkCompletePending) ||
           (unfinishedAlpaLamaItems.length > 0 && onBulkMarkAlpaDone) ||
           (unarchivedDataLamaItems.length > 0 && onArchiveAllDataLama)) && (
           <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#141418]/10">
+            {pendingVisibleItems.length > 0 && onBulkCompletePending && (
+              <button
+                type="button"
+                disabled={isBulkProcessing}
+                onClick={() => setConfirmAction('pending')}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[9px] bg-[#E7FBF0] hover:bg-[#CCF5DE] text-[#05603A] border-[1.5px] border-[#141418] text-[10.5px] font-extrabold cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              >
+                <CheckCircle2 className="w-3 h-3 shrink-0" />
+                <span>Selesaikan Tampil ({pendingVisibleItems.length})</span>
+              </button>
+            )}
+
             {statusFilter !== 'Data Lama' &&
               piketOnlyCount > 0 &&
               piketOnlyCount < activeReferrals.length && (
@@ -674,6 +714,8 @@ export default function RujukanPiketView({
             <p className="text-[11.5px] font-semibold text-[#141418] leading-snug">
               {confirmAction === 'alpa'
                 ? `Tandai ${unfinishedAlpaLamaItems.length} catatan Alpa / Absensi lama sebagai Selesai dibina? Data tetap tersimpan aman di riwayat.`
+                : confirmAction === 'pending'
+                ? `Tandai ${pendingVisibleItems.length} kasus tindak lanjut yang sedang tampil sebagai Selesai? Semua riwayat tetap tersimpan aman.`
                 : `Arsipkan ${unarchivedDataLamaItems.length} data lama agar halaman Rujukan bersih? Semua data tetap aman & bisa dilihat kapan saja di tab Data Lama atau Arsip Pembinaan.`}
             </p>
             <div className="flex items-center gap-2">
@@ -814,6 +856,17 @@ export default function RujukanPiketView({
                           <HeartHandshake className="w-3 h-3" />
                           <span>Tindak</span>
                         </button>
+                        {group.statusLabel !== 'Selesai' && onQuickComplete && (
+                          <button
+                            type="button"
+                            onClick={() => onQuickComplete(group.latestItem)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-[8px] bg-[#E7FBF0] hover:bg-[#CCF5DE] text-[#05603A] border-[1.4px] border-[#141418] text-[10.5px] font-extrabold cursor-pointer whitespace-nowrap"
+                            title="Tandai selesai dalam 1 ketukan"
+                          >
+                            <CheckCircle2 className="w-3 h-3" />
+                            <span>Selesai</span>
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -957,6 +1010,13 @@ export default function RujukanPiketView({
                       setSelectedGroupKey(null);
                       onTindakLanjuti(item);
                     }}
+                    onQuickComplete={
+                      onQuickComplete
+                        ? (item) => {
+                            onQuickComplete(item);
+                          }
+                        : undefined
+                    }
                     onOpenProfile={
                       onNavigateToProfile
                         ? () => {

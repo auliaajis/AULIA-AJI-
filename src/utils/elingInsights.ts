@@ -21,13 +21,17 @@ import {
   isRujukanBaruPiket,
 } from './rujukanHelper';
 
+import { getCloudCollectionData } from './firestoreSync';
+import { loadDokumenSchoolSettings } from './dokumenSettings';
+
 export type ElingPageKey =
   | 'dashboard'
   | 'absensi'
   | 'data-siswa'
   | 'profil-siswa'
   | 'layanan-bk'
-  | 'rujukan-piket';
+  | 'rujukan-piket'
+  | 'dokumen-bk';
 
 export type ElingInsightActionType =
   | 'navigate'
@@ -120,6 +124,15 @@ const isHadirCode = (raw?: string): boolean => {
 
 export const resolveElingPageKey = (currentView: string): ElingPageKey => {
   const v = String(currentView || '').toLowerCase();
+  if (
+    v === 'dokumen-bk' ||
+    v === 'pusat-berkas' ||
+    v === 'studio-pdf' ||
+    v === 'pdf-maker' ||
+    v === 'studio-pdf-maker'
+  ) {
+    return 'dokumen-bk';
+  }
   if (v === 'absensi') return 'absensi';
   if (v === 'data-siswa') return 'data-siswa';
   if (v === 'profil-siswa' || v === 'profil' || v === 'profile') return 'profil-siswa';
@@ -896,6 +909,131 @@ export function buildElingPageInsights(input: BuildElingInsightsInput): ElingPag
       allClearReason: `Seluruh ${services.length} layanan BK sudah selesai/ditutup, tidak ada pantauan jatuh tempo, dan tidak ada pelimpahan yang masih menunggu jawaban.`,
       insights: insights.slice(0, 3),
       summaryNote: 'Dihitung langsung dari data Monitor & Layanan.',
+    };
+  }
+
+  if (pageKey === 'dokumen-bk') {
+    const sid = input.schoolId;
+    const journals = (getCloudCollectionData<any>('bk_daily_journals', sid) || []).filter(
+      (j) => j && j.isDeleted !== true
+    );
+    const homeVisits = (getCloudCollectionData<any>('bk_home_visits', sid) || []).filter(
+      (h) => h && h.isDeleted !== true
+    );
+    const summons = (getCloudCollectionData<any>('bk_parent_summons', sid) || []).filter(
+      (p) => p && p.isDeleted !== true
+    );
+    const evalDrafts = (getCloudCollectionData<any>('bk_evaluasi_program_drafts', sid) || []).filter(
+      (d) => d && d.isDeleted !== true
+    );
+    const docSettings = loadDokumenSchoolSettings(sid, input.activeCounselor);
+
+    const hasAttachment = (item: any): boolean => {
+      if (item?.pdfUrl && String(item.pdfUrl).trim()) return true;
+      if (Array.isArray(item?.attachments) && item.attachments.length > 0) return true;
+      if (item?.photoUrl && String(item.photoUrl).trim()) return true;
+      return false;
+    };
+
+    const allDocRecords = [
+      ...services.filter((s) => s.status !== 'Dibatalkan'),
+      ...violations,
+      ...homeVisits,
+    ];
+    const uploadedCompleteCount = allDocRecords.filter(hasAttachment).length;
+    const notUploadedCount = Math.max(0, allDocRecords.length - uploadedCompleteCount);
+
+    // Check local document categories completeness
+    const categoryChecks = [
+      { label: 'Jurnal Harian', count: journals.length },
+      { label: 'Absensi Kelas', count: attendanceHistory.length },
+      { label: 'Layanan BK', count: services.length },
+      { label: 'Home Visit', count: homeVisits.length },
+      { label: 'Surat Panggilan', count: summons.length },
+      { label: 'Evaluasi Program', count: evalDrafts.length },
+    ];
+    const readyCategories = categoryChecks.filter((c) => c.count > 0);
+    const emptyCategories = categoryChecks.filter((c) => c.count === 0);
+
+    const incompleteSettingsFields: string[] = [];
+    if (!docSettings.headmasterName || docSettings.headmasterName === 'Kepala Sekolah') {
+      incompleteSettingsFields.push('nama Kepala Sekolah');
+    }
+    if (!docSettings.headmasterNip || docSettings.headmasterNip === '-') {
+      incompleteSettingsFields.push('NIP Kepala Sekolah');
+    }
+    if (!docSettings.counselorNip || docSettings.counselorNip === '-') {
+      incompleteSettingsFields.push('NIP Guru BK');
+    }
+
+    // 1. Dokumen lengkap (sudah berlampiran / siap cetak)
+    insights.push({
+      id: 'doc-complete',
+      severity: 'info',
+      badge: 'Dokumen Lengkap',
+      title: `${uploadedCompleteCount} Berkas Sudah Terunggah`,
+      finding: `Dari ${allDocRecords.length} catatan layanan/kasus/home visit, ${uploadedCompleteCount} sudah memiliki PDF/lampiran dan ${readyCategories.length} dari ${categoryChecks.length} jenis dokumen siap dicetak.`,
+      suggestion: 'Pertahankan pengarsipan berkas setelah layanan selesai agar administrasi selalu rapi.',
+      actionLabel: 'Buka Dokumen',
+      actionType: 'navigate',
+      targetTab: 'pusat-berkas',
+    });
+
+    // 2. Dokumen belum lengkap (catatan tanpa lampiran / identitas kop belum lengkap)
+    if (notUploadedCount > 0 || incompleteSettingsFields.length > 0) {
+      const reasons: string[] = [];
+      if (notUploadedCount > 0) {
+        reasons.push(`${notUploadedCount} catatan layanan/kasus/home visit belum memiliki lampiran PDF/foto`);
+      }
+      if (incompleteSettingsFields.length > 0) {
+        reasons.push(`pengaturan dokumen belum lengkap (${incompleteSettingsFields.join(', ')})`);
+      }
+      insights.push({
+        id: 'doc-incomplete',
+        severity: notUploadedCount >= 5 ? 'high' : 'medium',
+        badge: 'Belum Lengkap',
+        title:
+          notUploadedCount > 0
+            ? `${notUploadedCount} Dokumen Belum Diunggah`
+            : 'Pengaturan Kop Belum Lengkap',
+        finding: reasons.join('; ') + '.',
+        suggestion: 'Cetak atau unggah PDF pendukung dan lengkapi identitas penandatangan di Dokumen BK.',
+        actionLabel: 'Lengkapi Dokumen',
+        actionType: 'navigate',
+        targetTab: 'pusat-berkas',
+      });
+    }
+
+    // 3. Jenis dokumen yang belum ada / belum terisi sama sekali
+    if (emptyCategories.length > 0) {
+      insights.push({
+        id: 'doc-missing-cat',
+        severity: 'medium',
+        badge: 'Belum Terisi',
+        title: `${emptyCategories.length} Jenis Dokumen Kosong`,
+        finding: `Belum ada data untuk: ${emptyCategories.map((c) => c.label).join(', ')}.`,
+        suggestion: 'Mulai isi data dari menu terkait agar semua arsip Dokumen BK terisi lengkap.',
+        actionLabel: 'Buka Dokumen',
+        actionType: 'navigate',
+        targetTab: 'pusat-berkas',
+      });
+    }
+
+    const isAllClear =
+      notUploadedCount === 0 &&
+      incompleteSettingsFields.length === 0 &&
+      emptyCategories.length === 0 &&
+      allDocRecords.length > 0;
+
+    return {
+      pageKey,
+      pageTitle: 'Insight Dokumen BK',
+      pageSubtitle: `${uploadedCompleteCount} lengkap · ${notUploadedCount} belum diunggah`,
+      isAllClear,
+      allClearTitle: 'Halaman ini aman',
+      allClearReason: `Seluruh ${categoryChecks.length} jenis dokumen memiliki data, ${uploadedCompleteCount} berkas sudah terunggah, dan pengaturan penandatangan sudah lengkap.`,
+      insights: isAllClear ? [] : insights.slice(0, 3),
+      summaryNote: 'Dihitung langsung dari data lokal Dokumen BK.',
     };
   }
 
